@@ -1,0 +1,453 @@
+"""入所連絡票の項目、配置、i-MEDIC からの取り込み元と適用条件。"""
+
+from datetime import date, datetime, time, timedelta
+from typing import Any, Mapping
+
+from app.forms.definition import FormDefinition, FormHooks
+from app.forms.form_schema import FieldDefinition, FormSchema, time_slots
+from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
+from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
+from app.forms.printing import format_print_date, format_print_time_parts
+from app.importer import AdmissionImportKey, fetch_admission_import
+
+
+def _arrival_suggestion(values: dict[str, object]) -> str:
+    admission_time = values.get("admission_time")
+    if not admission_time:
+        return "09:40"
+    return (datetime.strptime(str(admission_time), "%H:%M") - timedelta(minutes=20)).strftime("%H:%M")
+
+
+def _scheduled_datetime(values: dict[str, object], date_key: str, time_key: str) -> datetime | None:
+    date_value = values.get(date_key)
+    time_value = values.get(time_key)
+    if not date_value or not time_value:
+        return None
+    try:
+        return datetime.combine(date.fromisoformat(str(date_value)[:10]), time.fromisoformat(str(time_value)))
+    except ValueError:
+        return None
+
+
+def _pickup_departure(values: dict[str, object]) -> datetime | None:
+    scheduled = _scheduled_datetime(values, "admission_date", "admission_time")
+    return scheduled - timedelta(minutes=30) if scheduled else None
+
+
+def _pickup_departure_time(values: dict[str, object]) -> str | None:
+    suggested = _pickup_departure(values)
+    return suggested.strftime("%H:%M") if suggested else None
+
+
+def _pickup_departure_date(values: dict[str, object]) -> str | None:
+    suggested = _pickup_departure(values)
+    return suggested.date().isoformat() if suggested else None
+
+
+def _dropoff_departure_time(values: dict[str, object]) -> str | None:
+    scheduled = values.get("discharge_time")
+    return str(scheduled)[:5] if scheduled else None
+
+
+def _dropoff_departure_date(values: dict[str, object]) -> str | None:
+    scheduled = values.get("discharge_date")
+    return str(scheduled)[:10] if scheduled else None
+
+
+def _is_short_stay(values: dict[str, object]) -> bool:
+    return values.get("admission_category") == "S"
+
+
+def _has_public_car(values: dict[str, object]) -> bool:
+    return any(values.get(key) == "公用車" for key in ("admission_transport", "discharge_transport"))
+
+
+def _dialog_title(values: dict[str, object]) -> str:
+    category = {"S": "ショートステイ", "再": "再利用", "新": "新規"}.get(str(values.get("admission_category")))
+    return f"{SCHEMA.title}（{category}）" if category else SCHEMA.title
+
+
+def _date_print_node(
+    role: str,
+    prefix: str,
+    source_key: str,
+    label: str,
+    *,
+    include_year: bool = True,
+    transport_key: str = "",
+) -> PrintNode:
+    def has_value(values: Mapping[str, Any]) -> bool:
+        return bool(values.get(source_key)) and (
+            not transport_key or values.get(transport_key) == "公用車"
+        )
+
+    return PrintNode(role, children=date_print_nodes(
+        prefix, label, include_year=include_year, when=has_value,
+    ))
+
+
+def _time_print_node(
+    role: str,
+    prefix: str,
+    source_key: str,
+    label: str = "",
+    transport_key: str = "",
+) -> PrintNode:
+    def has_value(values: dict[str, object]) -> bool:
+        return bool(values.get(source_key)) and (
+            not transport_key or values.get(transport_key) == "公用車"
+        )
+
+    children = []
+    if label:
+        children.append(PrintNode("time-label", text=label))
+    children.extend((
+        PrintNode("time-hour", value_key=f"{prefix}_hour", when=has_value),
+        PrintNode("time-hour-unit", text="時", when=has_value),
+        PrintNode("time-minute", value_key=f"{prefix}_minute", when=has_value),
+        PrintNode("time-minute-unit", text="分", when=has_value),
+    ))
+    return PrintNode(role, children=tuple(children))
+
+
+TRANSPORT_CHOICES = ("公用車", "家族", "タクシー", "その他")
+WHEELCHAIR_CHOICES = ("普通", "リクライニング", "なし", "ストレッチャー")
+PICKUP_FIELDS = (
+    "pickup_departure_date", "pickup_departure_time", "pickup_destination",
+    "pickup_wheelchair", "pickup_companions", "pickup_notes",
+)
+DROPOFF_FIELDS = (
+    "dropoff_departure_date", "dropoff_departure_time", "dropoff_destination",
+    "dropoff_wheelchair", "dropoff_companions", "dropoff_notes",
+)
+
+
+def _prepare_input(values: dict[str, object]) -> dict[str, object]:
+    for method_key, detail_keys, date_key, time_key in (
+        ("admission_transport", PICKUP_FIELDS, "pickup_departure_date", "pickup_departure_time"),
+        ("discharge_transport", DROPOFF_FIELDS, "dropoff_departure_date", "dropoff_departure_time"),
+    ):
+        if values.get(method_key) != "公用車":
+            for key in detail_keys:
+                values[key] = None
+        elif not values.get(time_key):
+            values[date_key] = None
+    return values
+
+
+def _prepare_values(values: dict[str, object]) -> dict[str, object]:
+    for method_key, note_key in (
+        ("admission_transport", "admission_transport_note"),
+        ("discharge_transport", "discharge_transport_note"),
+    ):
+        method = values.get(method_key)
+        if method and method not in TRANSPORT_CHOICES:
+            values[method_key] = "その他"
+            values[note_key] = values.get(note_key) or method
+    return _prepare_input(values)
+
+
+HEAVY_CARE_FIELDS = (
+    "sputum_suction",
+    "ventilator",
+    "central_venous_injection",
+    "artificial_dialysis",
+    "constant_monitoring",
+    "stoma_care",
+    "gastrostomy",
+    "bedsore_treatment",
+    "tracheotomy",
+)
+
+
+def _inactive_fields(values: dict[str, object]) -> set[str]:
+    care_level_rank = values.get("care_level_rank")
+    eligible = (
+        _is_short_stay(values)
+        and values.get("care_level_in_effect") is True
+        and isinstance(care_level_rank, int)
+        and care_level_rank >= 4
+    )
+    return set() if eligible else set(HEAVY_CARE_FIELDS)
+
+
+def _validate_input(values: dict[str, object]) -> dict[str, str]:
+    inactive_fields = _inactive_fields(values)
+    errors = {
+        key: "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。"
+        for key in HEAVY_CARE_FIELDS
+        if values.get(key) and key in inactive_fields
+    }
+    for date_key, time_key in (
+        ("pickup_departure_date", "pickup_departure_time"),
+        ("dropoff_departure_date", "dropoff_departure_time"),
+    ):
+        if values.get(time_key) and not values.get(date_key):
+            errors[date_key] = "出発時刻を選んだ場合は出発日も入力してください。"
+    return errors
+
+
+FIELDS = (
+    FieldDefinition("resident_id", "利用者ID", "calculated"),
+    FieldDefinition("resident_name", "氏名", "calculated"),
+    FieldDefinition("admission_category", "区分", "calculated"),
+    FieldDefinition("admission_date", "入所日", "calculated"),
+    FieldDefinition("admission_time", "入所時刻", "calculated"),
+    FieldDefinition("discharge_date", "退所日", "calculated"),
+    FieldDefinition("discharge_time", "退所時刻", "calculated"),
+    FieldDefinition("room_name", "居室", "calculated"),
+    FieldDefinition("care_level", "要介護度", "calculated"),
+    FieldDefinition("care_level_rank", "要介護度の段階", "calculated", input_visible=False),
+    FieldDefinition("care_level_in_effect", "入所日に有効な認定", "calculated", input_visible=False),
+    FieldDefinition("before_status", "入所前の状態", "calculated"),
+    FieldDefinition("before_facility", "入所前の病院・施設名", "calculated"),
+    FieldDefinition("resident_address", "住所", "calculated", input_visible=False),
+    FieldDefinition("admission_transport", "入所時の送迎方法", "choice", TRANSPORT_CHOICES),
+    FieldDefinition("admission_transport_note", "入所時の付記", maxlen=255),
+    FieldDefinition("discharge_transport", "退所時の送迎方法", "choice", TRANSPORT_CHOICES),
+    FieldDefinition("discharge_transport_note", "退所時の付記", maxlen=255),
+    FieldDefinition("arrival_time", "到着時刻", "time"),
+    FieldDefinition("antigen_test_time", "抗原検査の時刻", "time",
+                    time_slots=time_slots("08:00", "17:30", 10), time_toggle_label="抗原検査"),
+    FieldDefinition("pickup_departure_date", "迎えの出発日", "date"),
+    FieldDefinition("pickup_departure_time", "迎えの出発時刻", "time"),
+    FieldDefinition("pickup_destination", "迎え先", maxlen=255),
+    FieldDefinition("pickup_wheelchair", "迎えの車椅子", "choice", WHEELCHAIR_CHOICES),
+    FieldDefinition("pickup_companions", "迎えの同乗者", maxlen=255),
+    FieldDefinition("pickup_notes", "迎えの備考", "textarea", maxlen=255, rows=1),
+    FieldDefinition("dropoff_departure_date", "送りの出発日", "date"),
+    FieldDefinition("dropoff_departure_time", "送りの出発時刻", "time"),
+    FieldDefinition("dropoff_destination", "送り先", maxlen=255),
+    FieldDefinition("dropoff_wheelchair", "送りの車椅子", "choice", WHEELCHAIR_CHOICES),
+    FieldDefinition("dropoff_companions", "送りの同乗者", maxlen=255),
+    FieldDefinition("dropoff_notes", "送りの備考", "textarea", maxlen=255, rows=1),
+    FieldDefinition("medication", "持参薬", "textarea", maxlen=255, rows=1),
+    FieldDefinition("notes", "備考", "textarea", rows=1),
+    FieldDefinition("sputum_suction", "常時喀痰吸引", "check"),
+    FieldDefinition("ventilator", "人工呼吸器", "check"),
+    FieldDefinition("central_venous_injection", "中心静脈注射", "check"),
+    FieldDefinition("artificial_dialysis", "人工腎臓", "check"),
+    FieldDefinition("constant_monitoring", "常時モニター", "check"),
+    FieldDefinition("stoma_care", "ストーマ処置", "check"),
+    FieldDefinition("gastrostomy", "胃ろう等", "check"),
+    FieldDefinition("bedsore_treatment", "褥そう治療", "check"),
+    FieldDefinition("tracheotomy", "気管切開", "check"),
+    FieldDefinition("written_on", "記載日", "date"),
+    FieldDefinition("writer", "記載者", maxlen=255),
+)
+
+SCHEMA = FormSchema("admission", "入所連絡票", "2026-11-27", FIELDS)
+
+
+def _print_extras(values: dict[str, object]) -> dict[str, Any]:
+    room_name = str(values.get("room_name") or "")
+    checked_additions = [
+        SCHEMA.all_fields[key].label for key in HEAVY_CARE_FIELDS if values.get(key) is True
+    ]
+    additions = f"重度療養管理加算（{'、'.join(checked_additions)}）" if checked_additions else "なし"
+    extras: dict[str, Any] = {
+        "resident_floor_label": f"{room_name[:1]}F" if room_name else "",
+        "admission_print_title": _dialog_title(values),
+        "heavy_care_summary": additions,
+    }
+    for source_key, prefix in (
+        ("admission_date", "admission_date"),
+        ("discharge_date", "discharge_date"),
+        ("written_on", "written_on"),
+    ):
+        for part in ("year", "month", "day"):
+            extras[f"{prefix}_{part}"] = format_print_date(values.get(source_key), part)
+    for source_key, prefix in (
+        ("admission_time", "admission_time"),
+        ("arrival_time", "arrival_time"),
+        ("discharge_time", "discharge_time"),
+    ):
+        hour, minute = format_print_time_parts(values.get(source_key))
+        extras[f"{prefix}_hour"] = hour
+        extras[f"{prefix}_minute"] = minute
+    for transport_key, prefix in (
+        ("admission_transport", "pickup"),
+        ("discharge_transport", "dropoff"),
+    ):
+        departure_date = values.get(f"{prefix}_departure_date")
+        departure_time = values.get(f"{prefix}_departure_time")
+        if values.get(transport_key) != "公用車":
+            for suffix in ("departure_date", "departure_time", "destination", "wheelchair", "companions", "notes"):
+                extras[f"{prefix}_{suffix}"] = None
+            departure_date = None
+            departure_time = None
+        for part in ("year", "month", "day"):
+            extras[f"{prefix}_departure_date_{part}"] = format_print_date(departure_date, part)
+        hour, minute = format_print_time_parts(departure_time)
+        extras[f"{prefix}_departure_time_hour"] = hour
+        extras[f"{prefix}_departure_time_minute"] = minute
+    return extras
+
+
+def _transport_ticket(role: str, direction: str, prefix: str) -> PrintNode:
+    transport_key = "admission_transport" if prefix == "pickup" else "discharge_transport"
+    return PrintNode(role, label=f"送迎票（{direction}）", children=(
+        _date_print_node("ticket-date", "written_on", "written_on", "日付：", include_year=False),
+        PrintNode("ticket-departure", children=(
+            _date_print_node(
+                "ticket-departure-date", f"{prefix}_departure_date", f"{prefix}_departure_date",
+                "出発日時：", transport_key=transport_key,
+            ),
+            _time_print_node(
+                "ticket-departure-time", f"{prefix}_departure_time", f"{prefix}_departure_time",
+                transport_key=transport_key,
+            ),
+        )),
+        PrintNode("ticket-resident", children=(
+            PrintNode("ticket-resident-name", label="利用者氏名：", value_key="resident_name"),
+            PrintNode("ticket-honorific", text="様"),
+            PrintNode("ticket-floor", value_key="resident_floor_label"),
+            PrintNode("ticket-resident-id", label="ID：", value_key="resident_id"),
+        )),
+        PrintNode("ticket-wheelchair", label="車椅子：", value_key=f"{prefix}_wheelchair", choices=(
+            PrintChoice("普通", "普通"),
+            PrintChoice("リクライニング", "リクライニング"),
+            PrintChoice("ストレッチャー", "ストレッチャー"),
+            PrintChoice("なし", "なし"),
+        )),
+        PrintNode("ticket-destination", label="行き先：", value_key=f"{prefix}_destination"),
+        PrintNode("ticket-companions", label="同乗者：", value_key=f"{prefix}_companions"),
+        PrintNode("ticket-driver", label="運転者："),
+        PrintNode("ticket-notes", label="備考：", value_key=f"{prefix}_notes"),
+        PrintNode("ticket-record", children=(
+            _date_print_node("ticket-record-date", "written_on", "written_on", "日付", include_year=False),
+            PrintNode("ticket-recipient", label="受取者"),
+            PrintNode("ticket-writer", label="記入者", value_key="writer"),
+        )),
+    ))
+
+
+PRINT_STRUCTURE = (PrintNode("admission-document", children=(
+    PrintNode("admission-sheet", children=(
+        PrintNode("admission-heading", value_key="admission_print_title"),
+        PrintNode("admission-floor", value_key="resident_floor_label"),
+        PrintNode("admission-identity", children=(
+            PrintNode("resident-id", label="ID:", value_key="resident_id"),
+            PrintNode("resident-room", label="居室：", value_key="room_name"),
+            PrintNode("resident-name", value_key="resident_name"),
+            PrintNode("resident-honorific", text="様"),
+        )),
+        PrintNode("admission-consent", text="□ 入所時、【急変時に関する説明と同意書】の再説明を要する"),
+        PrintNode("admission-schedule", children=(
+            PrintNode("admission-datetime", children=(
+                _date_print_node("admission-date", "admission_date", "admission_date", "入所日時："),
+                _time_print_node("admission-time", "admission_time", "admission_time"),
+                PrintNode("arrival-time-group", children=(
+                    PrintNode("arrival-time-parenthesis", text="("),
+                    _time_print_node("arrival-time", "arrival_time", "arrival_time", "到着時刻："),
+                    PrintNode("arrival-time-parenthesis", text=")"),
+                )),
+            )),
+            PrintNode("discharge-datetime", children=(
+                _date_print_node("discharge-date", "discharge_date", "discharge_date", "退所日時："),
+                _time_print_node("discharge-time", "discharge_time", "discharge_time"),
+            )),
+        )),
+        PrintNode("admission-medication", label="持参薬：", value_key="medication"),
+        PrintNode("admission-notes", label="備考：", value_key="notes"),
+        PrintNode("heavy-care-addition", label="加算：", value_key="heavy_care_summary"),
+        PrintNode("pre-admission-status", label="現状況：", value_key="before_status"),
+        PrintNode("pre-admission-facility", label="病院施設名：", value_key="before_facility"),
+    )),
+    PrintNode("transport-sheet", children=(
+        _transport_ticket("pickup-ticket", "入所", "pickup"),
+        _transport_ticket("dropoff-ticket", "退所", "dropoff"),
+    ), when=_has_public_car),
+)),)
+
+INPUT_SECTIONS = (
+    Section("", (
+        Group("", (Control("resident_id"), Control("resident_name"), Control("admission_category")), header=True),
+        Group("予定", (
+            Control("admission_date"), Control("admission_time"),
+            Control("discharge_date", visible_when=_is_short_stay),
+            Control("discharge_time", visible_when=_is_short_stay),
+            Control("room_name"), Control("care_level"),
+        )),
+        Group("入所前", (Control("before_status"), Control("before_facility"))),
+        Group("送迎", (
+            Control("admission_transport", compact_choice=True), Control("admission_transport_note"),
+            Control("discharge_transport", compact_choice=True), Control("discharge_transport_note"),
+            Control("arrival_time", time_suggestion=_arrival_suggestion),
+            Control("antigen_test_time", time_suggestion=lambda _: "10:00"),
+        )),
+        Group("迎え", (
+            Control("pickup_departure_date", value_suggestion=_pickup_departure_date),
+            Control("pickup_departure_time", time_suggestion=_pickup_departure_time),
+            Control("pickup_destination", actions=(
+                FormAction("台帳の住所から取り込む", copy_values=(("pickup_destination", "resident_address"),)),
+            )),
+            Control("pickup_wheelchair"), Control("pickup_companions"), Control("pickup_notes"),
+        ), visible_when=ValueCondition((("admission_transport", ("公用車",)),))),
+        Group("送り", (
+            Control("dropoff_departure_date", value_suggestion=_dropoff_departure_date),
+            Control("dropoff_departure_time", time_suggestion=_dropoff_departure_time),
+            Control("dropoff_destination", actions=(
+                FormAction("台帳の住所から取り込む", copy_values=(("dropoff_destination", "resident_address"),)),
+            )),
+            Control("dropoff_wheelchair"), Control("dropoff_companions"), Control("dropoff_notes"),
+        ), visible_when=ValueCondition((("discharge_transport", ("公用車",)),)), actions=(
+            FormAction(
+                "迎えの内容を送りへ写す",
+                copy_fields=(
+                    ("dropoff_destination", "pickup_destination"),
+                    ("dropoff_wheelchair", "pickup_wheelchair"),
+                    ("dropoff_companions", "pickup_companions"),
+                    ("dropoff_notes", "pickup_notes"),
+                ),
+                visible_when=ValueCondition((
+                    ("admission_transport", ("公用車",)),
+                    ("discharge_transport", ("公用車",)),
+                )),
+            ),
+        )),
+        Group("持参薬", (Control("medication"),)),
+        Group("備考", (Control("notes"),)),
+        Group("重度療養管理加算", tuple(Control(key) for key in HEAVY_CARE_FIELDS), visible_when=_is_short_stay),
+        Group("記載", (Control("written_on"), Control("writer"))),
+    )),
+)
+
+FORM = FormDefinition(
+    schema=SCHEMA,
+    slug="admission",
+    input_sections=INPUT_SECTIONS,
+    print_sections=(),
+    print_structure=PRINT_STRUCTURE,
+    source_keys={
+        "resident_id": AdmissionImportKey.RESIDENT_ID,
+        "resident_name": AdmissionImportKey.RESIDENT_NAME,
+        "admission_category": AdmissionImportKey.CATEGORY,
+        "admission_date": AdmissionImportKey.ADMISSION_DATE,
+        "admission_time": AdmissionImportKey.ADMISSION_TIME,
+        "discharge_date": AdmissionImportKey.DISCHARGE_DATE,
+        "discharge_time": AdmissionImportKey.DISCHARGE_TIME,
+        "room_name": AdmissionImportKey.ROOM,
+        "care_level": AdmissionImportKey.CARE_LEVEL,
+        "care_level_rank": AdmissionImportKey.CARE_LEVEL_RANK,
+        "care_level_in_effect": AdmissionImportKey.CARE_LEVEL_IN_EFFECT,
+        "before_status": AdmissionImportKey.BEFORE_STATUS,
+        "before_facility": AdmissionImportKey.BEFORE_FACILITY,
+        "resident_address": AdmissionImportKey.ADDRESS,
+    },
+    snapshot_basic_fallbacks={
+        "care_level_in_effect": "care_level_in_effect",
+        "resident_address": "address",
+    },
+    carry_overrides={field.key: "none" for field in FIELDS},
+    hooks=FormHooks(
+        validate_input=_validate_input,
+        prepare_input=_prepare_input,
+        prepare_values=_prepare_values,
+        inactive_fields=_inactive_fields,
+        dialog_title=_dialog_title,
+        print_extras=_print_extras,
+    ),
+    show_resident_basic=False,
+    fetch_external_import=fetch_admission_import,
+)

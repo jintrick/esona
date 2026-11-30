@@ -1,0 +1,34 @@
+<div class="calendar" role="grid" aria-label="{{ month.month_label }}" data-month-value="{{ month.month_value }}" data-prev-month="{{ month.previous_month }}" data-next-month="{{ month.next_month }}">
+  <div class="calendar__weekdays" role="row">
+    {% for day in ["日", "月", "火", "水", "木", "金", "土"] %}<div class="calendar__weekday" role="columnheader">{{ day }}</div>{% endfor %}
+  </div>
+  <div class="calendar__days" role="rowgroup">
+    {% for week in month.weeks %}<div class="calendar__week" role="row">
+    {% for cell in week %}
+    <section class="calendar-day{% if not cell.in_month %} calendar-day--outside{% endif %}{% if cell.is_today %} calendar-day--today{% endif %}" role="gridcell" aria-label="{{ cell.date.strftime('%Y年%m月%d日') }}">
+      <header class="calendar-day__header">
+        <time class="calendar-day__date" datetime="{{ cell.date.isoformat() }}"{% if cell.is_today %} aria-current="date"{% endif %}>{{ cell.date.day }}</time>
+        {% if calendar.has_documents and cell.in_month %}<button type="button" class="calendar-day__add no-print" data-calendar-create data-date="{{ cell.date.isoformat() }}" aria-label="{{ cell.date.strftime('%m月%d日') }}の予定を追加">追加</button>{% endif %}
+      </header>
+      {% if cell.in_month %}<ul class="calendar-day__entries">
+        {% for summary in cell.summaries %}
+        <li class="calendar-entry">
+          {% if summary.calendar_edit_url %}<a class="calendar-entry__label" href="{{ summary.calendar_edit_url }}" data-calendar-edit>{{ summary.calendar_parts|join(" ") }}</a>{% else %}<span class="calendar-entry__label">{{ summary.calendar_parts|join(" ") }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>{% endif %}
+    </section>
+    {% endfor %}</div>
+    {% endfor %}
+  </div>
+</div>
+{% if calendar.has_documents %}<section class="calendar-undated no-print" aria-labelledby="calendar-undated-title">
+  <h2 id="calendar-undated-title">日付未定</h2>
+  {% if month.undated %}<ul class="calendar-undated__entries">
+    {% for summary in month.undated %}
+    <li class="calendar-entry">
+      <a class="calendar-entry__edit" href="{{ summary.calendar_edit_url }}" data-calendar-edit>{{ summary.calendar_parts|join(" ") }}</a>
+    </li>
+    {% endfor %}
+  </ul>{% else %}<p class="text-note">予定はありません。</p>{% endif %}
+</section>{% endif %}

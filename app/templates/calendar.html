@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}{{ calendar.title }}{% endblock %}
+{% block page_class %} page--calendar{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calendar.css') }}">{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (calendar.title, none)]) }}{% endblock %}
+{% block main %}
+<div class="calendar-page" data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month"{% if calendar.has_documents %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
+  <div class="calendar-header">
+    {{ ui.page_title(calendar.title) }}
+    <div class="calendar-toolbar__month no-print" aria-live="polite">
+      <button type="button" class="btn btn--secondary" data-calendar-month="{{ month.previous_month }}" aria-label="前月を表示">前月</button>
+      <h2 data-calendar-month-label>{{ month.month_label }}</h2>
+      <button type="button" class="btn btn--secondary" data-calendar-month="{{ month.next_month }}" aria-label="翌月を表示">翌月</button>
+    </div>
+    <div class="calendar-toolbar__actions no-print">
+      {% if calendar.has_documents %}{{ ui.button("予定を追加", kind="secondary", attrs='data-calendar-create data-date=""') }}{% endif %}
+      {{ ui.button("印刷", attrs='onclick="window.print()"') }}
+    </div>
+  </div>
+  <div id="calendar-grid" aria-live="polite">
+    {% include "_calendar_grid.html" %}
+  </div>
+  <dialog class="calendar-dialog" id="calendar-dialog" aria-label="{{ calendar.title }}の入力">
+    <form method="dialog" class="calendar-dialog__bar"><h2 class="page-title" data-dialog-title></h2><div class="calendar-dialog__bar-info" data-dialog-info></div><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
+    <div class="calendar-dialog__content" id="calendar-dialog-content"></div>
+  </dialog>
+</div>
+<script src="{{ static('js/calendar.js') }}" defer></script>
+<script src="{{ static('js/form.js') }}" defer></script>
+{% endblock %}

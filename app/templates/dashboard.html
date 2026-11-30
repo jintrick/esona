@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}ダッシュボード{% endblock %}
+{% block main %}
+{{ ui.page_title("ダッシュボード") }}
+{% call ui.panel("カレンダー") %}
+  {% call ui.toolbar(print=false) %}
+    {% for calendar in calendars %}{{ ui.button(calendar.title, href="/calendars/" ~ calendar.key, kind="secondary") }}{% endfor %}
+  {% endcall %}
+{% endcall %}
+{% call ui.panel("帳票を新規作成する") %}
+  {% call ui.toolbar(print=false) %}
+    {% for form in entry_forms %}{{ ui.button(form.title, href=form.href, kind="secondary") }}{% endfor %}
+  {% endcall %}
+{% endcall %}
+{% call ui.panel("利用者") %}
+  {% call ui.toolbar(print=false) %}
+    {{ ui.button("利用者一覧", href="/residents/", kind="secondary") }}
+  {% endcall %}
+{% endcall %}
+{% endblock %}

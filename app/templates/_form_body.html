@@ -1,0 +1,97 @@
+{% set show_diseases = form.show_diseases %}
+{% macro render_action(action, values, ui) -%}
+{% set copied_values = namespace(data={}) %}
+{% for target, source in action.copy_values %}{% set _ = copied_values.data.update({target: values.get(source) or ''}) %}{% endfor %}
+{% set action_data = namespace(values={"copy-fields": action.copy_fields, "copy-values": copied_values.data}) %}
+{% if action.visibility_values %}{% set _ = action_data.values.update({"visible-when": action.visibility_values}) %}{% endif %}
+{{ ui.button(action.label, kind="small", attrs='hidden' if action.visible_when and not action.visible_when(values) else '', data_attrs=action_data.values) }}
+{%- endmacro %}
+{% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
+{% if not calendar_dialog %}
+<p class="text-note">上の基本情報{% if show_diseases %}と病名{% endif %}は i-MEDIC から取得したものです。修正は i-MEDIC 側で行ってください。</p>
+{% endif %}
+
+{% if not calendar_dialog and not summary and not errors %}
+<div class="panel">
+  {% if base %}
+    <p><span class="source-summary__record">{{ base.written_on|ymd or base.created_at.strftime("%Y/%m/%d") }} 記載の{{ form.title }}</span>（記載者: {{ base.writer or "未記入" }}）を元にしています。
+       <a href="{{ summary_url(form.key, ptid) }}?blank=1">引き継がずに白紙で始める</a></p>
+  {% elif has_previous %}
+    <p>前回の内容を引き継がずに始めています。
+       <a href="{{ summary_url(form.key, ptid) }}">前回のサマリーを元にする</a></p>
+  {% else %}
+    <p>この利用者の{{ form.title }}は初めての作成です。</p>
+  {% endif %}
+  {{ ui.source_legend(show_prev=base is not none) }}
+  {% if base %}<p class="unconfirmed-fields" id="remaining"></p>{% endif %}
+</div>
+{% endif %}
+
+{% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
+{% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
+{{ ui.error_summary(errors, labels) }}
+
+<div class="summary-editor">
+{% if not calendar_dialog %}
+<nav class="section-navigation no-print" aria-label="区分">
+  <ol>{% for section in form.sections if section.title %}<li><a href="#sec{{ loop.index }}">{{ section.title }}</a></li>{% endfor %}</ol>
+</nav>
+{% endif %}
+<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ external_form_action or (summary_url(form.key, ptid, summary.id if summary else none) ~ '?calendar_dialog=1') }}" data-calendar-form{% if errors %} data-calendar-unsaved{% endif %}{% endif %}>
+<input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">
+{% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
+{% for section in form.sections %}
+<section class="form-section" id="sec{{ loop.index }}">
+  {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
+{% for g in section.groups %}
+  {% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}
+  {% if fields %}
+  {% set single = fields|length == 1 %}
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}{% if g.header and calendar_dialog %} field-group--header" data-dialog-header="{% endif %}"{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+    <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
+    <div class="field-group__fields">
+      {% for f in fields %}
+      {% set v = values.get(f.key) %}
+      {% set src = origin.get(f.key) %}
+      <div class="form-field kind-{{ f.kind }}{% if f.key in errors %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" id="item-{{ f.key }}">
+        {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
+        <div class="form-field__controls">
+          {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
+          {% for action in f.actions %}{{ render_action(action, values, ui) }}{% endfor %}
+          {% if src == 'prev' %}{{ ui.button("確認", kind="small", attrs='data-confirm title="前回の値のままでよければ押してください"') }}{% endif %}
+        </div>
+        {% if f.key in offers %}
+          <div class="previous-text"><div class="previous-text__header">前回の文章（自動では入りません） {{ ui.button("前回の文章を写す", kind="small", attrs='data-copy="f_' ~ f.key ~ '"') }}</div>
+            <div class="previous-text__content" id="prev_{{ f.key }}">{{ offers[f.key] }}</div></div>
+        {% endif %}
+        {% if f.key in refs %}<span class="source-reference">{{ refs[f.key] }}</span>{% endif %}
+      </div>
+      {% endfor %}
+      {% if g.hint %}<span class="field-hint">{{ g.hint }}</span>{% endif %}
+      {% for action in g.actions %}{{ render_action(action, values, ui) }}{% endfor %}
+    </div>
+    {% if fields|map(attribute="key")|select("in", errors)|list or fields|map(attribute="key")|select("in", warnings)|list %}
+    <div class="field-group__messages">
+      {% for f in fields if f.key in errors %}{{ ui.message("error", errors[f.key], label=f.label) }}{% endfor %}
+      {% for f in fields if f.key in warnings %}{{ ui.message("warning", warnings[f.key], label=f.label) }}{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+{% endfor %}
+</section>
+{% endfor %}
+<div class="form-actions">
+  {% if calendar_dialog %}
+    {{ ui.button("保存する", type="submit", attrs="disabled") }}
+    {% if calendar_can_print %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '" disabled') }}{% endif %}
+    {{ ui.button("キャンセル", type="button", kind="secondary", attrs="data-dialog-close") }}
+    {% if calendar_delete_url %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
+  {% else %}
+    {{ ui.button("保存して印刷イメージを表示", type="submit") }}
+    <a href="/residents/{{ ptid }}">保存せずに戻る</a>
+  {% endif %}
+</div>
+</form>
+</div>
+{% if disease_drugs %}<script type="application/json" id="disease-drugs">{{ disease_drugs|safe }}</script>{% endif %}

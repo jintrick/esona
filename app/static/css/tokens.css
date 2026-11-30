@@ -1,0 +1,110 @@
+/* ============================================================================
+   デザイントークン: 色・余白・文字サイズ・角丸・影の定義はここだけに書く。
+   他のCSSやテンプレートでは、必ずここの変数（var(--...)）を使うこと。
+   値を直接書くと npm run lint が失敗する。
+   一覧は見本ページ /styleguide で確認できる。
+   ============================================================================ */
+:root {
+  /* --- 色: 基本 --- */
+  --color-ink: #1c2530;            /* 本文 */
+  --color-muted: #5b6876;          /* 補足・注記 */
+  --color-bg: #f3f5f8;             /* ページの地 */
+  --color-surface: #ffffff;        /* パネル・入力欄の地 */
+  --color-surface-alt: #e9edf1;    /* 見出し帯・表の見出し */
+  --color-surface-subtle: #f7f9fb; /* 行見出しなど、ごく薄い地 */
+  --color-line: #c9d1da;           /* 枠線 */
+  --color-line-soft: #e4e9ee;      /* 区切り線 */
+  --color-control-line: #98a3ae;   /* 入力欄・ボタンの枠 */
+  --color-bar: #1c2530;            /* 上部バー */
+  --color-on-bar: #ffffff;
+
+  /* --- 色: 意味を持つもの --- */
+  --color-accent: #1f5fa8;         /* 操作できるもの（リンク・主ボタン・選択中） */
+  --color-accent-bg: #e3eefb;
+  --color-accent-line: #a9c6ea;
+  --color-on-accent: #ffffff;
+  --color-danger: #b3261e;         /* 誤り・警告 */
+  --color-danger-bg: #fdecea;
+  --color-danger-line: #e3a29d;
+  --color-on-danger: #ffffff;
+  --color-caution: #c98a00;        /* 要確認 */
+  --color-caution-bg: #fff3c9;
+  --color-caution-line: #e2c268;
+  --color-caution-ink: #7a5200;
+  --color-ok: #1f7a4d;             /* 良好・完了 */
+  --color-ok-bg: #e2f4ea;
+  --color-ok-line: #9fd3b6;
+
+  /* --- 色: データの出どころ（アプリ全体で意味を固定する） --- */
+  --source-imedic: var(--color-accent);          /* i-MEDIC から取り込んだ値 */
+  --source-imedic-bg: var(--color-accent-bg);
+  --source-imedic-line: var(--color-accent-line);
+  --source-prev: var(--color-caution);           /* 前回の記録から引き継いだ値 */
+  --source-prev-bg: var(--color-caution-bg);
+  --source-prev-line: var(--color-caution-line);
+
+  /* --- 色: 印刷（白黒で出ても読めること） --- */
+  --print-ink: #000000;
+  --print-fill: #eeeeee;
+  --print-muted: #777777;
+
+  /* --- 文字 --- */
+  --font-family: "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-family-print-value: "Yu Mincho", "YuMincho", "MS PMincho", "MS Mincho", serif;
+  --font-xs: 12px;
+  --font-sm: 13px;
+  --font-md: 15px;     /* 本文 */
+  --font-lg: 16px;     /* 区分の見出し */
+  --font-xl: 22px;     /* ページの見出し */
+  --font-2xl: 30px;    /* 数値の強調（ダッシュボード） */
+  --font-print: 12.5px;
+  --font-print-sm: 11.5px;
+  --font-print-value: 18px;
+  --font-print-name: 22px;
+  --font-print-label: 13.5px;
+  --font-print-heading: 20px;
+  --font-print-title: 26px;
+  --line-height: 1.5;
+
+  /* --- 余白（4px刻み） --- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  /* Fractional steps preserve compact control spacing while the main scale stays on a 4px grid. */
+  --space-0-25: 1px;
+  --space-0-5: 2px;
+  --space-0-75: 3px;
+  --space-1-25: 5px;
+  --space-1-5: 6px;
+  --space-2-5: 10px;
+  --space-2-75: 11px;
+  --space-3-5: 14px;
+  --space-4-5: 18px;
+  --space-5-5: 22px;
+  --space-print-page-inset: 10mm;
+  --space-print-compact-section: 2mm;
+  --space-print-compact-row: 1mm;
+
+  /* --- 線の太さ --- */
+  --border-width-thin: 1px;
+  --border-width-medium: 2px;
+  --border-width-thick: 4px;
+
+  /* --- 角丸・影・幅 --- */
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-pill: 14px;
+  --shadow-raised: 0 -2px 8px rgba(0, 0, 0, .08);
+  --shadow-sheet: 0 2px 8px rgba(0, 0, 0, .08);
+  --surface-translucent: rgba(255, 255, 255, .96);
+  --surface-backdrop: rgba(27, 34, 48, .55);
+  --width-page: 1040px;
+  --width-page-wide: 1240px;
+  --width-label: 190px;
+  --print-page-width: 210mm;
+  --page-height-a4: 297mm;
+  --print-identity-columns: minmax(0, 55fr) minmax(0, 63fr) minmax(0, 22fr) minmax(0, 36fr);
+}

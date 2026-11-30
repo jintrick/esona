@@ -1,0 +1,1086 @@
+"""帳票アプリ本体（FastAPI）。
+
+起動:  .venv\\Scripts\\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import math
+import unicodedata
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+import psycopg2
+
+from app import (
+    config,
+    db,
+    importer,
+    store,
+)
+from app.calendars import CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month
+from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF
+from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRESSURE_RAW_KEY
+from app.forms import input_layout, population, print_layout
+from app.forms.definition import FormDefinition
+from app.forms.form_schema import ALL_DAY_TIME_SLOTS, FieldDefinition
+from app.forms.print_layout import PrintNode
+from app.forms.provenance import format_source_for_field
+from app.forms.printing import _ymd, display, format_short_time, wareki
+
+BASE = Path(__file__).parent
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    db.init_app_db()
+    yield
+
+
+app = FastAPI(title="esona", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+templates = Jinja2Templates(directory=BASE / "templates")
+
+
+def _onset(d: dict[str, Any]) -> str:
+    """病名の発症時期。i-MEDIC の番兵日付は取り込み時に状態へ変換される。"""
+    if d.get("kind") == "past":
+        return d.get("onset_text") or ""
+    if d.get("onset_unknown"):
+        return "発症日不詳"
+    iso = d.get("onset_date")
+    if not iso:
+        return ""
+    date = dt.date.fromisoformat(str(iso)[:10])
+    return f"{date.year}/{date.month}"
+
+
+templates.env.filters["wareki"] = wareki
+templates.env.filters["ymd"] = _ymd
+templates.env.filters["onset"] = _onset
+
+
+def _form(key: str) -> FormDefinition:
+    if key not in FORM_DEFINITIONS:
+        raise HTTPException(404, "帳票の種類が不明です。")
+    return FORM_DEFINITIONS[key]
+
+
+def _parse(form: FormDefinition, data, *, include_validation: bool = True) -> tuple[dict[str, Any], dict[str, str]]:
+    """送信された入力値を項目定義に照らして検証し、保存用の値にする。"""
+    values: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for f in form.schema.all_fields.values():
+        if f.kind == "calculated":
+            continue
+        if f.kind == "multi":
+            picked = [x for x in data.getlist(f.key) if x in f.options]
+            values[f.key] = picked
+            continue
+        if f.kind == "check":
+            values[f.key] = data.get(f.key) == "1"
+            continue
+        if f.kind == "time" and f.time_toggle_label and data.get(f"{f.key}_enabled") != "1":
+            values[f.key] = None
+            continue
+        raw = (data.get(f.key) or "").replace("\r\n", "\n").strip()
+        if f.kind == "choice" and f.allow_custom_choice and raw == "__custom__":
+            custom = (data.get(f"{f.key}_custom") or "").strip()
+            if f.maxlen and len(custom) > f.maxlen:
+                errors[f.key] = f"{f.maxlen}字以内で入力してください（現在 {len(custom)}字）。"
+            values[f.key] = custom or None
+            continue
+        if raw == "":
+            values[f.key] = None
+            continue
+        if f.kind == "choice":
+            if raw not in f.options:
+                errors[f.key] = "選択肢にない値です。"
+                continue
+            values[f.key] = raw
+        elif f.kind == "number":
+            try:
+                num = float(raw)
+                if not math.isfinite(num):
+                    raise ValueError
+            except ValueError:
+                errors[f.key] = "数値で入力してください。"
+                continue
+            values[f.key] = int(num) if num.is_integer() else num
+        elif f.kind == "date":
+            try:
+                values[f.key] = dt.date.fromisoformat(raw).isoformat()
+            except ValueError:
+                errors[f.key] = "日付の形式が正しくありません。"
+        elif f.kind == "month":
+            try:
+                parsed = dt.date.fromisoformat(f"{raw}-01")
+                values[f.key] = parsed.strftime("%Y-%m")
+            except ValueError:
+                errors[f.key] = "年月の形式が正しくありません。"
+        elif f.kind == "time":
+            try:
+                values[f.key] = dt.time.fromisoformat(raw).strftime("%H:%M")
+            except ValueError:
+                errors[f.key] = "時刻の形式が正しくありません。"
+        else:
+            if f.maxlen and len(raw) > f.maxlen:
+                errors[f.key] = f"{f.maxlen}字以内で入力してください（現在 {len(raw)}字）。"
+            values[f.key] = raw
+    values = form.prepare_input(values)
+    if include_validation:
+        errors.update(form.validate(values))
+    return values, errors
+
+
+def _snapshot(imp: importer.Imported) -> dict[str, Any]:
+    return {"basic": imp.basic, "diseases": imp.diseases, "fetched_at": dt.datetime.now().isoformat(timespec="seconds")}
+
+
+def _fetch_for_form(
+    form: FormDefinition, ptid: int, *, external_record_id: str | None = None,
+) -> importer.Imported:
+    if external_record_id is not None:
+        if form.fetch_external_import is None:
+            raise LookupError("この帳票は外部予定から開けません。")
+        return form.fetch_external_import(ptid, external_record_id)
+    return form.fetch_import(ptid) if form.fetch_import is not None else importer.fetch(ptid)
+
+
+def _imported_source(item: importer.ImportedValue) -> dict[str, Any]:
+    return {
+        "origin": "imedic", "recorded_on": item.recorded_on,
+        "source_label": item.source_label, "date_kind": item.date_kind,
+        "status": item.status, "note": "",
+    }
+
+
+def _restore_calculated_fields(
+    form: FormDefinition, values: dict[str, Any], *,
+    imp: importer.Imported | None = None, summary: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """計算表示項目を、サーバーの取り込み値か保存済みの値へ戻す。"""
+    provenance: dict[str, dict[str, Any]] = {}
+    saved_values = (summary or {}).get("field_values", {})
+    saved_provenance = (summary or {}).get("field_provenance", {})
+    saved_basic = ((summary or {}).get("imedic_snapshot") or {}).get("basic") or {}
+    for field in form.fields:
+        source_key = form.source_keys.get(field.key)
+        if field.kind != "calculated" or source_key is None:
+            continue
+        if imp is not None:
+            item = imp.items.get(source_key)
+            if item is None:
+                values[field.key] = None
+                continue
+            values[field.key] = item.value
+            provenance[field.key] = _imported_source(item)
+        elif field.key in saved_values:
+            values[field.key] = saved_values[field.key]
+            if field.key in saved_provenance:
+                provenance[field.key] = saved_provenance[field.key]
+        elif (basic_key := form.snapshot_basic_fallbacks.get(field.key)) in saved_basic:
+            values[field.key] = saved_basic[basic_key]
+    return provenance
+
+
+def _source_text(item: dict[str, Any], value: Any, kind: str) -> str:
+    return format_source_for_field(item, value, kind)
+
+
+def _input_source_refs(
+    form: FormDefinition, values: dict[str, Any], provenance: dict[str, dict[str, Any]]
+) -> dict[str, str]:
+    """入力画面の出どころ表示を、帳票・項目共通の規則で組み立てる。"""
+    refs = {
+        key: _source_text(item, values.get(key), form.schema.all_fields[key].kind)
+        for key, item in provenance.items()
+        if key in form.schema.all_fields
+    }
+    return {key: text for key, text in refs.items() if text}
+
+
+def _provenance_state(form: FormDefinition, values: dict[str, Any],
+                      provenance: dict[str, dict[str, Any]],
+                      baseline_values: dict[str, Any] | None = None) -> dict[str, Any]:
+    baseline_values = baseline_values or {}
+    initial = {
+        field.key: {"value": baseline_values.get(
+                        field.key, values.get(field.key, False if field.kind == "check" else None)),
+                    "provenance": provenance[field.key]}
+        for field in form.fields if field.key in provenance
+    }
+    return initial
+
+
+def _decode_provenance_state(raw: str | dict[str, Any] | None) -> dict[str, Any]:
+    try:
+        state = raw if isinstance(raw, dict) else json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _empty_value(field: FieldDefinition, value: Any) -> bool:
+    if field.kind == "check":
+        return value is False or value is None
+    if field.kind == "multi":
+        return not value
+    return value is None or value == "" or value == []
+
+
+def _preserve_unknown_checks(
+    form: FormDefinition,
+    values: dict[str, Any],
+    provenance: dict[str, dict[str, Any]],
+    baseline_values: dict[str, Any],
+) -> None:
+    for field in form.fields:
+        source = provenance.get(field.key)
+        if field.kind != "check" or source is None or values.get(field.key) is not False:
+            continue
+        if source.get("status") in {"missing", "empty", "unreadable"} and baseline_values.get(field.key) is None:
+            values[field.key] = None
+
+
+def _matching_provenance(
+    form: FormDefinition,
+    values: dict[str, Any],
+    raw: str | dict[str, Any] | None,
+    *,
+    errors: dict[str, str] | None = None,
+    recorded_on: Any = None,
+) -> dict[str, dict[str, Any]]:
+    state = _decode_provenance_state(raw)
+    provenance: dict[str, dict[str, Any]] = {}
+    errors = errors or {}
+    if isinstance(recorded_on, dt.date):
+        recorded_on = recorded_on.isoformat()
+    elif recorded_on:
+        recorded_on = str(recorded_on)[:10]
+
+    def comparable(field, value):
+        if field.kind == "check":
+            return bool(value)
+        if field.kind == "multi":
+            return list(value or [])
+        return None if value == "" else value
+
+    for field in form.fields:
+        entry = state.get(field.key)
+        if not isinstance(entry, dict) or not isinstance(entry.get("provenance"), dict):
+            continue
+        if field.key in errors:
+            provenance[field.key] = entry["provenance"]
+            continue
+        submitted = values.get(field.key, False if field.kind == "check" else None)
+        initial = entry.get("value", False if field.kind == "check" else None)
+        if comparable(field, submitted) == comparable(field, initial):
+            provenance[field.key] = entry["provenance"]
+        elif _empty_value(field, submitted):
+            provenance[field.key] = {
+                "origin": "prev",
+                "recorded_on": recorded_on,
+                "source_label": "前回サマリー",
+                "date_kind": "記載日",
+                "status": "present" if field.kind == "check" else "empty",
+                "note": "",
+            }
+    return provenance
+
+
+def _saved_provenance(form: FormDefinition, values: dict[str, Any],
+                      summary: dict[str, Any],
+                      errors: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+    saved = summary.get("field_provenance") or {}
+    state = {
+        field.key: {"value": summary["field_values"].get(field.key, False if field.kind == "check" else None),
+                    "provenance": saved[field.key]}
+        for field in form.fields if field.key in saved
+    }
+    return _matching_provenance(
+        form, values, state, errors=errors,
+        recorded_on=values.get("written_on") or summary.get("written_on"),
+    )
+
+
+def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict[str, Any], errors: dict[str, str], *,
+                 imp: importer.Imported | None = None, summary: dict[str, Any] | None = None,
+                 origin: dict[str, str] | None = None, offers: dict[str, str] | None = None,
+                 provenance: dict[str, dict[str, Any]] | None = None,
+                 base: dict[str, Any] | None = None, has_previous: bool = False,
+                 extra_refs: dict[str, str] | None = None,
+                 provenance_baseline: dict[str, Any] | None = None,
+                 external_calendar_key: str | None = None,
+                 external_record_id: str | None = None) -> HTMLResponse:
+    """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。"""
+    resolved_form = input_layout.resolve(
+        form.schema,
+        form.input_sections,
+        show_diseases=form.show_diseases,
+        show_resident_basic=form.show_resident_basic,
+        note=form.input_note,
+        scripts=form.input_scripts,
+    )
+    if imp is not None:
+        basic, diseases = imp.basic, imp.diseases
+        refs = {}
+    else:
+        snap = summary["imedic_snapshot"]
+        basic, diseases, refs = snap.get("basic", {}), snap.get("diseases", []), {}
+    values = form.prepare_values(values)
+    provenance = provenance or {}
+    refs = _input_source_refs(form, values, form.apply_source_display_policy(provenance))
+    refs = {**refs, **(extra_refs or {})}
+    warnings: dict[str, str] = {}
+    basic_warnings: dict[str, str] = {}
+    disease_warnings: dict[str, str] = {}
+    if imp is not None:
+        for field_key, source_key in form.source_keys.items():
+            if source_key in imp.warnings:
+                warnings[field_key] = imp.warnings[source_key]
+        basic_labels = {"basic.sex": "性別", "basic.birth_date": "生年月日", "basic.age": "年齢"}
+        basic_warnings = {
+            basic_labels[key]: message
+            for key, message in imp.basic_warnings.items()
+            if key in basic_labels
+        }
+        disease_warnings = {
+            key.removeprefix("diseases."): message
+            for key, message in imp.disease_warnings.items()
+        }
+    if summary is not None:
+        legacy_bp = summary["field_values"].get(LEGACY_BLOOD_PRESSURE_RAW_KEY)
+        if legacy_bp is not None:
+            message = (
+                "以前の血圧を最高・最低に分けられませんでした。確認して入力してください。"
+                f"以前の入力: {legacy_bp!r}"
+            )
+            for field_key in LEGACY_BLOOD_PRESSURE_FIELD_KEYS:
+                if field_key in form.schema.all_fields:
+                    warnings[field_key] = message
+    calendar_dialog = request.query_params.get("calendar_dialog") == "1"
+    calendar_key = next((
+        key for key, definition in CALENDARS.items()
+        if isinstance(definition, CalendarDefinition) and definition.form_key == form.key
+    ), "")
+    if external_calendar_key is not None:
+        calendar_key = external_calendar_key
+    external_form = external_calendar_key is not None and external_record_id is not None
+    external_form_action = (
+        f"{calendar_record_url(external_calendar_key, ptid, external_record_id)}?calendar_dialog=1"
+        if external_form else ""
+    )
+    calendar_definition = CALENDARS.get(calendar_key)
+    template_name = "form_fragment.html" if calendar_dialog else "form.html"
+    context = {
+        "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
+        "values": values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
+        "basic_warnings": basic_warnings, "disease_warnings": disease_warnings,
+        "origin": origin or {}, "offers": offers or {}, "base": base, "has_previous": has_previous,
+        "provenance": provenance,
+        "provenance_state": _provenance_state(form, values, provenance, provenance_baseline),
+        "labels": {key: f.label for key, f in form.schema.all_fields.items()},   # 誤りのまとめに出す項目名
+        "suggestions": {}, "suggestion_maps": {},
+        "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
+        "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
+        "calendar_delete_url": f"/calendars/{calendar_key}/documents/{summary['id']}/delete"
+                               if calendar_dialog and summary and isinstance(calendar_definition, CalendarDefinition) else "",
+        "calendar_can_print": isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition)),
+        "external_form_action": external_form_action,
+        "external_record_id": external_record_id if external_form else None,
+        "inactive_fields": form.inactive_fields(values),
+        "hidden_fields": {
+            key for key, field in resolved_form.all_fields.items()
+            if field.visible_when and not field.visible_when(values)
+        },
+    }
+    if imp is not None or form.hooks.input_context is not None:
+        try:
+            context.update(form.input_context())
+        except psycopg2.Error:
+            # 保存済み帳票は、候補マスタが読めないときも自由入力で修正できる。
+            if imp is not None:
+                raise
+    return templates.TemplateResponse(request, template_name, context, status_code=422 if errors else 200)
+
+
+def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any], values: dict[str, Any],
+                  basic: dict[str, Any], diseases: list[dict[str, Any]],
+                  provenance: dict[str, dict[str, Any]] | None = None) -> HTMLResponse:
+    """帳票の印刷配置と内容を解決して共通の印刷テンプレートで表示する。"""
+    resolved_form = print_layout.resolve(
+        form.schema,
+        form.print_sections,
+        print_title=form.print_title,
+        print_title_field=form.print_title_field,
+        print_callout_field=form.print_callout_field,
+        past_history_note_field=form.past_history_note_field,
+        choice_groups=form.print_choice_groups,
+        show_address=form.show_address,
+        show_diseases=form.show_diseases,
+        show_keyperson=form.show_keyperson,
+        show_writer=form.show_writer,
+        show_resident_basic=form.show_resident_basic,
+    )
+    print_doc = form.build_print_document(resolved_form, values, provenance or {})
+    return templates.TemplateResponse(request, "print.html", {
+        "form": resolved_form, "summary": summary, "values": values,
+        "basic": basic, "diseases": diseases,
+        "print_doc": print_doc,
+    })
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard(request: Request):
+    """総合案内。各画面への入口を並べる。"""
+    entry_forms = [{"title": form.schema.title, "href": f"/{form.slug}/"}
+                   for key, form in FORM_DEFINITIONS.items()
+                   if key != "visit" and form.fetch_external_import is None]
+    return templates.TemplateResponse(request, "dashboard.html", {
+        "calendars": CALENDARS.values(), "entry_forms": entry_forms,
+    })
+
+
+@app.get("/residents/{ptid}", response_class=HTMLResponse)
+def resident(request: Request, ptid: int):
+    try:
+        basic = importer.fetch_basic(ptid)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    forms = {
+        key: form for key, form in FORMS.items()
+        if FORM_DEFINITIONS[key].fetch_external_import is None
+    }
+    summaries = [row for row in store.list_for_resident(ptid) if row["form_type"] in forms]
+    return templates.TemplateResponse(request, "resident.html", {
+        "ptid": ptid, "basic": basic, "summaries": summaries, "forms": forms,
+    })
+
+
+def _operator(request: Request) -> dict[str, Any] | None:
+    """アクセス元の端末で i-MEDIC を最後に操作した職員（と、その初期表示フロア）。分からなければ None。
+
+    本人確認ではない。初期値を親切に選んでおく用途にだけ使う。操作ログが読めなくても画面は止めない。
+    """
+    client_ip = config.client_ip_override() or (request.client.host if request.client else None)
+    try:
+        return importer.current_operator(client_ip, config.operator_max_age_hours())
+    except Exception:
+        return None
+
+
+_OPERATOR_UNSET = object()
+
+
+def _prefill_writer(request: Request, values: dict[str, Any], origin: dict[str, str], operator=_OPERATOR_UNSET,
+                    form: FormDefinition | None = None) -> dict[str, str]:
+    """記載者とそのフロアの初期値に、アクセス元の端末で i-MEDIC を最後に操作した職員と、
+    その職員の「初期表示フロア」（職員マスタ）を入れる。新規作成のときだけ呼ぶ。
+
+    本人確認ではない（その端末で最後に操作した人）。画面で直せる初期値として扱い、
+    どの端末のいつの操作から判断したかを項目の横に示す。分からなければ何もしない。
+    """
+    op = _operator(request) if operator is _OPERATOR_UNSET else operator
+    if not op:
+        return {}          # 分からないとき（操作ログが読めないときを含む）は、何も入れない
+    client_ip = config.client_ip_override() or (request.client.host if request.client else None)
+    values["writer"] = op["display_name"]
+    origin["writer"] = "imedic"
+    when = str(op.get("occurred_at") or "")[:16].replace("T", " ")
+    refs = {"writer": f"この端末（{op.get('terminal_name') or client_ip}）で i-MEDIC を最後に操作した職員です（{when}）。違う場合は直してください"}
+    floor = importer.ward_to_floor(op.get("default_ward"))
+    if floor and (form is None or "writer_floor" in form.schema.all_fields):   # 記載者のフロア欄がない帳票には入れない
+        values["writer_floor"] = floor
+        origin["writer_floor"] = "imedic"
+        refs["writer_floor"] = f"職員マスタの初期表示フロア（{op.get('default_ward')}）"
+    return refs
+
+
+# ---------------------------------------------------------------------------
+# 帳票ごとのURL
+#   /ns_summary/                      利用者を選ぶ（看護サマリーの新規作成用の入口）
+#   /ns_summary/{利用者ID}            新規作成
+#   /ns_summary/{利用者ID}/{ID}       修正
+#   /ns_summary/{利用者ID}/{ID}/print 表示・印刷
+#   /cw_summary/...                   介護サマリー（同じ形）
+# 帳票は app/doctype/__init__.py の共通登録へ加える。
+# ---------------------------------------------------------------------------
+def summary_url(form_key: str, ptid: int, summary_id: int | None = None, action: str = "") -> str:
+    """帳票のURL。summary_id が無ければ新規作成、あれば修正。action="print" で表示・印刷。"""
+    url = f"/{SLUG_OF[form_key]}/{ptid}"
+    if summary_id is not None:
+        url += f"/{summary_id}"
+    return f"{url}/{action}" if action else url
+
+
+templates.env.globals["summary_url"] = summary_url
+
+
+def calendar_record_url(calendar_key: str, ptid: int, record_id: str | int) -> str:
+    return f"/calendars/{calendar_key}/records/{ptid}/{quote(str(record_id), safe='')}"
+
+
+def _calendar_definition(key: str) -> CalendarDefinition | ImedicCalendarDefinition:
+    if key not in CALENDARS:
+        raise HTTPException(404, "カレンダーが見つかりません。")
+    definition = CALENDARS[key]
+    if isinstance(definition, CalendarDefinition):
+        form = _form(definition.form_key)
+        for field_key in (definition.date_field, definition.planned_month_field, definition.order_field, *definition.display_fields):
+            if field_key not in form.schema.all_fields:
+                raise HTTPException(500, "カレンダー項目の設定に誤りがあります。")
+    elif definition.form_key:
+        form = _form(definition.form_key)
+        if not definition.record_id_field or form.fetch_external_import is None:
+            raise HTTPException(500, "外部予定の帳票設定に誤りがあります。")
+    return definition
+
+
+def _form_calendar_definition(key: str) -> CalendarDefinition:
+    definition = _calendar_definition(key)
+    if not isinstance(definition, CalendarDefinition):
+        raise HTTPException(404, "このカレンダーでは帳票操作を利用できません。")
+    return definition
+
+
+def _calendar_data(
+    definition: CalendarDefinition | ImedicCalendarDefinition,
+    month_text: str,
+) -> dict[str, Any]:
+    try:
+        month_start = dt.date.fromisoformat(f"{month_text}-01")
+    except ValueError as error:
+        raise HTTPException(400, "年月の形式が正しくありません。") from error
+    if len(month_text) != 7 or month_start.strftime("%Y-%m") != month_text:
+        raise HTTPException(400, "年月の形式が正しくありません。")
+    next_month = (month_start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    if isinstance(definition, CalendarDefinition):
+        rows = store.list_for_calendar(
+            definition.form_key, definition.date_field, definition.planned_month_field,
+            month_start, next_month, month_text, definition.order_field,
+        )
+        form = _form(definition.form_key)
+        for row in rows:
+            values = row.get("field_values") or {}
+            row["calendar_date"] = values.get(definition.date_field)
+            row["calendar_planned_month"] = values.get(definition.planned_month_field)
+            row["calendar_parts"] = [
+                (format_short_time(value) if form.schema.all_fields[key].kind == "time" else display(form.schema.all_fields[key], value))
+                for key in definition.display_fields
+                if (value := values.get(key)) not in (None, "", [])
+            ]
+            row["calendar_edit_url"] = summary_url(definition.form_key, row["ptid"], row["id"])
+    else:
+        rows = importer.fetch_admission_calendar(month_start, next_month)
+        for row in rows:
+            row["calendar_parts"] = [
+                f"[{row['admission_category']}]",
+                *([row["room_name"]] if row.get("room_name") else []),
+                *([row["resident_name"]] if row.get("resident_name") else []),
+            ]
+            row["calendar_edit_url"] = calendar_record_url(
+                definition.key, int(row["ptid"]), row[definition.record_id_field],
+            ) if definition.form_key else None
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
+    return calendar_month(rows, definition, month_start.year, month_start.month, today)
+
+
+def _calendar_today_month() -> str:
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y-%m")
+
+
+@app.get("/calendars/", response_class=HTMLResponse)
+def calendar_index(request: Request):
+    """カレンダーの一覧。各カレンダーへの入口。"""
+    return templates.TemplateResponse(request, "calendar_index.html", {"calendars": CALENDARS.values()})
+
+
+@app.get("/calendars/{calendar_key}", response_class=HTMLResponse)
+def calendar_page(request: Request, calendar_key: str):
+    definition = _calendar_definition(calendar_key)
+    month = _calendar_data(definition, _calendar_today_month())
+    return templates.TemplateResponse(request, "calendar.html", {
+        "calendar": definition, "month": month,
+    })
+
+
+@app.get("/calendars/{calendar_key}/month", response_class=HTMLResponse)
+def calendar_month_fragment(request: Request, calendar_key: str, month: str):
+    definition = _calendar_definition(calendar_key)
+    return templates.TemplateResponse(request, "_calendar_grid.html", {
+        "calendar": definition, "month": _calendar_data(definition, month),
+    })
+
+
+def _picker_values(request: Request, people: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
+    wards: list[dict[str, Any]] = []
+    for person in people:
+        name = person.get("ward_name") or ""
+        if not person["in_residence"] or not name:
+            continue
+        if wards and wards[-1]["name"] == name:
+            wards[-1]["count"] += 1
+        else:
+            wards.append({"name": name, "count": 1})
+    operator = _operator(request)
+    default_ward = ""
+    if operator and operator.get("default_ward"):
+        wanted = unicodedata.normalize("NFKC", operator["default_ward"])
+        default_ward = next((ward["name"] for ward in wards if unicodedata.normalize("NFKC", ward["name"]) == wanted), "")
+    return wards, default_ward
+
+
+@app.get("/calendars/{calendar_key}/new", response_class=HTMLResponse)
+def calendar_new_picker(request: Request, calendar_key: str, on: str | None = None):
+    definition = _form_calendar_definition(calendar_key)
+    if on:
+        try:
+            dt.date.fromisoformat(on)
+        except ValueError as error:
+            raise HTTPException(400, "日付の形式が正しくありません。") from error
+    people = importer.fetch_resident_directory()
+    wards, default_ward = _picker_values(request, people)
+    return templates.TemplateResponse(request, "dialog_picker.html", {
+        "calendar": definition, "people": people, "wards": wards,
+        "default_ward": default_ward, "on": on or "",
+    })
+
+
+@app.get("/calendars/{calendar_key}/new/{ptid}", response_class=HTMLResponse)
+def calendar_new_form(request: Request, calendar_key: str, ptid: int, on: str | None = None):
+    definition = _form_calendar_definition(calendar_key)
+    if on:
+        try:
+            dt.date.fromisoformat(on)
+        except ValueError as error:
+            raise HTTPException(400, "日付の形式が正しくありません。") from error
+    return _new_summary(
+        request, _form(definition.form_key), ptid, None, True,
+        calendar_date=on, calendar_date_field=definition.date_field,
+    )
+
+
+@app.post("/calendars/{calendar_key}/documents/{summary_id}/delete")
+def delete_calendar_document(calendar_key: str, summary_id: int):
+    definition = _calendar_definition(calendar_key)
+    if not isinstance(definition, CalendarDefinition):
+        raise HTTPException(403, "予定の取り消しは i-MEDIC から行ってください。")
+    summary = store.get(summary_id)
+    if not summary or summary["form_type"] != definition.form_key:
+        raise HTTPException(404, "予定が見つかりません。")
+    if not store.delete(summary_id, definition.form_key):
+        raise HTTPException(404, "予定が見つかりません。")
+    return JSONResponse({"deleted": True})
+
+
+def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str,
+            extra_label: str = "", extra: dict[int, Any] | None = None) -> HTMLResponse:
+    """利用者選択のページ。入口ごとに、選んだ後の行き先（href_base）と、足す列（extra）だけが違う。"""
+    people = importer.fetch_resident_directory()
+    wards, default_ward = _picker_values(request, people)
+    return templates.TemplateResponse(request, "picker.html", {
+        "title": title, "crumb": crumb, "lead": lead, "href_base": href_base,
+        "people": people, "wards": wards, "default_ward": default_ward,
+        "extra_label": extra_label, "extra": extra or {},
+    })
+
+
+@app.get("/residents/", response_class=HTMLResponse)
+def pick_resident(request: Request):
+    """利用者を選ぶ。選ぶと、その方のページ（サマリーの履歴）へ進む。"""
+    return _picker(request, title="利用者を選ぶ", crumb="利用者一覧", lead="選ぶと、その方のサマリーの履歴を開きます",
+                   href_base="/residents/")
+
+
+def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | None, blank: bool,
+                 calendar_date: str | None = None,
+                 calendar_date_field: str | None = None,
+                 external_calendar_key: str | None = None,
+                 external_record_id: str | None = None) -> HTMLResponse:
+    """新規作成。
+
+    base : 元にするサマリーのID。省略時は同じ種類の直近のサマリー。
+    blank: True なら前回の内容を引き継がない（i-MEDIC からの取り込みは行う）。
+    """
+    try:
+        imp = (
+            _fetch_for_form(f, ptid, external_record_id=external_record_id)
+            if external_record_id is not None else _fetch_for_form(f, ptid)
+        )
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except psycopg2.Error:
+        return PlainTextResponse(
+            "i-MEDIC から予定の情報を取得できませんでした。接続を確認して、もう一度開いてください。",
+            status_code=503,
+        )
+    latest = store.latest(ptid, f.key)
+    base_summary = None
+    if not blank:
+        base_summary = store.get(base) if base is not None else latest
+        if base_summary and (base_summary["ptid"] != ptid or base_summary["form_type"] != f.key):
+            base_summary = latest          # 他の方・他の帳票のものは元にしない
+    values, origin, offers, provenance = population.initial_values(f, imp, base_summary)
+    if calendar_date and calendar_date_field in f.schema.all_fields:
+        values[calendar_date_field] = calendar_date
+    operator = _OPERATOR_UNSET
+    if f.hooks.initialize is not None:
+        operator = _operator(request)
+        f.initialize(values, origin, operator)
+    extra_refs = _prefill_writer(request, values, origin, operator=operator, form=f)
+    return _render_form(request, f, ptid, values, {}, imp=imp, origin=origin, offers=offers,
+                        provenance=provenance,
+                        base=base_summary, has_previous=latest is not None, extra_refs=extra_refs,
+                        external_calendar_key=external_calendar_key,
+                        external_record_id=external_record_id)
+
+
+def _owned(f: FormDefinition, ptid: int, summary_id: int) -> dict[str, Any] | None:
+    """そのサマリーが、URLの利用者・帳票のものであれば返す。違えば None（呼び出し側は利用者のページへ送る）。"""
+    s = store.get(summary_id)
+    if not s or s["ptid"] != ptid or s["form_type"] != f.key:
+        return None
+    return s
+
+
+def _to_resident(ptid: int) -> RedirectResponse:
+    return RedirectResponse(f"/residents/{ptid}", status_code=303)
+
+
+def _external_calendar_form(calendar_key: str) -> tuple[ImedicCalendarDefinition, FormDefinition]:
+    definition = _calendar_definition(calendar_key)
+    if not isinstance(definition, ImedicCalendarDefinition) or not definition.form_key:
+        raise HTTPException(404, "このカレンダーには外部予定の帳票がありません。")
+    form = _form(definition.form_key)
+    if form.fetch_external_import is None:
+        raise HTTPException(404, "この帳票は外部予定から開けません。")
+    return definition, form
+
+
+async def _create_form_record(
+    request: Request,
+    form: FormDefinition,
+    ptid: int,
+    *,
+    external_calendar_key: str | None = None,
+    external_record_id: str | None = None,
+):
+    """共通の新規作成経路。外部予定は識別子と取得元だけを追加する。"""
+    data = await request.form()
+    try:
+        imp = (
+            _fetch_for_form(form, ptid, external_record_id=external_record_id)
+            if external_record_id is not None else _fetch_for_form(form, ptid)
+        )
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except psycopg2.Error:
+        return PlainTextResponse(
+            "i-MEDIC から予定の情報を取得できませんでした。入力内容は保持されています。"
+            "接続を確認して、もう一度保存してください。",
+            status_code=503,
+        )
+
+    values, errors = _parse(form, data, include_validation=False)
+    submitted_state = _decode_provenance_state(data.get("_provenance_state"))
+    trusted_provenance = _restore_calculated_fields(
+        form, values, imp=imp,
+    )
+    errors.update(form.validate(values))
+    provenance = _matching_provenance(
+        form, values, submitted_state, errors=errors, recorded_on=values.get("written_on"),
+    )
+    provenance.update(trusted_provenance)
+    baseline_values = {
+        key: entry.get("value")
+        for key, entry in submitted_state.items() if isinstance(entry, dict)
+    }
+    _preserve_unknown_checks(form, values, provenance, baseline_values)
+    origin = {key: item.get("origin", "") for key, item in provenance.items()}
+    if errors:
+        extra_refs = _prefill_writer(request, {}, {}, form=form)
+        return _render_form(
+            request, form, ptid, values, errors, imp=imp, origin=origin,
+            provenance=provenance, extra_refs=extra_refs,
+            provenance_baseline=baseline_values,
+            external_calendar_key=external_calendar_key,
+            external_record_id=external_record_id,
+        )
+
+    try:
+        if external_record_id is None:
+            summary_id = store.create(form.key, ptid, values, _snapshot(imp), provenance)
+        else:
+            summary_id = store.create(
+                form.key, ptid, values, _snapshot(imp), provenance,
+                external_record_id=external_record_id,
+            )
+    except store.ExternalRecordExists:
+        return PlainTextResponse(
+            "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
+            status_code=409,
+        )
+    if request.query_params.get("calendar_dialog") == "1":
+        edit_url = (
+            calendar_record_url(external_calendar_key, ptid, external_record_id)
+            if external_calendar_key is not None and external_record_id is not None
+            else summary_url(form.key, ptid, summary_id)
+        )
+        print_url = "" if external_record_id is not None else summary_url(form.key, ptid, summary_id, "print")
+        return JSONResponse({"summary_id": summary_id, "edit_url": edit_url, "print_url": print_url})
+    return RedirectResponse(summary_url(form.key, ptid, summary_id, "print"), status_code=303)
+
+
+def _edit_form_record(
+    request: Request,
+    form: FormDefinition,
+    ptid: int,
+    summary_id: int,
+    *,
+    external_calendar_key: str | None = None,
+    external_record_id: str | None = None,
+):
+    s = _owned(form, ptid, summary_id)
+    if external_record_id is not None and (
+        not s or s.get("external_record_ptid") != ptid or s.get("external_record_id") != external_record_id
+    ):
+        raise HTTPException(404, "帳票が見つかりません。")
+    if not s:
+        return _to_resident(ptid)
+    values = dict(s["field_values"])
+    provenance = dict(s.get("field_provenance") or {})
+    provenance.update(_restore_calculated_fields(form, values, summary=s))
+    origin = {key: item.get("origin", "") for key, item in provenance.items()}
+    return _render_form(
+        request, form, ptid, values, {}, summary=s, origin=origin,
+        provenance=provenance, external_calendar_key=external_calendar_key,
+        external_record_id=external_record_id,
+    )
+
+
+async def _update_form_record(
+    request: Request,
+    form: FormDefinition,
+    ptid: int,
+    summary_id: int,
+    *,
+    external_calendar_key: str | None = None,
+    external_record_id: str | None = None,
+):
+    s = _owned(form, ptid, summary_id)
+    if external_record_id is not None and (
+        not s or s.get("external_record_ptid") != ptid or s.get("external_record_id") != external_record_id
+    ):
+        raise HTTPException(404, "帳票が見つかりません。")
+    if not s:
+        return _to_resident(ptid)
+
+    data = await request.form()
+    values, errors = _parse(form, data, include_validation=False)
+    trusted_provenance = _restore_calculated_fields(form, values, summary=s)
+    errors.update(form.validate(values))
+    provenance = _saved_provenance(form, values, s, errors)
+    provenance.update(trusted_provenance)
+    _preserve_unknown_checks(form, values, provenance, s["field_values"])
+    origin = {key: item.get("origin", "") for key, item in provenance.items()}
+    if errors:
+        return _render_form(
+            request, form, ptid, values, errors, summary=s, origin=origin,
+            provenance=provenance, provenance_baseline=s["field_values"],
+            external_calendar_key=external_calendar_key,
+            external_record_id=external_record_id,
+        )
+
+    # 基本情報・病名・表示専用項目は作成時点の控えを保つ。
+    store.update(summary_id, values, s["imedic_snapshot"], provenance)
+    if request.query_params.get("calendar_dialog") == "1":
+        edit_url = (
+            calendar_record_url(external_calendar_key, ptid, external_record_id)
+            if external_calendar_key is not None and external_record_id is not None
+            else summary_url(form.key, ptid, summary_id)
+        )
+        print_url = "" if external_record_id is not None else summary_url(form.key, ptid, summary_id, "print")
+        return JSONResponse({"summary_id": summary_id, "edit_url": edit_url, "print_url": print_url})
+    return RedirectResponse(summary_url(form.key, ptid, summary_id, "print"), status_code=303)
+
+
+@app.api_route(
+    "/calendars/{calendar_key}/records/{ptid}/{record_id}",
+    methods=["GET", "POST"],
+    response_class=HTMLResponse,
+)
+async def calendar_external_record(request: Request, calendar_key: str, ptid: int, record_id: str):
+    if request.query_params.get("calendar_dialog") != "1":
+        raise HTTPException(404, "外部予定の帳票はカレンダーから開いてください。")
+    _, form = _external_calendar_form(calendar_key)
+    existing = store.by_external_key(form.key, ptid, record_id)
+    if request.method == "GET":
+        if existing:
+            return _edit_form_record(
+                request, form, ptid, existing["id"], external_calendar_key=calendar_key,
+                external_record_id=record_id,
+            )
+        return _new_summary(
+            request, form, ptid, None, True,
+            external_calendar_key=calendar_key, external_record_id=record_id,
+        )
+
+    data = await request.form()
+    summary_id_text = str(data.get("_external_summary_id") or "").strip()
+    if summary_id_text:
+        try:
+            summary_id = int(summary_id_text)
+        except ValueError as error:
+            raise HTTPException(404, "帳票が見つかりません。") from error
+        return await _update_form_record(
+            request, form, ptid, summary_id, external_calendar_key=calendar_key,
+            external_record_id=record_id,
+        )
+    if existing:
+        return PlainTextResponse(
+            "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
+            status_code=409,
+        )
+    return await _create_form_record(
+        request, form, ptid, external_calendar_key=calendar_key,
+        external_record_id=record_id,
+    )
+
+
+def _register_form_routes(slug: str, form_key: str) -> None:
+    f = FORM_DEFINITIONS[form_key]
+
+    def pick(request: Request):
+        return _picker(request, title=f"{f.title} 新規作成", crumb=f.title, lead="利用者を選ぶと、入力画面を開きます",
+                       href_base=f"/{slug}/", extra_label="前回の記載日", extra=store.last_written(form_key))
+
+    def new(request: Request, ptid: int, base: int | None = None, blank: bool = False):
+        return _new_summary(request, f, ptid, base, blank)
+
+    async def create(request: Request, ptid: int):
+        return await _create_form_record(request, f, ptid)
+
+    def edit(request: Request, ptid: int, summary_id: int):
+        return _edit_form_record(request, f, ptid, summary_id)
+
+    async def update(request: Request, ptid: int, summary_id: int):
+        return await _update_form_record(request, f, ptid, summary_id)
+
+    def show(request: Request, ptid: int, summary_id: int):
+        s = _owned(f, ptid, summary_id)
+        if not s:
+            return _to_resident(ptid)
+        snap = s["imedic_snapshot"]
+        basic = dict(snap.get("basic", {}))
+        if f.current_basic_fields:
+            try:
+                current = importer.fetch_basic(int(s["ptid"]))
+                for field in f.current_basic_fields:
+                    basic[field] = current[field]
+            except (psycopg2.Error, LookupError):
+                # i-MEDIC障害時も保存済みのスナップショットから帳票を表示・印刷できるようにする。
+                pass
+        values = f.prepare_values(s["field_values"])
+        return _render_print(request, f, s, values, basic, snap.get("diseases", []),
+                             s.get("field_provenance") or {})
+
+    if f.fetch_external_import is not None:
+        app.add_api_route(
+            f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"],
+            response_class=HTMLResponse, name=f"{slug}_print",
+        )
+        return
+
+    app.add_api_route(f"/{slug}/", pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
+    app.add_api_route(f"/{slug}/{{ptid}}", new, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_new")
+    app.add_api_route(f"/{slug}/{{ptid}}", create, methods=["POST"], name=f"{slug}_create")
+    app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", edit, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_edit")
+    app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", update, methods=["POST"], name=f"{slug}_update")
+    app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_print")
+
+
+for _slug, _form_key in FORM_SLUGS.items():
+    _register_form_routes(_slug, _form_key)
+
+
+templates.env.globals["display"] = display
+templates.env.globals["all_day_time_slots"] = ALL_DAY_TIME_SLOTS
+templates.env.globals["facility_name"] = config.facility_name
+
+
+# ---------------------------------------------------------------------------
+# 画面の共通定義
+#   見た目の規約は docs/ui-guidelines.md、部品の見本は /styleguide。
+# ---------------------------------------------------------------------------
+APP_NAME = "esona"
+templates.env.globals["app_name"] = APP_NAME
+
+
+def static(path: str) -> str:
+    """静的ファイル（CSS・JS）のURL。ファイルの更新時刻を付ける。
+
+    ブラウザは、同じURLのCSSやJSを手元の写しで済ませることがある。URLに更新時刻を付けておくと、
+    ファイルを変えたときはURLも変わるので、必ず新しい内容が読まれる。
+    テンプレートでは "/static/..." と直接書かず、{{ static('css/base.css') }} と書くこと
+    （直接書くと描画済み HTML の規約検査が失敗する）。
+    """
+    file = BASE / "static" / path
+    return f"/static/{path}?v={int(file.stat().st_mtime)}"
+
+
+templates.env.globals["static"] = static
+
+
+def _design_tokens() -> dict[str, Any]:
+    """static/css/tokens.css を読み、見本ページに並べる定義の一覧を作る。
+
+    定義ファイルそのものから作るので、見本と実際の定義がずれない。
+    """
+    import re
+
+    text = (BASE / "static" / "css" / "tokens.css").read_text(encoding="utf-8")
+    colors: list[tuple[str, list[tuple[str, str]]]] = []
+    fonts: list[tuple[str, str]] = []
+    spaces: list[str] = []
+    group = ""
+    for line in text.splitlines():
+        heading = re.match(r"\s*/\* --- (.+?) --- \*/", line)
+        if heading:
+            group = heading.group(1)
+            continue
+        m = re.match(r"\s*(--[a-z0-9-]+):\s*([^;]+);\s*(?:/\*\s*(.*?)\s*\*/)?", line)
+        if not m:
+            continue
+        name, value, note = m.group(1), m.group(2).strip(), m.group(3) or ""
+        if name.startswith(("--color-", "--source-", "--print-")):
+            if not colors or colors[-1][0] != group:
+                colors.append((group, []))
+            colors[-1][1].append((name, note or value))
+        elif name.startswith("--font-") and name != "--font-family":
+            fonts.append((name, f"{value} {note}".strip()))
+        elif name.startswith("--space-"):
+            spaces.append(name)
+    return {"colors": colors, "fonts": fonts, "spaces": spaces}
+
+
+@app.get("/styleguide", response_class=HTMLResponse)
+def styleguide(request: Request):
+    """色・文字・部品の見本。新しいページはここにある部品で組み立てる。"""
+    example = PrintNode(
+        "admission-notes",
+        label="備考：",
+        value_key="notes",
+    )
+    return templates.TemplateResponse(request, "styleguide.html", {
+        "tokens": _design_tokens(),
+        "print_example": example,
+        "print_example_values": {"notes": "印刷項目の値"},
+    })

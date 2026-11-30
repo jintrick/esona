@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{# 利用者選択のページ。入口（/residents/、/ns_summary/、/cw_summary/）ごとに、選んだ後の行き先だけが違う。 #}
+{% block title %}{{ title }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([(crumb, none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title(title, lead) }}
+{{ ui.resident_picker(people, wards, default_ward, href_base, extra_label=extra_label, extra=extra) }}
+{% endblock %}

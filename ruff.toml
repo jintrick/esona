@@ -1,0 +1,10 @@
+[lint]
+select = ["TID251"]
+
+[lint.per-file-ignores]
+"app/importer.py" = ["TID251"]
+"app/db/__init__.py" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"app.db.imedic_query" = { msg = "i-MEDIC queries belong in app/importer.py" }
+"app.db.imedic_cursor" = { msg = "i-MEDIC queries belong in app/importer.py" }

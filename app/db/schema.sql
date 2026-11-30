@@ -1,0 +1,38 @@
+-- 独自データ用DB（アプリ専用）のテーブル定義。
+-- i-MEDICのDBには一切作成しないこと。何度実行しても同じ結果になる。
+
+CREATE TABLE IF NOT EXISTS summary (
+    id              bigserial PRIMARY KEY,
+    form_type       text        NOT NULL,
+    ptid            bigint      NOT NULL,              -- i-MEDICの利用者ID（tbl_ptinf.ptid）
+    written_on      date,                              -- 記載日
+    writer          text,                              -- 記載者
+    field_values    jsonb       NOT NULL DEFAULT '{}', -- 入力値一式（項目キー → 値）
+    field_provenance jsonb      NOT NULL DEFAULT '{}',
+    imedic_snapshot jsonb       NOT NULL DEFAULT '{}', -- 保存時点でi-MEDICから取得した値（基本情報・病名など）
+    origin          text        NOT NULL DEFAULT 'app' CONSTRAINT summary_origin_check
+                    CHECK (origin IN ('app', 'access')),
+    access_source_id text,
+    external_record_ptid bigint,
+    external_record_id text,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    deleted_at      timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS summary_ptid_idx ON summary (ptid, form_type, created_at DESC);
+
+-- 上書き前の控え。summary を更新するたびに、更新前の内容を1行追加する。
+CREATE TABLE IF NOT EXISTS summary_revision (
+    id              bigserial PRIMARY KEY,
+    summary_id      bigint      NOT NULL REFERENCES summary (id),
+    written_on      date,
+    writer          text,
+    field_values    jsonb       NOT NULL,
+    field_provenance jsonb      NOT NULL DEFAULT '{}',
+    imedic_snapshot jsonb       NOT NULL,
+    valid_from      timestamptz NOT NULL,              -- この内容が保存された時刻
+    replaced_at     timestamptz NOT NULL DEFAULT now() -- 上書きされた時刻
+);
+
+CREATE INDEX IF NOT EXISTS summary_revision_summary_idx ON summary_revision (summary_id, replaced_at DESC);

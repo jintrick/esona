@@ -1,0 +1,402 @@
+{#
+  共通部品（マクロ）。見た目は static/css/components.css、見本は /styleguide。
+  使い方: テンプレートの先頭で  {% import "_ui.html" as ui %}  として、{{ ui.button(...) }} のように呼ぶ。
+  部品を足したら、見本ページ（templates/styleguide.html）にも必ず載せること。
+#}
+
+{# ページの見出し。sub は見出しの横に小さく添える補足 #}
+{% macro page_title(title, sub="") -%}
+<h1 class="page-title" data-ui="page_title">{{ title }}{% if sub %} <small>{{ sub }}</small>{% endif %}</h1>
+{%- endmacro %}
+
+{# パンくず。上部バーの左（アプリ名の直後）に出る。base.html の crumbs ブロックの中で呼ぶ。
+   形は「利用者一覧 › [ID + 利用者名] › [帳票名]」。利用者の文言は ui.resident_label で作る。
+   items: [("利用者一覧", "/residents/"), (ui.resident_label(123, "○○"), "/residents/123"), ("看護サマリー", none)]
+          最後の要素がいまいるページ（リンクにしない）。上の階層はリンクにして、戻り道にする。 #}
+{% macro crumbs(items) -%}
+<nav aria-label="現在の場所" data-ui="crumbs"><ol class="crumbs">
+  {% for label, href in items %}
+  <li>{% if href and not loop.last %}<a href="{{ href }}">{{ label }}</a>{% else %}<span{% if loop.last %} aria-current="page"{% endif %}>{{ label }}</span>{% endif %}</li>
+  {% endfor %}
+</ol></nav>
+{%- endmacro %}
+
+{# 利用者を表すパンくずの文言。「ID + 利用者名」の形にそろえる（例: 900000000 見本 太郎 様）。
+   同姓同名や似た名前の取り違えを防ぐため、名前だけにしない。 #}
+{% macro resident_label(ptid, name) -%}<span data-ui="resident_label">{{ ptid }} {{ name }} 様</span>{%- endmacro %}
+
+{# 印刷帳票の項目ペア（ラベル＋値）。値は value 引数または {% call %} ブロックで渡す。
+   layout: wide / multiline / value-only（省略時は通常の横並び）
+   nowrap: true のとき値の折り返しを禁止する #}
+{% macro field_pair(label="", value="", layout="", nowrap=false) -%}
+{%- set cls = "field-pair" ~ (" field-pair--" ~ layout if layout else "") ~ (" field-pair--value-only" if not label and layout != "value-only" else "") -%}
+<div class="{{ cls }}" data-ui="field_pair">{% if label %}<dt class="field-label">{{ label }}</dt>{% endif %}<dd class="field-value{% if nowrap %} field-value--single-line{% endif %}">{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd></div>
+{%- endmacro %}
+
+{# 印刷帳票の項目ペア（field_pair）を並べるリスト。 #}
+{% macro field_pair_dl(layout="") -%}
+<dl class="field-pair-list{% if layout %} field-pair-list--{{ layout }}{% endif %}" data-ui="field_pair_dl">{{ caller() }}</dl>
+{%- endmacro %}
+
+{# 印刷帳票の利用者基本情報。フリガナをルビにし、固定順の4項目を共通のグリッドにする。 #}
+{% macro resident_identity(basic) -%}
+<dl class="resident-identity" data-ui="resident_identity">
+{% call field_pair("氏名", nowrap=true) %}<ruby class="resident-name"><rb>{{ basic.name }}</rb><rt class="resident-kana">{{ basic.kana }}</rt></ruby>　様{% endcall %}
+{% call field_pair("生年月日", nowrap=true) %}{{ basic.birth_date|wareki }}{% if basic.age is not none %}（{{ basic.age }}歳）{% endif %}{% endcall %}
+  {{ field_pair("性別", basic.sex or "", nowrap=true) }}
+  {{ field_pair("要介護度", basic.care_level or "", nowrap=true) }}
+</dl>
+{%- endmacro %}
+
+{# 印刷帳票のキーパーソンと連絡先。固定順の3項目を3等分のグリッドにする。 #}
+{% macro resident_keyperson(basic) -%}
+<dl class="resident-keyperson" data-ui="resident_keyperson">
+  {% call field_pair("キーパーソン") %}{{ basic.key_person_name or "" }}{% if basic.key_person_relationship %}（{{ basic.key_person_relationship }}）{% endif %}{% endcall %}
+  {{ field_pair("連絡先①", basic.key_person_phone_1 or "", nowrap=true) }}
+  {{ field_pair("連絡先②", basic.key_person_phone_2 or "", nowrap=true) }}
+</dl>
+{%- endmacro %}
+
+{# 印刷帳票の左上隅に置く枠つきの強調項目。値が空のときは何も出さない。 #}
+{% macro report_callout(text="") -%}
+{% if text %}<div class="report-callout" data-ui="report_callout">{{ text }}</div>{% endif %}
+{%- endmacro %}
+
+{# 印刷帳票のタイトル行。左に帳票名（h1）と任意の項目値（value）、右端に記載日と利用者ID。 #}
+{% macro report_header(title, written_on="", ptid="", value="") -%}
+<header class="report-header" data-ui="report_header">
+  <div class="report-header__title">
+    <h1 class="report-title">{{ title }}</h1>
+    {% if value %}<span class="field-value report-header__value">{{ value }}</span>{% endif %}
+  </div>
+  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ ptid }}</p>
+</header>
+{%- endmacro %}
+
+{# 印刷帳票の利用者基本情報ブロック。画面用の panel は使わず、印刷用の共通部品だけで組み立てる。 #}
+{% macro resident_basic_info(basic, diseases=(), show_address=false, show_diseases=false, show_keyperson=false, past_history_note="") -%}
+<section class="resident-basic-info" aria-label="利用者の基本情報" data-ui="resident_basic_info">
+  {{ resident_identity(basic) }}
+  {% if show_address %}
+  {% call field_pair_dl() %}
+    {{ field_pair("住所", basic.address or "", layout="wide") }}
+  {% endcall %}
+  {% endif %}
+  {% if show_keyperson %}
+    {{ resident_keyperson(basic) }}
+  {% endif %}
+  {% if show_diseases %}
+  {% call field_pair_dl() %}
+    {% call field_pair("現病名", layout="wide") -%}
+      {%- for d in diseases if d.kind == "current" -%}
+        {{ d.name or "" }}{% if d|onset %}({{ d|onset }}){% endif %}{% if not loop.last %}, {% endif %}
+      {%- endfor -%}
+    {%- endcall %}
+    {% call field_pair("既往歴", layout="wide") -%}
+      {%- for d in diseases if d.kind == "past" -%}
+        {{ d.name or "" }}{% if d|onset %}({{ d|onset }}){% endif %}{% if not loop.last %}, {% endif %}
+      {%- endfor -%}
+    {%- endcall %}
+    {% if past_history_note %}
+      {{ field_pair("既往歴の備考", past_history_note, layout="multiline") }}
+    {% endif %}
+  {% endcall %}
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{# 印刷帳票の参照用リスト（算定要件などの注意書き）。記入値（field-value）とは区別してリストで示す。 #}
+{% macro report_notes(items, bulleted=false) -%}
+{% if items %}
+<ul class="report-notes{% if bulleted %} report-notes--bulleted{% endif %}" data-ui="report_notes">
+  {% for item in items %}<li>{{ item }}</li>{% endfor %}
+</ul>
+{% endif %}
+{%- endmacro %}
+
+{# 印刷帳票のセクション。見出しと、行の種類（ペア群・小見出し・段落・参照用リスト）に応じた中身を描く。 #}
+{% macro report_section(title, blocks=()) -%}
+<section class="report-section" data-ui="report_section">
+  <h2 class="section-heading">{{ title }}</h2>
+  {% if blocks %}
+    {% for block in blocks %}
+      {% if block.kind == "pair_list" %}
+        {% call field_pair_dl(layout=block.pair_list_layout) %}
+          {% for row in block.rows %}
+            {{ field_pair(row.label, row.text, layout=row.layout if row.layout in ("wide", "multiline", "value-only") else "") }}
+          {% endfor %}
+        {% endcall %}
+      {% elif block.kind == "subheading" %}
+        <h3 class="report-subheading">{{ block.text }}</h3>
+      {% elif block.kind == "paragraph" %}
+        <p class="field-value">{{ block.text }}</p>
+      {% elif block.kind == "notes" %}
+        {{ report_notes(block.items, bulleted=block.bulleted) }}
+      {% endif %}
+    {% endfor %}
+  {% else %}
+    <p class="empty-state">記載なし</p>
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{# 印刷の構造は PrintNode の意味的な並びだけで表し、配置と寸法は print.css に置く。 #}
+{% macro print_node(node, values) -%}
+{% if node.children %}
+<section class="print-node print-node--{{ node.role }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label }}"{% endif %}>
+  {% if node.label %}<h2 class="print-label">{{ node.label }}</h2>{% endif %}
+  {% for child in node.children %}{{ print_node(child, values) }}{% endfor %}
+</section>
+{% elif node.choices %}
+<div class="print-node print-node--{{ node.role }}" data-ui="print_node">
+  {% if node.label %}<span class="print-label">{{ node.label }}</span>{% endif %}
+  {% for choice in node.choices %}
+  <span class="print-option"><span class="print-choice-mark" aria-hidden="true">{{ "■" if node.value_key and values.get(node.value_key) == choice.value else "□" }}</span><span class="print-choice-label">{{ choice.label }}</span></span>
+  {% endfor %}
+</div>
+{% else %}
+<div class="print-node print-node--{{ node.role }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node">
+  {% if node.label %}<span class="print-label">{{ node.label }}</span>{% endif %}
+  <span class="print-value">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</span>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{# 印刷帳票のフッター。改定日・施設名と、宣言された場合に記載者情報を出す。 #}
+{% macro report_footer(revised, facility_name="", writer_floor="", writer="", show_writer=true) -%}
+<footer class="report-footer" data-ui="report_footer">
+  <span>{{ revised }}改定{% if facility_name %}　{{ facility_name }}{% endif %}</span>
+  {% if show_writer %}<span>記載者: {% if writer_floor %}{{ writer_floor }}　{% endif %}{{ writer or "" }}</span>{% endif %}
+</footer>
+{%- endmacro %}
+
+{# ボタン。href があればリンク、無ければ button 要素。
+   kind: primary（主操作・1画面に1つ） / secondary（副操作） / small（項目の横に置く小さな操作）
+   attrs: 追加属性（文字列）。data_attrs: 値を JSON として安全に出す data-* 属性 #}
+{% macro button(label, href=none, kind="primary", type="button", attrs="", data_attrs={}) -%}
+{%- set cls = "btn" ~ ("" if kind == "primary" else " btn--" ~ kind) -%}
+{% if href %}<a class="{{ cls }}" data-ui="button" href="{{ href }}"{% if attrs %} {{ attrs|safe }}{% endif %}{% for name, value in data_attrs.items() %} data-{{ name }}="{{ value|tojson|forceescape }}"{% endfor %}>{{ label }}</a>
+{%- else %}<button type="{{ type }}" class="{{ cls }}" data-ui="button"{% if attrs %} {{ attrs|safe }}{% endif %}{% for name, value in data_attrs.items() %} data-{{ name }}="{{ value|tojson|forceescape }}"{% endfor %}>{{ label }}</button>{% endif %}
+{%- endmacro %}
+
+{# ボタンやリンクを横に並べる帯。{% call ui.toolbar() %}...{% endcall %} #}
+{% macro toolbar(print=true) -%}
+<div class="toolbar{% if not print %} no-print{% endif %}" data-ui="toolbar">{{ caller() }}</div>
+{%- endmacro %}
+
+{# 枠つきのまとまり。title を渡すと見出し帯が付く。{% call ui.panel("見出し") %}...{% endcall %} #}
+{% macro panel(title="") -%}
+<section class="panel" data-ui="panel">{% if title %}<h2 class="panel__title">{{ title }}</h2>{% endif %}{{ caller() }}</section>
+{%- endmacro %}
+
+{# お知らせ。kind: info（情報） / caution（要確認） / danger（誤り） / ok（完了） #}
+{% macro notice(kind="info") -%}
+<div class="notice notice--{{ kind }}" data-ui="notice"{% if kind == "danger" %} role="alert"{% endif %}>{{ caller() }}</div>
+{%- endmacro %}
+
+{# 帳票入力欄。帳票定義に従い、同じ選択肢・入力・計算表示を共通で描画する。 #}
+{% macro field_control(f, v, inactive=false, time_suggestion=none, value_suggestion=none) -%}
+  {% if f.kind == "calculated" %}
+    <span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}" data-ui="field_control">{{ v or "" }}</span>
+    {% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}
+  {% elif f.kind == "textarea" %}
+    <textarea class="input input--paragraph" id="f_{{ f.key }}" name="{{ f.key }}" rows="{{ f.rows or [3, [f.maxlen // 110, 9]|min]|max }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %} data-count{% if f.rows %} data-autogrow{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">{{ v or "" }}</textarea>
+    <span class="character-count" data-for="f_{{ f.key }}"></span>
+  {% elif f.kind == "choice" and (f.compact_choice or f.allow_custom_choice) %}
+    {% set custom = f.allow_custom_choice and v and v not in f.options %}
+    {% if f.allow_custom_choice %}<div class="custom-choice">{% endif %}
+    <select class="input" id="f_{{ f.key }}" name="{{ f.key }}"{% if inactive %} disabled{% endif %}{% if f.allow_custom_choice %} data-custom-choice{% endif %} data-ui="field_control">
+      <option value="">未選択</option>
+      {% for o in f.options %}<option value="{{ o }}"{% if v == o %} selected{% endif %}>{{ o }}</option>{% endfor %}
+      {% if f.allow_custom_choice %}<option value="__custom__"{% if custom %} selected{% endif %}>その他（自由入力）</option>{% endif %}
+    </select>
+    {% if f.allow_custom_choice %}
+    <input type="text" class="input input--short" name="{{ f.key }}_custom" aria-label="{{ f.label }}（自由入力）" value="{{ v if custom else '' }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %}{% if not custom %} hidden{% endif %}{% if not custom or inactive %} disabled{% endif %}>
+    </div>
+    {% endif %}
+  {% elif f.kind == "choice" and f.option_groups %}
+    <span class="choices choices--grouped" role="radiogroup" id="f_{{ f.key }}" data-ui="field_control">
+    {% for title, members in f.option_groups %}
+      <span class="choices-group"><span class="choices-group__title">{{ title }}</span>
+      {% for o in members %}
+        <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
+      {% endfor %}
+      </span>
+    {% endfor %}
+      <label class="pill pill--clear"><input type="radio" name="{{ f.key }}" value=""{% if not v %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>未選択</span></label>
+    </span>
+  {% elif f.kind == "choice" %}
+    <span class="choices" role="radiogroup" data-ui="field_control">
+    {% for o in f.options %}
+      <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
+    {% endfor %}
+      <label class="pill pill--clear"><input type="radio" name="{{ f.key }}" value=""{% if not v %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>未選択</span></label>
+    </span>
+  {% elif f.kind == "multi" %}
+    <span class="choices" data-ui="field_control">
+    {% for o in f.options %}
+      <label class="pill"><input type="checkbox" name="{{ f.key }}" value="{{ o }}"{% if v and o in v %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
+    {% endfor %}
+    </span>
+  {% elif f.kind == "check" %}
+    <label class="pill" data-ui="field_control"><input type="checkbox" id="f_{{ f.key }}" name="{{ f.key }}" value="1"{% if v %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ f.short or f.label }}</span></label>
+  {% elif f.kind == "date" %}
+    <input type="date" class="input" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or value_suggestion or '' }}"{% if f.inactive_when %} data-inactive-when="{{ f.inactive_when }}"{% if f.inactive_values %} data-inactive-values="{{ f.inactive_values|tojson|forceescape }}"{% endif %}{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">
+  {% elif f.kind == "month" %}
+    <input type="month" class="input" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or '' }}"{% if f.inactive_when %} data-inactive-when="{{ f.inactive_when }}"{% if f.inactive_values %} data-inactive-values="{{ f.inactive_values|tojson|forceescape }}"{% endif %}{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">
+  {% elif f.kind == "time" %}
+    {% set slots = f.time_slots or all_day_time_slots %}
+    {% if f.time_toggle_label %}
+    <div class="toggled-time">
+    <label class="pill"><input type="checkbox" name="{{ f.key }}_enabled" value="1"{% if v %} checked{% endif %}{% if inactive %} disabled{% endif %} data-time-toggle><span>{{ f.time_toggle_label }}</span></label>
+    {% endif %}
+    {% set suggested = time_suggestion in slots %}
+    <select class="input" id="f_{{ f.key }}" name="{{ f.key }}" data-time-select{% if f.time_toggle_label %} data-toggled-time{% endif %}{% if f.inactive_when %} data-inactive-when="{{ f.inactive_when }}"{% if f.inactive_values %} data-inactive-values="{{ f.inactive_values|tojson|forceescape }}"{% endif %}{% endif %}{% if inactive or (f.time_toggle_label and not v) %} disabled{% endif %}{% if f.time_slot_rule %} data-slots-rule="{{ {'field': f.time_slot_rule.field, 'byValue': f.time_slot_rule.by_value, 'default': slots}|tojson|forceescape }}"{% endif %} data-ui="field_control">
+      {% if not suggested %}<option value="">--:--</option>{% endif %}
+      {%- for t in slots %}
+      {% if suggested and t == time_suggestion %}<option value=""{% if not v %} selected{% endif %}>--:--</option>{% endif %}
+      <option value="{{ t }}"{% if v == t %} selected{% endif %}>{{ t[1:] if t.startswith("0") else t }}</option>
+      {%- endfor %}
+      {%- if v and v not in slots %}
+      <option value="{{ v }}" selected>{{ v[1:] if v.startswith("0") else v }}</option>
+      {%- endif %}
+    </select>
+    {% if f.time_toggle_label %}</div>{% endif %}
+  {% elif f.kind == "suggest" %}
+    <input type="text" class="input input--long" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or '' }}" list="options_{{ f.key }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">
+    <datalist id="options_{{ f.key }}">
+      {% for option in suggestions.get(f.key, f.suggestions) %}<option value="{{ option }}">{% endfor %}
+    </datalist>
+  {% elif f.kind == "number" %}
+    <span class="with-unit" data-ui="field_control"><input type="text" inputmode="decimal" class="input input--num" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v if v is not none else '' }}"{% if inactive %} disabled{% endif %}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+  {% else %}
+    <span class="with-unit" data-ui="field_control"><input type="text" class="input input--{{ {'s': 'short', 'm': 'medium', 'l': 'long'}.get(f.size, 'long') }}" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or '' }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %}{% if inactive %} disabled{% endif %}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+  {% endif %}
+{%- endmacro %}
+
+{# 入力のエラー・警告の1件。エラー（保存させない誤り）は赤・記号 ✖、警告（保存はできる注意）は黄・記号 ⚠。
+   色だけに頼らず、記号と文言でも区別する。
+   kind : error / warning
+   text : 文言（自動でエスケープする）
+   label: 項目名。あれば「項目名：文言」の形で先頭に付ける（例: 投薬1：帯状疱疹では通常使わない薬剤です）
+   出す場所: 項目のある行（.field-group）の下、行全体の幅。欄の真下には出さない。
+   ブラウザ側から出す・消す場合は static/js/form-messages.js（FormMessages）を使う。同じ見た目になる。 #}
+{% macro message(kind="error", text="", label="") -%}
+<p class="msg msg--{{ kind }}" data-ui="message" role="{{ 'alert' if kind == 'error' else 'status' }}"><span class="msg__icon" aria-hidden="true">{{ '✖' if kind == 'error' else '⚠' }}</span><span class="msg__text">{% if label %}<span class="msg__label">{{ label }}：</span>{% endif %}{{ text }}</span></p>
+{%- endmacro %}
+
+{# 保存できなかったときの画面上部のまとめ。errors が空なら何も出さない。
+   errors: 項目キー → 誤りの文言（_parse が作る dict をそのまま渡す）
+   labels: 項目キー → 項目名（省略可）。各行は #item-項目キー へのリンクで、押すとその項目へ移動する。
+   警告だけのときは呼ばない（保存できなかった場合にだけ出す）。印刷には出さない。 #}
+{% macro error_summary(errors, labels={}) -%}
+{% if errors %}
+<section class="error-summary no-print" data-ui="error_summary" role="alert" aria-label="入力の誤り">
+  <p class="error-summary__title">入力に誤りがあり、保存できませんでした（{{ errors|length }}件）</p>
+  <ul class="error-summary__list">
+  {% for key, text in errors.items() %}
+    <li><a href="#item-{{ key }}">{% if labels.get(key) %}{{ labels.get(key) }}：{% endif %}{{ text }}</a></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{# 状態を示す短い札。kind: ""（中立） / info / caution / danger / ok #}
+{% macro badge(text, kind="") -%}
+<span class="badge{% if kind %} badge--{{ kind }}{% endif %}" data-ui="badge">{{ text }}</span>
+{%- endmacro %}
+
+{# 数値タイル（ダッシュボード用）。複数並べるときは <div class="stat-grid"> で囲む #}
+{% macro stat(label, value, unit="", note="") -%}
+<div class="stat" data-ui="stat">
+  <div class="stat__label">{{ label }}</div>
+  <div class="stat__value">{{ value }}{% if unit %}<span class="stat__unit">{{ unit }}</span>{% endif %}</div>
+  {% if note %}<div class="stat__note">{{ note }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{# 切り替え。一覧の表示対象（フロアなど）を、1つ選んで切り替える。見た目は入力画面の選択肢と同じ。
+   options: [{"value": "...", "label": "...", "count": 12}, ...]（count は省略可）
+   target : 行を切り替える一覧表のCSSセレクタ（例: "#roster"）。行には data-filter-value="..." を付ける。
+            value が空の選択肢は「すべて」。
+   remember: 選んだ値を、このブラウザのタブを閉じるまで覚えておくための名前（省略すると覚えない）。
+   動きは static/js/switcher.js（base.html が全ページで読み込む）。 #}
+{% macro switcher(name, options, selected="", target="", remember="", label="") -%}
+<span class="choices" role="radiogroup" data-ui="switcher"{% if label %} aria-label="{{ label }}"{% endif %}
+      {%- if target %} data-switch-rows="{{ target }}"{% endif %}{% if remember %} data-remember="{{ remember }}"{% endif %}>
+  {% for o in options %}
+  <label class="pill"><input type="radio" name="{{ name }}" value="{{ o.value }}"{% if o.value == selected %} checked{% endif %}><span>{{ o.label }}{% if o.count is defined and o.count is not none %} <small class="pill__count">{{ o.count }}</small>{% endif %}</span></label>
+  {% endfor %}
+</span>
+{%- endmacro %}
+
+{# 打ちながら絞り込む欄。ID かフリガナを打つと、打つそばから候補が絞られる。
+   どの画面でも同じ動きにするため、打って探す欄は必ずこの部品を使う（動きは static/js/incremental.js）:
+     - 何を打っても半角カタカナにそろえる（ローマ字で打ってもよい）
+     - 数字だけなら ID、それ以外はフリガナ（どちらも前方一致）
+     - Enter では何も起きない（ページを移らない）。Esc か、欄の右端の × で空にする
+   target: 絞り込む一覧表のCSSセレクタ（例: "#roster"）。行に data-id と data-kana を付ける。
+           省略したときは、スクリプトから Incremental.attach で動きを付ける（利用者選択がこの形）。
+   attrs : 追加の属性（文字列） #}
+{% macro incremental_input(target="", placeholder="ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="") -%}
+<span class="incremental" data-ui="incremental_input">
+  <input type="text" class="input input--medium incremental__input" autocomplete="off" placeholder="{{ placeholder }}" aria-label="{{ label }}"
+         {%- if target %} data-incremental-rows="{{ target }}"{% endif %}{% if attrs %} {{ attrs|safe }}{% endif %}>
+  {#- 消すボタン。欄の右端の中に置く。何か打ってあるときだけ出る（incremental.js が出し入れする） #}
+  <button type="button" class="incremental__clear" data-incremental-clear aria-label="入力を消す" title="入力を消す（Esc）" hidden>×</button>
+</span>
+{%- endmacro %}
+
+{# 利用者選択。ID・フリガナを打って探すか、フロアを選んで一覧から選ぶ。行を押すと href_base + 利用者ID へ進む。
+   people      : sql/resident_directory.sql の結果（台帳の全員。在所中 → 退所済みの順）
+   wards       : [{"name": 病棟名, "count": 人数}, ...]
+   default_ward: 最初に選んでおくフロア（空なら「すべて」）
+   href_base   : 選んだ後の行き先の前半（例: "/ns_summary/"）
+   extra_label / extra: 入口ごとに足す列の見出しと、利用者ID → 値（例: 前回の記載日）。省略可
+   動きは static/js/resident-picker.js。表は1つで、打てば全フロアと退所済みの方から探す。 #}
+{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false) -%}
+{%- set in_count = people|selectattr("in_residence")|list|length -%}
+{%- set options = [{"value": "", "label": "すべて", "count": in_count}] -%}
+{%- for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor -%}
+<div class="picker" data-picker data-ui="resident_picker">
+  <div class="toolbar no-print">
+    {{ incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
+    {{ switcher("ward", options, selected=default_ward, remember="residents.ward", label="フロア") }}
+    <span class="text-note">表示 <span data-picker-count>{{ in_count }}</span>名</span>
+  </div>
+  <p class="text-note" data-picker-note hidden></p>
+  <table class="data-table">
+    <thead><tr><th>病棟</th><th>居室</th><th class="num">ID</th><th>氏名</th><th>フリガナ</th><th class="num">年齢</th><th>性別</th><th>入所日</th>{% if extra_label %}<th>{{ extra_label }}</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for p in people %}
+      {%- set ward = p.ward_name or "" -%}
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.ptid }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+          {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
+        <td>{{ ward }}</td>
+        {% if p.in_residence -%}
+        <td>{{ p.room or "" }}{% if p.bed %}-{{ p.bed }}{% endif %}</td>
+        {%- else -%}
+        <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
+        {%- endif %}
+        <td class="num">{{ p.ptid }}</td>
+        <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}">{{ p.name }}</a>{% endif %}</td>
+        <td>{{ p.kana or "" }}</td>
+        <td class="num">{{ p.age if p.age is not none else "" }}</td>
+        <td>{{ p.sex }}</td>
+        <td data-sort-value="{{ p.admission_date or '' }}">{{ p.admission_date|ymd }}</td>
+        {% if extra_label %}{% set x = extra.get(p.ptid|int) %}<td data-sort-value="{{ x or '' }}">{{ x|ymd }}</td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{%- endmacro %}
+
+{# データの出どころの凡例。色の意味はアプリ全体で固定（青 = i-MEDIC、黄 = 前回の記録） #}
+{% macro source_legend(show_prev=true) -%}
+<ul class="legend" data-ui="source_legend">
+  <li><span class="swatch swatch--imedic"></span>i-MEDIC から取り込んだ値</li>
+  {% if show_prev %}<li><span class="swatch swatch--prev"></span>前回のサマリーから引き継いだ値（内容を変えるか「確認」を押すと印が消えます）</li>{% endif %}
+</ul>
+{%- endmacro %}

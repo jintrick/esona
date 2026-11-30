@@ -1,0 +1,133 @@
+"""Shared types for saved forms and their optional business hooks."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable
+
+from app.forms.form_schema import FormSchema
+from app.forms.input_layout import Section
+from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSection
+from app.forms.printing import (
+    build_print_sections, display, format_callout_value, format_header_value,
+)
+
+
+@dataclass(frozen=True)
+class FormHooks:
+    initialize: Callable[[dict[str, Any], dict[str, str], dict[str, Any] | None], None] | None = None
+    # 保存データ・外部取り込みを含めて常に成り立つべき検証（日付の整合など）。
+    validate: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    # 入力画面からの登録・更新時だけ適用する検証（過去の外部取り込みでは断らない）。
+    validate_input: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    # 送信値の整形。画面表示や既存の帳票値ではなく、新規・更新の保存入力に適用する。
+    prepare_input: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    prepare_values: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    input_context: Callable[[], dict[str, Any]] | None = None
+    # 入力値から、現在利用できない項目のキーを返す。
+    inactive_fields: Callable[[dict[str, Any]], set[str]] | None = None
+    # 印刷テンプレートで使う、項目値から組み立てた表示値（キー → 値）。
+    print_extras: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    dialog_title: Callable[[dict[str, Any]], str] | None = None
+
+
+@dataclass(frozen=True)
+class FormDefinition:
+    schema: FormSchema
+    slug: str = ""
+    print_title: str = ""
+    print_title_field: str = ""
+    print_callout_field: str = ""
+    past_history_note_field: str = ""
+    input_sections: tuple[Section, ...] | None = None
+    print_sections: tuple[PrintSection, ...] | None = None
+    print_structure: tuple[PrintNode, ...] = ()
+    print_choice_groups: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = field(default_factory=dict)
+    source_keys: dict[str, str] = field(default_factory=dict)
+    # 以前の保存形式で項目がなければ、保存時の基本情報にある同じ値を使う。
+    snapshot_basic_fallbacks: dict[str, str] = field(default_factory=dict)
+    carry_overrides: dict[str, str] = field(default_factory=dict)
+    hooks: FormHooks = field(default_factory=FormHooks)
+    show_address: bool = False
+    show_diseases: bool = False
+    show_keyperson: bool = False
+    show_writer: bool = False
+    show_resident_basic: bool = True
+    input_note: str = ""
+    input_scripts: tuple[str, ...] = ()
+    current_basic_fields: tuple[str, ...] = ()
+    fetch_import: Callable[[int], Any] | None = None
+    # 予定など、利用者以外の識別子で外部データを読み込む帳票用。
+    fetch_external_import: Callable[[int, str], Any] | None = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.schema, name)
+
+    def initialize(self, values: dict[str, Any], origin: dict[str, str], operator: dict[str, Any] | None) -> None:
+        if self.hooks.initialize is not None:
+            self.hooks.initialize(values, origin, operator)
+
+    def validate(self, values: dict[str, Any], *, include_input: bool = True) -> dict[str, str]:
+        errors: dict[str, str] = {}
+        if self.hooks.validate is not None:
+            errors.update(self.hooks.validate(values))
+        if include_input and self.hooks.validate_input is not None:
+            for key, message in self.hooks.validate_input(values).items():
+                errors.setdefault(key, message)
+        return errors
+
+    def prepare_values(self, values: dict[str, Any]) -> dict[str, Any]:
+        if self.hooks.prepare_values is None:
+            return values
+        return self.hooks.prepare_values(values)
+
+    def prepare_input(self, values: dict[str, Any]) -> dict[str, Any]:
+        if self.hooks.prepare_input is None:
+            return values
+        return self.hooks.prepare_input(values)
+
+    def input_context(self) -> dict[str, Any]:
+        if self.hooks.input_context is None:
+            return {}
+        return self.hooks.input_context()
+
+    def inactive_fields(self, values: dict[str, Any]) -> set[str]:
+        if self.hooks.inactive_fields is None:
+            return set()
+        return self.hooks.inactive_fields(values)
+
+    def apply_source_display_policy(self, provenance: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+        """取り込み元の宣言を、画面と印刷で使う補足表示に適用する（ADR 0011）。"""
+        from app.importer import DATED_SOURCE_KEYS
+
+        return {
+            key: {**item, "show_source_text": self.source_keys.get(key) in DATED_SOURCE_KEYS}
+            for key, item in (provenance or {}).items()
+        }
+
+    def build_print_document(self, form: PrintForm, values: dict[str, Any],
+                             provenance: dict[str, dict[str, Any]] | None = None) -> PrintDocument:
+        provenance = self.apply_source_display_policy(provenance)
+        print_values = dict(values)
+        if self.hooks.print_extras is not None:
+            print_values.update(self.hooks.print_extras(values))
+
+        def visible_nodes(nodes: tuple[PrintNode, ...]) -> tuple[PrintNode, ...]:
+            return tuple(
+                replace(node, children=visible_nodes(node.children))
+                for node in nodes
+                if node.when is None or node.when(values)
+            )
+
+        header_value = format_header_value(form, values)
+        callout_value = format_callout_value(form, values)
+        note_key = form.past_history_note_field
+        past_history_note = display(form.all_fields[note_key], values.get(note_key)) if note_key else ""
+        return PrintDocument(
+            sections=build_print_sections(form, values, provenance),
+            structure=visible_nodes(self.print_structure),
+            values=print_values,
+            past_history_note=past_history_note,
+            header_value=header_value,
+            callout_value=callout_value,
+        )

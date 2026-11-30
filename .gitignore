@@ -1,0 +1,31 @@
+# 環境設定・秘密情報
+.env
+
+# 個人情報を含む可能性のあるレガシー資産
+legacy/
+
+# Python / 仮想環境 / テストキャッシュ
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+
+# アプリローカルデータ
+app/data/
+
+# OS・エディタ一時ファイル
+Thumbs.db
+.DS_Store
+
+.gh-maestro/*
+!.gh-maestro/config.json
+
+# 本番試用の持ち込み一式で作られるもの
+lib/
+wheels/
+setup.log
+.env.bak
+
+# 作業フォルダ内の施設固有情報
+/site/

@@ -1,0 +1,32 @@
+{# i-MEDIC から取得した基本情報と病名（入力画面用）。入力はできない。 #}
+<section class="panel">
+  <table class="kv-table">
+    <tr><th class="field-label">ID</th><td class="field-value">{{ basic.ptid }}</td><th class="field-label">氏名</th><td class="field-value"><span class="resident-kana">{{ basic.kana or "" }}</span><br><span class="resident-name">{{ basic.name or "" }}　様</span></td>
+        <th class="field-label">性別</th><td class="field-value">{{ basic.sex or "" }}</td></tr>
+    <tr><th class="field-label">生年月日</th><td class="field-value" colspan="3">{{ basic.birth_date|wareki }}{% if basic.age is not none %}（{{ basic.age }}歳）{% endif %}</td>
+        <th class="field-label">要介護度</th><td class="field-value">{{ basic.care_level or "" }}</td></tr>
+    <tr><th class="field-label">住所</th><td class="field-value" colspan="5">{{ basic.address or "" }}</td></tr>
+    <tr><th class="field-label">キーパーソン</th><td class="field-value">{{ basic.key_person_name or "" }}{% if basic.key_person_relationship %}（{{ basic.key_person_relationship }}）{% endif %}</td>
+        <th class="field-label">連絡先①</th><td class="field-value">{{ basic.key_person_phone_1 or "" }}</td><th class="field-label">連絡先②</th><td class="field-value">{{ basic.key_person_phone_2 or "" }}</td></tr>
+    {% if basic_warnings %}<tr><td colspan="6">{% for label, text in basic_warnings.items() %}{{ ui.message("warning", text, label=label) }}{% endfor %}</td></tr>{% endif %}
+  </table>
+  {% if show_diseases %}
+  <table class="kv-table">
+    <tr><th class="field-label">現病名</th><td class="field-value">
+      {%- for d in diseases if d.kind == "current" -%}
+        {{ d.name or "" }}{% if d|onset %}({{ d|onset }}){% endif %}{% if not loop.last %}, {% endif %}
+      {%- endfor -%}
+      {% if disease_warnings.get("current") %}{{ ui.message("warning", disease_warnings.current, label="現病名") }}{% endif %}
+    </td></tr>
+    <tr><th class="field-label">既往歴</th><td class="field-value">
+      {%- for d in diseases if d.kind == "past" -%}
+        {{ d.name or "" }}{% if d|onset %}({{ d|onset }}){% endif %}{% if not loop.last %}, {% endif %}
+      {%- endfor -%}
+      {% if disease_warnings.get("past") %}{{ ui.message("warning", disease_warnings.past, label="既往歴") }}{% endif %}
+    </td></tr>
+    {% if past_history_note %}
+    <tr><th class="field-label">既往歴の備考</th><td class="field-value">{{ past_history_note }}</td></tr>
+    {% endif %}
+  </table>
+  {% endif %}
+</section>

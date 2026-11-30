@@ -1,0 +1,81 @@
+"""設定。接続情報は環境変数（または .env）から読む。コードに書かない。"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+
+@dataclass(frozen=True)
+class DbSettings:
+    host: str
+    port: int
+    user: str
+    password: str
+    name: str
+
+
+def _db(prefix: str) -> DbSettings:
+    name = os.environ.get(f"{prefix}_NAME", "")
+    if not name:
+        raise RuntimeError(f"環境変数 {prefix}_NAME が未設定です。.env.example を参照してください。")
+    return DbSettings(
+        host=os.environ.get(f"{prefix}_HOST", "127.0.0.1"),
+        port=int(os.environ.get(f"{prefix}_PORT", "5432")),
+        user=os.environ.get(f"{prefix}_USER", "postgres"),
+        password=os.environ.get(f"{prefix}_PASSWORD", ""),
+        name=name,
+    )
+
+
+def imedic_db() -> DbSettings:
+    """i-MEDIC参照用DB（読み取り専用）。"""
+    return _db("IMEDIC_DB")
+
+
+def app_db() -> DbSettings:
+    """独自データ用DB（読み書き）。"""
+    settings = _db("APP_DB")
+    imedic = imedic_db()
+    if (settings.host, settings.port, settings.name) == (imedic.host, imedic.port, imedic.name):
+        raise RuntimeError("独自データ用DBにi-MEDICのDBが指定されています。別のデータベースを指定してください。")
+    return settings
+
+
+SQL_DIR = ROOT / "sql"
+
+
+def operator_max_age_hours() -> int:
+    """i-MEDIC の操作ログで、何時間前までの操作を「いまその端末を使っている職員」とみなすか。"""
+    return int(os.environ.get("OPERATOR_MAX_AGE_HOURS", "12"))
+
+
+def client_ip_override() -> str | None:
+    """開発用。アクセス元IPの代わりに使うIP（開発機では接続元が 127.0.0.1 になり、操作ログと照合できないため）。"""
+    return os.environ.get("DEV_CLIENT_IP") or None
+
+
+def facility_name() -> str:
+    """帳票に表示する施設名。未設定なら表示しない。"""
+    return os.environ.get("FACILITY_NAME", "").strip()
+
+
+def access_database_name() -> str:
+    """旧 Access データベースのファイル名。"""
+    return os.environ.get("ACCESS_DATABASE_NAME", "").strip()
+
+
+def specified_disease_doctor_name() -> str:
+    """特定疾患帳票で医師の操作ログが無い場合に使う初期値。"""
+    return os.environ.get("SPECIFIED_DISEASE_DOCTOR_NAME", "").strip()
+
+
+def access_anonymization_rules_path() -> Path | None:
+    """施設側で管理する Access 匿名化ルール表のパス。"""
+    value = os.environ.get("ACCESS_ANONYMIZATION_RULES_PATH", "").strip()
+    return Path(value) if value else None

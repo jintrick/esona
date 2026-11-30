@@ -1,0 +1,2775 @@
+"""結合テスト（i-MEDIC は imedic_dev、アプリ用 DB は実行ごとの resona_app_test_*）。
+
+i-MEDIC 側は読み取りのみ。独自データ側に作ったサマリーはテスト後に消す。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import html
+import json
+import re
+import subprocess
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from html.parser import HTMLParser
+from pathlib import Path
+from threading import Barrier
+from typing import Any
+
+import psycopg2
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access_import, db, importer, store
+from app.doctype import FORM_DEFINITIONS
+from app.forms import population
+from app.main import app, summary_url
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture(scope="module")
+def ptid() -> int:
+    """サマリーがまだ1件も無い在所者を使う（画面から試しに保存したデータと干渉させない）。"""
+    rows = db.imedic_query("active_residents_roster.sql")
+    assert rows, "在所者が取得できない"
+    db.init_app_db()
+    with db.app_cursor() as cur:
+        cur.execute("SELECT DISTINCT ptid FROM summary")
+        used = {int(r["ptid"]) for r in cur.fetchall()}
+    free = [int(r["ptid"]) for r in rows if int(r["ptid"]) not in used]
+    assert free, "サマリーの無い在所者がいない"
+    return free[0]
+
+
+@pytest.fixture()
+def cleanup():
+    created: list[int] = []
+    yield created
+    with db.app_cursor() as cur:
+        cur.execute("DELETE FROM summary_revision WHERE summary_id = ANY(%s)", (created,))
+        cur.execute("DELETE FROM summary WHERE id = ANY(%s)", (created,))
+
+
+def test_imedic_connection_is_read_only():
+    with db.imedic_cursor() as cur:
+        cur.execute("SELECT current_setting('transaction_read_only')")
+        assert cur.fetchone()["current_setting"] == "on"
+
+
+def test_access_import_is_idempotent_even_after_the_imported_form_is_deleted(ptid):
+    db.init_app_db()
+    source_id = f"test:issue57:{uuid.uuid4().hex}"
+    imported = {
+        "source_id": source_id,
+        "ptid": ptid,
+        "values": {"written_on": "2026-10-09", "writer": "架空職員", "visit_date": "2026-12-03"},
+        "provenance": {"visit_date": {"origin": "access", "recorded_on": "2026-10-09"}},
+        "snapshot": {"basic": {}, "diseases": []},
+        "created_at": dt.datetime(2026, 10, 9, 8, 15, tzinfo=dt.timezone(dt.timedelta(hours=9))),
+        "updated_at": dt.datetime(2026, 11, 24, 16, 30, tzinfo=dt.timezone(dt.timedelta(hours=9))),
+    }
+    try:
+        assert store.import_access_rows([imported]) == 1
+        with db.app_cursor() as cur:
+            cur.execute("SELECT id, origin, created_at, updated_at FROM summary WHERE access_source_id = %s", (source_id,))
+            saved = dict(cur.fetchone())
+        assert saved["origin"] == "access"
+        assert saved["created_at"].astimezone(dt.timezone.utc).isoformat() == "2026-10-08T23:15:00+00:00"
+        assert saved["updated_at"].astimezone(dt.timezone.utc).isoformat() == "2026-11-24T07:30:00+00:00"
+        assert store.import_access_rows([imported]) == 0
+        assert store.delete(saved["id"], "visit")
+        assert store.import_access_rows([imported]) == 0
+        assert store.access_source_ids([source_id]) == {source_id}
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE access_source_id = %s", (source_id,))
+
+
+def test_prepared_access_row_saves_without_translating_its_shape(ptid):
+    db.init_app_db()
+    source = {
+        "ID": f"FICTIONAL-{uuid.uuid4().hex}",
+        "last_update": dt.datetime(2026, 11, 24, 16, 30),
+        "利用者ID": ptid,
+        "氏名": "Access name must not be used",
+        "フロア": "Access floor must not be used",
+        "定期か緊急": "緊急",
+        "病院名": "見本病院",
+        "科": "内科",
+        "受診日": dt.datetime(2026, 12, 3),
+        "予定月": None,
+        "受診内容": "架空の検査",
+        "診療情報提供書": True,
+        "予約時間": dt.datetime(2026, 12, 3, 10, 30),
+        "出発時間": dt.datetime(2026, 12, 3, 9, 45),
+        "送迎方法": "家族送迎",
+        "車椅子": "車椅子",
+        "公用車手配": False,
+        "家族待合せ場所": "病院",
+        "備考": "架空の備考",
+        "入力者名": "架空職員",
+        "create_date": dt.datetime(2026, 10, 9, 8, 15),
+    }
+    resident = importer.Imported(
+        basic={"ptid": ptid}, diseases=[], items={
+            importer.VisitImportKey.RESIDENT_ID: importer.ImportedValue(
+                ptid, "2026-11-20", "利用者台帳", status="present",
+            ),
+            importer.VisitImportKey.RESIDENT_NAME: importer.ImportedValue(
+                "架空利用者", "2026-11-20", "利用者台帳", status="present",
+            ),
+            importer.VisitImportKey.RESIDENT_FLOOR: importer.ImportedValue(
+                "2階", "2026-11-22", "病床配置", status="present",
+            ),
+        },
+    )
+    result = access_import.prepare_import([source], {ptid: resident})
+    assert result["rejects"] == {}
+    assert len(result["rows"]) == 1
+    row = result["rows"][0]
+    assert "written_on" not in row
+    assert row["values"]["written_on"] == "2026-10-09"
+
+    try:
+        assert store.import_access_rows([row]) == 1
+        with db.app_cursor() as cur:
+            cur.execute(
+                "SELECT written_on, field_values ->> 'written_on' AS value_written_on, writer "
+                "FROM summary WHERE access_source_id = %s",
+                (row["source_id"],),
+            )
+            saved = dict(cur.fetchone())
+        assert saved["written_on"] == dt.date(2026, 10, 9)
+        assert saved["value_written_on"] == "2026-10-09"
+        assert saved["writer"] == "架空職員"
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE access_source_id = %s", (row["source_id"],))
+
+
+def test_calendar_lists_same_day_appointments_in_departure_order():
+    db.init_app_db()
+    ptid = 9_000_000_057
+    summary_ids = []
+    try:
+        with db.app_cursor() as cur:
+            for departure_time in ("11:00", "08:30", "09:45"):
+                cur.execute(
+                    "INSERT INTO summary (form_type, ptid, field_values, imedic_snapshot) "
+                    "VALUES ('visit', %s, %s::jsonb, '{}'::jsonb) RETURNING id",
+                    (ptid, json.dumps({"visit_date": "2026-11-25", "departure_time": departure_time})),
+                )
+                summary_ids.append(cur.fetchone()["id"])
+
+        rows = store.list_for_calendar(
+            "visit", "visit_date", "planned_month", dt.date(2026, 11, 1), dt.date(2026, 12, 1),
+            "2026-11", "departure_time",
+        )
+        appointments = [row for row in rows if row["id"] in summary_ids]
+        assert [row["field_values"]["departure_time"] for row in appointments] == ["08:30", "09:45", "11:00"]
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE id = ANY(%s)", (summary_ids,))
+
+
+class _RenderedForm(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.radio_choices: dict[str, list[str]] = {}
+        self.grouped_choices: dict[str, dict[str, list[str]]] = {}
+        self.input_values: dict[str, str] = {}
+        self.visible_text: list[str] = []
+        self.error_summaries: list[tuple[str, str]] = []
+        self.links: list[tuple[str, str]] = []
+        self.scripts: dict[str, str] = {}
+        self._hidden_text = 0
+        self._current_link: tuple[str, list[str]] | None = None
+        self._current_script: tuple[str, list[str]] | None = None
+        self._group_span_depth = 0
+        self._title_span_depth = 0
+        self._group_title_chunks: list[str] = []
+        self._group_options: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        classes = set(attributes.get("class", "").split())
+        if tag in {"script", "style"}:
+            self._hidden_text += 1
+        if tag == "script" and attributes.get("id"):
+            self._current_script = (attributes["id"], [])
+        if tag == "span":
+            if "choices-group" in classes:
+                self._group_span_depth = 1
+                self._group_title_chunks = []
+                self._group_options = []
+            elif self._group_span_depth > 0:
+                self._group_span_depth += 1
+                if "choices-group__title" in classes:
+                    self._title_span_depth = 1
+                elif self._title_span_depth > 0:
+                    self._title_span_depth += 1
+        if tag == "input" and attributes.get("type") == "radio":
+            name = attributes.get("name")
+            value = attributes.get("value", "")
+            if name:
+                self.radio_choices.setdefault(name, []).append(value)
+                if self._group_span_depth > 0:
+                    self._group_options.append((name, value))
+        if tag == "input":
+            name = attributes.get("name")
+            if name:
+                self.input_values[name] = attributes.get("value", "")
+        if tag == "section" and "error-summary" in classes:
+            self.error_summaries.append((attributes.get("role", ""), attributes.get("aria-label", "")))
+        if tag == "a" and attributes.get("href", "").startswith("#item-"):
+            self._current_link = (attributes["href"], [])
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style"} and self._hidden_text:
+            self._hidden_text -= 1
+        if tag == "script" and self._current_script:
+            script_id, chunks = self._current_script
+            self.scripts[script_id] = "".join(chunks)
+            self._current_script = None
+        if tag == "span" and self._group_span_depth > 0:
+            if self._title_span_depth > 0:
+                self._title_span_depth -= 1
+            self._group_span_depth -= 1
+            if self._group_span_depth == 0:
+                title = "".join(self._group_title_chunks).strip()
+                for name, value in self._group_options:
+                    self.grouped_choices.setdefault(name, {}).setdefault(title, []).append(value)
+        if tag == "a" and self._current_link:
+            href, text = self._current_link
+            self.links.append((href, "".join(text)))
+            self._current_link = None
+
+    def handle_data(self, data):
+        if self._current_script:
+            self._current_script[1].append(data)
+        if self._title_span_depth > 0:
+            self._group_title_chunks.append(data)
+        if not self._hidden_text:
+            self.visible_text.append(data)
+            if self._current_link:
+                self._current_link[1].append(data)
+
+
+def test_resident_list_and_detail(client, ptid):
+    assert client.get("/").status_code == 200
+    r = client.get(f"/residents/{ptid}")
+    assert r.status_code == 200
+    assert "看護サマリーを新規作成" in r.text
+
+
+@pytest.mark.parametrize("form_key", ["kango", "kaigo", "specified_disease"])
+def test_create_edit_keeps_history(client, ptid, cleanup, form_key):
+    new = client.get(summary_url(form_key, ptid))
+    assert new.status_code == 200
+
+    r = client.post(summary_url(form_key, ptid),
+                    data={"written_on": "2026-11-16", "writer": "テスト記載者", "writer_floor": "2F"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    cleanup.append(summary_id)
+
+    printed = client.get(summary_url(form_key, ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    if FORM_DEFINITIONS[form_key].show_writer:
+        assert "テスト記載者" in printed.text
+    else:
+        assert "テスト記載者" not in printed.text
+
+    # 上書きすると、直前の内容が控えに残る
+    r = client.post(summary_url(form_key, ptid, summary_id),
+                    data={"written_on": "2026-11-16", "writer": "修正後の記載者", "writer_floor": "2F"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    with db.app_cursor() as cur:
+        cur.execute("SELECT writer FROM summary WHERE id = %s", (summary_id,))
+        assert cur.fetchone()["writer"] == "修正後の記載者"
+        cur.execute("SELECT writer FROM summary_revision WHERE summary_id = %s", (summary_id,))
+        assert [x["writer"] for x in cur.fetchall()] == ["テスト記載者"]
+
+
+@pytest.mark.parametrize(("is_doctor", "expected"), [(True, "職員医師"), (False, "架空医師"), (None, "架空医師")])
+def test_specified_disease_prefills_doctor_from_operator_role(client, ptid, monkeypatch, is_doctor, expected):
+    from app import main
+
+    monkeypatch.setenv("SPECIFIED_DISEASE_DOCTOR_NAME", "架空医師")
+    operator = {"display_name": "職員医師", "doctor": is_doctor, "terminal_name": "test", "occurred_at": "2026-11-17"}
+    monkeypatch.setattr(main, "_operator", lambda request: operator)
+
+    page = client.get(summary_url("specified_disease", ptid) + "?blank=1")
+
+    assert page.status_code == 200
+    assert f'name="doctor_name" value="{expected}"' in page.text
+    if is_doctor:
+        assert 'name="doctor_name" value="架空医師"' not in page.text
+
+
+def test_specified_disease_screen_receives_the_decided_disease_drug_guidance(client, ptid):
+    page = client.get(summary_url("specified_disease", ptid) + "?blank=1")
+
+    assert page.status_code == 200
+    guidance = json.loads(page.context["disease_drugs"])
+    assert guidance["帯状疱疹"] == ["バラシクロビル錠５００ｍｇ"]
+    assert "クラリスロマイシン錠２００ｍｇ" in guidance["肺炎"]
+    assert "バクトラミン配合錠" in guidance["尿路感染症"]
+    assert "バクトラミン配合錠" in guidance["蜂窩織炎"]
+    assert guidance["慢性心不全の増悪"] == []
+    assert all("フラジール内服錠２５０ｍｇ" not in drugs for drugs in guidance.values())
+
+
+def test_specified_disease_screen_embeds_guidance_and_offers_every_guided_drug(client, ptid):
+    page = client.get(summary_url("specified_disease", ptid) + "?blank=1")
+
+    assert page.status_code == 200
+    rendered = _RenderedForm()
+    rendered.feed(page.text)
+    assert "disease-drugs" in rendered.scripts
+    guidance = json.loads(rendered.scripts["disease-drugs"])
+    assert guidance["帯状疱疹"] == ["バラシクロビル錠５００ｍｇ"]
+    assert "クラリスロマイシン錠２００ｍｇ" in guidance["肺炎"]
+    assert "バクトラミン配合錠" not in guidance["肺炎"]
+    assert "バクトラミン配合錠" in guidance["尿路感染症"]
+    assert "バクトラミン配合錠" in guidance["蜂窩織炎"]
+    assert guidance["慢性心不全の増悪"] == []
+    guided_drugs = {drug for drugs in guidance.values() for drug in drugs}
+    assert "フラジール内服錠２５０ｍｇ" not in guided_drugs
+    for field_key in ("drug_1", "drug_2"):
+        assert guided_drugs <= set(rendered.radio_choices[field_key])
+        assert not (set(rendered.grouped_choices[field_key]) & guided_drugs)
+
+
+def test_specified_disease_drug_groups_keep_headings_non_selectable_and_blank_form_has_empty_infusions(
+    client, ptid, cleanup,
+):
+    page = client.get(summary_url("specified_disease", ptid) + "?blank=1")
+    assert page.status_code == 200
+    rendered = _RenderedForm()
+    rendered.feed(page.text)
+
+    assert {"肺炎", "慢性心不全の増悪", ""} <= set(rendered.radio_choices["disease_name"])
+    for field_key in ("drug_1", "drug_2"):
+        groups = rendered.grouped_choices[field_key]
+        assert "レボフロキサシン錠５００ｍｇ" in groups["抗菌薬（内服）"]
+        assert "バラシクロビル錠５００ｍｇ" in groups["特定感染症治療薬（内服）"]
+        assert "" in rendered.radio_choices[field_key]
+        assert not (set(groups) & set(rendered.radio_choices[field_key]))
+
+    for key in (
+        "lactec_d_amount", "lactec_d_days", "lactec_amount", "lactec_days",
+        "ceftriaxone_amount", "ceftriaxone_days", "unasyn_amount", "unasyn_times", "unasyn_days",
+    ):
+        assert rendered.input_values[key] == ""
+
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
+        before = cur.fetchone()["count"]
+    rejected = client.post(
+        summary_url("specified_disease", ptid),
+        data={
+            "treatment_from": "2024-05-01",
+            "treatment_to": "2024-05-03",
+            "disease_name": "帯状疱疹",
+            "drug_1": "抗菌薬（内服）",
+        },
+        follow_redirects=False,
+    )
+    if rejected.status_code == 303:
+        cleanup.append(int(re.search(r"/\d+/(\d+)/print$", rejected.headers["location"]).group(1)))
+    assert rejected.status_code == 422
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
+        assert cur.fetchone()["count"] == before
+
+
+def test_specified_disease_recalculates_derived_values_and_uses_its_print_sheet(client, ptid, cleanup, monkeypatch):
+    from app import main
+
+    monkeypatch.setenv("FACILITY_NAME", "架空施設フッター")
+    r = client.post(summary_url("specified_disease", ptid), data={
+        "diagnosis_date": "2024-03-10",
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+        "disease_name": "肺炎",
+        "urine_test": "1",
+        "drug_1": "クラリスロマイシン錠２００ｍｇ",
+        "drug_1_delay": "1",
+        "drug_2": "セファクロルカプセル２５０ｍｇ",
+        "drug_2_delay": "3",
+        "drug_2_days": "999",
+        "drug_2_period": "1999/1/1 ～ 1999/1/1",
+    }, follow_redirects=False)
+    assert r.status_code == 303
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    cleanup.append(summary_id)
+
+    # 控えの年齢と印刷時の共通取得値を分け、古い控えが使われないことを確認する。
+    with db.app_cursor() as cur:
+        cur.execute("""
+            UPDATE summary
+            SET imedic_snapshot = jsonb_set(imedic_snapshot, '{basic,age}', to_jsonb(42), true)
+            WHERE id = %s
+        """, (summary_id,))
+    monkeypatch.setattr(main.importer, "fetch_basic", lambda _: {"age": 99})
+    printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
+
+    assert printed.status_code == 200
+    assert "架空施設フッター" in printed.text
+    edit = client.get(summary_url("specified_disease", ptid, summary_id))
+    assert edit.status_code == 200
+    assert "肺炎" in edit.text
+    assert 'class="source-reference"' not in edit.text
+    assert "i-MEDIC（" not in printed.text
+    assert "99歳" in printed.text
+    assert "2024/3/13 ～ 2024/3/15" in printed.text
+    assert "1999/1/1" not in printed.text and "999日分" not in printed.text
+    assert "所定疾患施設療養費　対象者報告" in printed.text and "算定要件" in printed.text
+    assert "令和6年3月分" in printed.text and "対象報告年月" not in printed.text
+    assert "住所" not in printed.text and "キーパーソン" not in printed.text and "記載者:" not in printed.text
+    assert "ラクテックD 500ml" not in printed.text
+    with db.app_cursor() as cur:
+        cur.execute("SELECT field_values FROM summary WHERE id = %s", (summary_id,))
+        saved = cur.fetchone()["field_values"]
+    assert "drug_2_days" not in saved and "drug_2_period" not in saved
+
+
+@pytest.mark.parametrize("failure", [LookupError, psycopg2.OperationalError])
+def test_specified_disease_print_uses_snapshot_age_when_latest_age_lookup_fails(
+        client, ptid, cleanup, monkeypatch, failure):
+    from app import main
+
+    created = client.post(summary_url("specified_disease", ptid), data={
+        "diagnosis_date": "2024-03-10",
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+    }, follow_redirects=False)
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    with db.app_cursor() as cur:
+        cur.execute("""
+            UPDATE summary
+            SET imedic_snapshot = jsonb_set(imedic_snapshot, '{basic,age}', to_jsonb(42), true)
+            WHERE id = %s
+        """, (summary_id,))
+
+    def fail_age_lookup(_ptid):
+        raise failure("test i-MEDIC lookup failure")
+
+    monkeypatch.setattr(main.importer, "fetch_basic", fail_age_lookup)
+    printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
+
+    assert printed.status_code == 200
+    assert "42歳" in printed.text
+
+
+@pytest.mark.parametrize("invalid", [
+    {"treatment_from": "2024-05-02", "treatment_to": "2024-05-01"},
+    {"drug_1_delay": "-1"},
+    {"lactec_d_days": "1.5"},
+    {"drug_2_delay": "NaN"},
+    {"treatment_from": "9999-12-30", "treatment_to": "9999-12-31", "drug_2_delay": "1"},
+])
+def test_specified_disease_rejects_invalid_calculation_inputs_without_saving(client, ptid, cleanup, invalid):
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
+        before = cur.fetchone()["count"]
+
+    data = {"treatment_from": "2024-05-01", "treatment_to": "2024-05-03", **invalid}
+    response = client.post(summary_url("specified_disease", ptid), data=data, follow_redirects=False)
+    if response.status_code == 303:
+        cleanup.append(int(re.search(r"/\d+/(\d+)/print$", response.headers["location"]).group(1)))
+
+    assert response.status_code == 422
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
+        assert cur.fetchone()["count"] == before
+
+
+def test_specified_disease_does_not_carry_diagnosis_treatment_or_delay_dates(client, ptid, cleanup, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "_operator", lambda request: None)
+    created = client.post(summary_url("specified_disease", ptid), data={
+        "disease_name": "肺炎",
+        "urine_test": "1",
+        "diagnosis_date": "2025-02-01",
+        "treatment_from": "2025-02-01",
+        "treatment_to": "2025-02-05",
+        "drug_1": "クラリスロマイシン錠２００ｍｇ",
+        "drug_1_delay": "2",
+        "lactec_d_days": "4",
+        "lactec_d_delay": "1",
+        "lactec_d_amount": "1",
+        "lactec_amount": "1",
+        "ceftriaxone_amount": "1",
+        "unasyn_amount": "1",
+        "unasyn_times": "2",
+        "nebulizer_days": "5",
+    }, follow_redirects=False)
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    cleanup.append(summary_id)
+
+    page = client.get(summary_url("specified_disease", ptid) + f"?base={summary_id}")
+    assert page.status_code == 200
+    for key in ("diagnosis_date", "treatment_from", "drug_1_delay",
+                "lactec_d_days", "lactec_d_delay", "lactec_d_amount", "lactec_amount",
+                "ceftriaxone_amount", "unasyn_amount", "unasyn_times", "nebulizer_days"):
+        assert re.search(rf'name="{key}" value=""', page.text), key
+    # 治療終了日は前回から引き継がず、新規作成時の当日を初期値にする。
+    assert f'name="treatment_to" value="{dt.date.today().isoformat()}"' in page.text
+    assert 'name="drug_1" value="クラリスロマイシン錠２００ｍｇ" checked' in page.text
+
+
+
+def _imported(**kw) -> importer.Imported:
+    values = kw.get("values", {})
+    partial = kw.get("partial", {})
+    items = {}
+    for keys, _, _, label, date_kind, _, _ in importer.SOURCE_UNITS:
+        for key in keys:
+            if key in values:
+                items[key] = importer.ImportedValue(
+                    value=values[key], recorded_on="2026-11-20", source_label=label,
+                    date_kind=date_kind, status="present",
+                )
+            elif key in partial:
+                items[key] = importer.ImportedValue(
+                    recorded_on="2026-11-20", source_label=label, date_kind=date_kind,
+                    status="partial", partial=partial[key],
+                )
+    return importer.Imported(basic={}, diseases=[], items=items)
+
+
+def test_imedic_value_wins_over_previous_even_when_empty():
+    """i-MEDIC 上「褥瘡なし」なら、前回のサマリーに部位が残っていても引き継がない。"""
+    from app.forms.population import initial_values
+    base = {"written_on": "2025-01-01", "field_values": {"jokuso_part": ["仙骨部"], "jokuso_other": "尾骨部", "kyuin": "あり"}}
+    imp = _imported(values={"jokuso_part": [], "jokuso_other": ""})
+    values, origin, _, _ = initial_values(FORM_DEFINITIONS["kango"], imp, base)
+    assert values["jokuso_part"] == [] and values["jokuso_other"] == ""
+    assert origin["jokuso_part"] == "imedic"
+    assert values["kyuin"] == "あり" and origin["kyuin"] == "prev"   # i-MEDIC に無い項目は前回から
+
+
+def test_partial_import_merges_with_previous():
+    """オムツの有無だけ i-MEDIC に従い、i-MEDIC が知らない選択肢（パッドなど）は前回から引き継ぐ。"""
+    from app.forms.population import initial_values
+    base = {"written_on": "2025-01-01", "field_values": {"hai_day_wear": ["オムツ", "パッド"], "hai_night_wear": ["パッド"]}}
+    imp = _imported(partial={"hai_day_wear": (set(), {"オムツ"}), "hai_night_wear": ({"オムツ"}, set())})
+    values, origin, _, provenance = initial_values(FORM_DEFINITIONS["kaigo"], imp, base)
+    assert values["hai_day_wear"] == ["パッド"]              # i-MEDIC 上オムツなし → 前回のオムツは外す
+    assert values["hai_night_wear"] == ["オムツ", "パッド"]  # i-MEDIC 上オムツあり → 加える
+    assert origin["hai_day_wear"] == "prev"
+    assert provenance["hai_night_wear"]["selections"] == {
+        "オムツ": {
+            "origin": "imedic", "recorded_on": "2026-11-20", "source_label": "排せつ支援計画",
+            "date_kind": "評価日", "status": "partial", "note": "",
+        },
+        "パッド": {
+            "origin": "prev", "recorded_on": "2025-01-01", "source_label": "前回サマリー",
+            "date_kind": "記載日", "status": "present", "note": "",
+        },
+    }
+    from app.forms.print_layout import PrintField, ResolvedPrintGroup
+    from app.forms.printing import print_group_rows
+    from app.main import _source_text
+
+    provenance = FORM_DEFINITIONS["kaigo"].apply_source_display_policy(provenance)
+    source = _source_text(provenance["hai_night_wear"], values["hai_night_wear"], "multi")
+    assert "オムツ：i-MEDIC（排せつ支援計画） 評価日 2026/11/20" in source
+    assert "パッド：前回サマリー 記載日 2025/1/1" in source
+    field = FORM_DEFINITIONS["kaigo"].schema.all_fields["hai_night_wear"]
+    group = ResolvedPrintGroup("排せつ", (PrintField(field, "排せつ", ()),))
+    printed = print_group_rows(group, values, provenance)
+    assert "オムツ：i-MEDIC（排せつ支援計画） 評価日 2026/11/20" in printed[0].text
+    assert "パッド：前回サマリー 記載日 2025/1/1" in printed[0].text
+
+
+# 帳票ごとの、引き継ぎ確認に使う項目: (自動で引き継ぐ選択項目, その値, 文章欄)
+CARRY_CASES = {"kango": ("kyuin", "あり", "keika"), "kaigo": ("pajama", "あり", "mondai")}
+
+
+@pytest.mark.parametrize("form_key", ["kango", "kaigo"])
+def test_new_summary_carries_over_previous(client, ptid, cleanup, form_key):
+    choice_key, choice_value, text_key = CARRY_CASES[form_key]
+    r = client.post(summary_url(form_key, ptid), follow_redirects=False, data={
+        "written_on": "2026-10-03", "writer": "前回の記載者", "writer_floor": "3F",
+        choice_key: choice_value, text_key: "前回書いた文章です。",
+    })
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    cleanup.append(summary_id)
+
+    page = client.get(summary_url(form_key, ptid)).text
+    assert "2026/10/3 記載の" in page and "を元にしています" in page
+    # 選択項目は自動で引き継ぎ、「前回の値」の印が付く
+    assert f'name="{choice_key}" value="{choice_value}" checked' in page
+    assert re.search(rf'class="form-field kind-choice carried" data-key="{choice_key}"', page)
+    # その時点限りの項目（記載者・フロア）は引き継がない
+    assert "前回の記載者" not in page.split("<form")[1]
+    assert 'name="writer_floor" value="3F" checked' not in page
+    # 文章欄は自動では入れず、参考表示と「写す」ボタンを出す
+    assert re.search(rf'<textarea[^>]*id="f_{text_key}"[^>]*></textarea>', page)
+    assert f'id="prev_{text_key}">前回書いた文章です。</div>' in page
+
+    # 白紙で始める
+    blank = client.get(summary_url(form_key, ptid) + "?blank=1").text
+    assert f'name="{choice_key}" value="{choice_value}" checked' not in blank
+    assert "前回書いた文章です。" not in blank
+    assert "前回のサマリーを元にする" in blank
+
+    # 履歴の任意の1件を元にする
+    based = client.get(summary_url(form_key, ptid) + f"?base={summary_id}")
+    assert based.status_code == 200 and "を元にしています" in based.text
+    other = "kaigo" if form_key == "kango" else "kango"
+    # 他の帳票のサマリーを元に指定しても、それは使わない（エラーにもしない）
+    mismatched = client.get(summary_url(other, ptid) + f"?base={summary_id}")
+    assert mismatched.status_code == 200 and "前回書いた文章です。" not in mismatched.text
+
+
+def test_validation_rejects_too_long_text_and_renders_linked_error_summary(client, ptid):
+    clean_page = client.get(summary_url("kango", ptid) + "?blank=1")
+    clean_rendered = _RenderedForm()
+    clean_rendered.feed(clean_page.text)
+    assert clean_page.status_code == 200
+    assert not clean_rendered.error_summaries
+
+    r = client.post(summary_url("kango", ptid), data={"keika": "あ" * 1201}, follow_redirects=False)
+    assert r.status_code == 422
+    assert "1200字以内" in r.text
+    rendered = _RenderedForm()
+    rendered.feed(r.text)
+    assert rendered.error_summaries == [("alert", "入力の誤り")]
+    assert len(rendered.links) == 1
+    assert rendered.links[0][0] == "#item-keika"
+    assert rendered.links[0][1].startswith("入所中の経過：")
+    assert "1200字以内" in rendered.links[0][1]
+
+
+def test_new_input_shows_latest_height_and_weight_from_both_sources(client):
+    """The form uses the newest of nutrition assessment and vital records for each value."""
+    assert db.config.imedic_db().name == "imedic_dev"
+    assert db.config.app_db().name.startswith("resona_app_test")
+    candidates = db.imedic_query("active_residents_roster.sql")[:60]
+    source_sql = """
+        WITH p AS (SELECT %(ptid)s::numeric AS ptid),
+        vital_height AS (
+            SELECT r.result::numeric AS value, r.jissiymd AS measured_on
+            FROM tbl_result r JOIN p ON p.ptid = r.ptid
+            WHERE r.kensaid::text = '900000007'
+              AND r.result ~ '^[0-9]+([.][0-9]+)?$'
+              AND r.result::numeric BETWEEN 100 AND 200
+            ORDER BY r.jissiymd DESC, r.seq DESC LIMIT 1
+        ),
+        assessed_height AS (
+            SELECT a.height AS value, a.jishi_date AS measured_on
+            FROM etbl3_eiyo_ass_d a
+            JOIN tbl_kikan_m k ON k.kikan_cd = a.kikan_cd
+            JOIN p ON p.ptid = a.ptid
+            WHERE a.height > 0
+            ORDER BY a.jishi_date DESC NULLS LAST, a.cre_date DESC, a.rireki_id DESC LIMIT 1
+        ),
+        vital_weight AS (
+            SELECT r.result::numeric AS value, r.jissiymd AS measured_on
+            FROM tbl_result r JOIN p ON p.ptid = r.ptid
+            WHERE r.kensaid::text = '900000008'
+              AND r.result ~ '^[0-9]+([.][0-9]+)?$'
+              AND r.result::numeric BETWEEN 20 AND 150
+            ORDER BY r.jissiymd DESC, r.jissitime DESC NULLS LAST, r.seq DESC LIMIT 1
+        ),
+        assessed_weight AS (
+            SELECT a.weight AS value, a.jishi_date AS measured_on
+            FROM etbl3_eiyo_ass_d a
+            JOIN tbl_kikan_m k ON k.kikan_cd = a.kikan_cd
+            JOIN p ON p.ptid = a.ptid
+            WHERE a.weight > 0
+            ORDER BY a.jishi_date DESC NULLS LAST, a.cre_date DESC, a.rireki_id DESC LIMIT 1
+        )
+        SELECT vital_height.value AS vital_height, vital_height.measured_on AS vital_height_date,
+               assessed_height.value AS assessed_height, assessed_height.measured_on AS assessed_height_date,
+               vital_weight.value AS vital_weight, vital_weight.measured_on AS vital_weight_date,
+               assessed_weight.value AS assessed_weight, assessed_weight.measured_on AS assessed_weight_date
+        FROM p
+        LEFT JOIN vital_height ON true
+        LEFT JOIN assessed_height ON true
+        LEFT JOIN vital_weight ON true
+        LEFT JOIN assessed_weight ON true
+    """
+
+    expected = None
+    ptid = None
+    with db.imedic_cursor() as cur:
+        for resident in candidates:
+            candidate_id = int(resident["ptid"])
+            cur.execute(source_sql, {"ptid": candidate_id})
+            row = cur.fetchone()
+            has_both_sources = all(row[key] is not None for key in (
+                "vital_height", "vital_height_date", "assessed_height", "assessed_height_date",
+                "vital_weight", "vital_weight_date", "assessed_weight", "assessed_weight_date",
+            ))
+            if not has_both_sources:
+                continue
+
+            height_source = "vital" if row["vital_height_date"] > row["assessed_height_date"] else "assessed"
+            weight_source = "vital" if row["vital_weight_date"] >= row["assessed_weight_date"] else "assessed"
+            if height_source == weight_source:
+                continue
+            expected = {
+                "height": (row[f"{height_source}_height"], row[f"{height_source}_height_date"]),
+                "weight": (row[f"{weight_source}_weight"], row[f"{weight_source}_weight_date"]),
+            }
+            ptid = candidate_id
+            break
+
+    assert expected is not None and ptid is not None, "No dev resident has measurements from both sources"
+    page = client.get(summary_url("kango", ptid) + "?blank=1")
+    assert page.status_code == 200
+    values = page.context["values"]
+    refs = page.context["refs"]
+    for key, (value, measured_on) in expected.items():
+        assert float(values[key]) == float(value)
+        expected_date = f"{measured_on.year}/{measured_on.month}/{measured_on.day}"
+        assert refs[key] == f"i-MEDIC（身体測定） 測定日 {expected_date}"
+
+
+def _some_logged_ip() -> tuple[str, str]:
+    """操作ログで最も新しい行の (IPアドレス, 職員名)。値はテストの中だけで使い、表示しない。"""
+    with db.imedic_cursor() as cur:
+        cur.execute("SELECT ip_addr, user_name FROM sytbl_log WHERE coalesce(user_id, '') <> '' "
+                    "AND coalesce(user_name, '') <> '' ORDER BY log_datetime DESC, log_no DESC LIMIT 1")
+        row = cur.fetchone()
+    return row["ip_addr"], row["user_name"]
+
+
+def test_current_operator_is_latest_log_row_for_the_terminal():
+    ip, name = _some_logged_ip()
+    op = importer.current_operator(ip, max_age_hours=24 * 365 * 5)
+    assert op is not None and op["display_name"] == name
+    assert isinstance(op["doctor"], bool)
+    # その端末の最新の操作であること（最新の要件）
+    with db.imedic_cursor() as cur:
+        cur.execute("SELECT max(log_datetime) AS m FROM sytbl_log WHERE ip_addr = %s AND coalesce(user_id, '') <> ''", (ip,))
+        assert op["occurred_at"] == cur.fetchone()["m"].isoformat()
+        cur.execute("""
+            SELECT COALESCE(j.jobcd = 1, false) AS is_doctor
+            FROM tbl_user_m u
+            LEFT JOIN tbl_job_m j ON j.jobcd = u.kjobcd AND j.kikan_cd = u.kikan_cd AND j.ik_kbn = '1'
+            WHERE u.userid = %s
+            ORDER BY u.sid DESC LIMIT 1
+        """, (op["operator_id"],))
+        assert op["doctor"] is cur.fetchone()["is_doctor"]
+    assert importer.current_operator("203.0.113.250", 12) is None      # 操作ログに無いIP
+    assert importer.current_operator(None, 12) is None
+
+
+def test_writer_is_prefilled_from_operation_log(client, ptid, monkeypatch):
+    ip, name = _some_logged_ip()
+    monkeypatch.setenv("DEV_CLIENT_IP", ip)
+    monkeypatch.setenv("OPERATOR_MAX_AGE_HOURS", str(24 * 365 * 5))
+    page = client.get(summary_url("kango", ptid) + "?blank=1").text
+    assert f'name="writer" value="{name}"' in page
+    assert "で i-MEDIC を最後に操作した職員です" in page
+
+    monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")
+    page = client.get(summary_url("kango", ptid) + "?blank=1").text
+    assert 'name="writer" value=""' in page
+
+
+def test_ward_name_to_floor():
+    assert importer.ward_to_floor("３Fフロア") == "3F"
+    assert importer.ward_to_floor("２Fフロア") == "2F"
+    assert importer.ward_to_floor("４Fフロア") == "4F"
+    assert importer.ward_to_floor("新館１Fフロア") == "1F"
+    assert importer.ward_to_floor("新館２Fフロア") is None      # ２Fフロアと区別できない
+    assert importer.ward_to_floor("") is None and importer.ward_to_floor(None) is None
+
+
+def test_floor_is_prefilled_only_on_new(client, ptid, cleanup, monkeypatch):
+    """職員マスタに初期表示フロアがある職員なら、新規作成時にフロアが選ばれている。修正時は変えない。"""
+    with db.imedic_cursor() as cur:   # 初期表示フロアが登録されている職員の、最新の操作行
+        cur.execute("""
+            SELECT l.ip_addr, b.sub_str6 FROM sytbl_log l
+            JOIN ktbl_user_sub b ON b.userid = l.user_id AND coalesce(b.sub_kbn6, '') <> ''
+            WHERE coalesce(l.user_name, '') <> ''
+              AND l.log_datetime = (SELECT max(x.log_datetime) FROM sytbl_log x WHERE x.ip_addr = l.ip_addr AND coalesce(x.user_id, '') <> '')
+            ORDER BY l.log_datetime DESC LIMIT 1""")
+        row = cur.fetchone()
+    assert row, "初期表示フロアのある職員の操作ログが無い"
+    floor = importer.ward_to_floor(row["sub_str6"])
+    assert floor in ("1F", "2F", "3F", "4F")
+    monkeypatch.setenv("DEV_CLIENT_IP", row["ip_addr"])
+    monkeypatch.setenv("OPERATOR_MAX_AGE_HOURS", str(24 * 365 * 5))
+
+    page = client.get(summary_url("kaigo", ptid) + "?blank=1").text
+    assert f'name="writer_floor" value="{floor}" checked' in page
+    assert "職員マスタの初期表示フロア" in page
+
+    # 修正画面では、保存済みの内容のまま（フロア未選択で保存したものに、後から入れない）
+    r = client.post(summary_url("kaigo", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    edit = client.get(summary_url("kaigo", ptid, summary_id)).text
+    assert f'name="writer_floor" value="{floor}" checked' not in edit
+    assert "職員マスタの初期表示フロア" not in edit
+
+
+def test_dashboard_links_to_every_entry_page(client):
+    page = client.get("/").text
+    for href in ("/calendars/visits", "/ns_summary/", "/cw_summary/", "/specified_disease/", "/residents/"):
+        assert f'href="{href}"' in page
+    assert 'href="/visit/"' not in page                            # 受診予定はカレンダーから入力する
+
+
+def test_calendar_index_lists_every_registered_calendar(client):
+    page = client.get("/calendars/")
+    assert page.status_code == 200
+    assert 'href="/calendars/visits"' in page.text
+    assert 'href="/calendars/admissions"' in page.text
+
+
+class _CalendarGrid(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.entries: dict[str, list[str]] = {}
+        self._date = ""
+        self._entry_chunks: list[str] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        classes = set(attributes.get("class", "").split())
+        if tag == "section" and attributes.get("role") == "gridcell":
+            self._date = attributes.get("aria-label", "")
+            self.entries.setdefault(self._date, [])
+        elif tag == "li" and "calendar-entry" in classes and self._date:
+            self._entry_chunks = []
+
+    def handle_data(self, data):
+        if self._entry_chunks is not None:
+            self._entry_chunks.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "li" and self._entry_chunks is not None:
+            text = " ".join("".join(self._entry_chunks).split())
+            self.entries[self._date].append(text)
+            self._entry_chunks = None
+        elif tag == "section" and self._date:
+            self._date = ""
+
+
+def _expected_admission_calendar_rows(start_date: dt.date) -> list[dict]:
+    end_date = (start_date.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    query = """
+        SELECT r.date_s, r.time_s, r.ptid, r.rireki_id, r.syurui_cd,
+               p.pt_name,
+               (
+                   SELECT NULLIF(BTRIM(room.room_name), '')
+                   FROM tbl_inout io
+                   JOIN tbl_bedj bed
+                     ON bed.ptid = io.ptid AND bed.ioid = io.ioid
+                    AND bed.ik_kbn = io.ik_kbn AND bed.kikan_cd = io.kikan_cd
+                    AND bed.io_seq = io.io_seq AND bed.rec_sts = '0'
+                    AND bed.ent_date <= r.date_s AND bed.out_date >= r.date_s
+                   JOIN tbl_room_m room
+                     ON room.byoutou_id = bed.byoutou_id
+                    AND bed.room_id = room.room_id::text
+                    AND room.st_ymd <= r.date_s AND room.ed_ymd >= r.date_s
+                   WHERE io.ptid = r.ptid AND io.io_nyuin_ymd = r.date_s
+                     AND io.io_kbn = '0' AND io.rec_sts = '0'
+                   ORDER BY bed.bed_ymd DESC, room.st_ymd DESC
+                   LIMIT 1
+               ) AS room_name
+        FROM ktbl_riyorireki r
+        JOIN tbl_ptinf p ON p.ptid = r.ptid
+        WHERE r.date_s >= %(start_date)s AND r.date_s < %(end_date)s
+          AND r.syurui_cd IN ('52', '22', '25') AND r.del_flg = 0
+        ORDER BY r.date_s, r.time_s ASC NULLS LAST, r.ptid, r.rireki_id
+    """
+    with db.imedic_cursor() as cur:
+        cur.execute(query, {"start_date": start_date, "end_date": end_date})
+        rows = [dict(row) for row in cur.fetchall()]
+        if not rows:
+            return rows
+        ptids = list({row["ptid"] for row in rows})
+        cur.execute(
+            "SELECT ptid, date_s, syurui_cd, del_flg FROM ktbl_riyorireki "
+            "WHERE ptid = ANY(%s) AND date_s < %s",
+            (ptids, end_date),
+        )
+        history_by_ptid: dict[Any, list[dict]] = {}
+        for history in cur.fetchall():
+            history_by_ptid.setdefault(history["ptid"], []).append(dict(history))
+
+    supported_services = {"52", "22", "25"}
+    for row in rows:
+        row["has_previous_stay"] = any(
+            history["date_s"] < row["date_s"]
+            and history["syurui_cd"] in supported_services
+            and history["del_flg"] == 0
+            for history in history_by_ptid.get(row["ptid"], [])
+        )
+    return rows
+
+
+def _admission_display(row: dict, category: str | None = None) -> str:
+    if category is None:
+        category = "S" if row["syurui_cd"] in {"22", "25"} else (
+            "再" if row["has_previous_stay"] else "新"
+        )
+    parts = [f"[{category}]"]
+    if row["room_name"]:
+        parts.append(row["room_name"])
+    if row["pt_name"]:
+        parts.append(row["pt_name"])
+    return " ".join(parts)
+
+
+def test_admission_calendar_matches_september_imedic_records(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    assert db.config.app_db().name.startswith("resona_app_test")
+    start_date = dt.date(2026, 9, 1)
+    expected_rows = _expected_admission_calendar_rows(start_date)
+    assert expected_rows, "No September admission records are available in imedic_dev"
+
+    response = client.get("/calendars/admissions/month?month=2026-09")
+    assert response.status_code == 200
+    rendered = _CalendarGrid()
+    rendered.feed(response.text)
+    expected_by_day: dict[str, list[str]] = {}
+    for row in expected_rows:
+        expected_by_day.setdefault(row["date_s"].strftime("%Y年%m月%d日"), []).append(_admission_display(row))
+
+    actual_by_day = {date: values for date, values in rendered.entries.items() if values}
+    assert actual_by_day == expected_by_day
+    assert {value.split("]", 1)[0] + "]" for values in actual_by_day.values() for value in values} == {"[S]", "[新]", "[再]"}
+
+    repeat_entry = next(
+        row for row in expected_rows
+        if row["syurui_cd"] == "52" and row["has_previous_stay"]
+    )
+    new_entry = next(
+        row for row in expected_rows
+        if row["syurui_cd"] == "52" and not row["has_previous_stay"]
+    )
+    assert _admission_display(repeat_entry, category="再") in rendered.entries[
+        repeat_entry["date_s"].strftime("%Y年%m月%d日")
+    ]
+    assert _admission_display(new_entry, category="新") in rendered.entries[
+        new_entry["date_s"].strftime("%Y年%m月%d日")
+    ]
+    assert "data-calendar-create" not in response.text
+    assert "data-calendar-edit" in response.text
+    assert "data-new-url=" not in response.text
+    for row in expected_rows:
+        assert f'href="/calendars/admissions/records/{int(row["ptid"])}/{row["rireki_id"]}"' in response.text
+
+    page = client.get("/calendars/admissions?month=2001-01")
+    current = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
+    current_month = f"{current.year}年{current.month}月"
+    assert page.status_code == 200
+    assert current_month in page.text
+    assert "2001年1月" not in page.text
+    assert 'onclick="window.print()"' in page.text
+
+    assert client.get("/calendars/ss").status_code == 404
+    assert client.get("/calendars/admissions/new").status_code == 404
+    assert client.get("/calendars/admissions/new/421").status_code == 404
+    assert client.post("/calendars/admissions/documents/1/delete").status_code == 403
+
+
+def test_summary_basic_uses_care_certification_effective_on_admission_date():
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT r.ptid, r.date_s AS admission_date
+            FROM ktbl_riyorireki r
+            WHERE r.syurui_cd IN ('52', '22', '25')
+              AND r.del_flg = 0
+              AND EXISTS (
+                  SELECT 1
+                  FROM ktbl_pthkninf h
+                  WHERE h.ptid = r.ptid
+                    AND h.kaigodo IS NOT NULL
+                    AND h.st_date <= r.date_s
+                    AND COALESCE(h.end_date, DATE '3000-01-01') >= r.date_s
+              )
+              AND EXISTS (
+                  SELECT 1
+                  FROM ktbl_pthkninf later
+                  WHERE later.ptid = r.ptid
+                    AND later.st_date > r.date_s
+                    AND later.kaigodo IS NOT NULL
+                    AND later.kaigodo IS DISTINCT FROM (
+                        SELECT h.kaigodo
+                        FROM ktbl_pthkninf h
+                        WHERE h.ptid = r.ptid
+                          AND h.kaigodo IS NOT NULL
+                          AND h.st_date <= r.date_s
+                          AND COALESCE(h.end_date, DATE '3000-01-01') >= r.date_s
+                        ORDER BY h.st_date DESC NULLS LAST, h.nintei_date DESC NULLS LAST
+                        LIMIT 1
+                    )
+              )
+            ORDER BY r.date_s DESC, r.ptid
+            LIMIT 1
+        """)
+        target = cur.fetchone()
+    assert target is not None, "入所日に有効な認定を持つ匿名化テストデータが必要です"
+
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT h.kaigodo, h.st_date, h.end_date
+            FROM ktbl_pthkninf h
+            WHERE h.ptid = %s
+              AND h.kaigodo IS NOT NULL
+              AND h.st_date <= %s
+              AND COALESCE(h.end_date, DATE '3000-01-01') >= %s
+            ORDER BY h.st_date DESC NULLS LAST, h.nintei_date DESC NULLS LAST
+            LIMIT 1
+        """, (target["ptid"], target["admission_date"], target["admission_date"]))
+        expected = cur.fetchone()
+        cur.execute("""
+            SELECT kaigodo
+            FROM ktbl_pthkninf
+            WHERE ptid = %s AND kaigodo IS NOT NULL
+            ORDER BY st_date DESC NULLS LAST, nintei_date DESC NULLS LAST
+            LIMIT 1
+        """, (target["ptid"],))
+        latest = cur.fetchone()
+    actual = importer.fetch_basic(target["ptid"], as_of_date=target["admission_date"])
+
+    assert actual["care_level_in_effect"] is True
+    assert actual["care_level_code"] == str(expected["kaigodo"])
+    assert actual["care_level_code"] != str(latest["kaigodo"])
+    assert actual["care_level_from"] == expected["st_date"].isoformat()
+    assert actual["care_level_until"] == (expected["end_date"].isoformat() if expected["end_date"] else None)
+
+
+def test_summary_basic_falls_back_to_latest_care_certification_with_period():
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT r.ptid, r.date_s AS admission_date
+            FROM ktbl_riyorireki r
+            WHERE r.syurui_cd IN ('52', '22', '25')
+              AND r.del_flg = 0
+              AND EXISTS (
+                  SELECT 1 FROM ktbl_pthkninf h
+                  WHERE h.ptid = r.ptid AND h.kaigodo IS NOT NULL
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM ktbl_pthkninf h
+                  WHERE h.ptid = r.ptid
+                    AND h.kaigodo IS NOT NULL
+                    AND h.st_date <= r.date_s
+                    AND COALESCE(h.end_date, DATE '3000-01-01') >= r.date_s
+              )
+            ORDER BY r.date_s DESC, r.ptid
+            LIMIT 1
+        """)
+        target = cur.fetchone()
+        assert target is not None, "有効期間が入所日と重ならない匿名化テストデータが必要です"
+        cur.execute("""
+            SELECT kaigodo, st_date, end_date
+            FROM ktbl_pthkninf
+            WHERE ptid = %s AND kaigodo IS NOT NULL
+            ORDER BY st_date DESC NULLS LAST, nintei_date DESC NULLS LAST
+            LIMIT 1
+        """, (target["ptid"],))
+        expected = cur.fetchone()
+    actual = importer.fetch_basic(target["ptid"], as_of_date=target["admission_date"])
+
+    assert actual["care_level_in_effect"] is False
+    assert actual["care_level_code"] == str(expected["kaigodo"])
+    assert actual["care_level_from"] == expected["st_date"].isoformat()
+    assert actual["care_level_until"] == (expected["end_date"].isoformat() if expected["end_date"] else None)
+
+
+def test_admission_import_uses_the_selected_record_and_its_event_care_level():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            WITH admission_rows AS (
+                SELECT r.ptid, r.rireki_id, r.date_s,
+                       to_char(r.time_s, 'HH24:MI') AS admission_time,
+                       CASE WHEN r.syurui_cd IN ('22', '25') AND r.date_e < DATE '3000-01-01'
+                            THEN r.date_e END AS discharge_date,
+                       CASE WHEN r.syurui_cd IN ('22', '25') AND r.date_e < DATE '3000-01-01'
+                            THEN to_char(r.time_e, 'HH24:MI') END AS discharge_time,
+                       r.syurui_cd, r.before_kbn,
+                       NULLIF(BTRIM(to_jsonb(r)->>'before_kkn_name'), '') AS before_facility,
+                       p.pt_name AS resident_name,
+                       CASE
+                           WHEN r.syurui_cd IN ('22', '25') THEN 'S'
+                           WHEN EXISTS (
+                               SELECT 1 FROM ktbl_riyorireki previous
+                               WHERE previous.ptid = r.ptid
+                                 AND previous.date_s < r.date_s
+                                 AND previous.syurui_cd IN ('52', '22', '25')
+                                 AND previous.del_flg = 0
+                           ) THEN '再'
+                           ELSE '新'
+                       END AS admission_category,
+                       (
+                           SELECT NULLIF(BTRIM(rm.room_name), '')
+                           FROM tbl_inout io
+                           JOIN tbl_bedj bed
+                             ON bed.ptid = io.ptid AND bed.ioid = io.ioid
+                            AND bed.ik_kbn = io.ik_kbn AND bed.kikan_cd = io.kikan_cd
+                            AND bed.io_seq = io.io_seq AND bed.rec_sts = '0'
+                            AND bed.ent_date <= r.date_s AND bed.out_date >= r.date_s
+                           JOIN tbl_room_m rm
+                             ON rm.byoutou_id = bed.byoutou_id
+                            AND bed.room_id = rm.room_id::text
+                            AND rm.st_ymd <= r.date_s AND rm.ed_ymd >= r.date_s
+                           WHERE io.ptid = r.ptid AND io.io_nyuin_ymd = r.date_s
+                             AND io.io_kbn = '0' AND io.rec_sts = '0'
+                           ORDER BY bed.ent_date DESC, bed.bed_ymd DESC, bed.io_seq DESC,
+                                    bed.ioid DESC, rm.st_ymd DESC
+                           LIMIT 1
+                       ) AS room_name
+                FROM ktbl_riyorireki r
+                JOIN tbl_ptinf p ON p.ptid = r.ptid
+                WHERE r.syurui_cd IN ('52', '22', '25') AND r.del_flg = 0
+            ), dated_admissions AS (
+                SELECT admission_rows.*,
+                       care.kaigodo_code, care.care_level,
+                       row_number() OVER (
+                           PARTITION BY admission_rows.ptid
+                           ORDER BY admission_rows.date_s DESC, admission_rows.rireki_id DESC
+                       ) AS recency,
+                       count(*) OVER (PARTITION BY admission_rows.ptid) AS admission_count
+                FROM admission_rows
+                LEFT JOIN LATERAL (
+                    SELECT h.kaigodo::text AS kaigodo_code, k.kaigodo_name AS care_level
+                    FROM ktbl_pthkninf h
+                    LEFT JOIN ktbl_kbngendo_m k
+                      ON k.kaigodo_cd::text = h.kaigodo::text
+                    WHERE h.ptid = admission_rows.ptid
+                      AND h.kaigodo IS NOT NULL
+                      AND h.st_date <= admission_rows.date_s
+                      AND COALESCE(h.end_date, DATE '3000-01-01') >= admission_rows.date_s
+                    ORDER BY h.st_date DESC NULLS LAST, h.nintei_date DESC NULLS LAST
+                    LIMIT 1
+                ) care ON TRUE
+            )
+            SELECT target.ptid, target.rireki_id::text AS record_id,
+                   target.date_s, target.admission_time, target.discharge_date,
+                   target.discharge_time, target.admission_category, target.room_name,
+                   target.resident_name, target.before_kbn, target.before_facility,
+                   target.kaigodo_code, target.care_level,
+                   newest.admission_time AS newest_admission_time,
+                   newest.room_name AS newest_room_name,
+                   newest.kaigodo_code AS newest_kaigodo_code
+            FROM dated_admissions target
+            JOIN dated_admissions newest ON newest.ptid = target.ptid AND newest.recency = 1
+            WHERE target.recency > 1
+              AND target.admission_count = 2
+              AND target.admission_time IS DISTINCT FROM newest.admission_time
+              AND target.room_name IS NOT NULL
+              AND target.room_name IS DISTINCT FROM newest.room_name
+              AND target.kaigodo_code IS NOT NULL
+              AND target.kaigodo_code IN ('21', '22', '23', '24', '25')
+              AND target.kaigodo_code IS DISTINCT FROM newest.kaigodo_code
+              AND newest.kaigodo_code IS NOT NULL
+              AND newest.kaigodo_code IN ('21', '22', '23', '24', '25')
+            ORDER BY target.date_s DESC, target.ptid, target.rireki_id
+            LIMIT 1
+        """)
+        expected = cur.fetchone()
+    assert expected is not None, "複数の入所履歴で時刻・居室・認定が異なる imedic_dev のテストデータが必要です"
+    assert expected["admission_time"] != expected["newest_admission_time"]
+    assert expected["room_name"] != expected["newest_room_name"]
+    assert expected["kaigodo_code"] != expected["newest_kaigodo_code"]
+
+    actual = importer.fetch_admission_import(int(expected["ptid"]), expected["record_id"])
+    values = {key: item.value for key, item in actual.items.items()}
+    rank_by_code = {f"2{level}": level for level in range(1, 6)}
+    assert values[importer.AdmissionImportKey.RESIDENT_ID] == int(expected["ptid"])
+    assert values[importer.AdmissionImportKey.RESIDENT_NAME] == expected["resident_name"]
+    assert values[importer.AdmissionImportKey.CATEGORY] == expected["admission_category"]
+    assert values[importer.AdmissionImportKey.ADMISSION_DATE] == expected["date_s"].isoformat()
+    assert values[importer.AdmissionImportKey.ADMISSION_TIME] == expected["admission_time"]
+    assert values[importer.AdmissionImportKey.DISCHARGE_DATE] == (
+        expected["discharge_date"].isoformat() if expected["discharge_date"] else None
+    )
+    assert values[importer.AdmissionImportKey.DISCHARGE_TIME] == expected["discharge_time"]
+    assert values[importer.AdmissionImportKey.ROOM] == expected["room_name"]
+    assert values[importer.AdmissionImportKey.CARE_LEVEL] == expected["care_level"]
+    assert values[importer.AdmissionImportKey.CARE_LEVEL_RANK] == rank_by_code[expected["kaigodo_code"]]
+    assert values[importer.AdmissionImportKey.BEFORE_FACILITY] == expected["before_facility"]
+
+
+def test_admission_calendar_excludes_canceled_and_other_service_records(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT date_trunc('month', date_s)::date AS month
+            FROM ktbl_riyorireki
+            WHERE date_s >= DATE '2026-01-01' AND date_s < DATE '2026-10-01'
+            GROUP BY 1
+            HAVING count(*) FILTER (WHERE syurui_cd IN ('52', '22', '25') AND del_flg = 0) > 0
+               AND count(*) FILTER (WHERE syurui_cd IN ('52', '22', '25') AND del_flg = 1) > 0
+               AND count(*) FILTER (WHERE syurui_cd NOT IN ('52', '22', '25')) > 0
+            ORDER BY 1 LIMIT 1
+        """)
+        month_row = cur.fetchone()
+        month_start = month_row["month"] if month_row else None
+    assert month_start is not None, "No month has active, canceled, and other-service records in imedic_dev"
+
+    expected_rows = _expected_admission_calendar_rows(month_start)
+    response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
+    assert response.status_code == 200
+    rendered = _CalendarGrid()
+    rendered.feed(response.text)
+    expected_by_day: dict[str, list[str]] = {}
+    for row in expected_rows:
+        expected_by_day.setdefault(row["date_s"].strftime("%Y年%m月%d日"), []).append(_admission_display(row))
+    assert {date: values for date, values in rendered.entries.items() if values} == expected_by_day
+
+
+def test_admission_calendar_classifies_preventive_ss_as_ss(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT date_trunc('month', date_s)::date AS month
+            FROM ktbl_riyorireki
+            WHERE date_s >= DATE '2020-01-01' AND date_s < DATE '2026-10-01'
+              AND syurui_cd = '25' AND del_flg = 0
+            GROUP BY 1 ORDER BY 1 LIMIT 1
+        """)
+        month_row = cur.fetchone()
+        month_start = month_row["month"] if month_row else None
+    assert month_start is not None, "No active preventive SS record is available in imedic_dev"
+
+    expected_rows = _expected_admission_calendar_rows(month_start)
+    assert expected_rows
+    expected = [row for row in expected_rows if row["syurui_cd"] == "25"]
+    response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
+    assert response.status_code == 200
+    rendered = _CalendarGrid()
+    rendered.feed(response.text)
+    displayed = [value for values in rendered.entries.values() for value in values]
+    assert any(_admission_display(row) in displayed for row in expected)
+
+
+def test_long_term_stay_after_only_canceled_or_other_service_history_is_new(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid, date_s, rireki_id
+            FROM ktbl_riyorireki
+            WHERE date_s < DATE '2026-10-01' AND syurui_cd = '52' AND del_flg = 0
+            ORDER BY date_s, ptid, rireki_id
+        """)
+        candidates = [dict(row) for row in cur.fetchall()]
+        ptids = list({row["ptid"] for row in candidates})
+        cur.execute(
+            "SELECT ptid, date_s, syurui_cd, del_flg FROM ktbl_riyorireki "
+            "WHERE ptid = ANY(%s) AND date_s < DATE '2026-10-01'",
+            (ptids,),
+        )
+        history_by_ptid: dict[Any, list[dict]] = {}
+        for history in cur.fetchall():
+            history_by_ptid.setdefault(history["ptid"], []).append(dict(history))
+
+    supported_services = {"52", "22", "25"}
+    candidate = next((
+        row for row in candidates
+        if not any(
+            history["date_s"] < row["date_s"]
+            and history["syurui_cd"] in supported_services
+            and history["del_flg"] == 0
+            for history in history_by_ptid.get(row["ptid"], [])
+        )
+        and any(
+            history["date_s"] < row["date_s"]
+            and (history["del_flg"] == 1 or history["syurui_cd"] not in supported_services)
+            for history in history_by_ptid.get(row["ptid"], [])
+        )
+    ), None)
+    assert candidate is not None, "No long-term admission follows only canceled or unrelated records in imedic_dev"
+
+    month_start = candidate["date_s"].replace(day=1)
+    expected_rows = _expected_admission_calendar_rows(month_start)
+    entry = next(
+        row for row in expected_rows
+        if row["ptid"] == candidate["ptid"]
+        and row["date_s"] == candidate["date_s"]
+        and row["rireki_id"] == candidate["rireki_id"]
+    )
+    response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
+    assert response.status_code == 200
+    rendered = _CalendarGrid()
+    rendered.feed(response.text)
+    entries_for_day = rendered.entries[candidate["date_s"].strftime("%Y年%m月%d日")]
+
+    assert _admission_display(entry, category="新") in entries_for_day
+    assert _admission_display(entry, category="再") not in entries_for_day
+
+
+def test_long_term_stay_after_only_ss_history_is_repeat(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT target.ptid, target.date_s, target.rireki_id
+            FROM ktbl_riyorireki target
+            WHERE target.date_s >= DATE '2020-01-01'
+              AND target.date_s < DATE '2026-10-01'
+              AND target.syurui_cd = '52' AND target.del_flg = 0
+              AND EXISTS (
+                  SELECT 1 FROM ktbl_riyorireki previous
+                  WHERE previous.ptid = target.ptid
+                    AND previous.date_s < target.date_s
+                    AND previous.syurui_cd IN ('22', '25')
+                    AND previous.del_flg = 0
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM ktbl_riyorireki previous
+                  WHERE previous.ptid = target.ptid
+                    AND previous.date_s < target.date_s
+                    AND (
+                        previous.syurui_cd IS DISTINCT FROM '22'
+                        AND previous.syurui_cd IS DISTINCT FROM '25'
+                        OR previous.del_flg IS DISTINCT FROM 0
+                    )
+              )
+            ORDER BY target.date_s, target.ptid, target.rireki_id
+            LIMIT 1
+        """)
+        candidate = cur.fetchone()
+    assert candidate is not None, "No long-term admission after only active SS history is available in imedic_dev"
+
+    month_start = candidate["date_s"].replace(day=1)
+    entry = next(
+        row for row in _expected_admission_calendar_rows(month_start)
+        if row["ptid"] == candidate["ptid"]
+        and row["date_s"] == candidate["date_s"]
+        and row["rireki_id"] == candidate["rireki_id"]
+    )
+    response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
+    assert response.status_code == 200
+    rendered = _CalendarGrid()
+    rendered.feed(response.text)
+    entries_for_day = rendered.entries[candidate["date_s"].strftime("%Y年%m月%d日")]
+
+    assert _admission_display(entry, category="再") in entries_for_day
+    assert _admission_display(entry, category="新") not in entries_for_day
+
+
+def test_long_term_stay_after_only_active_other_services_is_new(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid, date_s, rireki_id
+            FROM ktbl_riyorireki
+            WHERE date_s < DATE '2026-10-01' AND syurui_cd = '52' AND del_flg = 0
+            ORDER BY date_s, ptid, rireki_id
+        """)
+        candidates = [dict(row) for row in cur.fetchall()]
+        ptids = list({row["ptid"] for row in candidates})
+        cur.execute(
+            "SELECT ptid, date_s, syurui_cd, del_flg FROM ktbl_riyorireki "
+            "WHERE ptid = ANY(%s) AND date_s < DATE '2026-10-01'",
+            (ptids,),
+        )
+        history_by_ptid: dict[Any, list[dict]] = {}
+        for history in cur.fetchall():
+            history_by_ptid.setdefault(history["ptid"], []).append(dict(history))
+
+    supported_services = {"52", "22", "25"}
+    candidate = None
+    candidate_history: list[dict] = []
+    for admission in candidates:
+        older_records = [
+            history for history in history_by_ptid.get(admission["ptid"], [])
+            if history["date_s"] < admission["date_s"]
+        ]
+        if older_records and all(
+            history["syurui_cd"] not in supported_services and history["del_flg"] == 0
+            for history in older_records
+        ):
+            candidate = admission
+            candidate_history = older_records
+            break
+    assert candidate is not None, "No long-term admission follows only active unrelated services in imedic_dev"
+    assert candidate_history
+    assert all(history["syurui_cd"] not in supported_services for history in candidate_history)
+    assert all(history["del_flg"] == 0 for history in candidate_history)
+
+    month_start = candidate["date_s"].replace(day=1)
+    expected_rows = _expected_admission_calendar_rows(month_start)
+    entry = next(
+        row for row in expected_rows
+        if row["ptid"] == candidate["ptid"]
+        and row["date_s"] == candidate["date_s"]
+        and row["rireki_id"] == candidate["rireki_id"]
+    )
+    response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
+    assert response.status_code == 200
+    rendered = _CalendarGrid()
+    rendered.feed(response.text)
+    entries_for_day = rendered.entries[candidate["date_s"].strftime("%Y年%m月%d日")]
+
+    assert _admission_display(entry, category="新") in entries_for_day
+    assert _admission_display(entry, category="再") not in entries_for_day
+
+
+def test_admission_calendar_omits_an_undetermined_room(client, monkeypatch):
+    monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: [{
+        "ptid": 421,
+        "rireki_id": 99001,
+        "calendar_date": dt.date(2026, 11, 12),
+        "admission_category": "S",
+        "room_name": None,
+        "resident_name": "架空利用者",
+    }])
+    response = client.get("/calendars/admissions/month?month=2026-11")
+
+    assert response.status_code == 200
+    rendered = _CalendarGrid()
+    rendered.feed(response.text)
+    assert rendered.entries["2026年11月12日"] == ["[S] 架空利用者"]
+    assert "[S]  架空利用者" not in response.text
+    assert "data-calendar-create" not in response.text
+    assert 'href="/calendars/admissions/records/421/99001"' in response.text
+
+
+def _mock_admission_import_queries(
+    monkeypatch, *, care_level_code="25", admission_category="S",
+    care_level_in_effect=True, care_level_from=dt.date(2026, 1, 1),
+    care_level_until=dt.date(2027, 12, 31),
+):
+    ptid = 80999991
+    record_id = "99001"
+    basic = {
+        "ptid": ptid,
+        "pt_name": "架空利用者",
+        "pt_kana": "ｶｸｳﾘﾖｳｼｬ",
+        "pt_birthday": dt.date(1980, 1, 2),
+        "age": 46,
+        "sex_code": "1",
+        "address": "架空住所1-2",
+        "kaigodo_name": "要介護5" if care_level_code == "25" else "要介護4" if care_level_code == "24" else "要介護3",
+        "kaigodo_cd": care_level_code,
+        "kaigodo_from": care_level_from,
+        "kaigodo_until": care_level_until,
+        "kaigodo_in_effect": care_level_in_effect,
+        "keyperson_name": None,
+        "keyperson_relationship": None,
+        "keyperson_tel1": None,
+        "keyperson_tel2": None,
+        "admission_date": dt.date(2026, 12, 1),
+        "discharge_date": None,
+    }
+    record = {
+        "ptid": ptid,
+        "rireki_id": record_id,
+        "admission_category": admission_category,
+        "date_s": dt.date(2026, 12, 1),
+        "admission_time": "10:15",
+        "discharge_date": dt.date(2026, 12, 7),
+        "discharge_time": "10:00",
+        "room_name": "架空居室1-2",
+        "before_kbn": "2",
+        "before_kkn_name": "架空医療機関",
+    }
+
+    def query(sql_file, **params):
+        if sql_file == "summary_basic.sql":
+            assert params["as_of_date"] == record["date_s"]
+            return [dict(basic)]
+        if sql_file == "admission_record.sql":
+            if params["ptid"] == ptid and params["record_id"] == record["rireki_id"]:
+                return [dict(record)]
+            return []
+        if sql_file == "current_operator.sql":
+            return []
+        raise AssertionError(f"予期しない i-MEDIC クエリ: {sql_file}")
+
+    monkeypatch.setattr(db, "imedic_query", query)
+    return ptid, record_id, basic, record, query
+
+
+def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, monkeypatch, cleanup):
+    ptid, record_id, basic, record, query = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}"
+
+    initial = client.get(f"{path}?calendar_dialog=1")
+    assert initial.status_code == 200
+    assert 'name="admission_date"' not in initial.text
+    assert 'data-calculated="care_level_rank"' not in initial.text
+    assert 'data-calculated="before_status"' in initial.text
+    assert 'data-calculated="before_facility"' in initial.text
+    assert 'data-calculated="admission_time" data-ui="field_control">10:15</span>' in initial.text
+    for key in ("resident_id", "resident_name", "room_name", "care_level"):
+        assert f'class="form-field kind-calculated imported" data-key="{key}"' in initial.text
+    assert 'class="source-reference"' not in initial.text
+    assert 'data-calculated="care_level" data-ui="field_control">要介護5</span>' in initial.text
+    assert 'name="ventilator" value="1" checked disabled' not in initial.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+    provenance_state = html.unescape(re.search(
+        r'name="_provenance_state" value="([^"]*)"', initial.text,
+    ).group(1))
+    forged_state = json.loads(provenance_state)
+    assert forged_state["care_level_rank"]["value"] == 5
+
+    # 初回保存時に読み直した i-MEDIC 値を写しにし、隠し状態は正本にしない。
+    record["admission_time"] = "11:45"
+    record["room_name"] = "架空居室9-1"
+    basic["kaigodo_cd"] = "24"
+    basic["kaigodo_name"] = "要介護4"
+    forged_state["resident_id"]["value"] = 1
+    forged_state["resident_name"]["value"] = "改ざん利用者"
+    forged_state["admission_category"]["value"] = "新"
+    forged_state["admission_date"]["value"] = "2099-01-01"
+    forged_state["admission_time"]["value"] = "23:59"
+    forged_state["discharge_date"]["value"] = "2099-01-02"
+    forged_state["discharge_time"]["value"] = "23:58"
+    forged_state["room_name"]["value"] = "改ざん居室"
+    forged_state["care_level"]["value"] = "要介護1"
+    forged_state["care_level_rank"]["value"] = 1
+    forged_state["before_status"]["value"] = "改ざん状態"
+    forged_state["before_facility"]["value"] = "改ざん施設"
+
+    saved = client.post(f"{path}?calendar_dialog=1", data={
+        "written_on": "2026-11-27",
+        "writer": "架空職員",
+        "admission_transport": "家族",
+        "discharge_transport": "公用車",
+        "pickup_departure_date": "2026-11-30",
+        "pickup_departure_time": "23:40",
+        "pickup_destination": "保存されない迎え先",
+        "dropoff_departure_date": "2026-12-07",
+        "dropoff_departure_time": "10:00",
+        "dropoff_destination": "架空送り先",
+        "dropoff_wheelchair": "普通",
+        "dropoff_companions": "架空同乗者",
+        "dropoff_notes": "架空備考",
+        "arrival_time": "10:30",
+        "medication": "持参薬の記入例",
+        "notes": "予定に関する記入例",
+        "ventilator": "1",
+        "_provenance_state": json.dumps(forged_state),
+        "_external_summary_id": "",
+    })
+    assert saved.status_code == 200, saved.text
+    summary_id = saved.json()["summary_id"]
+    cleanup.append(summary_id)
+    summary = store.get(summary_id)
+    assert summary["external_record_ptid"] == ptid
+    assert summary["external_record_id"] == record_id
+    assert summary["field_values"]["antigen_test_time"] is None
+    assert summary["field_values"]["ventilator"] is True
+    assert all(summary["field_values"].get(key) is None for key in (
+        "pickup_departure_date", "pickup_departure_time", "pickup_destination",
+        "pickup_wheelchair", "pickup_companions", "pickup_notes",
+    ))
+    assert summary["field_values"]["dropoff_destination"] == "架空送り先"
+    assert summary["field_values"]["dropoff_departure_time"] == "10:00"
+    calculated_keys = {field.key for field in FORM_DEFINITIONS["admission"].fields if field.kind == "calculated"}
+    assert calculated_keys <= summary["field_values"].keys()
+    assert summary["field_values"]["resident_id"] == ptid
+    assert summary["field_values"]["resident_name"] == "架空利用者"
+    assert summary["field_values"]["resident_address"] == "架空住所1-2"
+    assert summary["field_values"]["admission_category"] == "S"
+    assert summary["field_values"]["admission_date"] == "2026-12-01"
+    assert summary["field_values"]["admission_time"] == "11:45"
+    assert summary["field_values"]["discharge_date"] == "2026-12-07"
+    assert summary["field_values"]["discharge_time"] == "10:00"
+    assert summary["field_values"]["room_name"] == "架空居室9-1"
+    assert summary["field_values"]["care_level"] == "要介護4"
+    assert summary["field_values"]["care_level_rank"] == 4
+    assert summary["field_values"]["care_level_in_effect"] is True
+    assert summary["field_values"]["before_status"] == "医療機関（協力）"
+    assert summary["field_values"]["before_facility"] == "架空医療機関"
+    assert store.by_external_key("admission", ptid, record_id)["id"] == summary_id
+
+    record["admission_time"] = "12:30"
+    record["room_name"] = "架空居室8-1"
+    basic["kaigodo_cd"] = "23"
+    basic["kaigodo_name"] = "要介護3"
+    monkeypatch.setattr(db, "imedic_query", lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        AssertionError("保存済み帳票を開く・更新するときは i-MEDIC を再取得しない")
+    ))
+    reopened = client.get(f"{path}?calendar_dialog=1")
+    assert reopened.status_code == 200
+    assert 'data-calculated="admission_time" data-ui="field_control">11:45</span>' in reopened.text
+    assert 'data-calculated="room_name" data-ui="field_control">架空居室9-1</span>' in reopened.text
+    assert 'data-calculated="care_level" data-ui="field_control">要介護4' in reopened.text
+    assert 'class="source-reference"' not in reopened.text
+    assert 'name="notes"' in reopened.text and "予定に関する記入例" in reopened.text
+    assert 'id="f_ventilator" name="ventilator" value="1" checked disabled' not in reopened.text
+
+    updated = client.post(f"{path}?calendar_dialog=1", data={
+        "_external_summary_id": str(summary_id),
+        "written_on": "2026-11-27",
+        "writer": "架空職員",
+        "admission_transport": "家族",
+        "discharge_transport": "タクシー",
+        "dropoff_destination": "送信された送り先",
+        "arrival_time": "10:30",
+        "medication": "持参薬の記入例",
+        "notes": "更新後の記入例",
+        "ventilator": "1",
+    })
+    assert updated.status_code == 200
+    current = store.get(summary_id)
+    assert current["field_values"]["notes"] == "更新後の記入例"
+    assert current["field_values"]["admission_time"] == "11:45"
+    assert current["field_values"]["room_name"] == "架空居室9-1"
+    assert current["field_values"]["care_level_rank"] == 4
+    assert current["field_values"]["dropoff_destination"] is None
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) AS revisions FROM summary_revision WHERE summary_id = %s", (summary_id,))
+        assert cur.fetchone()["revisions"] == 1
+
+    stale_new_form = client.post(f"{path}?calendar_dialog=1", data={
+        "written_on": "2026-11-27",
+        "writer": "別の架空職員",
+        "_external_summary_id": "",
+    })
+    assert stale_new_form.status_code == 409
+    assert store.by_external_key("admission", ptid, record_id)["id"] == summary_id
+
+    # 保存前の別予定はその時点の予定行・認定を読み、まだ帳票を作らない。
+    monkeypatch.setattr(db, "imedic_query", query)
+    fresh_record_id = "99002"
+    record["rireki_id"] = fresh_record_id
+    fresh = client.get(f"/calendars/admissions/records/{ptid}/{fresh_record_id}?calendar_dialog=1")
+    assert fresh.status_code == 200
+    assert 'data-calculated="admission_time" data-ui="field_control">12:30</span>' in fresh.text
+    assert 'data-calculated="room_name" data-ui="field_control">架空居室8-1</span>' in fresh.text
+    assert 'data-calculated="care_level" data-ui="field_control">要介護3' in fresh.text
+    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in fresh.text
+    assert store.by_external_key("admission", ptid, fresh_record_id) is None
+
+
+def test_admission_external_import_failure_is_clear_and_does_not_save(client, monkeypatch):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}"
+    initial = client.get(f"{path}?calendar_dialog=1")
+    assert initial.status_code == 200
+
+    def unavailable(*_args, **_kwargs):
+        raise psycopg2.OperationalError("接続できません")
+
+    monkeypatch.setattr(db, "imedic_query", unavailable)
+    response = client.post(f"{path}?calendar_dialog=1", data={
+        "written_on": "2026-11-27",
+        "notes": "再試行で残る入力",
+        "_external_summary_id": "",
+    })
+    assert response.status_code == 503
+    assert "入力内容は保持されています" in response.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+
+
+@pytest.mark.parametrize(("admission_transport", "discharge_transport", "expect_transport"), [
+    ("家族", "タクシー", False),
+    ("公用車", "家族", True),
+    ("家族", "公用車", True),
+    ("公用車", "公用車", True),
+])
+def test_admission_calendar_print_uses_saved_values_and_conditional_transport(
+    client, monkeypatch, cleanup, admission_transport, discharge_transport, expect_transport,
+):
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
+    record["room_name"] = "4-12"
+    record["discharge_date"] = None
+    record["discharge_time"] = None
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    saved = client.post(path, data={
+        "written_on": "2026-11-27",
+        "writer": "印刷試験の記載者",
+        "admission_transport": admission_transport,
+        "discharge_transport": discharge_transport,
+        "pickup_departure_date": "2026-12-02",
+        "pickup_departure_time": "07:15",
+        "pickup_destination": "試験の迎え先",
+        "pickup_wheelchair": "リクライニング",
+        "pickup_companions": "試験の迎え同乗者",
+        "pickup_notes": "試験の迎え備考",
+        "dropoff_departure_date": "2026-12-07",
+        "dropoff_departure_time": "16:45",
+        "dropoff_destination": "試験の送り先",
+        "dropoff_wheelchair": "ストレッチャー",
+        "dropoff_companions": "試験の送り同乗者",
+        "dropoff_notes": "試験の送り備考",
+        "medication": "試験の持参薬",
+        "notes": "試験の連絡事項",
+        "ventilator": "1",
+        "stoma_care": "1",
+        "_external_summary_id": "",
+    })
+    assert saved.status_code == 200, saved.text
+    cleanup.append(saved.json()["summary_id"])
+
+    reopened = client.get(f'{saved.json()["edit_url"]}?calendar_dialog=1')
+    assert reopened.status_code == 200
+    print_url = html.unescape(re.search(r'data-calendar-print="([^"]+)"', reopened.text).group(1))
+    assert print_url == summary_url("admission", ptid, saved.json()["summary_id"], "print")
+    printed = client.get(print_url)
+    assert printed.status_code == 200
+    assert '<article class="print-document" data-print-document>' in printed.text
+    assert "入所連絡票（ショートステイ）" in printed.text
+    assert "4F" in printed.text and str(ptid) in printed.text and "4-12" in printed.text
+    assert "架空利用者" in printed.text and "試験の持参薬" in printed.text
+    assert all(value in printed.text for value in ("2026", "年", "12", "月", "1", "日"))
+    assert all(f"print-node--date-{part}-unit print-unit" in printed.text for part in ("year", "month", "day"))
+
+    if not expect_transport:
+        assert "送迎票（入所）" not in printed.text and "送迎票（退所）" not in printed.text
+        assert "重度療養管理加算（人工呼吸器、ストーマ処置）" in printed.text
+    else:
+        assert "送迎票（入所）" in printed.text and "送迎票（退所）" in printed.text
+        assert all(value in printed.text for value in ("11", "月", "27", "日", "印刷試験の記載者"))
+        assert all(f"print-node--time-{part}-unit print-unit" in printed.text for part in ("hour", "minute"))
+        assert printed.text.count("印刷試験の記載者") >= 2
+        if admission_transport == "公用車":
+            assert all(value in printed.text for value in ("7", "15"))
+        if discharge_transport == "公用車":
+            assert all(value in printed.text for value in ("16", "45"))
+        assert "試験の持参薬" in printed.text
+        assert ("試験の迎え先" in printed.text) == (admission_transport == "公用車")
+        assert ("試験の送り先" in printed.text) == (discharge_transport == "公用車")
+        assert ("試験の迎え同乗者" in printed.text) == (admission_transport == "公用車")
+        assert ("試験の送り同乗者" in printed.text) == (discharge_transport == "公用車")
+        assert "重度療養管理加算（人工呼吸器、ストーマ処置）" in printed.text
+
+
+def test_admission_print_text_fields_accept_legacy_storage_limits(client, monkeypatch, cleanup):
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
+    record["room_name"] = "4-12"
+    medication = "薬" * 255
+    notes = "備" * 1024
+    pickup_notes = "迎" * 255
+    dropoff_notes = "送" * 255
+    saved = client.post(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1", data={
+        "written_on": "2026-11-27",
+        "writer": "印刷試験の記載者",
+        "admission_transport": "公用車",
+        "discharge_transport": "公用車",
+        "pickup_notes": pickup_notes,
+        "dropoff_notes": dropoff_notes,
+        "medication": medication,
+        "notes": notes,
+        "_external_summary_id": "",
+    })
+    assert saved.status_code == 200, saved.text
+    summary_id = saved.json()["summary_id"]
+    cleanup.append(summary_id)
+
+    printed = client.get(summary_url("admission", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    for value in (medication, notes, pickup_notes, dropoff_notes):
+        assert value in printed.text
+
+
+def test_admission_print_text_fields_reject_values_over_legacy_short_text_limit(client, monkeypatch):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    overlength = client.post(path, data={
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "discharge_transport": "公用車",
+        "medication": "薬" * 256,
+        "pickup_notes": "迎" * 256,
+        "dropoff_notes": "送" * 256,
+        "_external_summary_id": "",
+    })
+    assert overlength.status_code == 422
+    assert "255字以内" in overlength.text
+    for key in ("medication", "pickup_notes", "dropoff_notes"):
+        assert f'href="#item-{key}"' in overlength.text
+
+
+def test_external_schedule_first_save_race_creates_one_summary(ptid, cleanup):
+    record_id = f"test-{uuid.uuid4()}"
+    barrier = Barrier(2)
+
+    def create_summary():
+        barrier.wait(timeout=10)
+        try:
+            return "created", store.create(
+                "admission", ptid, {"written_on": "2026-11-27"}, {},
+                external_record_id=record_id,
+            )
+        except store.ExternalRecordExists:
+            return "duplicate", None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: create_summary(), range(2)))
+    created_ids = [summary_id for result, summary_id in results if result == "created"]
+    cleanup.extend(created_ids)
+
+    assert sorted(result for result, _ in results) == ["created", "duplicate"]
+    saved = store.by_external_key("admission", ptid, record_id)
+    assert saved is not None and saved["id"] == created_ids[0]
+
+
+@pytest.mark.parametrize(("admission_time", "suggestion"), [
+    ("10:15", "09:55"), ("00:10", "23:50"), (None, "09:40"),
+])
+def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypatch, admission_time, suggestion):
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
+    record["admission_time"] = admission_time
+    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
+    assert page.status_code == 200
+    row = next(group for group in re.split(r'<div class="field-group(?: |")', page.text)
+               if 'data-key="admission_transport"' in group)
+    assert re.findall(r'data-key="([^"]+)"', row) == [
+        "admission_transport", "admission_transport_note", "discharge_transport",
+        "discharge_transport_note", "arrival_time", "antigen_test_time",
+    ]
+    arrival = re.search(r'<select[^>]*name="arrival_time"[^>]*>.*?</select>', row, re.S).group()
+    assert "data-time-select" in arrival
+    assert re.findall(r'<option value="([^"]*)" selected>', arrival) == [""]
+    assert re.search(rf'<option value="" selected>--:--</option>\s*<option value="{suggestion}">', arrival)
+    antigen = re.search(r'<select[^>]*name="antigen_test_time"[^>]*>.*?</select>', row, re.S).group()
+    expected = [f"{hour:02d}:{minute:02d}" for hour in range(8, 18)
+                for minute in range(0, 60, 10) if (hour, minute) <= (17, 30)]
+    assert re.findall(r'<option value="([^"]+)"', antigen) == expected
+    assert re.findall(r'<option value="([^"]*)" selected>', antigen) == [""]
+    assert re.search(r'<option value="" selected>--:--</option>\s*<option value="10:00">', antigen)
+    pickup_date = re.search(r'<input[^>]*name="pickup_departure_date"[^>]*>', page.text).group()
+    pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>.*?</select>', page.text, re.S).group()
+    dropoff_date = re.search(r'<input[^>]*name="dropoff_departure_date"[^>]*>', page.text).group()
+    dropoff_time = re.search(r'<select[^>]*name="dropoff_departure_time"[^>]*>.*?</select>', page.text, re.S).group()
+    expected_pickup = {
+        "10:15": ("2026-12-01", "09:45"),
+        "00:10": ("2026-11-30", "23:40"),
+        None: ("", None),
+    }[admission_time]
+    assert f'value="{expected_pickup[0]}"' in pickup_date
+    pickup_selected = re.findall(r'<option value="([^"]*)" selected>', pickup_time)
+    assert pickup_selected == ([""] if expected_pickup[1] else [])
+    if expected_pickup[1]:
+        assert re.search(rf'<option value="" selected>--:--</option>\s*<option value="{expected_pickup[1]}">', pickup_time)
+    else:
+        assert re.search(r'<option value="">--:--</option>\s*<option value="00:00">', pickup_time)
+    assert 'value="2026-12-07"' in dropoff_date
+    assert re.findall(r'<option value="([^"]*)" selected>', dropoff_time) == [""]
+    assert '<option value="10:00">' in dropoff_time
+    for select in (arrival, antigen):
+        assert "候補" not in select
+        assert all(
+            label == value.removeprefix("0")
+            for value, label in re.findall(r'<option value="([^"]+)"[^>]*>([^<]*)</option>', select)
+        )
+
+
+def test_admission_medication_and_notes_render_in_separate_groups(client, monkeypatch):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
+    assert page.status_code == 200
+
+    class FormGroups(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.groups = []
+            self.current_group = None
+            self.collecting_group_label = False
+            self.stack = []
+
+        def handle_starttag(self, tag, attrs):
+            attributes = dict(attrs)
+            classes = set(attributes.get("class", "").split())
+            if tag != "div":
+                return
+            if tag == "div" and "field-group" in classes:
+                self.current_group = {"label": "", "keys": []}
+            elif tag == "div" and "form-field" in classes and self.current_group is not None:
+                self.current_group["keys"].append(attributes["data-key"])
+            elif tag == "div" and "field-label" in classes and self.current_group is not None:
+                self.collecting_group_label = True
+            self.stack.append(classes)
+
+        def handle_data(self, data):
+            if self.collecting_group_label and self.current_group is not None:
+                self.current_group["label"] += data
+
+        def handle_endtag(self, tag):
+            if tag != "div":
+                return
+            classes = self.stack.pop()
+            if tag == "div" and "field-label" in classes:
+                self.collecting_group_label = False
+            elif tag == "div" and "field-group" in classes:
+                self.groups.append((self.current_group["label"].strip(), self.current_group["keys"]))
+                self.current_group = None
+
+    groups = FormGroups()
+    groups.feed(page.text)
+
+    assert ("持参薬", ["medication"]) in groups.groups
+    assert ("備考", ["notes"]) in groups.groups
+    assert not any(label == "持参薬・備考" for label, _ in groups.groups)
+
+
+def test_admission_care_level_fallback_shows_period_and_rejects_heavy_care(client, monkeypatch):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(
+        monkeypatch,
+        care_level_code="24",
+        care_level_in_effect=False,
+        care_level_from=dt.date(2024, 4, 1),
+        care_level_until=dt.date(2025, 3, 31),
+    )
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    response = client.get(path)
+    assert response.status_code == 200
+    assert (
+        'data-calculated="care_level" data-ui="field_control">'
+        '要介護4（有効期間 2024-04-01〜2025-03-31）</span>'
+    ) in response.text
+    assert 'class="source-reference"' not in response.text
+    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in response.text
+    state = json.loads(html.unescape(re.search(
+        r'name="_provenance_state" value="([^"]*)"', response.text,
+    ).group(1)))
+    state["care_level_in_effect"]["value"] = True
+    rejected = client.post(path, data={
+        "written_on": "2026-11-27", "ventilator": "1",
+        "_provenance_state": json.dumps(state), "_external_summary_id": "",
+    })
+    assert rejected.status_code == 422
+    assert "入所日に有効な要介護4以上の認定がある場合だけ入力できます。" in rejected.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+
+
+@pytest.mark.parametrize(("category", "title"), [("S", "ショートステイ"), ("新", "新規"), ("再", "再利用")])
+def test_admission_dialog_title_and_discharge_fields_follow_category(client, monkeypatch, category, title):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category=category)
+    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
+    assert page.status_code == 200
+    assert f"入所連絡票（{title}）" in page.text
+    assert ('data-calculated="discharge_date"' in page.text) == (category == "S")
+    assert ('data-calculated="discharge_time"' in page.text) == (category == "S")
+    care_field = page.text.index('data-key="sputum_suction"')
+    care_group_start = page.text.rfind('<div class="field-group"', 0, care_field)
+    care_group_end = page.text.index(">", care_group_start)
+    assert (" hidden" in page.text[care_group_start:care_group_end]) == (category != "S")
+
+
+def test_generated_admission_form_hides_groups_and_copies_all_declared_fields(client, monkeypatch):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category="新")
+    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
+    assert page.status_code == 200
+
+    workspace = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        ["node", "tests/js/run-generated-admission-copy.js"],
+        cwd=workspace,
+        input=json.dumps({"html": page.text}),
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+        timeout=20,
+    )
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
+def test_admission_saves_transport_notes_and_checked_antigen_time_and_refuses_delete(client, monkeypatch, cleanup):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    initial = client.get(path)
+    assert initial.status_code == 200
+    assert 'name="antigen_test_time" data-time-select data-toggled-time disabled' in initial.text
+    for field in ("admission_transport", "discharge_transport"):
+        select = re.search(rf'<select[^>]*name="{field}"[^>]*>(.*?)</select>', initial.text, re.S)
+        assert re.findall(r'<option value="([^"]*)"', select.group(1)) == [
+            "", "公用車", "家族", "タクシー", "その他",
+        ]
+    data = {
+        "written_on": "2026-11-27",
+        "admission_transport": "その他", "admission_transport_note": "施設車",
+        "discharge_transport": "その他", "discharge_transport_note": "Fa(孫2名付添)",
+        "antigen_test_time_enabled": "1", "antigen_test_time": "11:20",
+        "_external_summary_id": "",
+    }
+    saved = client.post(path, data=data)
+    assert saved.status_code == 200, saved.text
+    summary_id = saved.json()["summary_id"]
+    cleanup.append(summary_id)
+    values = store.get(summary_id)["field_values"]
+    assert (values["admission_transport"], values["discharge_transport"], values["antigen_test_time"]) == (
+        "その他", "その他", "11:20",
+    )
+    assert (values["admission_transport_note"], values["discharge_transport_note"]) == (
+        "施設車", "Fa(孫2名付添)",
+    )
+    reopened = client.get(path)
+    assert reopened.status_code == 200
+    assert 'name="antigen_test_time_enabled" value="1" checked' in reopened.text
+    antigen = re.search(r'<select[^>]*name="antigen_test_time"[^>]*>.*?</select>', reopened.text, re.S).group()
+    assert re.findall(r'<option value="([^"]*)" selected>', antigen) == ["11:20"]
+    assert " disabled" not in antigen
+    assert 'name="admission_transport_note"' in reopened.text and 'value="施設車"' in reopened.text
+    assert 'name="discharge_transport_note"' in reopened.text and 'value="Fa(孫2名付添)"' in reopened.text
+    assert "data-calendar-delete" not in reopened.text
+    denied = client.post(f"/calendars/admissions/documents/{summary_id}/delete")
+    assert denied.status_code == 403
+    assert "i-MEDIC" in denied.json()["detail"]
+    assert store.get(summary_id) is not None
+    del data["antigen_test_time_enabled"]
+    updated = client.post(path, data={**data, "_external_summary_id": str(summary_id)})
+    assert updated.status_code == 200
+    assert store.get(summary_id)["field_values"]["antigen_test_time"] is None
+
+
+def test_admission_transport_does_not_save_departure_date_without_a_selected_time(client, monkeypatch, cleanup):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    missing_date = client.post(path, data={
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "pickup_departure_time": "23:40",
+        "_external_summary_id": "",
+    })
+    assert missing_date.status_code == 422
+    assert "出発時刻を選んだ場合は出発日も入力してください。" in missing_date.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+
+    response = client.post(path, data={
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "pickup_departure_date": "2026-11-30",
+        "_external_summary_id": "",
+    })
+    assert response.status_code == 200, response.text
+    summary_id = response.json()["summary_id"]
+    cleanup.append(summary_id)
+    values = store.get(summary_id)["field_values"]
+    assert values["pickup_departure_date"] is None
+    assert values["pickup_departure_time"] is None
+
+
+def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client, cleanup):
+    ptid = 80999992
+    record_id = "legacy-transport-116"
+    summary_id = store.create(
+        "admission", ptid,
+        {
+            "written_on": "2026-11-27",
+            "admission_transport": "ケアピリカ車",
+            "discharge_transport": "公用車",
+        },
+        {"basic": {"address": "架空住所3-4"}},
+        external_record_id=record_id,
+    )
+    cleanup.append(summary_id)
+
+    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
+    assert page.status_code == 200
+    method = re.search(r'<select[^>]*name="admission_transport"[^>]*>.*?</select>', page.text, re.S).group()
+    note = re.search(r'<input[^>]*name="admission_transport_note"[^>]*>', page.text).group()
+    assert re.search(r'<option value="その他" selected>', method)
+    assert 'value="ケアピリカ車"' in note
+    assert 'name="dropoff_destination"' in page.text
+    copied_values = [
+        json.loads(html.unescape(raw))
+        for raw in re.findall(r'data-copy-values="([^"]*)"', page.text)
+    ]
+    assert {"dropoff_destination": "架空住所3-4"} in copied_values
+
+
+def test_admission_rejects_heavy_care_values_for_ss_below_care_level_four(client, monkeypatch):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(
+        monkeypatch, care_level_code="23", admission_category="S",
+    )
+    path = f"/calendars/admissions/records/{ptid}/{record_id}"
+    initial = client.get(f"{path}?calendar_dialog=1")
+    assert initial.status_code == 200
+    assert 'name="ventilator" value="1" checked disabled' not in initial.text
+    assert 'name="ventilator" value="1"' in initial.text and 'name="ventilator" value="1" checked' not in initial.text
+    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in initial.text
+    forged_state = json.loads(html.unescape(re.search(
+        r'name="_provenance_state" value="([^"]*)"', initial.text,
+    ).group(1)))
+    forged_state["care_level_rank"]["value"] = 5
+    forged_state["admission_category"]["value"] = "S"
+
+    response = client.post(f"{path}?calendar_dialog=1", data={
+        "written_on": "2026-11-27",
+        "ventilator": "1",
+        "_provenance_state": json.dumps(forged_state),
+        "_external_summary_id": "",
+    })
+    assert response.status_code == 422
+    assert "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。" in response.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+
+
+def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
+    """利用者を選ぶ画面の初期選択は、その端末で最後に操作した職員の初期表示フロア。分からなければ「すべて」。"""
+    monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → 「すべて」
+    page = client.get("/residents/").text
+    assert re.search(r'name="ward" value="" checked', page)
+
+    with db.imedic_cursor() as cur:   # 初期表示フロアが登録されている職員の、最新の操作行
+        cur.execute("""
+            SELECT l.ip_addr, b.sub_str6 FROM sytbl_log l
+            JOIN ktbl_user_sub b ON b.userid = l.user_id AND coalesce(b.sub_kbn6, '') <> ''
+            WHERE coalesce(l.user_name, '') <> ''
+              AND l.log_datetime = (SELECT max(x.log_datetime) FROM sytbl_log x WHERE x.ip_addr = l.ip_addr AND coalesce(x.user_id, '') <> '')
+            ORDER BY l.log_datetime DESC LIMIT 1""")
+        row = cur.fetchone()
+    monkeypatch.setenv("DEV_CLIENT_IP", row["ip_addr"])
+    monkeypatch.setenv("OPERATOR_MAX_AGE_HOURS", str(24 * 365 * 5))
+    page = client.get("/residents/").text
+    assert f'name="ward" value="{row["sub_str6"]}" checked' in page
+
+
+# ---------------------------------------------------------------------------
+# 利用者選択と、帳票ごとのURL
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("path, href_base, has_extra", [
+    ("/residents/", "/residents/", False),
+    ("/ns_summary/", "/ns_summary/", True),
+    ("/cw_summary/", "/cw_summary/", True),
+    ("/specified_disease/", "/specified_disease/", True),
+])
+def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, path, href_base, has_extra):
+    monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → フロアは「すべて」
+    page = client.get(path)
+    assert page.status_code == 200
+    html = page.text
+    assert "data-picker-query" in html and 'name="ward" value="" checked' in html
+    rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d+)"[^>]*data-in="([01])"( hidden)?>', html)
+    directory = db.imedic_query("resident_directory.sql")
+    assert len(rows) == len(directory)                              # 台帳の全員が入っている
+    assert all(href == f"{href_base}{pid}" for _, href, pid, _, _ in rows)
+    # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
+    assert all(hidden == "" for _, _, _, inres, hidden in rows if inres == "1")
+    assert all(hidden == " hidden" and "is-muted" in cls for cls, _, _, inres, hidden in rows if inres == "0")
+    # 在所中 → 退所済み の順
+    flags = [inres for _, _, _, inres, _ in rows]
+    assert flags == sorted(flags, reverse=True)
+    assert ("前回の記載日" in html) is has_extra
+
+
+def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
+    r = client.post(summary_url("kango", ptid), data={"written_on": "2026-10-03"}, follow_redirects=False)
+    cleanup.append(int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1)))
+    disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
+    cleanup.append(int(re.search(r"/\d+/(\d+)/print$", disease.headers["location"]).group(1)))
+    row = lambda html: re.search(rf'<tr [^>]*data-id="{ptid}".*?</tr>', html, flags=re.S).group(0)
+    assert "2026/10/3" in row(client.get("/ns_summary/").text)       # 看護サマリーの入口には出る
+    assert "2026/10/3" not in row(client.get("/cw_summary/").text)   # 介護サマリーの入口には出ない
+    assert "2026/10/4" in row(client.get("/specified_disease/").text)
+    assert "2026/10/4" not in row(client.get("/ns_summary/").text)
+
+
+def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, ptid, cleanup):
+    assert client.get("/summaries/new", follow_redirects=False).status_code == 404   # 旧URLは廃止
+    assert client.get("/ns_summary", follow_redirects=False).status_code in (307, 308)   # 末尾の / が無くても入口へ
+
+    r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    assert r.status_code == 303
+    summary_id = int(re.search(rf"^/ns_summary/{ptid}/(\d+)/print$", r.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    assert client.get(f"/ns_summary/{ptid}/{summary_id}").status_code == 200
+    assert client.get(f"/ns_summary/{ptid}/{summary_id}/print").status_code == 200
+
+    # 帳票や利用者が食い違うURL、存在しないサマリーは、その利用者のページへ送る
+    for url in (f"/cw_summary/{ptid}/{summary_id}", f"/cw_summary/{ptid}/{summary_id}/print",
+                f"/ns_summary/{ptid + 1}/{summary_id}", f"/ns_summary/{ptid}/999999999"):
+        r = client.get(url, follow_redirects=False)
+        assert r.status_code == 303, url
+        assert r.headers["location"] == "/residents/" + url.split("/")[2]
+    r = client.post(f"/cw_summary/{ptid}/{summary_id}", data={"writer": "x"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/residents/{ptid}"
+
+    # 利用者のページから、新しいURLへ進める
+    page = client.get(f"/residents/{ptid}").text
+    assert f'href="/ns_summary/{ptid}"' in page and f'href="/cw_summary/{ptid}"' in page
+    assert f'href="/ns_summary/{ptid}/{summary_id}/print"' in page
+
+    disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    assert disease.status_code == 303
+    disease_id = int(re.search(rf"^/specified_disease/{ptid}/(\d+)/print$", disease.headers["location"]).group(1))
+    cleanup.append(disease_id)
+    assert client.get(f"/specified_disease/{ptid}/{disease_id}").status_code == 200
+    assert client.get(f"/specified_disease/{ptid}/{disease_id}/print").status_code == 200
+    mismatch = client.get(f"/ns_summary/{ptid}/{disease_id}", follow_redirects=False)
+    assert mismatch.status_code == 303 and mismatch.headers["location"] == f"/residents/{ptid}"
+    page = client.get(f"/residents/{ptid}").text
+    assert f'href="/specified_disease/{ptid}"' in page
+    assert f'href="/specified_disease/{ptid}/{disease_id}/print"' in page
+
+
+@pytest.mark.parametrize(("data", "error_key", "text"), [
+    # 慢性心不全の増悪: 投薬は算定対象外（投薬1の欄に出る）
+    ({"disease_name": "慢性心不全の増悪", "drug_1": "バクトラミン配合錠", "oxygen_used": "1"},
+     "drug_1", "投薬は算定対象外"),
+    # 慢性心不全の増悪: 点滴・酸素が無い（ネブライザーは数えない）
+    ({"disease_name": "慢性心不全の増悪", "nebulizer_used": "1", "nebulizer_times": "2"},
+     "disease_name", "点滴（その他を含む）か酸素"),
+    # 肺炎・尿路感染症: 尿・血液・その他検査が無い（処置その他は数えない）
+    ({"disease_name": "肺炎", "other_procedure_used": "1"}, "urine_test", "検査"),
+    ({"disease_name": "尿路感染症"}, "urine_test", "検査"),
+    # 治療期間は連続7日まで（8日目から拒否）
+    ({"disease_name": "帯状疱疹", "treatment_to": "2024-05-08"}, "treatment_to", "7日まで"),
+])
+def test_specified_disease_requirement_errors_block_saving_and_keep_the_input(
+        client, ptid, cleanup, data, error_key, text):
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
+        before = cur.fetchone()["count"]
+
+    payload = {"treatment_from": "2024-05-01", "treatment_to": "2024-05-03", **data}
+    response = client.post(summary_url("specified_disease", ptid), data=payload, follow_redirects=False)
+
+    assert response.status_code == 422
+    assert f'href="#item-{error_key}"' in response.text and f'id="item-{error_key}"' in response.text
+    assert text in response.text
+    assert 'name="treatment_to" value="' + payload["treatment_to"] + '"' in response.text
+    # 送った病名・投薬は、再表示でも選ばれたままになる（見出し付きの選択肢でも同じ）。
+    for key in ("disease_name", "drug_1", "drug_2"):
+        if key in data:
+            assert f'name="{key}" value="{data[key]}" checked' in response.text, key
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
+        assert cur.fetchone()["count"] == before
+
+
+@pytest.mark.parametrize("data", [
+    # 慢性心不全の増悪: 点滴（その他を含む）か酸素のどれか
+    {"disease_name": "慢性心不全の増悪", "oxygen_used": "1"},
+    {"disease_name": "慢性心不全の増悪", "other_infusion_used": "1"},
+    # 肺炎・尿路感染症: 尿・血液・その他検査のどれか
+    {"disease_name": "肺炎", "blood_test": "1"},
+    {"disease_name": "尿路感染症", "other_test": "1"},
+    # 目安に無い薬剤は警告であって保存は止めない
+    {"disease_name": "帯状疱疹", "drug_1": "フラジール内服錠２５０ｍｇ"},
+    # 7日ちょうどは通る
+    {"disease_name": "蜂窩織炎", "urine_test": "1", "treatment_to": "2024-05-07"},
+])
+def test_specified_disease_saves_when_the_requirement_is_met(client, ptid, cleanup, data):
+    payload = {"treatment_from": "2024-05-01", "treatment_to": "2024-05-03", **data}
+    response = client.post(summary_url("specified_disease", ptid), data=payload, follow_redirects=False)
+
+    assert response.status_code == 303
+    cleanup.append(int(re.search(r"/\d+/(\d+)/print$", response.headers["location"]).group(1)))
+
+
+@pytest.mark.parametrize(("drug", "group"), [
+    ("クラリスロマイシン錠２００ｍｇ", "抗菌薬（内服）"),
+    ("フラジール内服錠２５０ｍｇ", "特定感染症治療薬（内服）"),
+])
+def test_specified_disease_print_shows_drug_name_without_group_heading(client, ptid, cleanup, drug, group):
+    """印刷では、薬剤の分類見出しを出さずに薬剤名だけを出す。群ごとに1剤ずつ保存して確かめる。
+
+    尿路感染症の目安に無いフラジールは警告のみで、保存は止まらない。
+    """
+    created = client.post(summary_url("specified_disease", ptid), data={
+        "treatment_from": "2024-05-01",
+        "treatment_to": "2024-05-03",
+        "disease_name": "尿路感染症",
+        "urine_test": "1",
+        "drug_1": drug,
+    }, follow_redirects=False)
+    assert created.status_code == 303
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    cleanup.append(summary_id)
+
+    printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
+
+    assert printed.status_code == 200
+    assert drug in printed.text and group not in printed.text
+
+
+def _printed_specified_disease(client, ptid: int, cleanup: list[int], data: dict[str, str]):
+    created = client.post(summary_url("specified_disease", ptid), data=data, follow_redirects=False)
+    assert created.status_code == 303, created.text
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    result = _RenderedNursingPrint()
+    result.html = printed.text
+    result.feed(printed.text)
+    return result
+
+
+def test_specified_disease_print_shows_disease_callout_and_medication_pairs(client, ptid, cleanup):
+    """病名の枠表示と、投薬1・2ラベルを出さずに薬剤名・期間・日数で出す振る舞いを確かめる。"""
+    page = _printed_specified_disease(client, ptid, cleanup, {
+        "disease_name": "帯状疱疹",
+        "diagnosis_date": "2024-03-10",
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+        "drug_1": "バラシクロビル錠５００ｍｇ",
+        "drug_1_delay": "1",
+        "drug_2": "クラリスロマイシン錠２００ｍｇ",
+        "drug_2_delay": "2",
+    })
+
+    assert page.callout == "帯状疱疹"
+    assert ("病名", "帯状疱疹", "inline") in page.sections["診断・治療"]
+    drugs = page.sections["投薬"]
+    assert ("薬剤名", "バラシクロビル錠５００ｍｇ", "inline") in drugs
+    assert ("期間", "2024/3/11 ～ 2024/3/13", "inline") in drugs
+    assert ("日数", "3日分", "inline") in drugs
+    assert ("薬剤名", "クラリスロマイシン錠２００ｍｇ", "inline") in drugs
+    assert ("期間", "2024/3/12 ～ 2024/3/14", "inline") in drugs
+    assert all(label not in {"投薬1", "投薬2"} for label, _, _ in drugs)
+    assert "投薬1" not in page.html and "投薬2" not in page.html
+    assert "抗菌薬（内服）" not in page.html and "特定感染症治療薬（内服）" not in page.html
+
+
+def test_specified_disease_print_renders_blood_multiline_other_notes_and_selected_urine(client, ptid, cleanup):
+    """血液検査の改行表示、「その他」のラベル非表示、尿検査の選択項目のみの表示を確かめる。"""
+    page = _printed_specified_disease(client, ptid, cleanup, {
+        "disease_name": "肺炎",
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+        "urine_test": "1",
+        "urine_blood": "＋",
+        "urine_protein": "＋＋",
+        "blood_test": "1",
+        "blood_test_note": "WBC 12000\nCRP 5.2",
+        "other_test": "1",
+        "other_test_note": "胸部X線撮影",
+        "other_infusion_used": "1",
+        "other_infusion_note": "維持輸液 500ml",
+        "other_procedure_used": "1",
+        "other_procedure_note": "吸引処置",
+    })
+
+    tests = page.sections["検査"]
+    assert ("尿検査（ウロペーパー）", "潜血 ＋　蛋白 ＋＋", "inline") in tests
+    assert "白血球" not in str(tests)
+    assert ("血液検査", "WBC 12000\nCRP 5.2", "multiline") in tests
+    assert ("", "胸部X線撮影", "paragraph") in tests
+    assert ("", "維持輸液 500ml", "paragraph") in page.sections["点滴"]
+    assert ("", "吸引処置", "paragraph") in page.sections["処置"]
+    for hidden_label in ("その他検査", "点滴その他", "処置その他"):
+        assert hidden_label not in page.html
+
+
+def test_specified_disease_print_shows_blood_status_and_omits_empty_others(client, ptid, cleanup):
+    """血液検査はチェックのみで記述が空なら「実施」を出し、その他検査・点滴・処置と未選択の尿検査は省略する。"""
+    page = _printed_specified_disease(client, ptid, cleanup, {
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+        "urine_test": "1",
+        "blood_test": "1",
+        "other_test": "1",
+        "other_infusion_used": "1",
+        "other_procedure_used": "1",
+    })
+
+    assert page.callout == ""
+    assert page.sections["検査"] == [("血液検査", "実施", "multiline")]
+    assert page.sections["点滴"] == []
+    assert page.sections["処置"] == []
+
+
+# ---------------------------------------------------------------------------
+# 看護サマリーの描画済み印刷画面（Issue #33）
+# ---------------------------------------------------------------------------
+
+class _RenderedNursingPrint(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.html = ""
+        self.callout = ""
+        self.sections: dict[str, list[tuple[str, str, str]]] = {}
+        self.section_title = ""
+        self.section_rows: list[tuple[str, str, str]] = []
+        self.pair: dict[str, str] | None = None
+        self.capture: str | None = None
+        self.chunks: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        classes = set(attributes.get("class", "").split())
+        if tag == "div" and attributes.get("data-ui") == "report_callout":
+            self.capture = "callout"
+            self.chunks = []
+        elif tag == "section" and "report-section" in classes:
+            self.section_title = ""
+            self.section_rows = []
+        elif tag == "h2" and "section-heading" in classes:
+            self.capture = "title"
+            self.chunks = []
+        elif tag == "div" and "field-pair" in classes:
+            layout = next((name.removeprefix("field-pair--") for name in classes
+                           if name.startswith("field-pair--")), "inline")
+            self.pair = {"label": "", "text": "", "layout": layout}
+        elif tag == "dt" and "field-label" in classes and self.pair is not None:
+            self.capture = "label"
+            self.chunks = []
+        elif tag == "dd" and "field-value" in classes and self.pair is not None:
+            self.capture = "value"
+            self.chunks = []
+        elif tag == "p" and "field-value" in classes and self.section_title:
+            self.capture = "paragraph"
+            self.chunks = []
+        elif tag == "h3" and "report-subheading" in classes:
+            self.capture = "subheading"
+            self.chunks = []
+
+    def handle_data(self, data):
+        if self.capture:
+            self.chunks.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "div" and self.capture == "callout":
+            self.callout = "".join(self.chunks).strip()
+            self.capture = None
+        elif tag == "h2" and self.capture == "title":
+            self.section_title = "".join(self.chunks).strip()
+            self.capture = None
+        elif tag == "dt" and self.capture == "label" and self.pair is not None:
+            self.pair["label"] = "".join(self.chunks).strip()
+            self.capture = None
+        elif tag == "dd" and self.capture == "value" and self.pair is not None:
+            self.pair["text"] = "".join(self.chunks).strip()
+            self.capture = None
+        elif tag == "div" and self.pair is not None:
+            self.section_rows.append((self.pair["label"], self.pair["text"], self.pair["layout"]))
+            self.pair = None
+        elif tag == "p" and self.capture == "paragraph":
+            text = "".join(self.chunks).strip()
+            if text:
+                self.section_rows.append(("", text, "paragraph"))
+            self.capture = None
+        elif tag == "h3" and self.capture == "subheading":
+            self.section_rows.append(("", "".join(self.chunks).strip(), "subheading"))
+            self.capture = None
+        elif tag == "section" and self.section_title:
+            self.sections[self.section_title] = self.section_rows
+
+
+def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[str, str]]):
+    data = {}
+    for key, value in fields:
+        if key not in data:
+            data[key] = value
+        elif isinstance(data[key], list):
+            data[key].append(value)
+        else:
+            data[key] = [data[key], value]
+    response = client.post(summary_url("kango", ptid), data=data, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    match = re.search(r"/(\d+)/(\d+)/print$", response.headers["location"])
+    assert match
+    cleanup.append(int(match.group(2)))
+    printed = client.get(response.headers["location"])
+    assert printed.status_code == 200
+    result = _RenderedNursingPrint()
+    result.html = printed.text
+    result.feed(printed.text)
+    return result
+
+
+def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | None = None):
+    from app import main as application
+
+    resolve = application.print_layout.resolve
+
+    def resolve_with_reordered_fields(schema, sections=None, **kwargs):
+        form = resolve(schema, sections, **kwargs)
+        if schema.key != "kango":
+            return form
+
+        reordered_sections = []
+        for section in form.sections:
+            reordered_groups = []
+            for group in section.groups:
+                if group.label in {"感染症", "測定値"}:
+                    fields = tuple(reversed(group.fields))
+                    if group.label == "感染症" and unmapped_infection_key:
+                        fields += (form.all_fields[unmapped_infection_key],)
+                    group = replace(group, fields=fields)
+                reordered_groups.append(group)
+            reordered_sections.append(replace(section, groups=tuple(reordered_groups)))
+        return replace(form, sections=tuple(reordered_sections))
+
+    monkeypatch.setattr(application.print_layout, "resolve", resolve_with_reordered_fields)
+
+
+def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup, monkeypatch):
+    """自立度、ワクチン、受診、バイタルは印刷 HTML に要求されたラベルと値で出る。"""
+    _reorder_nursing_print_fields(monkeypatch)
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"),
+        ("netakiri", "J2"), ("ninchi", "Ⅱa"), ("hdsr", "21"),
+        ("hdsr_date", "2026-11-10"), ("height", "152"), ("weight", "48"),
+        ("vac_corona_count", "4"), ("vac_corona_date", "2025-01-10"),
+        ("vac_corona_when", "秋"), ("vac_haien_date", "2025-02-03"),
+        ("vac_influ_when", "2024年秋"),
+        ("inf_hbs", "＋"), ("inf_hcv", "－"), ("inf_wa", "＋"), ("inf_mrsa", "－"),
+        ("jushin_2_date", "2026-11-25"), ("jushin_2_hospital", "中央病院"),
+        ("jushin_2_dept", "内科"), ("jushin_2_reason", "定期受診"),
+        ("jushin_3_reason", "検査結果確認"),
+        ("jushin_4_date", "2026-12-01"), ("jushin_4_hospital", "東部医院"),
+        ("jushin_4_dept", "整形外科"), ("jushin_4_reason", "結果説明"),
+        ("vital_date", "2026-11-05"), ("vital_time", "09:05"),
+        ("vital_bt", "36.5"), ("vital_bp_systolic", "120"), ("vital_bp_diastolic", "70"),
+        ("vital_p", "72"), ("vital_spo2", "95"),
+    ])
+
+    body = page.sections["自立度・身体"]
+    assert {(label, text, layout) for label, text, layout in body} == {
+        ("寝たきり度", "J2", "inline"), ("認知度", "Ⅱa", "inline"),
+        ("長谷川式", "21/30点　2026/11/10", "inline"),
+        ("身長", "152cm", "inline"), ("体重", "48kg", "inline"),
+    }
+    assert "寝たきり度（障害自立度）" not in page.sections
+
+    vaccines = page.sections["ワクチン接種日"]
+    assert {(label, text) for label, text, _ in vaccines} == {
+        ("コロナ", "2025/1/10"), ("肺炎球菌", "2025/2/3"),
+        ("インフルエンザ", "2024年秋"),
+    }
+    assert all("接種日" not in text and "接種時期" not in text and "4回目" not in text for _, text, _ in vaccines)
+    assert all("秋" not in text for label, text, _ in vaccines if label == "コロナ")
+
+    infections = page.sections["感染症・アレルギー"]
+    assert {(label, text, layout) for label, text, layout in infections} == {
+        ("MRSA", "－", "inline"), ("W氏", "＋", "inline"),
+        ("HCV", "－", "inline"), ("HBs抗原", "＋", "inline"),
+    }
+
+    appointments = page.sections["次回受診予定"]
+    assert {(label, text, layout) for label, text, layout in appointments} == {
+        ("", "11/25　中央病院　内科　定期受診", "paragraph"),
+        ("", "検査結果確認", "paragraph"),
+        ("", "12/1　東部医院　整形外科　結果説明", "paragraph"),
+    }
+    assert "次回受診②" not in str(page.sections)
+    vital = page.sections["最終バイタル"]
+    assert {(label, text, layout) for label, text, layout in vital} == {
+        ("", "2026/11/5 9:05", "value-only"), ("SpO2", "95％", "inline"),
+        ("P", "72回/分", "inline"), ("最高血圧", "120mmHg", "inline"),
+        ("最低血圧", "70mmHg", "inline"), ("BT", "36.5℃", "inline"),
+    }
+
+
+def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_inline(
+    client, ptid, cleanup
+):
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"),
+        ("hoshoku", "15時にヨーグルト"), ("kinshoku", "検査前は禁食"),
+        ("allergy_drug", "なし"), ("allergy_food", "なし"),
+    ])
+
+    food = page.sections["食事"]
+    assert ("補食", "15時にヨーグルト", "inline") in food
+    assert ("禁食", "検査前は禁食", "inline") in food
+    assert all(label != "補食・禁食" for label, _, _ in food)
+
+    allergies = page.sections["感染症・アレルギー"]
+    assert allergies == [
+        ("薬剤アレルギー", "なし", "inline"),
+        ("食物アレルギー", "なし", "inline"),
+    ]
+    assert re.search(
+        r'<dl\b[^>]*>(?:(?!</dl>).)*<dt class="field-label">薬剤アレルギー</dt>'
+        r'(?:(?!</dl>).)*<dt class="field-label">食物アレルギー</dt>'
+        r'(?:(?!</dl>).)*</dl>',
+        page.html,
+        re.DOTALL,
+    )
+
+
+def test_nursing_print_rejects_infection_field_without_a_label(client, ptid, cleanup, monkeypatch):
+    created = client.post(
+        summary_url("kango", ptid), data={"written_on": "2026-11-19"}, follow_redirects=False
+    )
+    assert created.status_code == 303, created.text
+    match = re.search(r"/(\d+)/(\d+)/print$", created.headers["location"])
+    assert match
+    summary_id = int(match.group(2))
+    cleanup.append(summary_id)
+
+    _reorder_nursing_print_fields(monkeypatch, unmapped_infection_key="allergy_drug")
+    with pytest.raises(ValueError, match="allergy_drug"):
+        client.get(summary_url("kango", ptid, summary_id, "print"))
+
+
+def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, cleanup):
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"), ("vac_influ_none", "1"),
+    ])
+    assert page.sections["ワクチン接種日"] == [("インフルエンザ", "未接種", "inline")]
+
+
+def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, ptid, cleanup):
+    """選択肢と「その他」の重複語を除き、記述欄を印刷 HTML で別行にする。"""
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"), ("kyuin", "なし"), ("kyuin_count", "3"),
+        ("jokuso_part", "仙骨部"), ("jokuso_part", "その他"), ("jokuso_other", "尾骨部"),
+        ("chiryoshoku1", "糖尿食"), ("chiryoshoku1_kcal", "1200"),
+        ("shushoku", "その他"), ("shushoku_other", "常食大盛"),
+        ("fukushoku", "キザミ"), ("fukuyaku", "その他"), ("fukuyaku_other", "粉砕して服用"),
+        ("chiryoshoku2", "腎臓食の内容を施設で調整"), ("sesshu", "不良"),
+        ("sesshu_note", "半量を摂取"), ("shochi", "吸引後に口腔ケア"),
+        ("shokuji_note", "水分にとろみを付ける"),
+        ("keika", "日中は穏やかに過ごされた。"), ("biko", "家族へ電話連絡"),
+        ("kazoku_shido", "服薬介助の手順を説明"),
+    ])
+
+    treatment = page.sections["処置"]
+    assert ("吸引", "なし", "inline") in treatment
+    assert ("褥瘡部位", "仙骨部、尾骨部", "inline") in treatment
+    assert all(label != "部位" for label, _, _ in treatment)
+    assert all(text != "その他" for _, text, _ in treatment)
+    procedure = next(row for row in treatment if row[0] == "処置内容")
+    assert procedure[1:] == ("吸引後に口腔ケア", "multiline")
+
+    food = page.sections["食事"]
+    assert ("治療食①", "糖尿食　1200kcal", "inline") in food
+    assert ("主食", "常食大盛", "inline") in food
+    assert ("副食", "キザミ", "inline") in food
+    assert ("服薬方法", "粉砕して服用", "inline") in food
+    assert ("治療食②（自由記述）", "腎臓食の内容を施設で調整", "multiline") in food
+    assert ("摂取量", "不良", "inline") in food
+    assert ("", "半量を摂取", "paragraph") in food
+    assert all(label not in {"種類", "カロリー", "形態", "その他の内容", "方法"} for label, _, _ in food)
+    assert ("食事 自由記述", "水分にとろみを付ける", "multiline") in food
+    assert ("", "日中は穏やかに過ごされた。", "paragraph") in page.sections["入所中の経過"]
+    assert ("備考", "家族へ電話連絡", "multiline") in page.sections["添付書類・備考・家族指導"]
+    assert ("家族指導", "服薬介助の手順を説明", "multiline") in page.sections["添付書類・備考・家族指導"]
+
+
+def test_nursing_print_formats_each_pressure_ulcer_choice(client, ptid, cleanup):
+    """褥瘡は仙骨部だけ・入力部位だけ・両方の各状態を入力内容だけで表示する。"""
+    for choices, other, expected in (
+        (["仙骨部"], "", "仙骨部"),
+        (["その他"], "踵の外側", "踵の外側"),
+        (["仙骨部", "その他"], "踵の外側", "仙骨部、踵の外側"),
+    ):
+        fields = [("written_on", "2026-11-19")]
+        fields.extend(("jokuso_part", choice) for choice in choices)
+        if other:
+            fields.append(("jokuso_other", other))
+        page = _printed_nursing(client, ptid, cleanup, fields)
+        assert ("褥瘡部位", expected, "inline") in page.sections["処置"]
+        assert all(text != "その他" for _, text, _ in page.sections["処置"])
+
+
+def test_nursing_print_hides_gastrostomy_and_balloon_when_none(client, ptid, cleanup):
+    """「なし」の胃ろうはセクションごと、バルーンは関連行ごと印刷しない。"""
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"), ("irou", "なし"),
+        ("irou_made", "2024-01-03"), ("irou_asa_name", "メイフロー"),
+        ("balloon", "なし"), ("balloon_fr", "16"), ("balloon_changed", "2025-02-01"),
+    ])
+    assert "胃ろう" not in page.sections
+    assert all(label != "バルーンカテーテル" for label, _, _ in page.sections["排せつ"])
+    assert "16Fr" not in str(page.sections["排せつ"])
+
+
+def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client, ptid, cleanup):
+    """胃ろう・排便・下剤は内容に応じた見出し、値、薬剤ごとの行で出る。"""
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"), ("irou", "あり"), ("irou_made", "2024-01-03"),
+        ("irou_asa_name", "メイフロー"), ("irou_asa_kcal", "300"),
+        ("irou_note", "注入後に白湯を追加"), ("balloon", "あり"), ("balloon_fr", "12"),
+        ("balloon_changed", "2026-11-03"), ("nyoryo", "1500"),
+        ("haiben_days", "3"), ("haiben_count", "1"), ("haiben_last", "2026-11-18"),
+        ("haiben_form", "普通"), ("haiben_amount", "普通"),
+        ("haisetsu_note", "排泄後に皮膚を確認"),
+        ("gezai_pico", "1"), ("gezai_pico_drops", "10"), ("gezai_pico_days", "3"),
+        ("gezai_senno", "1"), ("gezai_senno_tabs", "2"), ("gezai_senno_days", "1"),
+        ("gezai_other", "必要時に坐薬"),
+    ])
+    assert ("造設日", "2024/1/3", "inline") in page.sections["胃ろう"]
+    assert ("朝", "メイフロー　300kcal", "inline") in page.sections["胃ろう"]
+    assert ("胃ろう 自由記述", "注入後に白湯を追加", "multiline") in page.sections["胃ろう"]
+    assert all("栄養剤" not in label and "有無" not in label for label, _, _ in page.sections["胃ろう"])
+
+    excretion = page.sections["排せつ"]
+    assert (
+        "バルーンカテーテル",
+        "径 12Fr　最終交換日 2026/11/3　尿量 1500ml/日",
+        "wide",
+    ) in excretion
+    assert ("排便頻度", "3日に1回", "inline") in excretion
+    assert [row for row in excretion if row[0] == "最終排便"] == [
+        ("最終排便", "2026/11/18", "inline"),
+    ]
+    assert ("排せつ 自由記述", "排泄後に皮膚を確認", "multiline") in excretion
+    laxatives = [text for label, text, layout in excretion if layout == "paragraph"]
+    assert laxatives == ["ラキソベロン　-3日で10滴", "センノシド　-1日で2錠", "必要時に坐薬"]
+    assert ("", "下剤", "subheading") in excretion
+    assert all(word not in str(excretion) for word in ("日数", "回数", "日付", "－日で内服", "使用"))
+
+
+def test_nursing_print_preserves_history_note_below_past_history(client, ptid, cleanup):
+    """既往歴の備考は入所中の経過セクションへ混ぜず、入所中の経過だけが記述行として出る。"""
+    printed = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"), ("kiou_note", "小児喘息は完治"),
+        ("keika", "バイタル安定している。"),
+    ])
+    assert printed.sections["入所中の経過"] == [("", "バイタル安定している。", "paragraph")]
+    assert "住所" in printed.html and "キーパーソン" in printed.html and "記載者:" in printed.html
+
+
+def test_care_summary_print_renders_sections_and_multiline_free_text(client, ptid, cleanup):
+    """介護サマリーも共通の印刷機構で描画され、自由記述は行を改めて（multiline）出る。"""
+    response = client.post(
+        summary_url("kaigo", ptid),
+        data={
+            "written_on": "2026-11-19",
+            "writer": "見本職員",
+            "writer_floor": "2F",
+            "shokuji_kaijo": "一部介助",
+            "mondai": "夜間の徘徊あり。",
+            "riha": "歩行訓練を継続。",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+    match = re.search(r"/(\d+)/(\d+)/print$", response.headers["location"])
+    assert match
+    cleanup.append(int(match.group(2)))
+
+    printed = client.get(response.headers["location"])
+    assert printed.status_code == 200
+    page = _RenderedNursingPrint()
+    page.html = printed.text
+    page.feed(printed.text)
+
+    assert page.sections["食事"] == [("介助", "一部介助", "inline")]
+    assert page.sections["問題行動・その他／リハビリより"] == [
+        ("問題行動、その他", "夜間の徘徊あり。", "multiline"),
+        ("リハビリより", "歩行訓練を継続。", "multiline"),
+    ]
+    assert page.sections["入浴"] == []
+    assert "記載なし" in page.html
+    assert "住所" in page.html and "記載者:" in page.html
+    assert "キーパーソン" not in page.html
+
+
+def test_care_summary_shows_assessment_source_on_input_and_print(client, ptid, cleanup):
+    summary_id = store.create(
+        "kaigo", ptid, {"shokuji_kaijo": "一部介助"}, {"basic": {}, "diseases": []},
+        {"shokuji_kaijo": {
+            "origin": "imedic", "source_label": "褥瘡対策ケア計画",
+            "date_kind": "評価日", "recorded_on": "2026-11-20", "status": "present",
+        }},
+    )
+    cleanup.append(summary_id)
+    for url in (summary_url("kaigo", ptid, summary_id), summary_url("kaigo", ptid, summary_id, "print")):
+        page = client.get(url)
+        assert page.status_code == 200
+        assert "i-MEDIC（褥瘡対策ケア計画） 評価日 2026/11/20" in page.text
+
+
+def test_directory_and_roster_agree_on_who_is_in_residence():
+    """利用者選択の一覧と在所者一覧で、在所中の方が同じ顔ぶれになる（在所中の判定は1つ）。"""
+    roster = {r["ptid"] for r in db.imedic_query("active_residents_roster.sql")}
+    directory = {r["ptid"] for r in db.imedic_query("resident_directory.sql") if r["in_residence"]}
+    assert roster and directory == roster

@@ -1,0 +1,95 @@
+ child_table | child_column | parent_table | parent_column | update_rule | delete_rule | constraint_name 
+-------------+--------------+--------------+---------------+-------------+-------------+-----------------
+(0 rows)
+
+   table_name   | constraint_type |  constraint_name   | column_name | ordinal_position 
+----------------+-----------------+--------------------+-------------+------------------
+ btbl_jnyutai   | PRIMARY KEY     | PRI_BTBL_JNYUTAI   | kikan_cd    |                1
+ btbl_jnyutai   | PRIMARY KEY     | PRI_BTBL_JNYUTAI   | ptid        |                2
+ btbl_jnyutai   | PRIMARY KEY     | PRI_BTBL_JNYUTAI   | taisyo_ym   |                3
+ btbl_jnyutai   | PRIMARY KEY     | PRI_BTBL_JNYUTAI   | nyuinid     |                4
+ btbl_jnyutai   | PRIMARY KEY     | PRI_BTBL_JNYUTAI   | byoutou_id  |                5
+ ktbl_ptbyoreki | PRIMARY KEY     | PRI_KTBL_PTBYOREKI | kikan_cd    |                1
+ ktbl_ptbyoreki | PRIMARY KEY     | PRI_KTBL_PTBYOREKI | ptid        |                2
+ ktbl_ptbyoreki | PRIMARY KEY     | PRI_KTBL_PTBYOREKI | data_kbn    |                3
+ ktbl_ptbyoreki | PRIMARY KEY     | PRI_KTBL_PTBYOREKI | seq         |                4
+ mtbl_ptinf_sub | PRIMARY KEY     | PRI_MTBL_PTINF_SUB | ptid        |                1
+ mtbl_ptinf_sub | PRIMARY KEY     | PRI_MTBL_PTINF_SUB | inf_flg     |                2
+ mtbl_ptinf_sub | PRIMARY KEY     | PRI_MTBL_PTINF_SUB | inf_num     |                3
+ tbl_bed_m      | PRIMARY KEY     | PRI_TBL_BED_M      | bed_id      |                1
+ tbl_bed_m      | PRIMARY KEY     | PRI_TBL_BED_M      | st_ymd      |                2
+ tbl_bed_m      | PRIMARY KEY     | PRI_TBL_BED_M      | ed_ymd      |                3
+ tbl_bedj       | PRIMARY KEY     | PRI_TBL_BEDJ       | ptid        |                1
+ tbl_bedj       | PRIMARY KEY     | PRI_TBL_BEDJ       | ioid        |                2
+ tbl_bedj       | PRIMARY KEY     | PRI_TBL_BEDJ       | ik_kbn      |                3
+ tbl_bedj       | PRIMARY KEY     | PRI_TBL_BEDJ       | kikan_cd    |                4
+ tbl_bedj       | PRIMARY KEY     | PRI_TBL_BEDJ       | io_seq      |                5
+ tbl_ptinf      | PRIMARY KEY     | PRI_TBL_PTINF      | ptid        |                1
+ tbl_user_m     | PRIMARY KEY     | PRI_TBL_USER_M     | kikan_cd    |                1
+ tbl_user_m     | PRIMARY KEY     | PRI_TBL_USER_M     | userid      |                2
+ tbl_user_m     | PRIMARY KEY     | PRI_TBL_USER_M     | ik_kbn      |                3
+(24 rows)
+
+ target_table | trigger_name | action_timing | event_manipulation | action_statement 
+--------------+--------------+---------------+--------------------+------------------
+(0 rows)
+
+ total_rows | min_ptid | max_ptid | unique_ptids 
+------------+----------+----------+--------------
+       2271 |        1 |    26646 |         2271
+(1 row)
+
+   table_name   | orphan_ptid_count | orphan_rows 
+----------------+-------------------+-------------
+ tbl_bedj       |                 0 |           0
+ btbl_jnyutai   |                 0 |           0
+ ktbl_ptbyoreki |                 0 |           0
+ tbl_ptinf_gazo |                 0 |           0
+ tbl_ptacp      |                 0 |           0
+(5 rows)
+
+    table_name     | column_name |     data_type     | character_maximum_length 
+-------------------+-------------+-------------------+--------------------------
+ ktbl_kyufu_k      | ptid        | character varying |                       10
+ ktbl_kyufu_k_tmp  | ptid        | character varying |                       10
+ ktbl_kyufu_s      | ptid        | character varying |                       10
+ ktbl_reha_keikaku | ptid        | character varying |                       10
+ tbl_tenka_reki    | ptid        | character varying |                       10
+(5 rows)
+
+ byoutou_id | room_id | bed_id | bed_ymd | concurrent_pt_count 
+------------+---------+--------+---------+---------------------
+(0 rows)
+
+ yyyy_mm | total_bed_days | unique_active_pts 
+---------+----------------+-------------------
+(0 rows)
+
+      table_name       | row_count 
+-----------------------+-----------
+ tbl_print_temp1000    |      1148
+ tbl_print_temp_th1000 |         0
+ mtbl_print_temp2      |         0
+ tbl_print_temp512     |      2007
+(4 rows)
+
+ total_count | yobi_comm1_used | yobi_comm1_maxlen | yobi_comm2_used | yobi_comm2_maxlen | yobi_comm3_used | yobi_comm3_maxlen 
+-------------+-----------------+-------------------+-----------------+-------------------+-----------------+-------------------
+        4168 |               0 |                 0 |               0 |                 0 |               0 |                 0
+(1 row)
+
+ total_records | memo1_used | memo1_maxlen | memo2_used | memo2_maxlen | memo3_used | memo3_maxlen 
+---------------+------------+--------------+------------+--------------+------------+--------------
+          2271 |        367 |          253 |          0 |            0 |          0 |            0
+(1 row)
+
+ total_records | non_null_gazo_count | max_image_bytes 
+---------------+---------------------+-----------------
+             0 |                   0 |                
+(1 row)
+
+ total_records | ahn_kisai_count | ahn_kisai_maxlen | acp_kisai_count | acp_kisai_maxlen 
+---------------+-----------------+------------------+-----------------+------------------
+             0 |               0 |                  |               0 |                 
+(1 row)
+

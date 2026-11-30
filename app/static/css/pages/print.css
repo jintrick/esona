@@ -1,0 +1,410 @@
+/* 帳票の印刷面。白黒でも読めるよう、色は --print-* だけを使い、各要素の見た目は1か所で定義する。 */
+.report-sheet {
+  width: var(--print-page-width);
+  background: var(--color-surface);
+  color: var(--print-ink);
+  border: 0;
+  outline: var(--border-width-thin) solid var(--color-line);
+  box-shadow: var(--shadow-sheet);
+  padding: 0 var(--space-print-page-inset);
+  margin: var(--space-3) auto;
+  font-size: var(--font-print-label);
+}
+
+.print-frame { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.print-frame > thead { display: table-header-group; }
+.print-frame > tfoot { display: table-footer-group; }
+.print-frame > tbody > tr > td { padding: 0; border: 0; }
+.print-pad { height: var(--space-print-page-inset); }
+
+.report-callout {
+  display: inline-block;
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width-medium) solid var(--print-ink);
+  font-family: var(--font-family);
+  font-size: var(--font-print-heading);
+  font-weight: 700;
+  color: var(--print-ink);
+}
+
+.report-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  width: 100%;
+  margin-bottom: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+  font-family: var(--font-family);
+}
+.report-header__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+.report-title {
+  margin: 0;
+  font-size: var(--font-print-title);
+  letter-spacing: .2em;
+  min-width: 0;
+}
+.report-header__value {
+  font-family: inherit;
+  font-size: var(--font-print-title);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.report-meta { margin: 0; font-size: var(--font-print-label); white-space: nowrap; }
+
+.resident-basic-info { margin: 0 0 var(--space-2); }
+.resident-identity {
+  grid-template-columns: var(--print-identity-columns);
+  align-items: last baseline;
+  width: 100%;
+}
+.resident-identity > .field-pair { align-items: last baseline; }
+.resident-identity > .field-pair > .field-value { min-width: 0; text-fit: shrink; }
+.resident-identity > .field-pair > .field-value:has(.resident-name) {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  align-items: last baseline;
+}
+.resident-identity .resident-name {
+  display: inline-grid;
+  grid-template-rows: auto auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.resident-identity .resident-name > rb,
+.resident-identity .resident-name > rt {
+  display: block;
+  min-width: 0;
+  text-fit: shrink;
+}
+.resident-identity .resident-name > rb { grid-row: 2; }
+.resident-identity .resident-name > rt { grid-row: 1; text-align: center; }
+
+.report-section { width: 100%; margin-top: var(--space-print-compact-section); break-inside: avoid; }
+.report-section > .section-heading {
+  width: 100%;
+  margin: 0 0 var(--space-1);
+  padding: var(--space-1) 0 0;
+  border-top: var(--border-width-thin) solid var(--print-ink);
+  font-family: var(--font-family);
+  font-size: var(--font-print-heading);
+  font-weight: 700;
+}
+.report-section .report-subheading {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-2);
+  font-family: var(--font-family);
+  font-size: var(--font-print-label);
+}
+.report-section > .field-value {
+  margin: 0;
+  padding-left: var(--space-2);
+  font-family: var(--font-family-print-value);
+  font-size: var(--font-print-value);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.report-section .empty-state {
+  margin: 0;
+  padding-left: var(--space-2);
+  font-family: var(--font-family);
+  color: var(--print-muted);
+}
+
+.report-notes {
+  margin: 0;
+  padding-left: var(--space-2);
+  list-style: none;
+  font-family: var(--font-family);
+  font-size: var(--font-print);
+}
+.report-notes--bulleted {
+  list-style: disc;
+  padding-left: var(--space-5);
+}
+.report-notes + .report-notes,
+.report-notes + .field-pair-list {
+  margin-top: var(--space-1);
+}
+
+.report-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: var(--border-width-thin) solid var(--print-ink);
+  font-family: var(--font-family);
+  font-size: var(--font-print);
+}
+
+/* Structured print documents: declarations describe content and grouping;
+   page geometry and appearance live here. */
+.print-document {
+  width: var(--print-page-width);
+  margin: var(--space-3) auto;
+  color: var(--print-ink);
+  font-family: var(--font-family);
+  font-size: var(--font-print-label);
+}
+.print-node { box-sizing: border-box; min-width: 0; }
+.print-label { margin: 0; font: inherit; }
+.print-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.print-option { display: inline-flex; align-items: baseline; gap: var(--space-1); }
+.print-choice-mark { white-space: nowrap; }
+.print-choice-label { white-space: nowrap; }
+
+.print-node--admission-sheet,
+.print-node--transport-sheet,
+.print-node--visit-document {
+  box-sizing: border-box;
+  width: var(--print-page-width);
+  height: var(--page-height-a4);
+  padding: var(--space-print-page-inset);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sheet);
+}
+.print-node--admission-sheet {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+}
+.print-node--admission-heading,
+.print-node--visit-heading { font-size: var(--font-print-heading); font-weight: 700; }
+.print-node--admission-floor { text-align: right; }
+.print-node--admission-identity,
+.print-node--ticket-resident {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
+  padding-bottom: var(--space-1);
+}
+.print-node--resident-name,
+.print-node--ticket-resident-name { font-weight: 700; }
+.print-node--admission-consent { border-bottom: var(--border-width-thin) solid var(--print-ink); }
+.print-node--admission-schedule {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+.print-node--admission-datetime,
+.print-node--discharge-datetime,
+.print-node--arrival-time-group,
+.print-node--admission-date,
+.print-node--admission-time,
+.print-node--arrival-time,
+.print-node--discharge-date,
+.print-node--discharge-time,
+.print-node--ticket-date,
+.print-node--ticket-departure-date,
+.print-node--ticket-departure-time,
+.print-node--ticket-record-date {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+.print-unit { font-size: var(--font-print-sm); }
+.print-node--admission-medication,
+.print-node--admission-notes,
+.print-node--ticket-notes {
+  border: var(--border-width-thin) solid var(--print-ink);
+  padding: var(--space-1);
+}
+.print-node--admission-medication > .print-value,
+.print-node--admission-notes > .print-value,
+.print-node--ticket-notes > .print-value {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 34mm;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-print);
+  line-height: 1.25;
+}
+.print-node--admission-notes > .print-value { height: 44mm; }
+.print-node--ticket-notes > .print-value { height: 24mm; }
+
+.print-node--transport-sheet {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  break-before: page;
+}
+.print-node--pickup-ticket,
+.print-node--dropoff-ticket {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  border: var(--border-width-thin) solid var(--print-ink);
+  padding: var(--space-2);
+}
+.print-node--pickup-ticket > .print-node--ticket-date,
+.print-node--dropoff-ticket > .print-node--ticket-date {
+  grid-column: 3;
+  justify-content: flex-end;
+  text-align: right;
+}
+.print-node--pickup-ticket > .print-node--ticket-departure,
+.print-node--dropoff-ticket > .print-node--ticket-departure { grid-column: 1 / -1; }
+.print-node--ticket-departure,
+.print-node--ticket-resident,
+.print-node--ticket-record { display: flex; gap: var(--space-2); align-items: baseline; }
+.print-node--ticket-wheelchair,
+.print-node--ticket-destination,
+.print-node--ticket-companions,
+.print-node--ticket-driver { border-bottom: var(--border-width-thin) solid var(--print-ink); }
+.print-node--ticket-notes,
+.print-node--ticket-record { grid-column: 1 / -1; }
+.print-node--ticket-record { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.print-node--ticket-record-date,
+.print-node--ticket-recipient,
+.print-node--ticket-writer { border: var(--border-width-thin) solid var(--print-ink); padding: var(--space-1); }
+
+.print-node--visit-document {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.print-node--visit-transport-ticket,
+.print-node--visit-appointment-sheet {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-2);
+  border: var(--border-width-thin) solid var(--print-ink);
+  padding: var(--space-2);
+}
+.print-node--visit-transport-ticket > .print-node--visit-heading,
+.print-node--visit-appointment-sheet > .print-node--visit-heading { grid-column: 1 / -1; }
+.print-node--visit-date,
+.print-node--transport-options,
+.print-node--visit-times,
+.print-node--visit-resident,
+.print-node--wheelchair-options,
+.print-node--visit-hospital,
+.print-node--visit-writer,
+.print-node--driver-section,
+.print-node--document-checklist,
+.print-node--vital-signs { grid-column: 1 / -1; }
+.print-node--visit-date,
+.print-node--transport-options,
+.print-node--visit-times,
+.print-node--visit-resident,
+.print-node--wheelchair-options,
+.print-node--visit-hospital,
+.print-node--visit-writer,
+.print-node--driver-section,
+.print-node--vital-signs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.print-node--visit-remarks-heading,
+.print-node--appointment-remarks-heading { grid-column: 1 / -1; border-top: var(--border-width-thin) solid var(--print-ink); }
+.print-node--visit-remarks,
+.print-node--appointment-remarks { grid-column: 1 / -1; min-height: 18mm; white-space: pre-wrap; }
+.print-node--visit-ticket-record { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.print-node--visit-written-date,
+.print-node--visit-written-by,
+.print-node--visit-received-date,
+.print-node--visit-received-by { border: var(--border-width-thin) solid var(--print-ink); padding: var(--space-1); }
+.print-node--document-checklist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.print-node--pre-visit-vitals,
+.print-node--return-vitals { display: flex; align-items: baseline; gap: var(--space-2); }
+
+/* Every semantic role has a known CSS class; role-specific layout remains here. */
+.print-node--admission-document,
+.print-node--resident-id,
+.print-node--resident-room,
+.print-node--resident-honorific,
+.print-node--admission-date,
+.print-node--admission-time,
+.print-node--admission-datetime,
+.print-node--discharge-datetime,
+.print-node--arrival-time-group,
+.print-node--arrival-time,
+.print-node--arrival-time-parenthesis,
+.print-node--discharge-date,
+.print-node--discharge-time,
+.print-node--heavy-care-addition,
+.print-node--pre-admission-status,
+.print-node--pre-admission-facility,
+.print-node--ticket-departure-date,
+.print-node--ticket-departure-time,
+.print-node--time-label,
+.print-node--time-hour,
+.print-node--time-hour-unit,
+.print-node--time-minute,
+.print-node--time-minute-unit,
+.print-node--date-label,
+.print-node--ticket-resident-name,
+.print-node--ticket-honorific,
+.print-node--ticket-floor,
+.print-node--ticket-resident-id,
+.print-node--ticket-wheelchair,
+.print-node--ticket-destination,
+.print-node--ticket-companions,
+.print-node--ticket-driver,
+.print-node--visit-date,
+.print-node--date-year,
+.print-node--date-year-unit,
+.print-node--date-month,
+.print-node--date-month-unit,
+.print-node--date-day,
+.print-node--date-day-unit,
+.print-node--date-weekday,
+.print-node--departure-time,
+.print-node--appointment-time,
+.print-node--resident-floor,
+.print-node--hospital-name,
+.print-node--department-name,
+.print-node--driver-label,
+.print-node--driver-departure,
+.print-node--driver-return,
+.print-node--driver-handwritten,
+.print-node--visit-written-date,
+.print-node--visit-written-by,
+.print-node--visit-received-date,
+.print-node--visit-received-by,
+.print-node--provider-information-letter,
+.print-node--nursing-information-letter,
+.print-node--social-worker-copy,
+.print-node--document-submission,
+.print-node--family-contact,
+.print-node--prescription-copy,
+.print-node--document-preparation,
+.print-node--outside-notification,
+.print-node--meal-reservation,
+.print-node--meal-stop,
+.print-node--written-date,
+.print-node--writer-name,
+.print-node--temperature,
+.print-node--temperature-pulse,
+.print-node--blood-pressure,
+.print-node--blood-pressure-unit,
+.print-node--oxygen-saturation,
+.print-node--oxygen-saturation-unit { min-width: 0; }
+
+/* margin: 0 でブラウザ既定のURL等ヘッダ・フッタを消し、余白は .print-frame と .report-sheet で確保する。
+   画面用と印刷用の違いは背景・影（枠線）・外側の余白だけに留め、画面で見た形そのままに印刷されるようにする。 */
+@page { size: A4; margin: 0; }
+@media print {
+  .report-sheet { outline: 0; box-shadow: none; margin: 0; }
+  .print-document { margin: 0; }
+  .print-node--admission-sheet,
+  .print-node--transport-sheet,
+  .print-node--visit-document { box-shadow: none; }
+}

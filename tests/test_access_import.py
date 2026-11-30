@@ -1,0 +1,789 @@
+"""Access migration contracts; only fictional rows are used here."""
+from __future__ import annotations
+
+import datetime as dt
+import re
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+from app import access_import, db, main, store
+from app.calendars import CalendarDefinition, ImedicCalendarDefinition, calendar_month, month_dates
+from app.doctype.visit.visit import FORM
+from app.forms import print_layout
+from app.importer import Imported, ImportedValue, VisitImportKey
+
+
+def test_access_picker_uses_configured_legacy_filename(monkeypatch):
+    options = {}
+
+    class Root:
+        def withdraw(self):
+            pass
+
+        def destroy(self):
+            pass
+
+    tkinter = ModuleType("tkinter")
+    tkinter.Tk = Root
+    filedialog = ModuleType("tkinter.filedialog")
+    filedialog.askopenfilename = lambda **kwargs: options.update(kwargs) or ""
+    tkinter.filedialog = filedialog
+    monkeypatch.setitem(sys.modules, "tkinter", tkinter)
+    monkeypatch.setitem(sys.modules, "tkinter.filedialog", filedialog)
+    monkeypatch.setattr(access_import.config, "access_database_name", lambda: "sample-access.mdb")
+
+    assert access_import.choose_access_file() is None
+    assert options["initialfile"] == "sample-access.mdb"
+
+
+def _access_row(**changes):
+    row = {
+        "ID": "FICTIONAL-01", "last_update": dt.datetime(2026, 11, 24, 16, 30),
+        "利用者ID": 421, "フロア": "Access floor must not be used", "氏名": "Access name must not be used",
+        "定期か緊急": "緊急", "病院名": "見本病院", "科": "内科",
+        "受診日": dt.datetime(2026, 12, 3), "予定月": None, "受診内容": "架空の検査",
+        "診療情報提供書": True, "予約時間": dt.datetime(2026, 12, 3, 10, 30),
+        "出発時間": dt.datetime(2026, 12, 3, 9, 45), "送迎方法": "家族送迎",
+        "車椅子": "車椅子", "公用車手配": False, "家族待合せ場所": "病院",
+        "備考": "架空の備考", "入力者名": "架空職員", "create_date": dt.datetime(2026, 10, 9, 8, 15),
+    }
+    return row | changes
+
+
+def _resident():
+    return Imported(
+        basic={"ptid": 421}, diseases=[], items={
+            VisitImportKey.RESIDENT_ID: ImportedValue(421, "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_NAME: ImportedValue("開発用花子", "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_FLOOR: ImportedValue("2階", "2026-11-22", "病床配置", status="present"),
+        },
+    )
+
+
+def test_access_row_maps_values_and_local_timestamps_without_using_access_identity():
+    row = access_import.normalize_access_row(_access_row())
+
+    assert row["source_id"] == "legacy:受診予定:FICTIONAL-01"
+    assert row["values"]["visit_date"] == "2026-12-03"
+    assert row["values"]["planned_month"] is None
+    assert row["values"]["departure_time"] == "09:45"
+    assert row["values"]["appointment_time"] == "10:30"
+    assert row["values"]["transport"] == "家族送迎"
+    assert "information_letter" not in row["values"]                 # 診療情報提供書は取り込まない（レガシー項目）
+    assert row["values"]["public_car_arranged"] is False
+    assert row["values"]["resident_name"] is None
+    assert row["values"]["resident_floor"] is None
+    assert row["created_at"].isoformat() == "2026-10-09T08:15:00+09:00"
+    assert row["updated_at"].isoformat() == "2026-11-24T16:30:00+09:00"
+
+
+def test_unmapped_transport_values_are_rejected_without_echoing_source_text():
+    with pytest.raises(access_import.RowRejected, match="送迎方法に未対応の値") as error:
+        access_import.normalize_access_row(_access_row(送迎方法="架空の送迎手段"))
+
+    assert "架空の送迎手段" not in str(error.value)
+
+
+def test_current_and_retired_transport_values_are_imported_as_they_are():
+    for value in ("公用車あり", "自家用車", "介護タクシー", "救急車", "家族送迎"):
+        row = access_import.normalize_access_row(_access_row(送迎方法=value))
+        assert row["values"]["transport"] == value
+
+
+def test_missing_visit_date_requires_planned_month_and_month_is_normalized():
+    row = access_import.normalize_access_row(_access_row(受診日=None, 予定月=dt.datetime(2027, 2, 18)))
+    assert row["values"]["planned_month"] == "2027-02"
+
+    with pytest.raises(access_import.RowRejected, match="受診日・予定月なし"):
+        access_import.normalize_access_row(_access_row(受診日=None, 予定月=None))
+
+
+def test_preview_uses_imedic_identity_without_printing_access_identifiers(capsys):
+    rows = [
+        _access_row(),
+        _access_row(ID="UNKNOWN-ID", 利用者ID=999999),
+        _access_row(ID="DUPLICATE"),
+        _access_row(ID="DUPLICATE"),
+    ]
+    result = access_import.prepare_import(rows, {421: _resident()})
+
+    assert result["total"] == 4
+    assert len(result["rows"]) == 1
+    imported = result["rows"][0]
+    assert imported["values"]["resident_id"] == 421
+    assert imported["values"]["resident_name"] == "開発用花子"
+    assert imported["values"]["resident_floor"] == "2階"
+    assert imported["values"]["resident_name"] != rows[0]["氏名"]
+    assert imported["values"]["resident_floor"] != rows[0]["フロア"]
+    assert imported["provenance"]["resident_name"]["recorded_on"] == "2026-11-20"
+    assert imported["provenance"]["resident_floor"]["recorded_on"] == "2026-11-22"
+    assert result["rejects"]["i-MEDIC利用者ID不一致"] == ["UNKNOWN-ID"]
+    assert result["rejects"]["Access ID重複"] == ["DUPLICATE", "DUPLICATE"]
+
+    access_import._print_preview(result, 1, {421, 999999})
+    output = capsys.readouterr().out
+    assert "UNKNOWN-ID" not in output
+    assert "DUPLICATE" not in output
+    assert "999999" not in output
+
+
+def test_access_query_validates_schema_but_never_selects_name_or_floor():
+    class Cursor:
+        description = [(column,) for column in access_import.SELECT_COLUMNS]
+
+        def __init__(self):
+            self.statement = ""
+
+        def columns(self, table):
+            assert table == access_import.TABLE
+            return [SimpleNamespace(column_name=column) for column in access_import.SCHEMA_COLUMNS]
+
+        def execute(self, statement):
+            self.statement = statement
+
+        def fetchall(self):
+            return [tuple(None for _ in access_import.SELECT_COLUMNS)]
+
+    class Connection:
+        def __init__(self):
+            self.cursor_value = Cursor()
+
+        def cursor(self):
+            return self.cursor_value
+
+    connection = Connection()
+    rows = access_import._read_access_rows(connection)
+
+    assert len(rows) == 1
+    assert "\"氏名\"" not in connection.cursor_value.statement
+    assert "\"フロア\"" not in connection.cursor_value.statement
+    assert set(rows[0]) == set(access_import.SELECT_COLUMNS)
+
+
+@pytest.mark.parametrize("answers", [("未確認",), ("同番号体系を確認", "実行しない")])
+def test_access_import_needs_both_confirmations_before_app_database_write(monkeypatch, capsys, answers):
+    class Odbc:
+        @staticmethod
+        def drivers():
+            return ["Microsoft Access Driver (*.mdb, *.accdb)"]
+
+        @staticmethod
+        def connect(*args, **kwargs):
+            assert kwargs["readonly"] is True
+            return SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setitem(sys.modules, "pyodbc", Odbc)
+    monkeypatch.setattr(access_import, "_read_access_rows", lambda _connection: [_access_row()])
+    monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {421: _resident()})
+    monkeypatch.setattr(access_import.store, "access_source_ids", lambda _source_ids: set())
+    database_preparations = []
+    writes = []
+    monkeypatch.setattr(access_import.db, "init_app_db", lambda: database_preparations.append(True))
+    monkeypatch.setattr(access_import.store, "import_access_rows", lambda rows: writes.append(rows) or len(rows))
+    answers_iter = iter(answers)
+
+    result = access_import.run(Path("fictional.mdb"), input_fn=lambda _prompt: next(answers_iter))
+
+    assert result == 2
+    assert database_preparations == []
+    assert writes == []
+    output = capsys.readouterr().out
+    assert "1/1" in output
+    assert "421" not in output
+    assert "Access name must not be used" not in output
+
+
+def test_access_import_imports_out_of_hours_official_car_without_date_rejection(monkeypatch, capsys):
+    class Odbc:
+        @staticmethod
+        def drivers():
+            return ["Microsoft Access Driver (*.mdb, *.accdb)"]
+
+        @staticmethod
+        def connect(*args, **kwargs):
+            assert kwargs["readonly"] is True
+            return SimpleNamespace(close=lambda: None)
+
+    test_ptid = 9_000_000_100
+    resident = Imported(
+        basic={"ptid": test_ptid}, diseases=[], items={
+            VisitImportKey.RESIDENT_ID: ImportedValue(test_ptid, "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_NAME: ImportedValue("開発用花子", "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_FLOOR: ImportedValue("2階", "2026-11-22", "病床配置", status="present"),
+        },
+    )
+    rows = [
+        _access_row(
+            ID="FICTIONAL-EARLY", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            受診日=dt.datetime(2026, 12, 3), 予定月=None,
+            出発時間=dt.datetime(2026, 12, 3, 7, 45),
+        ),
+        _access_row(
+            ID="FICTIONAL-LATE", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            受診日=dt.datetime(2026, 12, 4), 予定月=None,
+            出発時間=dt.datetime(2026, 12, 4, 17, 30),
+        ),
+    ]
+    monkeypatch.setitem(sys.modules, "pyodbc", Odbc)
+    monkeypatch.setattr(access_import, "_read_access_rows", lambda _connection: rows)
+    monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {test_ptid: resident})
+    answers = iter(("同番号体系を確認", "取込実行"))
+
+    try:
+        result = access_import.run(Path("fictional.mdb"), input_fn=lambda _prompt: next(answers))
+        output = capsys.readouterr().out
+        saved = store.list_for_resident(test_ptid)
+
+        assert result == 0
+        assert "新規取込候補: 2件" in output
+        assert "取込対象外: 0件" in output
+        assert "日付項目不正" not in output
+        assert "取込完了: 新規2件" in output
+        by_date = {item["field_values"]["visit_date"]: item["field_values"] for item in saved}
+        assert set(by_date) == {"2026-12-03", "2026-12-04"}
+        assert by_date["2026-12-03"]["transport"] == "公用車あり"
+        assert by_date["2026-12-03"]["departure_time"] == "07:45"
+        assert by_date["2026-12-04"]["transport"] == "公用車あり"
+        assert by_date["2026-12-04"]["departure_time"] == "17:30"
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE ptid = %s", (test_ptid,))
+
+
+def test_access_import_rejects_invalid_date_rows_without_saving(monkeypatch, capsys):
+    class Odbc:
+        @staticmethod
+        def drivers():
+            return ["Microsoft Access Driver (*.mdb, *.accdb)"]
+
+        @staticmethod
+        def connect(*args, **kwargs):
+            assert kwargs["readonly"] is True
+            return SimpleNamespace(close=lambda: None)
+
+    test_ptid = 9_000_000_101
+    resident = Imported(
+        basic={"ptid": test_ptid}, diseases=[], items={
+            VisitImportKey.RESIDENT_ID: ImportedValue(test_ptid, "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_NAME: ImportedValue("開発用花子", "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_FLOOR: ImportedValue("2階", "2026-11-22", "病床配置", status="present"),
+        },
+    )
+    rows = [
+        _access_row(
+            ID="FICTIONAL-NO-DATE", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            受診日=None, 予定月=None,
+            出発時間=dt.datetime(2026, 12, 5, 9, 0),
+        ),
+        _access_row(
+            ID="FICTIONAL-BAD-DATE", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            受診日="2026-12-06", 予定月=None,
+            出発時間=dt.datetime(2026, 12, 6, 9, 0),
+        ),
+    ]
+    monkeypatch.setitem(sys.modules, "pyodbc", Odbc)
+    monkeypatch.setattr(access_import, "_read_access_rows", lambda _connection: rows)
+    monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {test_ptid: resident})
+    db.init_app_db()
+
+    try:
+        result = access_import.run(Path("fictional.mdb"), input_fn=lambda _prompt: pytest.fail("confirmations must not run"))
+        output = capsys.readouterr().out
+
+        assert result == 0
+        assert "新規取込候補: 0件" in output
+        assert "取込対象外: 2件" in output
+        assert "受診日・予定月なし: 1件" in output
+        assert "受診日の形式不正: 1件" in output
+        assert store.list_for_resident(test_ptid) == []
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE ptid = %s", (test_ptid,))
+
+
+def test_calendar_registry_entry_uses_shared_route_and_declared_display_fields(monkeypatch):
+    declaration = CalendarDefinition(
+        "probe", "宣言だけのカレンダー", "visit", "written_on", "planned_month", "hospital", ("hospital",),
+    )
+    monkeypatch.setitem(main.CALENDARS, declaration.key, declaration)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+    db.init_app_db()
+    summary_id = store.create(
+        "visit", 9_000_000_057,
+        {"written_on": "2026-11-25", "planned_month": None, "hospital": "宣言から表示"},
+        {"basic": {"ptid": 9_000_000_057}, "diseases": []},
+    )
+
+    from fastapi.testclient import TestClient
+    try:
+        with TestClient(main.app) as client:
+            response = client.get("/calendars/probe?month=2001-01")
+            month_response = client.get("/calendars/probe/month?month=2026-11")
+            form_response = client.get("/calendars/probe/new/421?calendar_dialog=1&on=2026-11-25")
+
+        assert response.status_code == 200
+        assert "2001年1月" not in response.text
+        assert month_response.status_code == 200
+        assert "宣言から表示" in month_response.text
+        assert form_response.status_code == 200
+        assert 'name="written_on" value="2026-11-25"' in form_response.text
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE id = %s", (summary_id,))
+
+
+def test_calendar_month_starts_on_sunday_groups_dates_and_shows_undated_items():
+    definition = CalendarDefinition(
+        "probe", "試験カレンダー", "visit", "visit_date", "planned_month", "departure_time", (),
+    )
+    rows = [
+        {"id": 1, "field_values": {"visit_date": "2026-11-25"}},
+        {"id": 2, "field_values": {"visit_date": None, "planned_month": "2026-11"}},
+        {"id": 3, "field_values": {"visit_date": None, "planned_month": "2026-10"}},
+    ]
+
+    month = calendar_month(rows, definition, 2026, 11, dt.date(2026, 11, 25))
+    dates = month_dates(2026, 11)
+
+    assert len(dates) == 42
+    assert dates[0] == dt.date(2026, 11, 1)
+    assert dates[-1] == dt.date(2026, 12, 12)
+    assert len(month["weeks"]) == 6 and month["weeks"][0][0]["date"] == dt.date(2026, 11, 1)
+    today = next(cell for week in month["weeks"] for cell in week if cell["date"] == dt.date(2026, 11, 25))
+    assert today["is_today"] and [row["id"] for row in today["summaries"]] == [1]
+    assert [row["id"] for row in month["undated"]] == [2]
+
+
+def test_imedic_calendar_month_keeps_all_entries_inside_the_selected_month():
+    definition = ImedicCalendarDefinition("ss", "入所SSカレンダー")
+    rows = [
+        {"id": index, "calendar_date": "2026-09-30", "calendar_parts": [f"[S] 居室{index} 架空利用者"]}
+        for index in range(1, 7)
+    ] + [
+        {"id": 7, "calendar_date": "2026-08-31", "calendar_parts": ["[新] 前月"]},
+        {"id": 8, "calendar_date": "2026-10-01", "calendar_parts": ["[再] 翌月"]},
+    ]
+
+    month = calendar_month(rows, definition, 2026, 9, dt.date(2026, 9, 30))
+    day = next(
+        cell for week in month["weeks"] for cell in week
+        if cell["date"] == dt.date(2026, 9, 30)
+    )
+
+    assert [row["id"] for row in day["summaries"]] == list(range(1, 7))
+    assert all(cell["summaries"] == [] for week in month["weeks"] for cell in week if not cell["in_month"])
+    assert month["undated"] == []
+
+
+def test_calendar_keeps_all_same_day_appointments_in_the_printable_grid(monkeypatch):
+    rows = [{
+        "id": index, "ptid": 421,
+        "field_values": {
+            "visit_date": "2026-11-25", "resident_floor": "2階",
+            "resident_name": f"架空利用者{index:02d}", "departure_time": f"{index:02d}:00",
+        },
+    } for index in range(1, 13)]
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main.store, "list_for_calendar", lambda *args: rows)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        response = client.get("/calendars/visits/month?month=2026-11")
+
+    assert response.status_code == 200
+    for index in range(1, 13):
+        assert f"架空利用者{index:02d}" in response.text
+    assert response.text.count('class="calendar-entry"') == 12
+
+
+def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatch):
+    imported = _resident()
+    imported.basic["name"] = "開発用花子"
+    saved = {
+        "id": 501, "ptid": 421, "form_type": "visit",
+        "field_values": {
+            "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2階",
+            "visit_date": "2026-12-03", "planned_month": None, "written_on": "2026-10-09",
+            "writer": "架空職員", "writer_floor": None,
+        },
+        "field_provenance": {
+            "resident_id": {"origin": "imedic", "recorded_on": "2026-11-20", "status": "present"},
+            "resident_name": {"origin": "imedic", "recorded_on": "2026-11-20", "status": "present"},
+            "resident_floor": {"origin": "imedic", "recorded_on": "2026-11-22", "status": "present"},
+        },
+        "imedic_snapshot": {"basic": {"ptid": 421, "name": "開発用花子"}, "diseases": []},
+    }
+    created = {}
+    updated = {}
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: imported)
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+    hospitals, _ = main.importer.fetch_visit_catalog()
+    monkeypatch.setattr(main.store, "create", lambda *args: created.update({"args": args}) or saved["id"])
+    monkeypatch.setattr(main.store, "get", lambda *_: saved)
+    monkeypatch.setattr(main.store, "update", lambda *args: updated.update({"args": args}))
+    monkeypatch.setattr(main.store, "delete", lambda *_: True)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        form_page = client.get("/calendars/visits/new/421?calendar_dialog=1&on=2026-12-03")
+        assert form_page.status_code == 200
+        assert 'name="visit_date" value="2026-12-03"' in form_page.text
+        assert "開発用花子" in form_page.text
+        assert hospitals and hospitals[0] in form_page.text
+
+        invalid = client.post("/visit/421?calendar_dialog=1", data={
+            "visit_date": "", "planned_month": "", "_provenance_state": "{}",
+        })
+        assert invalid.status_code == 422
+        assert "受診日が未定の場合は予定月を入力してください。" in invalid.text
+        assert "args" not in created
+
+        invalid_departure = client.post("/visit/421?calendar_dialog=1", data={
+            "visit_date": "2026-12-03", "transport": "公用車あり", "departure_time": "07:45",
+            "_provenance_state": "{}",
+        })
+        assert invalid_departure.status_code == 422
+        assert "公用車の出発時間は 8:30〜17:00 にしてください。" in invalid_departure.text
+        assert "args" not in created
+
+        payload = {
+            "visit_date": "2026-12-03", "planned_month": "2027-01", "written_on": "2026-10-09",
+            "writer": "架空職員", "resident_id": "999999", "resident_name": "改ざん値", "resident_floor": "改ざん値",
+            "_provenance_state": "{}",
+        }
+        saved_response = client.post("/visit/421?calendar_dialog=1", data=payload)
+        assert saved_response.status_code == 200
+        assert saved_response.json()["print_url"] == "/visit/421/501/print"
+        assert saved_response.json()["edit_url"] == "/visit/421/501"
+        created_values = created["args"][2]
+        created_provenance = created["args"][4]
+        assert created_values["resident_id"] == 421
+        assert created_values["resident_name"] == "開発用花子"
+        assert created_values["resident_floor"] == "2階"
+        assert created_values["planned_month"] is None
+        assert created_provenance["resident_name"]["recorded_on"] == "2026-11-20"
+
+        edit_page = client.get("/visit/421/501?calendar_dialog=1")
+        assert edit_page.status_code == 200
+        payload["resident_name"] = "別の改ざん値"
+        update_response = client.post("/visit/421/501?calendar_dialog=1", data=payload)
+        assert update_response.status_code == 200
+        assert updated["args"][1]["resident_name"] == "開発用花子"
+        removed = client.post("/calendars/visits/documents/501/delete")
+        assert removed.status_code == 200 and removed.json() == {"deleted": True}
+
+
+def _visit_nodes(nodes):
+    for node in nodes:
+        yield node
+        yield from _visit_nodes(node.children)
+
+
+def _visit_texts(document):
+    texts = []
+    for node in _visit_nodes(document.structure):
+        if node.label:
+            texts.append(node.label)
+        if node.text:
+            texts.append(node.text)
+        if node.value_key and not node.choices:
+            value = document.values.get(node.value_key)
+            if value not in (None, ""):
+                texts.append(str(value))
+        for choice in node.choices:
+            selected = bool(node.value_key) and document.values.get(node.value_key) == choice.value
+            texts.extend(("■" if selected else "□", choice.label))
+    return texts
+
+
+def _visit_document(values, provenance=None):
+    printable = print_layout.resolve(FORM.schema, FORM.print_sections, print_title=FORM.print_title)
+    return FORM.build_print_document(printable, values, provenance)
+
+
+def test_visit_print_structure_contains_transport_and_appointment_groups():
+    document = _visit_document({})
+    assert [node.role for node in document.structure[0].children] == [
+        "visit-transport-ticket", "visit-appointment-sheet",
+    ]
+
+
+def test_admission_and_visit_share_date_parts_and_group_admission_datetime():
+    admission_structure = main.FORM_DEFINITIONS["admission"].print_structure
+    visit_structure = FORM.print_structure
+    expected_date_units = {"date-year-unit", "date-month-unit", "date-day-unit"}
+    for structure in (admission_structure, visit_structure):
+        roles = {node.role for node in _visit_nodes(structure)}
+        assert expected_date_units <= roles
+    admission_roles = {node.role for node in _visit_nodes(admission_structure)}
+    assert {"time-hour", "time-hour-unit", "time-minute", "time-minute-unit"} <= admission_roles
+    admission_document = next(node for node in admission_structure if node.role == "admission-document")
+    schedule = next(node for node in _visit_nodes((admission_document,)) if node.role == "admission-schedule")
+    assert [node.role for node in schedule.children] == ["admission-datetime", "discharge-datetime"]
+    admission_datetime = schedule.children[0]
+    assert [node.role for node in admission_datetime.children] == [
+        "admission-date", "admission-time", "arrival-time-group",
+    ]
+    assert [node.role for node in schedule.children[1].children] == ["discharge-date", "discharge-time"]
+    arrival_group = next(node for node in admission_datetime.children if node.role == "arrival-time-group")
+    assert [(node.role, node.text) for node in arrival_group.children] == [
+        ("arrival-time-parenthesis", "("),
+        ("arrival-time", ""),
+        ("arrival-time-parenthesis", ")"),
+    ]
+    arrival_time = arrival_group.children[1]
+    assert [(node.role, node.text) for node in arrival_time.children if node.role == "time-label"] == [
+        ("time-label", "到着時刻："),
+    ]
+
+
+def test_visit_print_writes_the_values_in_the_paper_forms_way():
+    document = _visit_document({
+        "visit_date": "2026-12-03", "departure_time": "09:45", "appointment_time": "10:30",
+        "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2F",
+        "transport": "自家用車", "wheelchair": "リクライニング車椅子",
+        "hospital": "見本病院", "department": "内科", "written_on": "2026-11-26", "writer": "架空看護師",
+    })
+    texts = _visit_texts(document)
+    for expected in ("送迎票（病院受診専用）", "受診票", "2026", "年", "12", "月", "3", "日", "(木)", "9 時　45 分", "10 時　30 分",
+                     "開発用花子", "421", "2階", "見本病院", "内科", "11/26", "架空看護師"):
+        assert texts.count(expected) == 2 or expected in ("送迎票（病院受診専用）", "受診票"), expected   # 送迎票と受診票の両方に出る
+    assert texts.count("■") == 4                                       # 送迎方法と車椅子の印が、各1つ（2枚分）
+    handwriting = ("運転者", "送", "迎", "受取日", "受取者", "受診前V/S", "帰所時V/S", "KT", "BP", "SpO₂")
+    assert all(label in texts for label in handwriting)                # 手書きの枠が、元の帳票どおりにある
+
+
+def test_visit_print_does_not_print_the_hidden_helper_cells_of_the_paper_form():
+    document = _visit_document({"wheelchair": "車椅子"})
+    texts = _visit_texts(document)
+    assert texts.count("車椅子") == 4                                   # 行の見出しと選択肢のラベルだけ（2枚分）。値を入れる作業用のセルは、印刷しない
+
+
+def test_visit_print_keeps_receipt_date_and_receiver_as_separate_items():
+    document = _visit_document({})
+    record = next(node for node in _visit_nodes(document.structure) if node.role == "visit-ticket-record")
+    assert [node.role for node in record.children] == [
+        "visit-written-date", "visit-written-by", "visit-received-date", "visit-received-by",
+    ]
+
+
+def test_visit_print_leaves_out_what_the_paper_form_does_not_have_and_folds_the_rest_into_the_remarks():
+    document = _visit_document({
+        "visit_date": "2026-12-03", "schedule_type": "緊急", "planned_month": "2027-01", "public_car_arranged": True,
+        "family_meeting_place": "施設", "visit_reason": "架空の検査", "notes": "架空の備考",
+    })
+    texts = _visit_texts(document)
+    joined = " ".join(texts)
+    for left_out in ("緊急", "定期", "2027", "公用車の手配"):
+        assert left_out not in joined
+    remarks = [text for text in texts if "架空の検査" in text]
+    assert len(remarks) == 2
+    assert remarks[0].splitlines() == ["家族待ち合わせ場所：施設", "架空の検査", "架空の備考"]   # 1行目が待ち合わせ場所、次に受診内容、備考
+
+
+def test_visit_remarks_skip_empty_items():
+    from app.doctype.visit.visit import _print_extras
+
+    assert _print_extras({})["remarks"] == ""
+    assert _print_extras({"notes": "架空の備考"})["remarks"] == "架空の備考"
+
+
+def test_report_footer_does_not_print_none_for_an_empty_writer():
+    footer = main.templates.env.get_template("_ui.html").module.report_footer("2026-11-26", None, None)
+    assert "None" not in footer and "記載者:" in footer
+
+
+
+
+def test_dialog_form_prints_only_a_saved_visit_and_hides_the_source_of_access_values(monkeypatch):
+    saved = {
+        "id": 501, "ptid": 421, "form_type": "visit",
+        "field_values": {"visit_date": "2026-12-03", "hospital": "見本病院"},
+        "field_provenance": {
+            "hospital": {"origin": "access", "recorded_on": "2026-10-09",
+                         "source_label": "Access 受診予定", "date_kind": "記録日", "status": "present", "note": ""},
+            "resident_name": {"origin": "imedic", "recorded_on": "2026-11-20",
+                              "source_label": "利用者台帳", "date_kind": "記録日", "status": "present", "note": ""},
+        },
+        "imedic_snapshot": {"basic": {"ptid": 421, "name": "開発用花子"}, "diseases": []},
+    }
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+    monkeypatch.setattr(main.store, "get", lambda *_: saved)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        edit = client.get("/visit/421/501?calendar_dialog=1").text
+        new = client.get("/visit/421?calendar_dialog=1").text
+
+    assert 'data-calendar-print="/visit/421/501/print"' in edit
+    assert 'data-calendar-print=""' in new
+    assert "i-MEDIC（Access" not in edit
+    assert "source-reference" not in edit                    # ID・氏名・フロアには取り込み元と記録日を書かない
+    assert 'imported' in edit                                # 取り込んだ値の背景色は残る
+
+
+def test_visit_input_is_one_untitled_table_with_the_planned_month_rule_and_without_the_legacy_item(monkeypatch):
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        page = client.get("/visit/421?calendar_dialog=1").text
+
+    assert 'class="section-heading"' not in page                       # 見出し「利用者」「受診予定」「記載」は出さない
+    assert page.count('class="form-section"') == 1                     # 表は1つに連結する
+    assert "予定月（受診日が決まっていない場合のみ）" in page
+    assert "受診日が決まっていない場合は予定月を入力する" not in page
+    assert 'data-inactive-when="visit_date"' in page                   # 受診日があれば予定月は入力できない
+    assert "information_letter" not in page and "診療情報提供書" not in page
+    assert page.count("data-dialog-header") == 1                       # 利用者の情報は、見出しの行へ移す
+    assert page.count('rows="1"') == 2 and page.count("data-autogrow") == 2   # 内容・備考は1行分から始まり、伸びる
+
+
+def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values():
+    printable = print_layout.resolve(
+        FORM.schema, FORM.print_sections, print_title=FORM.print_title,
+        show_writer=FORM.show_writer, show_resident_basic=FORM.show_resident_basic,
+    )
+    values = {"visit_date": "2026-12-03", "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2階"}
+    provenance = {
+        key: {"origin": "imedic", "recorded_on": "2026-11-20", "source_label": "利用者台帳",
+              "date_kind": "記録日", "status": "present", "note": ""}
+        for key in ("resident_id", "resident_name", "resident_floor")
+    }
+    document = FORM.build_print_document(printable, values, provenance)
+
+    text = " ".join(
+        [row.text for section in document.sections for row in section.rows]
+        + [pair.text for section in document.sections for row in section.rows for pair in row.pairs]
+    )
+    assert "開発用花子" in text
+    assert "利用者台帳" not in text and "記録日" not in text
+
+
+def test_new_visit_does_not_carry_anything_over_from_the_previous_visit(monkeypatch):
+    previous = {
+        "id": 500, "ptid": 421, "form_type": "visit", "written_on": dt.date(2026, 10, 7),
+        "field_values": {"written_on": "2026-10-07", "writer": "前回の記載者", "writer_floor": "3階",
+                         "hospital": "前回の病院", "visit_date": "2026-10-20"},
+        "field_provenance": {}, "imedic_snapshot": {"basic": {"ptid": 421}, "diseases": []},
+    }
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: previous)
+    monkeypatch.setattr(main.store, "get", lambda *_: previous)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        page = client.get("/visit/421?calendar_dialog=1").text
+
+    assert "前回サマリー" not in page and "data-confirm" not in page     # 引き継ぎの表示と「確認」ボタンは出ない
+    assert "前回の病院" not in page and "前回の記載者" not in page
+    assert "2026-10-07" not in page                                    # 記載日は前回の日付でなく、今日になる
+
+
+def test_visit_times_are_chosen_from_quarter_hours_and_saved_odd_times_are_kept(monkeypatch):
+    saved = {
+        "id": 501, "ptid": 421, "form_type": "visit",
+        "field_values": {"visit_date": "2026-12-03", "departure_time": "10:10", "appointment_time": "18:30"},
+        "field_provenance": {}, "imedic_snapshot": {"basic": {"ptid": 421}, "diseases": []},
+    }
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+    monkeypatch.setattr(main.store, "get", lambda *_: saved)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        page = client.get("/visit/421/501?calendar_dialog=1").text
+
+    assert 'type="time"' not in page                                   # 時刻は入力でなく、一覧から選ぶ
+    departure = page.split('name="departure_time"')[1].split("</select>")[0]
+    assert '<option value="07:00">7:00</option>' in departure and '<option value="19:00">19:00</option>' in departure
+    assert "06:45" not in departure and "19:15" not in departure and "07:01" not in departure
+    assert "data-slots-rule" in departure and "byValue" in departure     # 公用車のときは、一覧を 8:30〜17:00 に切り替える（切り替えは form.test.js）
+    assert '<option value="10:10" selected>10:10</option>' in departure   # 保存済みの15分刻みでない時刻は、そのまま残す
+    appointment = page.split('name="appointment_time"')[1].split("</select>")[0]
+    assert '<option value="17:30">17:30</option>' in appointment and "17:45" not in appointment   # 予約時間は 17:30 まで
+    assert '<option value="18:30" selected>18:30</option>' in appointment  # 範囲外の時刻も、そのまま残す
+
+
+def test_time_slots_run_every_step_from_start_to_end_inclusive():
+    from app.forms.form_schema import time_slots
+
+    slots = time_slots("08:30", "17:00", 15)
+    assert slots[:3] == ("08:30", "08:45", "09:00") and slots[-2:] == ("16:45", "17:00")
+    assert len(slots) == 35
+
+
+def test_official_car_departure_must_be_between_8_30_and_17_00_but_other_transport_may_leave_earlier():
+    def errors(transport, departure):
+        return FORM.validate({"visit_date": "2026-12-03", "transport": transport, "departure_time": departure})
+
+    assert "departure_time" in errors("公用車あり", "08:00")
+    assert "departure_time" in errors("公用車あり", "17:15")
+    assert "departure_time" not in errors("公用車あり", "08:30")
+    assert "departure_time" not in errors("公用車あり", "17:00")
+    assert "departure_time" not in errors("公用車あり", "09:40")        # 15分刻みでない保存済みの時刻は、範囲内なら止めない
+    assert "departure_time" not in errors("家族送迎", "07:30")          # 自家用車・介護タクシーなどは、この限りではない
+    assert "departure_time" not in errors("", "07:30")                  # 送迎方法が未選択のときも止めない
+
+
+def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend_on_it(monkeypatch):
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        page = client.get("/visit/421?calendar_dialog=1").text
+
+    assert page.index('name="transport"') < page.index('name="departure_time"')
+
+
+def test_visit_form_locks_everything_after_the_category_row_until_it_is_chosen_and_urgent_has_no_appointment(monkeypatch):
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        page = client.get("/visit/421?calendar_dialog=1").text
+
+    assert page.count('data-gated-by="schedule_type transport"') == 6     # 時間・受診先・内容・同行・補足・記載
+    assert page.index('data-gated-by=') > page.index('name="transport"')  # 区分・送迎の行そのものは、鍵がかからない
+    appointment = page.split('name="appointment_time"')[1].split(">")[0]
+    assert 'data-inactive-when="schedule_type"' in appointment and "data-inactive-values" in appointment
+
+
+def test_visit_input_offers_the_three_transports_and_has_no_writer_floor(monkeypatch):
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
+    monkeypatch.setattr(main.store, "latest", lambda *_: None)
+    monkeypatch.setattr(main, "_operator", lambda *_: {
+        "display_name": "架空看護師", "default_ward": "新館2Fフロア", "terminal_name": "端末", "occurred_at": "2026-11-26T09:00"})
+
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        page = client.get("/visit/421?calendar_dialog=1").text
+
+    transports = [value for value in re.findall(r'name="transport" value="([^"]*)"', page) if value]
+    assert transports == ["公用車あり", "自家用車", "介護タクシー"]              # 救急車・家族送迎・その他は選択肢に出ない
+    assert "writer_floor" not in page and "記載者フロア" not in page          # 記載者のフロア欄がない
+    assert "架空看護師" in page                                               # 記載者の名前の初期値は、これまでどおり入る

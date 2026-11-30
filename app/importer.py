@@ -1,0 +1,955 @@
+"""Convert i-MEDIC query results into values owned by the application."""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from typing import Any, NamedTuple
+
+from app import db
+
+logger = logging.getLogger(__name__)
+
+KAIJO_3LEVEL = {2: "自立", 1: "一部介助", 0: "全介助"}
+KAIJO_4LEVEL = {3: "自立", 2: "見守り", 1: "一部介助", 0: "全介助"}
+TOROMI = {0: "なし", 1: "弱(0.5%)", 2: "中(1.0%)", 3: "強(3.0%)"}
+MEAL_FORM = {
+    "50": "常食", "40": "嚥下調整食4", "30": "嚥下調整食3", "22": "嚥下調整食2-2",
+    "21": "嚥下調整食2-1", "10": "嚥下調整食1j", "02": "嚥下訓練食品0t", "01": "嚥下訓練食品0j",
+}
+DIAPER = {0: "なし", 1: "夜間のみ", 2: "日中のみ", 3: "終日"}
+BEDSORE_OTHER_PARTS = (
+    ("bedsore_ischium", "坐骨部"), ("bedsore_coccyx", "尾骨部"),
+    ("bedsore_iliac", "腸骨部"), ("bedsore_trochanter", "大転子部"),
+)
+NETAKIRI_CHOICES = frozenset(("自立", "J1", "J2", "A1", "A2", "B1", "B2", "C1", "C2"))
+NINCHI_CHOICES = frozenset(("なし", "Ⅰ", "Ⅱa", "Ⅱb", "Ⅲa", "Ⅲb", "Ⅳ", "M"))
+
+class ImportKey:
+    """Imported item names are declared here and referenced by symbol elsewhere."""
+
+    ADMISSION_DATE = "admission_date"
+    DISCHARGE_DATE = "discharge_date"
+    NETAKIRI = "netakiri"
+    NINCHI = "ninchi"
+    HDSR = "hdsr"
+    HDSR_DATE = "hdsr_date"
+    HEIGHT = "height"
+    WEIGHT = "weight"
+    VITAL_DATE = "vital_date"
+    VITAL_TIME = "vital_time"
+    VITAL_BT = "vital_bt"
+    VITAL_BP_SYSTOLIC = "vital_bp_systolic"
+    VITAL_BP_DIASTOLIC = "vital_bp_diastolic"
+    VITAL_P = "vital_p"
+    VITAL_SPO2 = "vital_spo2"
+    JOKUSO_PART = "jokuso_part"
+    JOKUSO_OTHER = "jokuso_other"
+    ADL_MEAL = "adl_meal"
+    ADL_BATHE = "adl_bathe"
+    ADL_DRESSING = "adl_dressing"
+    ADL_TURNING_OVER = "adl_turning_over"
+    ADL_SITTING = "adl_sitting"
+    ADL_RISING = "adl_rising"
+    ADL_STANDING = "adl_standing"
+    HAI_DAY_WEAR = "hai_day_wear"
+    HAI_NIGHT_WEAR = "hai_night_wear"
+    HAI_DAY_HOW = "hai_day_how"
+    HAI_NIGHT_HOW = "hai_night_how"
+    BALLOON = "balloon"
+    NYUYOKU_LAST = "nyuyoku_last"
+    HAIBEN_LAST = "haiben_last"
+    HAIBEN_FORM = "haiben_form"
+    MAHI = "mahi"
+    MAHI_NOTE = "mahi_note"
+    KOSHUKU = "koshuku"
+    KOSHUKU_NOTE = "koshuku_note"
+    GENGO = "gengo"
+    GISHI = "gishi"
+    TOROMI = "toromi"
+    SHUSHOKU = "shushoku"
+    IROU = "irou"
+
+
+class VisitImportKey:
+    """受診カレンダー専用の台帳値。サマリー取り込みSQLの宣言とは分ける。"""
+
+    RESIDENT_ID = "visit_resident_id"
+    RESIDENT_NAME = "visit_resident_name"
+    RESIDENT_FLOOR = "visit_resident_floor"
+
+
+class AdmissionImportKey:
+    """入所予定の帳票で参照する i-MEDIC 項目。"""
+
+    RESIDENT_ID = "admission_resident_id"
+    RESIDENT_NAME = "admission_resident_name"
+    ADDRESS = "admission_resident_address"
+    CATEGORY = "admission_category"
+    ADMISSION_DATE = "admission_record_date"
+    ADMISSION_TIME = "admission_record_time"
+    DISCHARGE_DATE = "discharge_record_date"
+    DISCHARGE_TIME = "discharge_record_time"
+    ROOM = "admission_room"
+    CARE_LEVEL = "admission_care_level"
+    CARE_LEVEL_RANK = "admission_care_level_rank"
+    CARE_LEVEL_IN_EFFECT = "admission_care_level_in_effect"
+    BEFORE_STATUS = "admission_before_status"
+    BEFORE_FACILITY = "admission_before_facility"
+
+
+VALUE_KEYS = frozenset(
+    value for name, value in vars(ImportKey).items() if name.isupper()
+)
+PARTIAL_KEYS = frozenset((
+    ImportKey.HAI_DAY_WEAR, ImportKey.HAI_NIGHT_WEAR,
+    ImportKey.HAI_DAY_HOW, ImportKey.HAI_NIGHT_HOW,
+))
+REFERENCE_KEYS = VALUE_KEYS | PARTIAL_KEYS
+IMPORTED_KEYS = VALUE_KEYS | REFERENCE_KEYS | PARTIAL_KEYS
+ADMISSION_IMPORT_KEYS = frozenset(
+    value for name, value in vars(AdmissionImportKey).items() if name.isupper()
+)
+PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | frozenset((
+    VisitImportKey.RESIDENT_ID,
+    VisitImportKey.RESIDENT_NAME,
+    VisitImportKey.RESIDENT_FLOOR,
+))
+
+# 取り込み元単位で記録日と行の有無を読む。帳票項目側には日付列を持たせない。
+class SourceUnit(NamedTuple):
+    keys: tuple[str, ...]
+    date_column: str
+    present_column: str
+    label: str
+    date_kind: str
+    measured_date_column: str | None
+    show_source_text: bool = False
+
+
+SOURCE_UNITS = (
+    SourceUnit((ImportKey.ADMISSION_DATE,), "admission_record_date", "admission_record_present", "入退所記録", "記録日", None, show_source_text=True),
+    SourceUnit((ImportKey.DISCHARGE_DATE,), "discharge_record_date", "discharge_record_present", "入退所記録", "記録日", None, show_source_text=True),
+    SourceUnit((ImportKey.NETAKIRI,), "netakiri_record_date", "netakiri_record_present", "自立度", "開始日", None, show_source_text=True),
+    SourceUnit((ImportKey.NINCHI,), "ninchi_record_date", "ninchi_record_present", "自立度", "開始日", None, show_source_text=True),
+    SourceUnit((ImportKey.HDSR, ImportKey.HDSR_DATE), "hdsr_record_date", "hdsr_record_present", "LIFE リハビリ", "評価日", "hdsr_date", show_source_text=True),
+    SourceUnit((ImportKey.HEIGHT,), "height_date", "height_present", "身体測定", "測定日", "height_date", show_source_text=True),
+    SourceUnit((ImportKey.WEIGHT,), "weight_date", "weight_present", "身体測定", "測定日", "weight_date", show_source_text=True),
+    SourceUnit((ImportKey.VITAL_DATE, ImportKey.VITAL_TIME, ImportKey.VITAL_BT), "bt_date", "bt_present", "バイタル", "測定日", "bt_date", show_source_text=True),
+    SourceUnit((ImportKey.VITAL_BP_SYSTOLIC,), "bp_high_date", "bp_high_present", "バイタル", "測定日", "bp_high_date", show_source_text=True),
+    SourceUnit((ImportKey.VITAL_BP_DIASTOLIC,), "bp_low_date", "bp_low_present", "バイタル", "測定日", "bp_low_date", show_source_text=True),
+    SourceUnit((ImportKey.VITAL_P,), "pulse_date", "pulse_present", "バイタル", "測定日", "pulse_date", show_source_text=True),
+    SourceUnit((ImportKey.VITAL_SPO2,), "spo2_date", "spo2_present", "バイタル", "測定日", "spo2_date", show_source_text=True),
+    SourceUnit((ImportKey.JOKUSO_PART, ImportKey.JOKUSO_OTHER, ImportKey.ADL_MEAL, ImportKey.ADL_BATHE, ImportKey.ADL_DRESSING,
+      ImportKey.ADL_TURNING_OVER, ImportKey.ADL_SITTING, ImportKey.ADL_RISING, ImportKey.ADL_STANDING),
+     "jokuso_record_date", "jokuso_present", "褥瘡対策ケア計画", "評価日", "jokuso_eval_date", show_source_text=True),
+    SourceUnit((ImportKey.HAI_DAY_WEAR, ImportKey.HAI_NIGHT_WEAR, ImportKey.HAI_DAY_HOW, ImportKey.HAI_NIGHT_HOW, ImportKey.BALLOON),
+     "haisetu_record_date", "haisetu_present", "排せつ支援計画", "評価日", "haisetu_eval_date", show_source_text=True),
+    SourceUnit((ImportKey.NYUYOKU_LAST,), "bath_record_date", "bath_present", "入浴記録", "実施日", None, show_source_text=True),
+    SourceUnit((ImportKey.HAIBEN_LAST, ImportKey.HAIBEN_FORM), "stool_record_date", "stool_present", "排便記録", "記録日", None, show_source_text=True),
+    SourceUnit((ImportKey.MAHI, ImportKey.MAHI_NOTE, ImportKey.KOSHUKU, ImportKey.KOSHUKU_NOTE, ImportKey.GENGO),
+     "reha_record_date", "reha_present", "LIFE リハビリ", "評価日", None, show_source_text=True),
+    SourceUnit((ImportKey.GISHI, ImportKey.TOROMI, ImportKey.SHUSHOKU), "kagaku_record_date", "kagaku_present", "LIFE 科学的介護", "評価日", None, show_source_text=True),
+    SourceUnit((ImportKey.IROU,), "eiyo_record_date", "eiyo_present", "LIFE 栄養・摂食嚥下", "実施日", None, show_source_text=True),
+)
+
+DATED_SOURCE_KEYS = frozenset(key for unit in SOURCE_UNITS if unit.show_source_text for key in unit.keys)
+
+# Imported-value conversion rules. Keep field names and their code/value
+# transformations in declarations; normalize_import only interprets these.
+NUMBER_LIMITS = {
+    ImportKey.HEIGHT: (100, 200),
+    ImportKey.WEIGHT: (20, 150),
+    ImportKey.VITAL_BT: (33, 43),
+    ImportKey.VITAL_BP_SYSTOLIC: (50, 260),
+    ImportKey.VITAL_BP_DIASTOLIC: (20, 160),
+}
+INTEGER_LIMITS = {
+    ImportKey.VITAL_P: (20, 220),
+    ImportKey.VITAL_SPO2: (50, 100),
+}
+ZERO_IS_MISSING = frozenset((ImportKey.HEIGHT, ImportKey.WEIGHT))
+VALUE_ALIASES = {ImportKey.NINCHI: {"自立": "なし"}}
+ADL_VALUE_RULES = (
+    (ImportKey.ADL_MEAL, "adl_meal", KAIJO_3LEVEL),
+    (ImportKey.ADL_BATHE, "adl_bathe", KAIJO_3LEVEL),
+    (ImportKey.ADL_DRESSING, "adl_dressing", KAIJO_3LEVEL),
+    (ImportKey.ADL_TURNING_OVER, "adl_turning_over", KAIJO_4LEVEL),
+    (ImportKey.ADL_SITTING, "adl_sitting", KAIJO_4LEVEL),
+    (ImportKey.ADL_RISING, "adl_rising", KAIJO_4LEVEL),
+    (ImportKey.ADL_STANDING, "adl_standing", KAIJO_4LEVEL),
+)
+ELIMINATION_VALUE_RULES = (
+    (
+        "diaper",
+        "オムツ",
+        ((ImportKey.HAI_DAY_WEAR, (2, 3)), (ImportKey.HAI_NIGHT_WEAR, (1, 3))),
+    ),
+    (
+        "portable_toilet",
+        "ポータブルトイレ",
+        ((ImportKey.HAI_DAY_HOW, (2, 3)), (ImportKey.HAI_NIGHT_HOW, (1, 3))),
+    ),
+)
+ELIMINATION_SOURCE_KEYS = tuple(
+    key for _, _, source_rules in ELIMINATION_VALUE_RULES for key, _ in source_rules
+) + (ImportKey.BALLOON,)
+BASIC_SOURCE_KEYS = frozenset((ImportKey.ADMISSION_DATE, ImportKey.DISCHARGE_DATE))
+CHOICE_VALUE_RULES = (
+    (ImportKey.NETAKIRI, "netakiri_do", NETAKIRI_CHOICES),
+    (ImportKey.NINCHI, "ninchi_do", NINCHI_CHOICES),
+)
+REFERENCE_CHOICE_VALUES = {
+    key: frozenset(("見守り",))
+    for key, _, _ in ADL_VALUE_RULES
+}
+VALUE_RULES = (
+    {"key": ImportKey.ADMISSION_DATE, "row": "basic", "column": "admission_date", "kind": "date"},
+    {"key": ImportKey.DISCHARGE_DATE, "row": "basic", "column": "discharge_date", "kind": "date"},
+    *(
+        {"key": key, "column": column, "kind": "allowed", "choices": choices,
+         "aliases": VALUE_ALIASES.get(key, {})}
+        for key, column, choices in CHOICE_VALUE_RULES
+    ),
+    {"key": ImportKey.HDSR, "column": "hdsr_score", "kind": "integer"},
+    {"key": ImportKey.HDSR_DATE, "column": "hdsr_date", "kind": "date"},
+    {"key": ImportKey.HEIGHT, "column": "height_cm", "kind": "number"},
+    {"key": ImportKey.WEIGHT, "column": "weight_kg", "kind": "number"},
+    {"key": ImportKey.VITAL_DATE, "column": "bt_date", "kind": "date"},
+    {"key": ImportKey.VITAL_TIME, "column": "bt_time", "kind": "raw", "read_when_date_unreadable": True},
+    {"key": ImportKey.VITAL_BT, "column": "bt", "kind": "number"},
+    {"key": ImportKey.VITAL_BP_SYSTOLIC, "column": "bp_high", "kind": "number"},
+    {"key": ImportKey.VITAL_BP_DIASTOLIC, "column": "bp_low", "kind": "number"},
+    {"key": ImportKey.VITAL_P, "column": "pulse", "kind": "integer"},
+    {"key": ImportKey.VITAL_SPO2, "column": "spo2", "kind": "integer"},
+    *(
+        {"key": key, "column": column, "kind": "choice", "mapping": mapping,
+         "reference_values": REFERENCE_CHOICE_VALUES[key]}
+        for key, column, mapping in ADL_VALUE_RULES
+    ),
+    {"key": ImportKey.NYUYOKU_LAST, "column": "last_bath_date", "kind": "date"},
+    {"key": ImportKey.HAIBEN_LAST, "column": "last_stool_date", "kind": "date"},
+    {"key": ImportKey.HAIBEN_FORM, "column": "last_stool_form", "kind": "raw"},
+    {"key": ImportKey.MAHI, "column": "paralysis", "kind": "boolean"},
+    {"key": ImportKey.KOSHUKU, "column": "contracture", "kind": "boolean"},
+    {"key": ImportKey.GENGO, "column": "speech_disorder", "kind": "boolean"},
+    {"key": ImportKey.MAHI_NOTE, "column": "paralysis_note", "kind": "raw"},
+    {"key": ImportKey.KOSHUKU_NOTE, "column": "contracture_note", "kind": "raw"},
+    {"key": ImportKey.GISHI, "column": "denture", "kind": "coded", "mapping": {0: "なし"},
+     "reference_mapping": {1: "あり"}, "valid_codes": frozenset((0, 1))},
+    {"key": ImportKey.TOROMI, "column": "thicken", "kind": "choice", "mapping": TOROMI},
+    {"key": ImportKey.SHUSHOKU, "column": "meal_form_cd", "kind": "text_code", "mapping": MEAL_FORM,
+     "reference_all": True},
+    {"key": ImportKey.IROU, "column": "enteral_nutrition", "kind": "coded", "mapping": {0: "なし"},
+     "reference_mapping": {1: "あり"}, "valid_codes": frozenset((0, 1))},
+)
+BEDSORE_RULE = {
+    "main_column": "bedsore",
+    "main_key": ImportKey.JOKUSO_PART,
+    "other_key": ImportKey.JOKUSO_OTHER,
+    "standard_parts": (("bedsore_sacral", "仙骨部"), ("bedsore_heel", "踵部")),
+    "other_parts": BEDSORE_OTHER_PARTS,
+    "other_flag_column": "bedsore_other",
+    "other_note_column": "bedsore_other_note",
+}
+ELIMINATION_RULE = {
+    "values": ELIMINATION_VALUE_RULES,
+    "valid_codes": frozenset(DIAPER),
+    "catheter_column": "urinary_catheter",
+    "catheter_key": ImportKey.BALLOON,
+}
+@dataclass
+class ImportedValue:
+    value: Any = None
+    recorded_on: str | None = None
+    source_label: str = ""
+    date_kind: str = "記録日"
+    status: str = "missing"
+    reference_value: Any = None
+    partial: tuple[set[str], set[str]] | None = None
+
+
+@dataclass
+class Imported:
+    basic: dict[str, Any]
+    diseases: list[dict[str, Any]]
+    items: dict[str, ImportedValue] = field(default_factory=dict)
+    warnings: dict[str, str] = field(default_factory=dict)
+    basic_warnings: dict[str, str] = field(default_factory=dict)
+    disease_warnings: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def values(self) -> dict[str, Any]:
+        return {
+            key: item.value for key, item in self.items.items()
+            if item.status in ("present", "empty", "unreadable")
+        }
+
+    @property
+    def refs(self) -> dict[str, str]:
+        return {
+            key: str(item.reference_value)
+            for key, item in self.items.items()
+            if item.reference_value not in (None, "")
+        }
+
+    @property
+    def partial(self) -> dict[str, tuple[set[str], set[str]]]:
+        return {key: item.partial for key, item in self.items.items() if item.partial is not None}
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, dt.time):
+        return value.strftime("%H:%M")
+    if isinstance(value, (dt.date, dt.datetime)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            return None
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(item) for item in value]
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+def _is_missing(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _int(value: Any) -> int | None:
+    if _is_missing(value):
+        return None
+    try:
+        number = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        return None
+    if not number.is_finite() or number != number.to_integral_value():
+        return None
+    return int(number)
+
+
+def _num(value: Any) -> float | int | None:
+    if _is_missing(value):
+        return None
+    try:
+        number = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        return None
+    if not number.is_finite():
+        return None
+    return _jsonable(number)
+
+
+def _half(value: Any) -> str | None:
+    """全角英数字を半角にする（Ｊ１ → J1、Ⅱａ → Ⅱa）。ローマ数字はそのまま残す。"""
+    if _is_missing(value):
+        return None
+    return "".join(
+        unicodedata.normalize("NFKC", char) if ("Ａ" <= char <= "ｚ" or "０" <= char <= "９") else char
+        for char in str(value).strip()
+    ) or None
+
+
+def _date_str(value: Any) -> str | None:
+    """日付列・文字列（2026/08/26 など）を YYYY-MM-DD にそろえる。"""
+    if _is_missing(value):
+        return None
+    if isinstance(value, dt.datetime):
+        return value.date().isoformat()
+    if isinstance(value, dt.date):
+        return value.isoformat()
+    text = str(value).strip().replace("/", "-")
+    try:
+        return dt.date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        return None
+
+
+def _warning(key: str, raw: Any, warnings: dict[str, str]) -> None:
+    logger.warning("i-MEDIC の項目 %s を読み取れませんでした。原文=%r", key, raw)
+    warnings[key] = f"i-MEDIC の値を読み取れませんでした。受け取った値: {raw!r}"
+
+
+def _normalize_sex(raw: Any, warning_key: str, warnings: dict[str, str]) -> str | None:
+    if _is_missing(raw):
+        return None
+    code = str(raw).strip()
+    sex = {"1": "男", "2": "女"}.get(code)
+    if sex is None:
+        _warning(warning_key, raw, warnings)
+    return sex
+
+
+def _care_level_rank(raw: Any) -> int | None:
+    """i-MEDIC の認定コードを、業務で使う要介護度の段階へ変換する。"""
+    code = str(raw or "").strip()
+    return {"21": 1, "22": 2, "23": 3, "24": 4, "25": 5}.get(code)
+
+
+def _basic_from_row(row: dict[str, Any], warnings: dict[str, str]) -> dict[str, Any]:
+    basic = {
+        "ptid": _int(row.get("ptid")),
+        "name": _jsonable(row.get("pt_name")),
+        "kana": _jsonable(row.get("pt_kana")),
+        "birth_date": _date_str(row.get("pt_birthday")),
+        "age": _int(row.get("age")),
+        "sex": _normalize_sex(row.get("sex_code"), "basic.sex", warnings),
+        "address": _jsonable(row.get("address")),
+        "care_level": _jsonable(row.get("kaigodo_name")),
+        "care_level_code": _jsonable(row.get("kaigodo_cd")),
+        "care_level_rank": _care_level_rank(row.get("kaigodo_cd")),
+        "care_level_from": _date_str(row.get("kaigodo_from", row.get("nintei_from"))),
+        "care_level_until": _date_str(row.get("kaigodo_until", row.get("nintei_to"))),
+        "care_level_in_effect": bool(row.get("kaigodo_in_effect")),
+        "key_person_name": _jsonable(row.get("keyperson_name")),
+        "key_person_relationship": _jsonable(row.get("keyperson_relationship")),
+        "key_person_phone_1": _jsonable(row.get("keyperson_tel1")),
+        "key_person_phone_2": _jsonable(row.get("keyperson_tel2")),
+        "admission_date": _date_str(row.get("admission_date")),
+        "discharge_date": _date_str(row.get("discharge_date")),
+    }
+    if not _is_missing(row.get("pt_birthday")) and basic["birth_date"] is None:
+        _warning("basic.birth_date", row.get("pt_birthday"), warnings)
+    if not _is_missing(row.get("age")) and basic["age"] is None:
+        _warning("basic.age", row.get("age"), warnings)
+    for key in ("admission_date", "discharge_date"):
+        if not _is_missing(row.get(key)) and basic[key] is None:
+            _warning(f"basic.{key}", row.get(key), warnings)
+    return basic
+
+
+def current_operator(client_ip: str | None, max_age_hours: int = 12) -> dict[str, Any] | None:
+    """アクセス元の端末で i-MEDIC を最後に操作した職員。分からなければ None。
+
+    ログインの記録ではなく「その端末で最後に操作した人」なので、本人確認には使えない。
+    記載者の初期値にだけ使う。
+    """
+    if not client_ip or client_ip in ("127.0.0.1", "::1", "localhost"):
+        return None
+    rows = db.imedic_query("current_operator.sql", ip=client_ip, hours=max_age_hours)
+    if not rows or _is_missing(rows[0].get("user_name")):
+        return None
+    row = rows[0]
+    return {
+        "operator_id": _jsonable(row.get("user_id")),
+        "display_name": _jsonable(row.get("user_name")),
+        "doctor": row.get("is_doctor") is True,
+        "terminal_name": _jsonable(row.get("term_id")),
+        "occurred_at": _jsonable(row.get("log_datetime")),
+        "default_ward_id": _int(row.get("default_ward_id")),
+        "default_ward": _jsonable(row.get("default_ward_name")),
+    }
+
+
+def ward_to_floor(ward_name: str | None) -> str | None:
+    """病棟名を、サマリーの記載者フロア（1F〜4F）に置き換える。"""
+    if not ward_name:
+        return None
+    name = unicodedata.normalize("NFKC", ward_name)
+    match = re.search(r"([1-4])F", name)
+    if not match:
+        return None
+    floor = f"{match.group(1)}F"
+    if "新館" in name and floor != "1F":
+        return None
+    return floor
+
+
+def fetch_resident_directory() -> list[dict[str, Any]]:
+    """帳票の利用者選択一覧をアプリ側の項目名へ変換して返す。"""
+    rows = db.imedic_query("resident_directory.sql")
+    return [{
+        "ptid": _int(row.get("ptid")),
+        "name": _jsonable(row.get("pt_name")),
+        "kana": _jsonable(row.get("pt_kana")),
+        "age": _int(row.get("age")),
+        "sex": _normalize_sex(row.get("sex_code"), "resident.sex", {}),
+        "in_residence": bool(row.get("in_residence")),
+        "ward_name": _jsonable(row.get("byoutou_name")),
+        "room": _jsonable(row.get("room_no")),
+        "bed": _jsonable(row.get("bed_no")),
+        "admission_date": _date_str(row.get("admission_date")),
+        "discharge_date": _date_str(row.get("discharge_date")),
+    } for row in rows]
+
+
+def _fetch_basic_row(ptid: int, *, as_of_date: dt.date | None = None) -> dict[str, Any]:
+    rows = db.imedic_query("summary_basic.sql", ptid=ptid, as_of_date=as_of_date)
+    if not rows:
+        raise LookupError(f"利用者ID {ptid} は i-MEDIC に見つかりません。")
+    return rows[0]
+
+
+def fetch_basic(ptid: int, *, as_of_date: dt.date | None = None) -> dict[str, Any]:
+    """利用者の基本情報だけを取り込む。as_of_date があればその日の認定を優先する。"""
+    warnings: dict[str, str] = {}
+    return _basic_from_row(_fetch_basic_row(ptid, as_of_date=as_of_date), warnings)
+
+
+def _visit_resident_from_row(row: dict[str, Any]) -> Imported:
+    warnings: dict[str, str] = {}
+    basic = _basic_from_row(row, warnings)
+    items = {
+        VisitImportKey.RESIDENT_ID: ImportedValue(
+            value=_int(row.get("ptid")), recorded_on=_date_str(row.get("identity_record_date")),
+            source_label="利用者台帳", date_kind="記録日", status="present"),
+        VisitImportKey.RESIDENT_NAME: ImportedValue(
+            value=_jsonable(row.get("pt_name")), recorded_on=_date_str(row.get("identity_record_date")),
+            source_label="利用者台帳", date_kind="記録日", status="present"),
+        VisitImportKey.RESIDENT_FLOOR: ImportedValue(
+            value=ward_to_floor(_jsonable(row.get("byoutou_name"))), recorded_on=_date_str(row.get("floor_record_date")),
+            source_label="病床配置", date_kind="記録日", status="present"),
+    }
+    for key, item in items.items():
+        if item.value is None:
+            item.status = "empty"
+    basic["ward_name"] = _jsonable(row.get("byoutou_name"))
+    basic["identity_record_date"] = _date_str(row.get("identity_record_date"))
+    basic["floor_record_date"] = _date_str(row.get("floor_record_date"))
+    return Imported(basic=basic, diseases=[], items=items, basic_warnings=warnings)
+
+
+def fetch_visit_residents(ptids: list[int]) -> dict[int, Imported]:
+    """対象IDだけを一度に読み、帳票に必要な基本情報を返す。"""
+    if not ptids:
+        return {}
+    rows = db.imedic_query("visit_resident.sql", ptids=list(dict.fromkeys(ptids)))
+    return {
+        int(imported.basic["ptid"]): imported
+        for row in rows
+        if (imported := _visit_resident_from_row(row)).basic.get("ptid") is not None
+    }
+
+
+def fetch_admission_calendar(start_date: dt.date, end_date: dt.date) -> list[dict[str, Any]]:
+    """表示月の入所・SS予定を i-MEDIC から都度読む。"""
+    return db.imedic_query(
+        "calendar_admissions.sql", start_date=start_date, end_date=end_date,
+    )
+
+
+_BEFORE_ADMISSION_STATUS = {
+    "2": "医療機関（協力）",
+    "3": "医療機関（その他）",
+    "4": "介護老人福祉施設",
+    "5": "介護老人保健施設",
+    "6": "居宅",
+    "7": "その他",
+    "12": "有料老人ホーム",
+    "13": "認知症高齢者ｸﾞﾙｰﾌﾟﾎｰﾑ",
+    "14": "ｻｰﾋﾞｽ付き高齢者向け住宅",
+}
+
+
+def fetch_admission_import(ptid: int, record_id: str) -> Imported:
+    """入所・SS の1件と、その入所日時点で有効な基本情報を読み直す。"""
+    rows = db.imedic_query(
+        "admission_record.sql", ptid=ptid, record_id=record_id,
+    )
+    if not rows:
+        raise LookupError("入所・SS の予定が i-MEDIC に見つかりません。")
+
+    row = rows[0]
+    admission_date = _date_str(row.get("date_s"))
+    basic = fetch_basic(
+        ptid,
+        as_of_date=dt.date.fromisoformat(admission_date) if admission_date else None,
+    )
+    before_code = str(row.get("before_kbn") or "0")
+    if before_code == "0":
+        before_status = None
+    else:
+        before_status = _BEFORE_ADMISSION_STATUS.get(before_code, f"未確認（コード {before_code}）")
+    before_facility = _jsonable(row.get("before_kkn_name"))
+    recorded_on = admission_date
+    care_level = basic.get("care_level")
+    if care_level and not basic.get("care_level_in_effect"):
+        start = basic.get("care_level_from") or "開始日不明"
+        end = basic.get("care_level_until") or "終了日不明"
+        care_level = f"{care_level}（有効期間 {start}〜{end}）"
+    values = {
+        AdmissionImportKey.RESIDENT_ID: basic.get("ptid"),
+        AdmissionImportKey.RESIDENT_NAME: basic.get("name"),
+        AdmissionImportKey.ADDRESS: basic.get("address"),
+        AdmissionImportKey.CATEGORY: row.get("admission_category"),
+        AdmissionImportKey.ADMISSION_DATE: recorded_on,
+        AdmissionImportKey.ADMISSION_TIME: _jsonable(row.get("admission_time")),
+        AdmissionImportKey.DISCHARGE_DATE: _date_str(row.get("discharge_date")),
+        AdmissionImportKey.DISCHARGE_TIME: _jsonable(row.get("discharge_time")),
+        AdmissionImportKey.ROOM: row.get("room_name"),
+        AdmissionImportKey.CARE_LEVEL: care_level,
+        AdmissionImportKey.CARE_LEVEL_RANK: basic.get("care_level_rank"),
+        AdmissionImportKey.CARE_LEVEL_IN_EFFECT: basic.get("care_level_in_effect"),
+        AdmissionImportKey.BEFORE_STATUS: before_status,
+        AdmissionImportKey.BEFORE_FACILITY: before_facility,
+    }
+    items = {
+        key: ImportedValue(
+            value=value,
+            recorded_on=recorded_on,
+            source_label="入所・SS の予定",
+            date_kind="入所日",
+            status="present" if value not in (None, "") else "empty",
+        )
+        for key, value in values.items()
+    }
+    return Imported(basic=basic, diseases=[], items=items)
+
+
+def fetch_visit_resident(ptid: int) -> Imported:
+    """受診予定の利用者氏名・ID・フロアを値ごとの記録日とともに読む。"""
+    imported = fetch_visit_residents([ptid]).get(ptid)
+    if imported is None:
+        raise LookupError(f"利用者ID {ptid} は i-MEDIC に見つかりません。")
+    return imported
+
+
+def fetch_visit_ptid_range() -> dict[str, int | None]:
+    """利用者ID体系の確認用に、個人情報を含まない件数と範囲だけを読む。"""
+    rows = db.imedic_query("visit_ptid_range.sql")
+    if not rows:
+        return {"count": 0, "min": None, "max": None}
+    row = rows[0]
+    return {
+        "count": _int(row.get("ptid_count")) or 0,
+        "min": _int(row.get("min_ptid")),
+        "max": _int(row.get("max_ptid")),
+    }
+
+
+def fetch_visit_catalog() -> tuple[list[str], dict[str, list[str]]]:
+    rows = db.imedic_query("visit_catalog.sql")
+    hospitals: set[str] = set()
+    specialties: dict[str, set[str]] = {}
+    for row in rows:
+        hospital = _jsonable(row.get("hospital_name"))
+        specialty = _jsonable(row.get("specialty_name"))
+        if not hospital:
+            continue
+        hospitals.add(hospital)
+        if specialty:
+            specialties.setdefault(hospital, set()).add(specialty)
+    return sorted(hospitals), {name: sorted(values) for name, values in specialties.items()}
+
+
+def _put(values: dict[str, Any], key: str, value: Any) -> None:
+    value = _jsonable(value)
+    if value is not None and value != []:
+        values[key] = value
+
+
+def _integer_value(
+    key: str, raw: Any, values: dict[str, Any], warnings: dict[str, str],
+    limits: dict[str, tuple[int, int]] | None = None,
+) -> int | None:
+    if _is_missing(raw):
+        return None
+    value = _int(raw)
+    bounds = (limits or {}).get(key)
+    if value is not None and bounds and not bounds[0] <= value <= bounds[1]:
+        value = None
+    if value is None:
+        _warning(key, raw, warnings)
+        values[key] = None
+    return value
+
+
+def _number_value(
+    key: str, raw: Any, values: dict[str, Any], warnings: dict[str, str],
+) -> int | float | None:
+    if _is_missing(raw):
+        return None
+    value = _num(raw)
+    if key in ZERO_IS_MISSING and value == 0:
+        return None
+    bounds = NUMBER_LIMITS.get(key)
+    if value is not None and bounds and not bounds[0] <= value <= bounds[1]:
+        value = None
+    if value is None:
+        _warning(key, raw, warnings)
+        values[key] = None
+    return value
+
+
+def _apply_value_rule(
+    rule: dict[str, Any], basic_row: dict[str, Any], import_row: dict[str, Any],
+    values: dict[str, Any], reference_values: dict[str, Any], warnings: dict[str, str],
+    unreadable_keys: set[str],
+) -> None:
+    key = rule["key"]
+    if key in unreadable_keys and not rule.get("read_when_date_unreadable"):
+        return
+    row = basic_row if rule.get("row") == "basic" else import_row
+    raw = row.get(rule["column"])
+    kind = rule["kind"]
+    if kind == "raw":
+        _put(values, key, raw)
+        return
+    if kind == "number":
+        _put(values, key, _number_value(key, raw, values, warnings))
+        return
+    if kind == "integer":
+        _put(values, key, _integer_value(key, raw, values, warnings, INTEGER_LIMITS))
+        return
+    if kind == "date":
+        if _is_missing(raw):
+            return
+        value = _date_str(raw)
+        if value is None:
+            _warning(key, raw, warnings)
+            values[key] = None
+        else:
+            _put(values, key, value)
+        return
+    if kind == "allowed":
+        value = _half(raw)
+        value = rule.get("aliases", {}).get(value, value)
+        if value is not None and value not in rule["choices"]:
+            _warning(key, raw, warnings)
+            values[key] = None
+        else:
+            _put(values, key, value)
+        return
+    if kind == "choice":
+        if _is_missing(raw):
+            return
+        code = _int(raw)
+        mapping = rule["mapping"]
+        if code is None or code not in mapping:
+            _warning(key, raw, warnings)
+            values[key] = None
+            return
+        value = mapping[code]
+        if value in rule.get("reference_values", ()):
+            reference_values[key] = value
+        else:
+            _put(values, key, value)
+        return
+    if kind == "boolean":
+        value = _integer_value(key, raw, values, warnings)
+        if value in (0, 1):
+            _put(values, key, value == 1)
+        elif value is not None:
+            _warning(key, raw, warnings)
+            values[key] = None
+        return
+    if kind == "coded":
+        if _is_missing(raw):
+            return
+        code = _int(raw)
+        if code is None or code not in rule["valid_codes"]:
+            _warning(key, raw, warnings)
+            values[key] = None
+            return
+        if code in rule.get("reference_mapping", {}):
+            reference_values[key] = rule["reference_mapping"][code]
+        elif code in rule.get("mapping", {}):
+            _put(values, key, rule["mapping"][code])
+        return
+    if kind == "text_code":
+        if _is_missing(raw):
+            return
+        value = rule["mapping"].get(str(raw).strip())
+        if value is None:
+            _warning(key, raw, warnings)
+            values[key] = None
+        elif rule.get("reference_all"):
+            reference_values[key] = value
+        else:
+            _put(values, key, value)
+        return
+    raise ValueError(f"未対応の取り込み変換です: {kind}")
+
+
+def _apply_bedsore_rule(
+    row: dict[str, Any], rule: dict[str, Any], values: dict[str, Any],
+    warnings: dict[str, str],
+) -> None:
+    main_key = rule["main_key"]
+    other_key = rule["other_key"]
+    raw = row.get(rule["main_column"])
+    bedsore = _integer_value(main_key, raw, values, warnings)
+    if bedsore is None and not _is_missing(raw):
+        values[other_key] = None
+        return
+    if bedsore not in (None, 0, 1) and not _is_missing(raw):
+        _warning(main_key, raw, warnings)
+        values[main_key] = None
+        values[other_key] = None
+        return
+    if bedsore == 0:
+        values[main_key] = []
+        values[other_key] = None
+        return
+    if bedsore != 1:
+        return
+
+    parts: list[str] = []
+    other_parts: list[str] = []
+    part_unknown = False
+    configured_parts = (*rule["standard_parts"], *rule["other_parts"])
+    for column, label in configured_parts:
+        raw_part = row.get(column)
+        flag = _int(raw_part)
+        if flag == 1:
+            (parts if column in {entry[0] for entry in rule["standard_parts"]} else other_parts).append(label)
+        elif not _is_missing(raw_part) and flag not in (0, 1):
+            part_unknown = True
+    other_flag_raw = row.get(rule["other_flag_column"])
+    other_flag = _int(other_flag_raw)
+    other_note = row.get(rule["other_note_column"])
+    if other_flag == 1 and not _is_missing(other_note):
+        other_parts.append(str(other_note).strip())
+    elif not _is_missing(other_flag_raw) and other_flag not in (0, 1):
+        part_unknown = True
+    if part_unknown:
+        columns = tuple(column for column, _ in configured_parts) + (rule["other_flag_column"],)
+        part_raw = {column: row.get(column) for column in columns}
+        part_raw[rule["other_note_column"]] = other_note
+        _warning(main_key, part_raw, warnings)
+        values[main_key] = None
+        values[other_key] = None
+        return
+    if other_parts:
+        _put(values, other_key, "、".join(other_parts))
+        parts.append("その他")
+    else:
+        values[other_key] = None
+    _put(values, main_key, parts)
+
+
+def _apply_elimination_rule(
+    row: dict[str, Any], rule: dict[str, Any], values: dict[str, Any],
+    warnings: dict[str, str], partial: dict[str, tuple[set[str], set[str]]],
+) -> None:
+    for column, option, source_rules in rule["values"]:
+        raw = row.get(column)
+        source_key = source_rules[0][0]
+        code = _integer_value(source_key, raw, values, warnings)
+        if code is None:
+            if not _is_missing(raw):
+                for other_source, _ in source_rules[1:]:
+                    _warning(other_source, raw, warnings)
+                    values[other_source] = None
+            continue
+        if code not in rule["valid_codes"]:
+            for source, _ in source_rules:
+                _warning(source, raw, warnings)
+                values[source] = None
+            continue
+        for source, codes in source_rules:
+            partial[source] = ({option}, set()) if code in codes else (set(), {option})
+
+    raw = row.get(rule["catheter_column"])
+    key = rule["catheter_key"]
+    code = _integer_value(key, raw, values, warnings)
+    if code in (0, 1):
+        _put(values, key, "あり" if code == 1 else "なし")
+    elif code is not None:
+        _warning(key, raw, warnings)
+        values[key] = None
+
+
+def normalize_import(
+    basic_row: dict[str, Any], import_row: dict[str, Any], disease_rows: list[dict[str, Any]],
+) -> Imported:
+    """i-MEDIC の行をアプリ側の値へ変換する。問い合わせや画面描画には依存しない。"""
+    basic_warnings: dict[str, str] = {}
+    basic = _basic_from_row(basic_row, basic_warnings)
+    values: dict[str, Any] = {}
+    reference_values: dict[str, Any] = {}
+    warnings: dict[str, str] = {}
+    partial: dict[str, tuple[set[str], set[str]]] = {}
+    unreadable_keys: set[str] = set()
+
+    for keys, _, _, _, _, measured_date_column, _ in SOURCE_UNITS:
+        if measured_date_column is None:
+            continue
+        raw = import_row.get(measured_date_column)
+        if not _is_missing(raw) and _date_str(raw) is None:
+            for key in keys:
+                if key not in unreadable_keys:
+                    _warning(key, raw, warnings)
+                values[key] = None
+                unreadable_keys.add(key)
+
+    for rule in VALUE_RULES:
+        _apply_value_rule(rule, basic_row, import_row, values, reference_values, warnings, unreadable_keys)
+
+    if BEDSORE_RULE["main_key"] not in unreadable_keys:
+        _apply_bedsore_rule(import_row, BEDSORE_RULE, values, warnings)
+    if ELIMINATION_RULE["catheter_key"] not in unreadable_keys:
+        _apply_elimination_rule(import_row, ELIMINATION_RULE, values, warnings, partial)
+
+    diseases: list[dict[str, Any]] = []
+    disease_warnings: dict[str, str] = {}
+    for row in disease_rows:
+        kind = _jsonable(row.get("kind"))
+        name = _jsonable(row.get("disease_name"))
+        onset_date = _date_str(row.get("onset_date"))
+        onset_unknown = kind == "current" and onset_date is not None and onset_date <= "1910-12-31"
+        if not _is_missing(row.get("onset_date")) and onset_date is None:
+            _warning("diseases.current", row.get("onset_date"), disease_warnings)
+        if _is_missing(row.get("disease_name")):
+            _warning("diseases.current" if kind == "current" else "diseases.past", row.get("disease_name"), disease_warnings)
+        diseases.append({
+            "kind": kind,
+            "sequence": _int(row.get("seq")),
+            "primary": bool(row.get("is_main")),
+            "name": name,
+            "onset_date": None if onset_unknown else onset_date,
+            "onset_unknown": onset_unknown,
+            "onset_text": _jsonable(row.get("onset_text")),
+        })
+
+    items: dict[str, ImportedValue] = {}
+    for keys, date_column, present_column, label, date_kind, _, _ in SOURCE_UNITS:
+        row = basic_row if keys[0] in BASIC_SOURCE_KEYS else import_row
+        recorded_on = _date_str(row.get(date_column))
+        source_present = bool(row.get(present_column)) or recorded_on is not None
+        for key in keys:
+            value = values.get(key)
+            item_partial = partial.get(key)
+            if key in warnings:
+                status = "unreadable"
+            elif item_partial is not None:
+                status = "partial"
+            elif key in values and value in (None, []):
+                status = "empty"
+            elif key in reference_values and value is None:
+                status = "reference_only"
+            elif key in values and value not in (None, [], ""):
+                status = "present"
+            elif source_present:
+                status = "empty"
+            else:
+                status = "missing"
+            items[key] = ImportedValue(
+                value=value,
+                recorded_on=recorded_on,
+                source_label=label,
+                date_kind=date_kind,
+                status=status,
+                reference_value=reference_values.get(key),
+                partial=item_partial,
+            )
+
+    return Imported(
+        basic=basic, diseases=diseases, items=items, warnings=warnings,
+        basic_warnings=basic_warnings, disease_warnings=disease_warnings,
+    )
+
+
+def fetch(ptid: int) -> Imported:
+    basic_row = _fetch_basic_row(ptid)
+    with db.imedic_cursor() as cur:
+        import_rows = db.run_sql(cur, "summary_import.sql", ptid=ptid)
+        disease_rows = db.run_sql(cur, "summary_diseases.sql", ptid=ptid)
+    return normalize_import(basic_row, import_rows[0] if import_rows else {}, disease_rows)

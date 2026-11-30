@@ -1,0 +1,12 @@
+/* 見本ページ（/styleguide）だけで使う見た目。 */
+.sg-heading { font-size: var(--font-sm); color: var(--color-muted); margin: var(--space-3) 0 var(--space-1); }
+.sg-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-2); }
+.sg-swatch { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--space-2); align-items: center; font-size: var(--font-sm); }
+.sg-swatch .text-note { grid-column: 2; font-size: var(--font-xs); }
+.sg-chip { grid-row: span 2; width: 36px; height: 36px; border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-sm); }
+.sg-scale { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); align-items: baseline; margin: var(--space-2) 0; }
+.sg-font { white-space: nowrap; }
+.sg-space { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-sm); }
+.sg-bar { display: inline-block; height: 12px; background: var(--color-accent); }
+.sg-code { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); background: var(--color-surface-subtle); border: var(--border-width-thin) solid var(--color-line-soft); border-radius: var(--radius-sm); font-size: var(--font-xs); overflow: auto; }
+.resident-label-example { font-weight: 700; }

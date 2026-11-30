@@ -1,0 +1,60 @@
+/* サマリーの入力画面だけで使う見た目。他のページでも使うようになったら components.css へ移す。 */
+
+/* 左に区分の目次、右に入力欄 */
+.summary-editor { display: grid; grid-template-columns: var(--width-label) minmax(0, 1fr); gap: var(--space-5); align-items: start; margin-top: var(--space-3); }
+.section-navigation { position: sticky; top: var(--space-3); max-height: calc(100vh - var(--space-6)); overflow: auto; }
+.section-navigation ol { list-style: none; margin: 0; padding: 0; border-left: var(--border-width-medium) solid var(--color-line); }
+.section-navigation a { display: block; padding: var(--space-1-25) var(--space-2-5); margin-left: calc(-1 * var(--space-0-5)); border-left: var(--border-width-medium) solid transparent; color: var(--color-muted); text-decoration: none; font-size: var(--font-sm); }
+.section-navigation a:hover { color: var(--color-ink); }
+.section-navigation a.current { color: var(--color-accent); border-left-color: var(--color-accent); font-weight: 700; background: var(--color-accent-bg); }
+
+/* 区分 */
+.form-section { background: var(--color-surface); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md); margin: 0 0 var(--space-4-5); overflow: hidden; }
+.form-section > .section-heading { margin: 0; padding: var(--space-2) var(--space-3-5); font-size: var(--font-lg); background: var(--color-surface-alt); border-bottom: var(--border-width-thin) solid var(--color-line); }
+
+/* 項目群: 左に見出し、右に項目を横並び */
+.field-group { display: grid; grid-template-columns: var(--width-label) minmax(0, 1fr); border-bottom: var(--border-width-thin) solid var(--color-line-soft); }
+.field-group:last-child { border-bottom: 0; }
+.field-group[inert] { opacity: .45; }
+.field-group > .field-label { padding: var(--space-2-5) var(--space-3); font-weight: 600; background: var(--color-surface-subtle); border-right: var(--border-width-thin) solid var(--color-line-soft); }
+.field-group > .field-label label { font-weight: 600; }
+.field-group__fields { padding: var(--space-2) var(--space-3); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-2-5); align-items: flex-start; }
+.field-group__fields > .field-hint { flex-basis: 100%; }
+.field-group--long-answer .field-group__fields { display: block; }
+
+/* 項目。出どころ（i-MEDIC・前回）と誤りは、項目単位で色を付ける */
+.form-field { display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-1) var(--space-2); border: var(--border-width-thin) solid transparent; border-radius: var(--radius-md); min-width: 0; }
+.form-field--inactive { opacity: .45; }
+.form-field.kind-textarea { flex: 1 1 100%; }
+.form-field.kind-calculated { align-self: stretch; }
+.calculated-value { min-width: 5ch; font-weight: 600; }
+.form-field.imported { background: var(--source-imedic-bg); border-color: var(--source-imedic-line); }
+.form-field.carried { background: var(--source-prev-bg); border-color: var(--source-prev-line); }
+.form-field.has-error { background: var(--color-danger-bg); border-color: var(--color-danger-line); }
+.form-field > .field-label { font-size: var(--font-xs); color: var(--color-muted); font-weight: 600; }
+.form-field__controls { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-2); align-items: center; }
+.field-hint, .source-reference, .character-count { display: block; font-size: var(--font-xs); color: var(--color-muted); }
+.source-reference { color: var(--source-imedic); }
+.unconfirmed-fields { font-size: var(--font-sm); color: var(--color-caution-ink); font-weight: 600; }
+.source-summary__record { font-weight: 700; }
+
+/* 前回の文章の参考表示 */
+.previous-text { margin-top: var(--space-1-5); border: var(--border-width-thin) dashed var(--color-control-line); border-radius: var(--radius-sm); background: var(--color-surface-subtle); }
+.previous-text__header { font-size: var(--font-xs); color: var(--color-muted); padding: var(--space-0-75) var(--space-2); display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; }
+.previous-text__content { white-space: pre-wrap; padding: var(--space-1) var(--space-2) var(--space-1-5); font-size: var(--font-sm); color: var(--color-muted); max-height: 9em; overflow: auto; }
+
+/* 保存ボタンは常に画面下に見えるようにする */
+.form-actions {
+  position: sticky; bottom: 0; display: flex; gap: var(--space-4); align-items: center; padding: var(--space-2-5) var(--space-3-5);
+  background: var(--surface-translucent); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: var(--shadow-raised);
+}
+
+@media (max-width: 860px) {
+  .summary-editor { grid-template-columns: 1fr; }
+  .section-navigation { display: none; }
+  .field-group { grid-template-columns: 1fr; }
+  .field-group > .field-label { border-right: 0; border-bottom: var(--border-width-thin) solid var(--color-line-soft); padding: var(--space-1-5) var(--space-3); }
+}
+
+/* Form layout rules set display explicitly, so restore the HTML hidden behavior afterward. */
+[hidden] { display: none !important; }

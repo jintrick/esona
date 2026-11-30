@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}見本（スタイルガイド）{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("見本", none)]) }}{% endblock %}
+{# 入力欄と印刷部品の見本はそれぞれ帳票の入力画面・印刷画面と同じCSSを読む #}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/print.css') }}"><link rel="stylesheet" href="{{ static('css/pages/styleguide.css') }}">{% endblock %}
+{% block main %}
+{{ ui.page_title("見本", "このアプリで使う色・文字・部品の一覧") }}
+<p class="text-note">新しいページを作るときは、ここにある部品だけで組み立てます。足りない部品があれば、先にここへ追加してから使います。
+規約は <code>docs/ui-guidelines.md</code>、定義は <code>app/static/css/tokens.css</code>、部品は <code>app/templates/_ui.html</code> です。</p>
+
+{% call ui.panel("色") %}
+  {% for group, names in tokens.colors %}
+  <h3 class="sg-heading">{{ group }}</h3>
+  <div class="sg-swatches">
+    {% for name, note in names %}
+    <div class="sg-swatch"><span class="sg-chip" data-token="{{ name }}"></span><code>{{ name }}</code><span class="text-note">{{ note }}</span></div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+{% endcall %}
+
+{% call ui.panel("文字サイズ・余白") %}
+  <div class="sg-scale">
+    {% for name, note in tokens.fonts %}<div class="sg-font" data-font="{{ name }}"><code>{{ name }}</code> {{ note }}</div>{% endfor %}
+  </div>
+  <div class="sg-scale">
+    {% for name in tokens.spaces %}<div class="sg-space"><span class="sg-bar" data-space="{{ name }}"></span><code>{{ name }}</code></div>{% endfor %}
+  </div>
+{% endcall %}
+
+{% call ui.panel("crumbs（パンくず）") %}
+  <p>上部バーの左、アプリ名の直後に出ます（このページの一番上にある「見本」がそれです）。上の階層はリンクにして戻り道にし、最後がいまいるページです。</p>
+  <p class="text-note">位置は変えません。上部バーの右上はログイン関係の情報のための場所で、利用者名・メニュー・操作ボタンなどは置きません。</p>
+  <p>形は「利用者一覧 › [ID + 利用者名] › [帳票名]」です。利用者の文言は resident_label で作ります: <span class="resident-label-example">{{ ui.resident_label(6080, "見本 太郎") }}</span></p>
+  <pre class="sg-code">{% raw %}{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name), "/residents/" ~ ptid), ("看護サマリー", none)]) }}{% endblock %}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("page_title（ページの見出し）") %}
+  {{ ui.page_title("利用者一覧", "在所中 193名") }}
+  <pre class="sg-code">{% raw %}{{ ui.page_title("利用者一覧", "在所中 193名") }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("button・toolbar（ボタンと、ボタンを並べる帯）") %}
+  {% call ui.toolbar() %}
+    {{ ui.button("保存する") }}
+    {{ ui.button("新規作成", href="#", kind="secondary") }}
+    {{ ui.button("確認", kind="small") }}
+    {{ ui.button("削除する", kind="danger") }}
+    {{ ui.button("印刷する", kind="secondary", attrs="disabled") }}
+    <a href="#">戻る</a>
+  {% endcall %}
+  <p class="text-note">主操作（primary）は1画面に1つ。副操作は secondary、項目の横に置く小さな操作は small、単なる移動はリンクにします。今は押せない操作は、attrs に disabled を渡します（薄く表示され、押せません）。</p>
+  <pre class="sg-code">{% raw %}{% call ui.toolbar() %}
+  {{ ui.button("保存する", type="submit") }}
+  {{ ui.button("新規作成", href="/...", kind="secondary") }}
+  {{ ui.button("確認", kind="small") }}
+  {{ ui.button("削除する", kind="danger") }}
+  {{ ui.button("印刷する", kind="secondary", attrs="disabled") }}
+{% endcall %}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("print_node（意味構造で組む印刷面）") %}
+  {{ ui.print_node(print_example, print_example_values) }}
+  <p class="text-note">帳票定義の PrintNode は項目・並び・まとまりを表します。配置、寸法、線、文字、寄せ方、余白は <code>print.css</code> に置きます。固定高欄の折り返しと寸法も CSS で定義します。</p>
+  <pre class="sg-code">{% raw %}PrintNode("admission-notes", label="備考：", value_key="notes"){% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("notice（お知らせ）") %}
+  {% call ui.notice("info") %}情報: i-MEDIC から取得した内容です。{% endcall %}
+  {% call ui.notice("caution") %}要確認: 前回から引き継いだまま未確認の項目が3件あります。{% endcall %}
+  {% call ui.notice("danger") %}誤り: 入力内容に誤りがあります。{% endcall %}
+  {% call ui.notice("ok") %}完了: 保存しました。{% endcall %}
+  <pre class="sg-code">{% raw %}{% call ui.notice("danger") %}入力内容に誤りがあります。{% endcall %}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("message（入力のエラー・警告の1件）") %}
+  <p class="text-note">エラー（赤・✖）は保存させない誤り、警告（黄・⚠）は保存はできる注意。色だけでなく記号と文言でも区別します。</p>
+  {{ ui.message("error", "治療期間が7日を超えています。", label="治療期間") }}
+  {{ ui.message("warning", "通常は使わない薬剤です。保存はできます。", label="投薬1") }}
+  <pre class="sg-code">{% raw %}{{ ui.message("error", "治療期間が7日を超えています。", label="治療期間") }}
+{{ ui.message("warning", "通常は使わない薬剤です。保存はできます。", label="投薬1") }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("行の下に出す（同じ行に誤りと警告が出た場合）") %}
+  <p class="text-note">メッセージは項目の欄の真下ではなく、その行の下に、行全体の幅で出します。先頭に項目名を付けて、どの欄の話かを示します。</p>
+  <div class="field-group">
+    <div class="field-label">投薬</div>
+    <div class="field-group__fields">
+      <div class="form-field has-error" data-key="sg_row_1">
+        <span class="with-unit"><input type="text" class="input input--long" value="セフカペンピボキシル塩酸塩錠１００ｍｇ"></span>
+      </div>
+      <div class="form-field has-warning" data-key="sg_row_2">
+        <span class="with-unit"><input type="text" class="input input--long" value="フラジール内服錠２５０ｍｇ"></span>
+      </div>
+    </div>
+    <div class="field-group__messages">
+      {{ ui.message("error", "投薬の入力に誤りがあります。", label="投薬1") }}
+      {{ ui.message("warning", "帯状疱疹では通常使わない薬剤です。", label="投薬2") }}
+    </div>
+  </div>
+  <pre class="sg-code">{% raw %}&lt;div class="field-group"&gt;
+  &lt;div class="field-label"&gt;投薬&lt;/div&gt;
+  &lt;div class="field-group__fields"&gt;  ...項目（.form-field、誤りは has-error、警告は has-warning）...  &lt;/div&gt;
+  &lt;div class="field-group__messages"&gt;
+    {{ ui.message("error", "……", label="投薬1") }}
+    {{ ui.message("warning", "……", label="投薬2") }}
+  &lt;/div&gt;
+&lt;/div&gt;{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("error_summary（保存できなかったときの画面上部のまとめ）") %}
+  <p class="text-note">保存に失敗したときだけ、画面の上部に出します。警告だけのときは出しません。各行を押すと、その項目へ移動します。印刷には出しません。</p>
+  {{ ui.error_summary({"sg_row_1": "治療期間が7日を超えています。", "sg_days": "投薬日数は整数で入力してください。"}, {"sg_row_1": "投薬1", "sg_days": "投薬日数"}) }}
+  <pre class="sg-code">{% raw %}{{ ui.error_summary(errors, labels) }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("FormMessages（ブラウザ側から出す・消す）") %}
+  <p class="text-note">入力中に判定して出すメッセージの動きを試せます。同じ見た目で、行の下に出ます。同じ id のメッセージは置き換わり、枠の色は残っているメッセージで決まります。</p>
+  <div class="field-group">
+    <div class="field-label">見本の入力欄</div>
+    <div class="field-group__fields">
+      <div class="form-field" data-key="sg_live">
+        <span class="with-unit"><input type="text" class="input input--long" value="ここに入力してみてください"></span>
+      </div>
+    </div>
+  </div>
+  <div class="toolbar">
+    {{ ui.button("警告を出す", kind="secondary", attrs='data-demo="warning"') }}
+    {{ ui.button("誤りを出す", kind="secondary", attrs='data-demo="error"') }}
+    {{ ui.button("消す", kind="secondary", attrs='data-demo="clear"') }}
+  </div>
+  <pre class="sg-code">{% raw %}FormMessages.set("drug_1", { kind: "warning", text: "……", id: "disease" });
+FormMessages.clear("drug_1", "disease");     // その項目の、その id のメッセージを消す
+FormMessages.clearAll("disease");            // 全項目から、その id のメッセージを消す{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("badge（状態の札）") %}
+  <p>{{ ui.badge("修正 2回") }} {{ ui.badge("取り込み", "info") }} {{ ui.badge("要確認", "caution") }} {{ ui.badge("期限切れ", "danger") }} {{ ui.badge("完了", "ok") }}</p>
+  <pre class="sg-code">{% raw %}{{ ui.badge("要確認", "caution") }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("stat（数値タイル。ダッシュボード用）") %}
+  <div class="stat-grid">
+    {{ ui.stat("在所者", 193, "名", "定員 201名") }}
+    {{ ui.stat("空床", 8, "床") }}
+    {{ ui.stat("今月のサマリー", 24, "件") }}
+  </div>
+  <pre class="sg-code">{% raw %}<div class="stat-grid">
+  {{ ui.stat("在所者", 193, "名", "定員 201名") }}
+</div>{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("panel（枠つきのまとまり）") %}
+  <p>いま見ているこの枠が panel です。見出しを省くと、帯のない枠になります。</p>
+  <pre class="sg-code">{% raw %}{% call ui.panel("見出し") %}...{% endcall %}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("data-table（一覧表）・switcher（切り替え）") %}
+  {% call ui.toolbar() %}
+    {{ ui.switcher("sg-ward", [{"value": "", "label": "すべて", "count": 3}, {"value": "2F", "label": "2F", "count": 2}, {"value": "3F", "label": "3F", "count": 1}],
+                   selected="", target="#sg-table", label="フロア") }}
+    <span class="text-note">表示 <span data-switch-count="#sg-table">3</span>名</span>
+  {% endcall %}
+  <table class="data-table" id="sg-table">
+    <thead><tr><th>居室</th><th>フリガナ</th><th class="num">年齢</th><th>入所日</th><th>状態</th><th data-sort="off">操作</th></tr></thead>
+    <tbody>
+      <tr data-filter-value="2F"><td>201-2</td><td>ﾐﾎﾝ ﾀﾛｳ</td><td class="num">85</td><td data-sort-value="2026-02-23">2026/2/23</td><td>{{ ui.badge("完了", "ok") }}</td><td><a href="#">開く</a></td></tr>
+      <tr data-filter-value="3F"><td>1001-1</td><td>ﾐﾎﾝ ﾊﾅｺ</td><td class="num">101</td><td data-sort-value="2025-11-05">2025/11/5</td><td>{{ ui.badge("要確認", "caution") }}</td><td><a href="#">開く</a></td></tr>
+      <tr data-filter-value="2F"><td>35-1</td><td>ﾐﾎﾝ ｲﾁﾛｳ</td><td class="num"></td><td data-sort-value="">　</td><td>{{ ui.badge("完了", "ok") }}</td><td><a href="#">開く</a></td></tr>
+    </tbody>
+  </table>
+  <p class="text-note">一覧の表示対象を絞るときは、文字で絞り込む欄ではなく、切り替え（switcher）を使います。見た目は入力画面の選択肢と同じです。行に <code>data-filter-value</code> を付けると、選んだ値の行だけが表示されます。</p>
+  <p class="text-note">一覧表は標準で並べ替えできます。見出しを押すたびに 昇順 → 降順 → 元の並び と切り替わります。
+    数値・日付・文字は自動で見分け、空欄は常に最後に置きます。操作のリンクが並ぶ列は <code>data-sort="off"</code> で対象から外します。</p>
+  <pre class="sg-code">{% raw %}{{ ui.switcher("ward", options, selected=default_ward, target="#roster", remember="residents.ward", label="フロア") }}
+<table class="data-table" id="roster">
+  <thead><tr><th>居室</th><th class="num">年齢</th><th>入所日</th><th data-sort="off">操作</th></tr></thead>
+  <tbody>
+    <tr data-filter-value="2F"><td>201-2</td><td class="num">85</td>
+        <td data-sort-value="{{ r.admission_date }}">{{ r.admission_date|ymd }}</td>   {# 表示と違う値で並べるとき #}
+        <td><a href="...">開く</a></td></tr>
+  </tbody>
+</table>{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("incremental_input（打ちながら絞り込む欄）") %}
+  <p>IDかフリガナを打つと、打つそばから候補が絞られます。打って探す欄は、必ずこの部品を使います。</p>
+  {% call ui.toolbar() %}
+    {{ ui.incremental_input(target="#sg-inc") }}
+    <span class="text-note">表示 <span data-incremental-count="#sg-inc">3</span>名</span>
+  {% endcall %}
+  <table class="data-table" id="sg-inc">
+    <thead><tr><th class="num">ID</th><th>氏名</th><th>フリガナ</th></tr></thead>
+    <tbody>
+      <tr data-id="6080" data-kana="ミホン タロウ"><td class="num">6080</td><td>見本 太郎</td><td>ミホン タロウ</td></tr>
+      <tr data-id="6112" data-kana="ミホン ハナコ"><td class="num">6112</td><td>見本 花子</td><td>ミホン ハナコ</td></tr>
+      <tr data-id="5021" data-kana="レイジ イチロウ"><td class="num">5021</td><td>例示 一郎</td><td>レイジ イチロウ</td></tr>
+    </tbody>
+  </table>
+  <ul class="text-note">
+    <li>何を打っても半角カタカナになります。日本語入力がオフのまま <code>mihon</code> と打てば <code>ﾐﾎﾝ</code> になります。</li>
+    <li>数字だけならID、それ以外はフリガナとして、前方一致で探します。名（<code>hanako</code>）の側からでも探せます。</li>
+    <li>Enterでは何も起きません。打っている途中のEnterで、選んだつもりのないページへ移らないようにするためです。Escで空になります。</li>
+  </ul>
+  <pre class="sg-code">{% raw %}{{ ui.incremental_input(target="#roster") }}
+<table class="data-table" id="roster">
+  ...
+  <tr data-id="{{ r.ptid }}" data-kana="{{ r.kana }}">...</tr>
+</table>{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("resident_picker（利用者選択）") %}
+  <p>利用者を選ぶ場面では、必ずこの部品を使います。欄に利用者IDかフリガナを打つか、フロアを選んで一覧から選びます。
+     表はいつも1つで、打てば全フロアと退所済みの方から探します（在所中 → 退所済みの順）。行のどこを押しても選べます。</p>
+  {% set sg_people = [
+    {"ptid": 6080, "name": "見本 太郎", "kana": "ミホン タロウ", "age": 85, "sex": "男", "in_residence": true, "ward_name": "２Fフロア", "room": "201", "bed": "1", "admission_date": "2026-02-23", "discharge_date": none},
+    {"ptid": 6112, "name": "見本 花子", "kana": "ミホン ハナコ", "age": 91, "sex": "女", "in_residence": true, "ward_name": "３Fフロア", "room": "305", "bed": "2", "admission_date": "2025-11-05", "discharge_date": none},
+    {"ptid": 5021, "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05"},
+  ] %}
+  {{ ui.resident_picker(sg_people, [{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}], "", "#", extra_label="前回の記載日", extra={6080: "2026-10-03"}) }}
+  <pre class="sg-code">{% raw %}{{ ui.resident_picker(people, wards, default_ward, "/ns_summary/", extra_label="前回の記載日", extra=last_written) }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("kv-table（見出しと値の表）") %}
+  <table class="kv-table">
+    <tr><th>氏名</th><td>見本 太郎 様</td><th>性別</th><td>男性</td></tr>
+    <tr><th>住所</th><td colspan="3">架空県テスト市1-2-3</td></tr>
+  </table>
+{% endcall %}
+
+{% call ui.panel("report_callout（印刷帳票の左上隅の枠つき強調）") %}
+  <p>算定要件などに関わる重要な項目を、印刷面の左上隅に四角い枠で示します。</p>
+  {{ ui.report_callout("肺炎") }}
+  <pre class="sg-code">{% raw %}{{ ui.report_callout(print_doc.callout_value) }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("report_header・report_footer（印刷帳票のタイトル行とフッター）") %}
+  <p>すべての印刷帳票で共通に使うタイトル行（左に帳票名と任意の補足値、右端に記載日と利用者ID）とフッターです。</p>
+  {{ ui.report_header("看護サマリー", "2026-11-19", 6080) }}
+  {{ ui.report_header("所定疾患施設療養費　対象者報告", "2026-11-19", 6080, value="令和8年11月分") }}
+  {{ ui.report_footer("2024年12月5日", facility_name(), "2F", "見本 看護師") }}
+  <pre class="sg-code">{% raw %}{{ ui.report_header(form.print_title, values.get("written_on"), summary.ptid, value=print_doc.header_value) }}
+{{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", "")) }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("resident_basic_info・resident_identity・resident_keyperson（印刷帳票の基本情報）") %}
+  <p>看護サマリー・介護サマリー・所定疾患の印刷面で共通して使う、基本情報のまとまりです（画面用の panel は使いません）。</p>
+  {% set sg_basic = {"ptid": 6080, "name": "見本 花子", "kana": "ミホン ハナコ", "birth_date": "1941-04-12", "age": 85, "sex": "女", "care_level": "要介護4", "address": "架空県テスト市1-2-3", "key_person_name": "見本 太郎", "key_person_relationship": "長男", "key_person_phone_1": "090-0000-0001", "key_person_phone_2": "048-000-0002"} %}
+  {% set sg_diseases = [{"kind": "current", "name": "高血圧症", "onset_date": "2020-04-01", "onset_unknown": false}, {"kind": "past", "name": "肺炎", "onset_text": "2018年", "onset_unknown": false}] %}
+  {{ ui.resident_basic_info(sg_basic, diseases=sg_diseases, show_address=true, show_diseases=true, show_keyperson=true, past_history_note="小児喘息は完治") }}
+  <pre class="sg-code">{% raw %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("report_notes（印刷帳票の参照用リスト）") %}
+  <p>算定要件などの参照情報を、記入値（field-value）と区別してゴシック体のリストで示します。先頭の黒丸（<code>bulleted=true</code>）も指定できます。</p>
+  {{ ui.report_notes(["区分（Ⅰ）239単位（1日1回、連続する7日を限度とする）", "区分（Ⅱ）480単位（1日1回、連続する10日を限度とする）"]) }}
+  {{ ui.report_notes(["治療管理として必要な処置等が行われた場合に算定する。", "診療録に診断名・診断日・根拠・実施内容を記載する。"], bulleted=true) }}
+  <pre class="sg-code">{% raw %}{{ ui.report_notes(["項目1", "項目2"]) }}
+{{ ui.report_notes(["注意1", "注意2"], bulleted=true) }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("report_section（印刷帳票のセクション）") %}
+  <p>セクション見出しの上に細い線を引き、中の行の種類（ラベル＋値、値のみ、改行自由記述、小見出し、単独段落、空状態）を共通で描きます。</p>
+  {% set sg_blocks = [
+    {"kind": "pair_list", "pair_list_layout": "", "rows": [
+      {"label": "吸引", "text": "あり　3回/日位", "layout": "inline"},
+      {"label": "処置内容", "text": "吸引後に口腔ケアを実施。", "layout": "multiline"}
+    ]},
+    {"kind": "subheading", "text": "下剤"},
+    {"kind": "paragraph", "text": "ラキソベロン　-3日で10滴"}
+  ] %}
+  {{ ui.report_section("処置・排せつ（例）", sg_blocks) }}
+  {{ ui.report_section("空のセクション（例）", []) }}
+  <pre class="sg-code">{% raw %}{% for section in print_doc.sections %}
+  {{ ui.report_section(section.title, section.blocks) }}
+{% endfor %}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("field_pair_dl・field_pair（印刷帳票のラベル＋値）") %}
+  <p>印刷面で項目名と記入値を並べる共通部品です。幅いっぱい（wide）・改行して下に値（multiline）・値のみ（value-only）を切り替えられます。</p>
+  {% call ui.field_pair_dl() %}
+    {{ ui.field_pair("寝たきり度", "J2") }}
+    {{ ui.field_pair("認知度", "Ⅱa") }}
+    {{ ui.field_pair("現病名", "高血圧症, 糖尿病", layout="wide") }}
+    {{ ui.field_pair("既往歴の備考", "小児喘息は完治", layout="multiline") }}
+    {{ ui.field_pair("", "2026/11/5 9:05", layout="value-only") }}
+  {% endcall %}
+  <pre class="sg-code">{% raw %}{% call ui.field_pair_dl() %}
+  {{ ui.field_pair("寝たきり度", "J2") }}
+  {{ ui.field_pair("現病名", "高血圧症", layout="wide") }}
+  {{ ui.field_pair("備考", "小児喘息は完治", layout="multiline") }}
+  {{ ui.field_pair("", "2026/11/5 9:05", layout="value-only") }}
+{% endcall %}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("入力欄・選択肢") %}
+  <p><input type="text" class="input input--short" value="短い（s）"> <input type="text" class="input input--medium" value="中くらい（m）">
+     <span class="with-unit"><input type="text" class="input input--num" value="36.5"><span class="unit">℃</span></span>
+     <input type="text" class="input input--medium" value="入力できない欄" disabled></p>
+  <p class="text-note">別の項目に値があるあいだ入力できない欄は、薄い灰色で表示されます（帳票の項目定義の inactive_when で指定します。特定の値のときだけなら inactive_values も）。</p>
+  <div class="field-group" inert><div class="field-label">時間</div><div class="field-group__fields"><input type="text" class="input input--medium" value="選ぶまで入力できないまとまり"></div></div>
+  <p class="text-note">ほかの項目を選ぶまで入力できないまとまりは、薄く表示され、操作できません。値は消えず、そのまま送られます（入力配置の Group の gates で指定します）。</p>
+  <p><span class="choices">
+    <label class="pill"><input type="radio" name="sg-r" checked><span>自立</span></label>
+    <label class="pill"><input type="radio" name="sg-r"><span>一部介助</span></label>
+    <label class="pill"><input type="radio" name="sg-r"><span>全介助</span></label>
+    <label class="pill pill--clear"><input type="radio" name="sg-r"><span>未選択</span></label>
+  </span></p>
+  <p class="text-note">1つだけ選ぶ項目はラジオ、複数選べる項目はチェックボックスを、同じ pill の見た目で使います。</p>
+  <p>帳票定義から入力欄を描画する例: {{ ui.field_control({"key": "sg_doctor", "kind": "text", "size": "m", "maxlen": 40, "unit": ""}, "記載例") }}
+     {{ ui.field_control({"key": "sg_disease", "kind": "choice", "options": ["肺炎", "尿路感染症"]}, "肺炎") }}
+     {{ ui.field_control({"key": "sg_days", "kind": "calculated", "unit": "日分"}, 7) }}
+     {{ ui.field_control({"key": "sg_time", "kind": "time", "time_slots": ["08:30", "08:45", "09:00"]}, "08:45") }}</p>
+  <p class="text-note">時刻は一覧から選びます。</p>
+  <label for="f_sg_compact_choice">送迎方法</label>
+  {{ ui.field_control({"key": "sg_compact_choice", "kind": "choice", "label": "送迎方法", "allow_custom_choice": true, "options": ["公用車", "家族", "タクシー"]}, "") }}
+  <label for="f_sg_arrival_time">到着時刻</label>
+  {{ ui.field_control({"key": "sg_arrival_time", "kind": "time", "time_slots": ["09:30", "09:40", "09:50"]}, "", time_suggestion="09:40") }}
+  <label for="f_sg_toggled_time">抗原検査の時刻</label>
+  {{ ui.field_control({"key": "sg_toggled_time", "kind": "time", "time_slots": ["09:50", "10:00", "10:10"], "time_toggle_label": "抗原検査"}, "", time_suggestion="10:00") }}
+  <pre class="sg-code">{% raw %}{{ ui.field_control(field, values.get(field.key)) }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("source_legend（データの出どころ）") %}
+  {{ ui.source_legend() }}
+  <p class="text-note">青は「i-MEDIC から取り込んだ値」、黄は「前回の記録から引き継いだ値」。この意味はアプリ全体で固定し、他の用途に使いません。</p>
+{% endcall %}
+
+<script src="{{ static('js/form.js') }}" defer></script>
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}

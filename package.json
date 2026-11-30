@@ -1,0 +1,19 @@
+{
+  "name": "resona-js-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint:js": "eslint --format=json app/static/js/form.js app/static/js/styleguide.js app/static/js/form-messages.js app/static/js/specified-disease.js tests/js vitest.config.js",
+    "lint:css": "node tools/ui-lint/lint-css.mjs",
+    "lint": "node tools/ui-lint/run-lint.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.15.0",
+    "html-validate": "^11.14.0",
+    "jsdom": "^26.1.0",
+    "stylelint": "^17.9.0",
+    "vitest": "^5.0.0"
+  }
+}
