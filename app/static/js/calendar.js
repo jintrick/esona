@@ -44,11 +44,13 @@
     const baseline = snapshot();
     const update = () => {
       const changed = form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
-      if (save && form.dataset.submitting !== "1") save.disabled = !changed;
-      if (print) print.disabled = changed || !print.dataset.calendarPrint || print.dataset.printing === "1";
-      for (const trigger of copyTriggers) trigger.disabled = changed;
-      for (const note of copyUnsavedNotes) note.hidden = !changed;
-      if (changed) {
+      const submitting = form.dataset.submitting === "1";
+      const copyLocked = changed || submitting || form.dataset.copyStale === "1";
+      if (save && !submitting) save.disabled = !changed;
+      if (print) print.disabled = changed || submitting || !print.dataset.calendarPrint || print.dataset.printing === "1";
+      for (const trigger of copyTriggers) trigger.disabled = copyLocked;
+      for (const note of copyUnsavedNotes) note.hidden = !copyLocked;
+      if (copyLocked) {
         for (const status of copyStatuses) {
           status.textContent = "";
           status.classList.remove("copy-panel__status--ok", "copy-panel__status--error");
@@ -132,6 +134,7 @@
     if (form.dataset.submitting === "1") return;
     form.querySelector("[data-calendar-error]")?.remove();
     form.dataset.submitting = "1";
+    formUpdaters.get(form)?.();
     const submitButton = form.querySelector('button[type="submit"]');
     if (submitButton) submitButton.disabled = true;
     try {
@@ -149,6 +152,7 @@
       try {
         await openForm(result.edit_url);
       } catch (error) {
+        form.dataset.copyStale = "1";
         note = `保存しましたが、入力画面を開き直せませんでした。${error.message}`;
       }
       try {
@@ -159,11 +163,13 @@
       if (note) {
         const current = dialogContent.querySelector("form[data-calendar-form]") || form;
         delete current.dataset.submitting;
+        formUpdaters.get(current)?.();
         showFormError(current, new Error(note));
       }
     } catch (error) {
       delete form.dataset.submitting;
-      if (submitButton) submitButton.disabled = false;
+      if (formUpdaters.has(form)) formUpdaters.get(form)();
+      else if (submitButton) submitButton.disabled = false;
       showFormError(form, error);
     }
   }

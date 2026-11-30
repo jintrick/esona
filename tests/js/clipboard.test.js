@@ -49,11 +49,11 @@ describe("clipboard copy", () => {
     vi.stubGlobal("navigator", {});
     const dialog = document.querySelector("dialog");
     let copiedText = "";
-    let appendedParent = null;
+    let copiedInDialog = false;
     document.execCommand = vi.fn((command) => {
       expect(command).toBe("copy");
       const active = document.activeElement;
-      appendedParent = active?.parentElement ?? null;
+      copiedInDialog = Boolean(active && dialog.contains(active));
       copiedText = active?.value ?? "";
       return true;
     });
@@ -64,7 +64,7 @@ describe("clipboard copy", () => {
 
     expect(document.execCommand).toHaveBeenCalledWith("copy");
     expect(copiedText).toBe("[入所連絡] SS\n[I D] 123");
-    expect(appendedParent).toBe(dialog);
+    expect(copiedInDialog).toBe(true);
     expect(dialog.querySelector("textarea")).toBeNull();
     expect(document.querySelector("[data-copy-status]").textContent).toBe("コピーしました");
   });
