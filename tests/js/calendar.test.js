@@ -333,4 +333,43 @@ describe("calendar dialog", () => {
     expect(printButton.disabled).toBe(false);
     expect(document.querySelector("iframe[data-calendar-print-frame]")).toBeNull();
   });
+
+  it("disables the copy button and shows an unsaved notice when form values change", async () => {
+    const dialog = calendarPage();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
+      <div class="calendar-dialog__form">
+        <section class="panel copy-panel" data-copy-panel>
+          <button type="button" data-copy-trigger>連絡文をコピー</button>
+          <span class="copy-panel__status copy-panel__status--ok" data-copy-status>コピーしました</span>
+          <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
+        </section>
+        <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
+          <input name="notes" value="保存済み備考">
+          <button type="submit" disabled>保存する</button>
+        </form>
+      </div>` }));
+    await loadCalendarScript();
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
+
+    const form = dialog.querySelector("form[data-calendar-form]");
+    const copyButton = dialog.querySelector("[data-copy-trigger]");
+    const unsavedNote = dialog.querySelector("[data-copy-unsaved]");
+    const status = dialog.querySelector("[data-copy-status]");
+    const notes = form.querySelector('[name="notes"]');
+
+    expect(copyButton.disabled).toBe(false);
+    expect(unsavedNote.hidden).toBe(true);
+
+    notes.value = "未保存の備考";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(copyButton.disabled).toBe(true);
+    expect(unsavedNote.hidden).toBe(false);
+    expect(status.textContent).toBe("");
+
+    notes.value = "保存済み備考";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(copyButton.disabled).toBe(false);
+    expect(unsavedNote.hidden).toBe(true);
+  });
 });

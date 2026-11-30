@@ -327,6 +327,11 @@ FormMessages.clearAll("disease");            // 全項目から、その id の�
   <p class="text-note">青は「i-MEDIC から取り込んだ値」、黄は「前回の記録から引き継いだ値」。この意味はアプリ全体で固定し、他の用途に使いません。</p>
 {% endcall %}
 
+{% call ui.panel("copy_panel（連絡文などのコピーパネル）") %}
+  {{ ui.copy_panel("掲示板に貼る連絡文", "[入所連絡] SS\n[I D] 900000000\n[氏名] 見本 太郎\n[居室] 301-1", note="保存済みの内容から作成した連絡文です。", button_label="連絡文をコピー") }}
+  <pre class="sg-code">{% raw %}{{ ui.copy_panel("掲示板に貼る連絡文", copy_message, note=copy_message_note, button_label="連絡文をコピー") }}{% endraw %}</pre>
+{% endcall %}
+
 <script src="{{ static('js/form.js') }}" defer></script>
 <script src="{{ static('js/styleguide.js') }}" defer></script>
 {% endblock %}

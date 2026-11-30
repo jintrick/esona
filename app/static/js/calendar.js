@@ -31,17 +31,29 @@
     trackChanges(form);
   }
 
-  // 変更がないときは「保存する」と「印刷する」の扱いを分ける。
-  // 保存する: 変更があるときだけ押せる。 印刷する: 保存済みで、未保存の変更がないときだけ押せる。
+  // 変更がないときは「保存する」と「印刷する」「コピー」の扱いを分ける。
+  // 保存する: 変更があるときだけ押せる。 印刷する・コピーする: 保存済みで、未保存の変更がないときだけ押せる。
   function trackChanges(form) {
+    const root = form.closest(".calendar-dialog__form") || form;
     const save = form.querySelector('button[type="submit"]');
     const print = form.querySelector("[data-calendar-print]");
+    const copyTriggers = Array.from(root.querySelectorAll("[data-copy-trigger]"));
+    const copyUnsavedNotes = Array.from(root.querySelectorAll("[data-copy-unsaved]"));
+    const copyStatuses = Array.from(root.querySelectorAll("[data-copy-status]"));
     const snapshot = () => new URLSearchParams(new FormData(form)).toString();
     const baseline = snapshot();
     const update = () => {
       const changed = form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
       if (save && form.dataset.submitting !== "1") save.disabled = !changed;
       if (print) print.disabled = changed || !print.dataset.calendarPrint || print.dataset.printing === "1";
+      for (const trigger of copyTriggers) trigger.disabled = changed;
+      for (const note of copyUnsavedNotes) note.hidden = !changed;
+      if (changed) {
+        for (const status of copyStatuses) {
+          status.textContent = "";
+          status.classList.remove("copy-panel__status--ok", "copy-panel__status--error");
+        }
+      }
     };
     formUpdaters.set(form, update);
     form.addEventListener("input", update);

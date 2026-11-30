@@ -379,10 +379,18 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         if external_form else ""
     )
     calendar_definition = CALENDARS.get(calendar_key)
+    copy_message = None
+    if summary is not None and form.hooks.copy_message is not None:
+        saved_values = dict(summary["field_values"])
+        _restore_calculated_fields(form, saved_values, summary=summary)
+        copy_message = form.hooks.copy_message(form.prepare_values(saved_values))
     template_name = "form_fragment.html" if calendar_dialog else "form.html"
     context = {
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
         "values": values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
+        "copy_message": copy_message,
+        "copy_message_title": form.copy_message_title or "連絡文",
+        "copy_message_note": form.copy_message_note,
         "basic_warnings": basic_warnings, "disease_warnings": disease_warnings,
         "origin": origin or {}, "offers": offers or {}, "base": base, "has_previous": has_previous,
         "provenance": provenance,

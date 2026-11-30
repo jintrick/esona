@@ -29,6 +29,8 @@ class FormHooks:
     # 印刷テンプレートで使う、項目値から組み立てた表示値（キー → 値）。
     print_extras: Callable[[dict[str, Any]], dict[str, str]] | None = None
     dialog_title: Callable[[dict[str, Any]], str] | None = None
+    # 保存済みの値から、職員がコピーして使う連絡文などを組み立てる。
+    copy_message: Callable[[dict[str, Any]], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,8 @@ class FormDefinition:
     print_title_field: str = ""
     print_callout_field: str = ""
     past_history_note_field: str = ""
+    copy_message_title: str = ""
+    copy_message_note: str = ""
     input_sections: tuple[Section, ...] | None = None
     print_sections: tuple[PrintSection, ...] | None = None
     print_structure: tuple[PrintNode, ...] = ()

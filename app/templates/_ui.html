@@ -400,3 +400,19 @@
   {% if show_prev %}<li><span class="swatch swatch--prev"></span>前回のサマリーから引き継いだ値（内容を変えるか「確認」を押すと印が消えます）</li>{% endif %}
 </ul>
 {%- endmacro %}
+
+{# 整形済みの連絡文などを表示し、1回の操作でクリップボードへコピーする共通部品（動きは static/js/clipboard.js） #}
+{% macro copy_panel(title, text, note="", button_label="コピーする", button_attrs="", unsaved=false) -%}
+<section class="panel copy-panel no-print" data-ui="copy_panel" data-copy-panel>
+  <div class="copy-panel__header">
+    <h2 class="copy-panel__title">{{ title }}</h2>
+    <div class="copy-panel__actions">
+      {{ button(button_label, kind="secondary", attrs=('data-copy-trigger' ~ (' disabled' if unsaved else '') ~ (' ' ~ button_attrs if button_attrs else ''))) }}
+      <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
+    </div>
+  </div>
+  {% if note %}<p class="text-note copy-panel__note">{{ note }}</p>{% endif %}
+  <p class="copy-panel__unsaved" data-copy-unsaved{% if not unsaved %} hidden{% endif %}>未保存の変更があります。保存すると最新の連絡文をコピーできます。</p>
+  <pre class="copy-panel__text" data-copy-text>{{ text }}</pre>
+</section>
+{%- endmacro %}

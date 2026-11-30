@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from app import access_import, db, importer, store
 from app.doctype import FORM_DEFINITIONS
+from app.doctype.admission.admission import build_bbs_message
 from app.forms import population
 from app.main import app, summary_url
 
@@ -2104,6 +2105,181 @@ def test_admission_rejects_heavy_care_values_for_ss_below_care_level_four(client
     assert response.status_code == 422
     assert "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。" in response.text
     assert store.by_external_key("admission", ptid, record_id) is None
+
+
+def test_admission_bbs_message_long_stay_formats_all_variants():
+    new_with_antigen = build_bbs_message({
+        "admission_category": "新",
+        "resident_id": 80999991,
+        "resident_name": "架空 太郎",
+        "room_name": "",
+        "admission_date": "2026-12-01",
+        "admission_time": "09:30",
+        "antigen_test_time": "09:05",
+        "arrival_time": "09:10",
+        "admission_transport": "公用車",
+        "medication": "持参薬1週間分",
+        "before_status": "医療機関（協力）",
+        "notes": "午前入所",
+    })
+    assert new_with_antigen == "\n".join([
+        "[入所連絡] 新規入所",
+        "[I D] 80999991",
+        "[氏名] 架空 太郎",
+        "[居室] 未定",
+        "[入所] 12月1日(火) 9:30(抗原検査:9:05)",
+        "[送迎] 公用車",
+        "[持参薬]持参薬1週間分",
+        "[現状況] 医療機関（協力）",
+        "[備考] 午前入所",
+    ])
+
+    reuse_with_arrival = build_bbs_message({
+        "admission_category": "再",
+        "resident_id": 80999992,
+        "resident_name": "架空 花子",
+        "room_name": "302-1",
+        "admission_date": "2026-12-02",
+        "admission_time": "14:00",
+        "antigen_test_time": "",
+        "arrival_time": "13:40",
+        "admission_transport": "その他",
+        "admission_transport_note": "介護タクシー",
+        "medication": "",
+        "before_status": "居宅",
+        "notes": "",
+    })
+    assert reuse_with_arrival == "\n".join([
+        "[入所連絡] 再利用",
+        "[I D] 80999992",
+        "[氏名] 架空 花子",
+        "[居室] 302-1",
+        "[入所] 12月2日(水) 14:00(到着:13:40)",
+        "[送迎] 介護タクシー",
+        "[持参薬]",
+        "[現状況] 居宅",
+        "[備考] ",
+    ])
+
+
+def test_admission_bbs_message_short_stay_formats_all_variants():
+    same_transport_no_addition = build_bbs_message({
+        "admission_category": "S",
+        "resident_id": 80999993,
+        "resident_name": "架空 次郎",
+        "room_name": "",
+        "admission_date": "2026-12-01",
+        "admission_time": "09:30",
+        "arrival_time": "09:10",
+        "discharge_date": "2026-12-05",
+        "discharge_time": "15:00",
+        "admission_transport": "家族",
+        "discharge_transport": "家族",
+        "medication": "SSでも無視される",
+        "before_status": "居宅",
+        "notes": "短期利用",
+    })
+    assert same_transport_no_addition == "\n".join([
+        "[入所連絡] SS",
+        "[I D] 80999993",
+        "[氏名] 架空 次郎",
+        "[居室] ",
+        "[入所] 12月1日(火) 9:30（到着:9:10）",
+        "[退所] 12月5日(土) 15:00",
+        "[送迎] 家族（入退所時）",
+        "[現状況] 居宅",
+        "[備考] 短期利用",
+    ])
+
+    diff_transport_with_additions = build_bbs_message({
+        "admission_category": "S",
+        "resident_id": 80999994,
+        "resident_name": "架空 三郎",
+        "room_name": "4-12",
+        "admission_date": "2026-12-03",
+        "admission_time": "10:15",
+        "arrival_time": "09:55",
+        "discharge_date": "2026-12-07",
+        "discharge_time": "10:00",
+        "admission_transport": "公用車",
+        "discharge_transport": "その他",
+        "discharge_transport_note": "Fa(孫2名付添)",
+        "before_status": "医療機関（その他）",
+        "sputum_suction": True,
+        "ventilator": False,
+        "stoma_care": True,
+        "notes": "加算あり",
+    })
+    assert diff_transport_with_additions == "\n".join([
+        "[入所連絡] SS",
+        "[I D] 80999994",
+        "[氏名] 架空 三郎",
+        "[居室] 4-12",
+        "[入所] 12月3日(木) 10:15（到着:9:55）",
+        "[退所] 12月7日(月) 10:00",
+        "[送迎] 公用車（入所時）, Fa(孫2名付添)（退所時）",
+        "[現状況] 医療機関（その他）",
+        "[重度療養管理加算] あり",
+        "[加算根拠] 常時喀痰吸引 ストーマ処置",
+        "[備考] 加算あり",
+    ])
+
+
+def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, monkeypatch, cleanup):
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(
+        monkeypatch, admission_category="新",
+    )
+    record["admission_time"] = "09:30"
+    record["room_name"] = ""
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+
+    initial = client.get(path)
+    assert initial.status_code == 200
+    assert "data-copy-panel" not in initial.text
+
+    saved = client.post(path, data={
+        "written_on": "2026-11-27",
+        "admission_transport": "家族",
+        "arrival_time": "09:10",
+        "medication": "保存済みの薬",
+        "notes": "保存済みの備考",
+        "_external_summary_id": "",
+    })
+    assert saved.status_code == 200, saved.text
+    summary_id = saved.json()["summary_id"]
+    cleanup.append(summary_id)
+
+    reopened = client.get(path)
+    assert reopened.status_code == 200
+    match = re.search(r'<pre class="copy-panel__text" data-copy-text>(.*?)</pre>', reopened.text, re.S)
+    assert match is not None
+    expected_saved_text = "\n".join([
+        "[入所連絡] 新規入所",
+        f"[I D] {ptid}",
+        "[氏名] 架空利用者",
+        "[居室] 未定",
+        "[入所] 12月1日(火) 9:30(到着:9:10)",
+        "[送迎] 家族",
+        "[持参薬]保存済みの薬",
+        "[現状況] 医療機関（協力）",
+        "[備考] 保存済みの備考",
+    ])
+    assert html.unescape(match.group(1)) == expected_saved_text
+    assert re.search(r'<button[^>]*data-copy-trigger(?![^>]*disabled)[^>]*>', reopened.text)
+
+    invalid_update = client.post(path, data={
+        "_external_summary_id": str(summary_id),
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "pickup_departure_time": "09:00",
+        "notes": "未保存の変更備考",
+    })
+    assert invalid_update.status_code == 422
+    match_422 = re.search(r'<pre class="copy-panel__text" data-copy-text>(.*?)</pre>', invalid_update.text, re.S)
+    assert match_422 is not None
+    assert html.unescape(match_422.group(1)) == expected_saved_text
+    assert "未保存の変更備考" not in match_422.group(1)
+    assert re.search(r'<button[^>]*data-copy-trigger[^>]*disabled', invalid_update.text)
 
 
 def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):

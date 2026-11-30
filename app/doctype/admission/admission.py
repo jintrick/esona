@@ -7,7 +7,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema, time_slots
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
-from app.forms.printing import format_print_date, format_print_time_parts
+from app.forms.printing import format_print_date, format_print_time_parts, format_short_time
 from app.importer import AdmissionImportKey, fetch_admission_import
 
 
@@ -65,6 +65,71 @@ def _has_public_car(values: dict[str, object]) -> bool:
 def _dialog_title(values: dict[str, object]) -> str:
     category = {"S": "ショートステイ", "再": "再利用", "新": "新規"}.get(str(values.get("admission_category")))
     return f"{SCHEMA.title}（{category}）" if category else SCHEMA.title
+
+
+def _bbs_datetime(date_value: object, time_value: object) -> str:
+    month = format_print_date(date_value, "month")
+    if not month:
+        return ""
+    day = format_print_date(date_value, "day")
+    weekday = format_print_date(date_value, "weekday")
+    date_part = f"{month}月{day}日{weekday}"
+    time_part = format_short_time(time_value)
+    return f"{date_part} {time_part}" if time_part else date_part
+
+
+def _bbs_transport_text(values: Mapping[str, Any], method_key: str, note_key: str) -> str:
+    method = str(values.get(method_key) or "").strip()
+    note = str(values.get(note_key) or "").strip()
+    if method == "その他":
+        return note or "その他"
+    if method and note:
+        return f"{method}({note})"
+    return method
+
+
+def build_bbs_message(values: dict[str, Any]) -> str:
+    """保存済みの入所連絡票の値から、旧カレンダーと同じ形の掲示板連絡文を作る。"""
+    category = str(values.get("admission_category") or "")
+    is_ss = category == "S"
+    admission_type = {"S": "SS", "再": "再利用", "新": "新規入所"}.get(category, category)
+    resident_id = values.get("resident_id")
+    room = str(values.get("room_name") or "").strip()
+    admission_dt = _bbs_datetime(values.get("admission_date"), values.get("admission_time"))
+    arrival = format_short_time(values.get("arrival_time"))
+
+    lines = [
+        f"[入所連絡] {admission_type}",
+        f"[I D] {resident_id if resident_id is not None else ''}",
+        f"[氏名] {values.get('resident_name') or ''}",
+        f"[居室] {room}" if is_ss else f"[居室] {room or '未定'}",
+    ]
+    if is_ss:
+        lines.append(f"[入所] {admission_dt}（到着:{arrival}）")
+        lines.append(f"[退所] {_bbs_datetime(values.get('discharge_date'), values.get('discharge_time'))}")
+        in_transport = _bbs_transport_text(values, "admission_transport", "admission_transport_note")
+        out_transport = _bbs_transport_text(values, "discharge_transport", "discharge_transport_note")
+        if in_transport == out_transport:
+            lines.append(f"[送迎] {in_transport}（入退所時）")
+        else:
+            lines.append(f"[送迎] {in_transport}（入所時）, {out_transport}（退所時）")
+        lines.append(f"[現状況] {values.get('before_status') or ''}")
+        checked_additions = [
+            SCHEMA.all_fields[key].label for key in HEAVY_CARE_FIELDS if values.get(key) is True
+        ]
+        if checked_additions:
+            lines.append("[重度療養管理加算] あり")
+            lines.append(f"[加算根拠] {' '.join(checked_additions)}")
+    else:
+        antigen = format_short_time(values.get("antigen_test_time"))
+        detail = f"(抗原検査:{antigen})" if antigen else f"(到着:{arrival})"
+        lines.append(f"[入所] {admission_dt}{detail}")
+        lines.append(f"[送迎] {_bbs_transport_text(values, 'admission_transport', 'admission_transport_note')}")
+        lines.append(f"[持参薬]{values.get('medication') or ''}")
+        lines.append(f"[現状況] {values.get('before_status') or ''}")
+
+    lines.append(f"[備考] {values.get('notes') or ''}")
+    return "\n".join(lines)
 
 
 def _date_print_node(
@@ -440,6 +505,8 @@ FORM = FormDefinition(
         "resident_address": "address",
     },
     carry_overrides={field.key: "none" for field in FIELDS},
+    copy_message_title="掲示板に貼る連絡文",
+    copy_message_note="保存済みの内容から作成した連絡文です。",
     hooks=FormHooks(
         validate_input=_validate_input,
         prepare_input=_prepare_input,
@@ -447,6 +514,7 @@ FORM = FormDefinition(
         inactive_fields=_inactive_fields,
         dialog_title=_dialog_title,
         print_extras=_print_extras,
+        copy_message=build_bbs_message,
     ),
     show_resident_basic=False,
     fetch_external_import=fetch_admission_import,
