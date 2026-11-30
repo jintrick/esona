@@ -1,6 +1,6 @@
-"""esona の印刷画面を、架空の値だけで描いて単独で開ける HTML に書き出す（スキル print-css-handoff の道具）。
+"""esona の印刷画面を、架空の値だけで描いて単独で開ける HTML に書き出す（スキル css-handoff の道具）。
 
-使い方: .venv/Scripts/python .claude/skills/print-css-handoff/export_print_html.py <出力フォルダ>
+使い方: .venv/Scripts/python .claude/skills/css-handoff/export_print_html.py <出力フォルダ>
 帳票ごとに print-<帳票キー>.html と、送迎票つきの print-admission-transport.html を書き出す。
 CSS は <style> に埋め込み、スクリプトは外す。
 i-MEDIC の問い合わせはすべて架空の値に差し替え、独自データ用DBは使い捨てのものを作って最後に消す。

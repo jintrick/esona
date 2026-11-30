@@ -1,4 +1,4 @@
-"""PDF の各ページを JPEG にする（スキル print-css-handoff の道具）。
+"""PDF の各ページを JPEG にする（スキル css-handoff の道具）。
 
 生成AIの Web 画面は PDF を文字として読み、画像として見ないことがあるため、お手本は JPEG で渡す。
 使い方: python pdf_to_jpeg.py <PDF> <出力フォルダ>   （PyMuPDF が要る: pip install pymupdf）
