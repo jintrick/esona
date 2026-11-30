@@ -172,30 +172,528 @@
   background: var(--color-surface);
   box-shadow: var(--shadow-sheet);
 }
+
+/* --- 入所連絡票（print-node--admission-sheet） --- */
 .print-node--admission-sheet {
   display: grid;
+  grid-template-columns: auto 1fr;
   align-content: start;
-  gap: var(--space-2);
+  gap: 0;
 }
-.print-node--admission-heading,
-.print-node--visit-heading { font-size: var(--font-print-heading); font-weight: 700; }
-.print-node--admission-floor { text-align: right; }
-.print-node--admission-identity,
-.print-node--ticket-resident {
+
+.print-node--admission-floor {
+  grid-column: 1;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  justify-self: start;
+  min-width: calc(var(--space-6) * 3);
+  padding: var(--space-1) var(--space-4);
+  border: var(--border-width-thin) solid var(--print-ink);
+  font-size: var(--font-print-heading);
+  font-weight: 700;
+  text-align: center;
+}
+
+.print-node--admission-heading {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  justify-self: center;
+  font-size: var(--font-print-title);
+  font-weight: 700;
+  letter-spacing: .15em;
+}
+
+.print-node--admission-identity {
+  grid-column: 1 / -1;
   display: flex;
+  justify-content: flex-end;
   align-items: baseline;
   gap: var(--space-3);
+  justify-self: end;
+  margin-top: var(--space-2);
+  padding: 0 var(--space-2) var(--space-0-5);
   border-bottom: var(--border-width-thin) solid var(--print-ink);
-  padding-bottom: var(--space-1);
+  line-height: 1.1;
 }
-.print-node--resident-name,
-.print-node--ticket-resident-name { font-weight: 700; }
-.print-node--admission-consent { border-bottom: var(--border-width-thin) solid var(--print-ink); }
+.print-node--admission-identity .print-node--resident-id,
+.print-node--admission-identity .print-node--resident-room {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: var(--font-print);
+}
+.print-node--admission-identity .print-node--resident-room > .print-value {
+  font-size: var(--font-print-label);
+}
+.print-node--admission-identity .print-node--resident-name {
+  margin-left: var(--space-3);
+  font-size: var(--font-print-name);
+  font-weight: 700;
+}
+.print-node--admission-identity .print-node--resident-honorific {
+  font-size: var(--font-print-label);
+}
+
+.print-node--admission-consent {
+  grid-column: 1 / -1;
+  margin-top: var(--space-1-5);
+  margin-bottom: var(--space-1);
+  padding-left: var(--space-5);
+  font-size: var(--font-print-label);
+  font-weight: 600;
+}
+
 .print-node--admission-schedule {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-1) var(--space-3);
+  grid-template-columns: 1fr;
+  gap: 0;
+  border-top: var(--border-width-medium) solid var(--print-ink);
+  border-left: var(--border-width-medium) solid var(--print-ink);
+  border-right: var(--border-width-medium) solid var(--print-ink);
 }
+
+.print-node--admission-datetime,
+.print-node--discharge-datetime {
+  display: grid;
+  grid-template-columns: calc(var(--space-6) * 4) auto auto 1fr;
+  align-items: baseline;
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+  line-height: 1;
+}
+.print-node--admission-date,
+.print-node--discharge-date {
+  display: contents;
+}
+.print-node--admission-date > .print-node--date-label,
+.print-node--discharge-date > .print-node--date-label {
+  grid-column: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  align-self: stretch;
+  padding: var(--space-1-5) var(--space-2);
+  border-right: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print);
+  line-height: 1;
+}
+.print-node--admission-date > .print-node--date-year,
+.print-node--admission-date > .print-node--date-year-unit,
+.print-node--admission-date > .print-node--date-month,
+.print-node--admission-date > .print-node--date-month-unit,
+.print-node--admission-date > .print-node--date-day,
+.print-node--admission-date > .print-node--date-day-unit,
+.print-node--discharge-date > .print-node--date-year,
+.print-node--discharge-date > .print-node--date-year-unit,
+.print-node--discharge-date > .print-node--date-month,
+.print-node--discharge-date > .print-node--date-month-unit,
+.print-node--discharge-date > .print-node--date-day,
+.print-node--discharge-date > .print-node--date-day-unit {
+  grid-row: 1;
+  line-height: 1;
+}
+.print-node--admission-date > .print-node--date-year,
+.print-node--discharge-date > .print-node--date-year {
+  grid-column: 2;
+  padding-left: var(--space-2);
+  font-size: var(--font-print);
+}
+.print-node--admission-date > .print-node--date-year-unit,
+.print-node--discharge-date > .print-node--date-year-unit {
+  grid-column: 2;
+  justify-self: end;
+  margin-left: var(--space-6);
+}
+
+/* 日付パーツを1行のFlexとして横並びに整理 */
+.print-node--admission-datetime,
+.print-node--discharge-datetime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+  line-height: 1;
+}
+.print-node--admission-date,
+.print-node--discharge-date {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  line-height: 1;
+}
+.print-node--admission-date > .print-node--date-label,
+.print-node--discharge-date > .print-node--date-label {
+  width: calc(var(--space-6) * 4);
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: var(--space-1-5) var(--space-2);
+  margin-right: var(--space-1);
+  border-right: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print);
+  line-height: 1;
+}
+.print-node--admission-date .print-node--date-month,
+.print-node--admission-date .print-node--date-day,
+.print-node--discharge-date .print-node--date-month,
+.print-node--discharge-date .print-node--date-day {
+  margin-left: var(--space-2);
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+.print-node--admission-time,
+.print-node--discharge-time {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  margin-left: var(--space-4);
+  line-height: 1;
+}
+.print-node--admission-time .print-node--time-hour,
+.print-node--admission-time .print-node--time-minute,
+.print-node--discharge-time .print-node--time-hour,
+.print-node--discharge-time .print-node--time-minute {
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+.print-node--arrival-time-group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  margin-left: var(--space-3);
+  font-size: var(--font-print-sm);
+  line-height: 1;
+}
+.print-node--arrival-time {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  line-height: 1;
+}
+.print-node--arrival-time .print-node--time-hour,
+.print-node--arrival-time .print-node--time-minute {
+  font-size: var(--font-print-label);
+  line-height: 1;
+}
+
+.print-node--admission-medication,
+.print-node--admission-notes,
+.print-node--heavy-care-addition {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: calc(var(--space-6) * 4) 1fr;
+  align-items: stretch;
+  border-left: var(--border-width-medium) solid var(--print-ink);
+  border-right: var(--border-width-medium) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+  padding: 0;
+}
+.print-node--heavy-care-addition {
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+}
+
+.print-node--admission-medication > .print-label,
+.print-node--admission-notes > .print-label,
+.print-node--heavy-care-addition > .print-label {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-right: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print);
+}
+.print-node--admission-medication > .print-value,
+.print-node--admission-notes > .print-value,
+.print-node--heavy-care-addition > .print-value {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-print);
+  line-height: 1.4;
+}
+.print-node--admission-medication > .print-value {
+  min-height: calc(var(--space-6) * 2);
+}
+.print-node--admission-notes > .print-value {
+  min-height: calc(var(--space-6) * 4);
+}
+.print-node--heavy-care-addition > .print-value {
+  min-height: auto;
+}
+
+.print-node--pre-admission-status,
+.print-node--pre-admission-facility {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-right: var(--space-6);
+  font-size: var(--font-print-sm);
+}
+.print-node--pre-admission-status {
+  margin-top: var(--space-1);
+}
+
+/* --- 送迎票（print-node--transport-sheet） --- */
+.print-node--transport-sheet {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+  break-before: page;
+}
+
+.print-node--pickup-ticket,
+.print-node--dropoff-ticket {
+  display: grid;
+  align-content: start;
+  grid-template-columns: 1fr;
+  gap: 0;
+  border: 0;
+  padding: 0;
+}
+
+.print-node--pickup-ticket > h2.print-label,
+.print-node--dropoff-ticket > h2.print-label {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0 0 var(--space-0-5);
+  padding-left: var(--space-3);
+  font-size: var(--font-print-heading);
+  font-weight: 400;
+  letter-spacing: .2em;
+}
+
+.print-node--pickup-ticket > .print-node--ticket-date,
+.print-node--dropoff-ticket > .print-node--ticket-date {
+  display: none;
+}
+
+.print-node--ticket-departure,
+.print-node--ticket-resident,
+.print-node--ticket-wheelchair,
+.print-node--ticket-destination,
+.print-node--ticket-companions,
+.print-node--ticket-driver,
+.print-node--ticket-notes {
+  grid-column: 1;
+  display: flex;
+  align-items: stretch;
+  border-left: var(--border-width-medium) solid var(--print-ink);
+  border-right: var(--border-width-medium) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+}
+
+.print-node--ticket-departure {
+  border-top: var(--border-width-medium) solid var(--print-ink);
+  align-items: baseline;
+  line-height: 1;
+}
+
+.print-node--ticket-notes {
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+  min-height: calc(var(--space-6) * 3.5);
+}
+
+/* 送迎票の左ラベル列の統一幅・右寄せ・縦罫線 */
+.print-node--ticket-departure-date > .print-node--date-label,
+.print-node--ticket-resident-name > .print-label,
+.print-node--ticket-wheelchair > .print-label,
+.print-node--ticket-destination > .print-label,
+.print-node--ticket-companions > .print-label,
+.print-node--ticket-driver > .print-label,
+.print-node--ticket-notes > .print-label {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  width: calc(var(--space-6) * 4);
+  flex-shrink: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border-right: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print);
+}
+.print-node--ticket-departure-date > .print-node--date-label {
+  align-items: baseline;
+  line-height: 1;
+}
+.print-node--ticket-notes > .print-label {
+  align-items: center;
+}
+
+/* 送迎票：出発日時 */
+.print-node--ticket-departure-date {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  line-height: 1;
+}
+.print-node--ticket-departure-date .print-node--date-year {
+  margin-left: var(--space-2);
+  font-size: var(--font-print);
+  line-height: 1;
+}
+.print-node--ticket-departure-date .print-node--date-month,
+.print-node--ticket-departure-date .print-node--date-day {
+  margin-left: var(--space-2);
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+.print-node--ticket-departure-time {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  margin-left: var(--space-5);
+  line-height: 1;
+}
+.print-node--ticket-departure-time .print-node--time-hour,
+.print-node--ticket-departure-time .print-node--time-minute {
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+
+/* 送迎票：利用者氏名 */
+.print-node--ticket-resident {
+  gap: 0;
+  align-items: stretch;
+}
+.print-node--ticket-resident-name {
+  display: flex;
+  align-items: baseline;
+}
+.print-node--ticket-resident-name > .print-value {
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  font-size: var(--font-print-name);
+  font-weight: 400;
+}
+.print-node--ticket-honorific {
+  display: flex;
+  align-items: baseline;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-print-label);
+}
+.print-node--ticket-floor {
+  display: flex;
+  align-items: baseline;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-print-heading);
+}
+.print-node--ticket-resident-id {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-print-label);
+}
+
+/* 送迎票：車椅子・行き先・同乗者・運転者・備考の値 */
+.print-node--ticket-wheelchair {
+  align-items: center;
+  gap: var(--space-4);
+}
+.print-node--ticket-wheelchair > .print-label {
+  margin-right: calc(-1 * var(--space-2));
+}
+.print-node--ticket-destination > .print-value,
+.print-node--ticket-companions > .print-value,
+.print-node--ticket-driver > .print-value {
+  display: flex;
+  align-items: center;
+  padding: var(--space-1-5) var(--space-2);
+  font-size: var(--font-print-label);
+}
+.print-node--ticket-notes > .print-value {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: var(--space-2);
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-print);
+  line-height: 1.4;
+}
+
+/* 送迎票：右下の記録欄（日付・受取者・記入者） */
+.print-node--ticket-record {
+  grid-column: 1;
+  justify-self: end;
+  display: grid;
+  grid-template-columns: repeat(3, calc(var(--space-6) * 3));
+  gap: 0;
+  margin-top: calc(-1 * var(--border-width-thin));
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+.print-node--ticket-record-date,
+.print-node--ticket-recipient,
+.print-node--ticket-writer {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border-top: var(--border-width-thin) solid var(--print-ink);
+  border-right: var(--border-width-thin) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
+  padding: 0;
+  text-align: center;
+}
+.print-node--ticket-record-date > .print-node--date-label,
+.print-node--ticket-recipient > .print-label,
+.print-node--ticket-writer > .print-label {
+  display: block;
+  padding: var(--space-0-5) var(--space-1);
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print-sm);
+  text-align: center;
+}
+.print-node--ticket-record-date {
+  grid-template-columns: 1fr auto auto auto;
+}
+.print-node--ticket-record-date > .print-node--date-label {
+  grid-column: 1 / -1;
+}
+.print-node--ticket-record-date > .print-node--date-month {
+  grid-column: 1;
+  justify-self: end;
+  align-self: center;
+  padding: var(--space-1-5) 0;
+  font-size: var(--font-print);
+}
+.print-node--ticket-record-date > .print-node--date-month-unit {
+  grid-column: 2;
+  align-self: center;
+  padding: var(--space-1-5) 0;
+}
+.print-node--ticket-record-date > .print-node--date-day {
+  grid-column: 3;
+  align-self: center;
+  padding: var(--space-1-5) 0;
+  font-size: var(--font-print);
+}
+.print-node--ticket-record-date > .print-node--date-day-unit {
+  grid-column: 4;
+  justify-self: start;
+  align-self: center;
+  padding: var(--space-1-5) var(--space-2) var(--space-1-5) 0;
+}
+.print-node--ticket-recipient > .print-value,
+.print-node--ticket-writer > .print-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--space-6) + var(--space-2));
+  padding: var(--space-1);
+  font-size: var(--font-print);
+}
+
+/* --- 共通・その他帳票（受診票など） --- */
 .print-node--admission-datetime,
 .print-node--discharge-datetime,
 .print-node--arrival-time-group,
@@ -206,71 +704,12 @@
 .print-node--discharge-time,
 .print-node--ticket-date,
 .print-node--ticket-departure-date,
-.print-node--ticket-departure-time,
-.print-node--ticket-record-date {
+.print-node--ticket-departure-time {
   display: flex;
   align-items: baseline;
   gap: var(--space-1);
 }
 .print-unit { font-size: var(--font-print-sm); }
-.print-node--admission-medication,
-.print-node--admission-notes,
-.print-node--ticket-notes {
-  border: var(--border-width-thin) solid var(--print-ink);
-  padding: var(--space-1);
-}
-.print-node--admission-medication > .print-value,
-.print-node--admission-notes > .print-value,
-.print-node--ticket-notes > .print-value {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  height: 34mm;
-  overflow: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: var(--font-print);
-  line-height: 1.25;
-}
-.print-node--admission-notes > .print-value { height: 44mm; }
-.print-node--ticket-notes > .print-value { height: 24mm; }
-
-.print-node--transport-sheet {
-  display: grid;
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  break-before: page;
-}
-.print-node--pickup-ticket,
-.print-node--dropoff-ticket {
-  display: grid;
-  align-content: start;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-  border: var(--border-width-thin) solid var(--print-ink);
-  padding: var(--space-2);
-}
-.print-node--pickup-ticket > .print-node--ticket-date,
-.print-node--dropoff-ticket > .print-node--ticket-date {
-  grid-column: 3;
-  justify-content: flex-end;
-  text-align: right;
-}
-.print-node--pickup-ticket > .print-node--ticket-departure,
-.print-node--dropoff-ticket > .print-node--ticket-departure { grid-column: 1 / -1; }
-.print-node--ticket-departure,
-.print-node--ticket-resident,
-.print-node--ticket-record { display: flex; gap: var(--space-2); align-items: baseline; }
-.print-node--ticket-wheelchair,
-.print-node--ticket-destination,
-.print-node--ticket-companions,
-.print-node--ticket-driver { border-bottom: var(--border-width-thin) solid var(--print-ink); }
-.print-node--ticket-notes,
-.print-node--ticket-record { grid-column: 1 / -1; }
-.print-node--ticket-record { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.print-node--ticket-record-date,
-.print-node--ticket-recipient,
-.print-node--ticket-writer { border: var(--border-width-thin) solid var(--print-ink); padding: var(--space-1); }
 
 .print-node--visit-document {
   display: grid;
