@@ -30,6 +30,9 @@
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
 {% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
 {{ ui.error_summary(errors, labels) }}
+{% if summary and copy_message is not none %}
+{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="連絡文をコピー", unsaved=true if errors else false) }}
+{% endif %}
 
 <div class="summary-editor">
 {% if not calendar_dialog %}

@@ -31,17 +31,31 @@
     trackChanges(form);
   }
 
-  // 変更がないときは「保存する」と「印刷する」の扱いを分ける。
-  // 保存する: 変更があるときだけ押せる。 印刷する: 保存済みで、未保存の変更がないときだけ押せる。
+  // 変更がないときは「保存する」と「印刷する」「コピー」の扱いを分ける。
+  // 保存する: 変更があるときだけ押せる。 印刷する・コピーする: 保存済みで、未保存の変更がないときだけ押せる。
   function trackChanges(form) {
+    const root = form.closest(".calendar-dialog__form") || form;
     const save = form.querySelector('button[type="submit"]');
     const print = form.querySelector("[data-calendar-print]");
+    const copyTriggers = Array.from(root.querySelectorAll("[data-copy-trigger]"));
+    const copyUnsavedNotes = Array.from(root.querySelectorAll("[data-copy-unsaved]"));
+    const copyStatuses = Array.from(root.querySelectorAll("[data-copy-status]"));
     const snapshot = () => new URLSearchParams(new FormData(form)).toString();
     const baseline = snapshot();
     const update = () => {
       const changed = form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
-      if (save && form.dataset.submitting !== "1") save.disabled = !changed;
-      if (print) print.disabled = changed || !print.dataset.calendarPrint || print.dataset.printing === "1";
+      const submitting = form.dataset.submitting === "1";
+      const copyLocked = changed || submitting || form.dataset.copyStale === "1";
+      if (save && !submitting) save.disabled = !changed;
+      if (print) print.disabled = changed || submitting || !print.dataset.calendarPrint || print.dataset.printing === "1";
+      for (const trigger of copyTriggers) trigger.disabled = copyLocked;
+      for (const note of copyUnsavedNotes) note.hidden = !copyLocked;
+      if (copyLocked) {
+        for (const status of copyStatuses) {
+          status.textContent = "";
+          status.classList.remove("copy-panel__status--ok", "copy-panel__status--error");
+        }
+      }
     };
     formUpdaters.set(form, update);
     form.addEventListener("input", update);
@@ -120,6 +134,7 @@
     if (form.dataset.submitting === "1") return;
     form.querySelector("[data-calendar-error]")?.remove();
     form.dataset.submitting = "1";
+    formUpdaters.get(form)?.();
     const submitButton = form.querySelector('button[type="submit"]');
     if (submitButton) submitButton.disabled = true;
     try {
@@ -137,6 +152,7 @@
       try {
         await openForm(result.edit_url);
       } catch (error) {
+        form.dataset.copyStale = "1";
         note = `保存しましたが、入力画面を開き直せませんでした。${error.message}`;
       }
       try {
@@ -147,11 +163,13 @@
       if (note) {
         const current = dialogContent.querySelector("form[data-calendar-form]") || form;
         delete current.dataset.submitting;
+        formUpdaters.get(current)?.();
         showFormError(current, new Error(note));
       }
     } catch (error) {
       delete form.dataset.submitting;
-      if (submitButton) submitButton.disabled = false;
+      if (formUpdaters.has(form)) formUpdaters.get(form)();
+      else if (submitButton) submitButton.disabled = false;
       showFormError(form, error);
     }
   }
