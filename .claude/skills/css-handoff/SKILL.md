@@ -9,7 +9,7 @@ description: スタイルシートの作成を外部の専門家や生成AIに�
 
 ## 作るもの（1つのフォルダに入れ、エクスプローラーで開く）
 
-1. **お手本の JPEG**: 目指す見た目。帳票なら `legacy/` の Excel 様式の写しに架空の見本値を入れ、印刷範囲を PDF にし、`.venvScriptspython .claudeskillss-handoffpdf_to_jpeg.py <PDF> <フォルダ>` で JPEG にする。PDF のまま渡さない（文字として読まれる）。空の様式にしない。実データを残さない。`legacy/excel/print-samples/` に既にあれば作り直さない。
+1. **お手本の JPEG**: 目指す見た目。帳票なら `legacy/` の Excel 様式の写しに架空の見本値を入れ、印刷範囲を PDF にし、`.venv\Scripts\python .claude\skills\css-handoff\pdf_to_jpeg.py <PDF> <フォルダ>` で JPEG にする。PDF のまま渡さない（文字として読まれる）。空の様式にしない。実データを残さない。`legacy/excel/print-samples/` に既にあれば作り直さない。
 2. **今の画面の HTML**: 架空の値で描き、CSS を埋め込んだもの。印刷画面は `.venv\Scripts\python .claude\skills\css-handoff\export_print_html.py <フォルダ>`（i-MEDIC にはつながない）。ほかの画面も同じ要領で書き出す。
 3. **依頼文（.txt）**: 次だけを書く。
    - 目的: HTML の見た目を、CSS だけでお手本の画像と同じにする。

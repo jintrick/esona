@@ -9,13 +9,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import fitz  # PyMuPDF
+import pymupdf
 
 
 def main() -> int:
     pdf, out = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
-    with fitz.open(pdf) as doc:
+    with pymupdf.open(pdf) as doc:
         for number, page in enumerate(doc, 1):
             path = out / f"{pdf.stem}-p{number}.jpg"
             page.get_pixmap(dpi=150).save(str(path), jpg_quality=90)
