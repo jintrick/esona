@@ -488,7 +488,7 @@ INPUT_SECTIONS = (
         Group("備考", (Control("notes"),)),
         Group("重度療養管理加算", tuple(Control(key) for key in HEAVY_CARE_FIELDS), visible_when=_is_short_stay),
         Group("記載", (Control("written_on"), Control("writer"))),
-        Group("キャンセル", (
+        Group("キャンセル理由", (
             Control("cancel_reason", visible_when=lambda values: values.get("_is_cancelled") is True),
         )),
     )),
