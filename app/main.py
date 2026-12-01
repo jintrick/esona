@@ -33,6 +33,11 @@ from app.forms.definition import FormDefinition
 from app.forms.form_schema import ALL_DAY_TIME_SLOTS, FieldDefinition
 from app.forms.print_layout import PrintNode
 from app.forms.provenance import format_source_for_field
+from app.forms.records import (
+    imported_source as _imported_source,
+    restore_calculated_fields as _restore_calculated_fields,
+    snapshot as _snapshot,
+)
 from app.forms.printing import _ymd, display, format_short_time, wareki
 
 BASE = Path(__file__).parent
@@ -140,10 +145,6 @@ def _parse(form: FormDefinition, data, *, include_validation: bool = True) -> tu
     return values, errors
 
 
-def _snapshot(imp: importer.Imported) -> dict[str, Any]:
-    return {"basic": imp.basic, "diseases": imp.diseases, "fetched_at": dt.datetime.now().isoformat(timespec="seconds")}
-
-
 def _fetch_for_form(
     form: FormDefinition, ptid: int, *, external_record_id: str | None = None,
 ) -> importer.Imported:
@@ -174,43 +175,6 @@ def _read_external_record_state(form: FormDefinition, ptid: int, record_id: str)
         raise HTTPException(404, str(error)) from error
     except psycopg2.Error as error:
         raise HTTPException(503, "i-MEDIC から予定の状態を確認できませんでした。") from error
-
-
-def _imported_source(item: importer.ImportedValue) -> dict[str, Any]:
-    return {
-        "origin": "imedic", "recorded_on": item.recorded_on,
-        "source_label": item.source_label, "date_kind": item.date_kind,
-        "status": item.status, "note": "",
-    }
-
-
-def _restore_calculated_fields(
-    form: FormDefinition, values: dict[str, Any], *,
-    imp: importer.Imported | None = None, summary: dict[str, Any] | None = None,
-) -> dict[str, dict[str, Any]]:
-    """計算表示項目を、サーバーの取り込み値か保存済みの値へ戻す。"""
-    provenance: dict[str, dict[str, Any]] = {}
-    saved_values = (summary or {}).get("field_values", {})
-    saved_provenance = (summary or {}).get("field_provenance", {})
-    saved_basic = ((summary or {}).get("imedic_snapshot") or {}).get("basic") or {}
-    for field in form.fields:
-        source_key = form.source_keys.get(field.key)
-        if field.kind != "calculated" or source_key is None:
-            continue
-        if imp is not None:
-            item = imp.items.get(source_key)
-            if item is None:
-                values[field.key] = None
-                continue
-            values[field.key] = item.value
-            provenance[field.key] = _imported_source(item)
-        elif field.key in saved_values:
-            values[field.key] = saved_values[field.key]
-            if field.key in saved_provenance:
-                provenance[field.key] = saved_provenance[field.key]
-        elif (basic_key := form.snapshot_basic_fallbacks.get(field.key)) in saved_basic:
-            values[field.key] = saved_basic[basic_key]
-    return provenance
 
 
 def _source_text(item: dict[str, Any], value: Any, kind: str) -> str:

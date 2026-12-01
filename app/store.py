@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
+from typing import Any, Literal
 
 from psycopg2.extras import Json, execute_values
 
@@ -202,14 +202,62 @@ def access_source_ids(source_ids: list[str]) -> set[str]:
         return {row["access_source_id"] for row in cur.fetchall()}
 
 
-def import_access_rows(rows: list[dict[str, Any]]) -> int:
+def existing_external_record_keys(
+    form_type: str, record_keys: list[tuple[int, str]],
+) -> set[tuple[int, str]]:
+    """Return linked records even when their form has been logically deleted."""
+    if not record_keys:
+        return set()
+    ptids, record_ids = zip(*record_keys, strict=True)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT s.external_record_ptid, s.external_record_id "
+            "FROM summary s "
+            "JOIN unnest(%s::bigint[], %s::text[]) AS requested(ptid, record_id) "
+            "ON requested.ptid = s.external_record_ptid "
+            "AND requested.record_id = s.external_record_id "
+            "WHERE s.form_type = %s",
+            (list(ptids), list(record_ids), form_type),
+        )
+        return {
+            (row["external_record_ptid"], row["external_record_id"])
+            for row in cur.fetchall()
+        }
+
+
+def import_access_rows(
+    rows: list[dict[str, Any]],
+    form_type: str = "visit",
+    *,
+    conflict_target: Literal["access_source_id", "all_unique_constraints"] = "access_source_id",
+) -> int:
     """Access由来の帳票を一つのトランザクションで追加し、再取込は無視する。"""
     if not rows:
         return 0
+    if conflict_target not in {"access_source_id", "all_unique_constraints"}:
+        raise ValueError("Access帳票の競合先が不正です。")
+    link_external_records = conflict_target == "all_unique_constraints"
+    if link_external_records and any(row.get("external_record_id") is None for row in rows):
+        raise ValueError("外部予定に結び付けるAccess帳票には予定IDが必要です。")
+    if not link_external_records and any(row.get("external_record_id") is not None for row in rows):
+        raise ValueError("外部予定に結び付ける帳票はlink_external_recordsを指定してください。")
+    columns = (
+        "form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, "
+        "origin, access_source_id, external_record_ptid, external_record_id, created_at, updated_at"
+    ) if link_external_records else (
+        "form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, "
+        "origin, access_source_id, created_at, updated_at"
+    )
+    template = (
+        "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now()))"
+        if link_external_records else
+        "(%s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now()))"
+    )
+    conflict_clause = "ON CONFLICT DO NOTHING" if link_external_records else (
+        "ON CONFLICT (access_source_id) WHERE access_source_id IS NOT NULL DO NOTHING"
+    )
     query = (
-        "INSERT INTO summary (form_type, ptid, written_on, writer, field_values, field_provenance, "
-        "imedic_snapshot, origin, access_source_id, created_at, updated_at) VALUES %s "
-        "ON CONFLICT (access_source_id) WHERE access_source_id IS NOT NULL DO NOTHING "
+        f"INSERT INTO summary ({columns}) VALUES %s {conflict_clause} "
         "RETURNING access_source_id"
     )
     inserted = 0
@@ -218,16 +266,18 @@ def import_access_rows(rows: list[dict[str, Any]]) -> int:
             batch = rows[start:start + 500]
             values = [
                 (
-                    "visit", row["ptid"], row["values"]["written_on"], _writer(row["values"]),
+                    form_type, row["ptid"], row["values"].get("written_on"), _writer(row["values"]),
                     Json(_empty_strings_to_none(row["values"])), Json(row["provenance"]),
                     Json(_empty_strings_to_none(row["snapshot"])), "access", row["source_id"],
-                    row["created_at"], row["updated_at"],
-                )
+                ) + (
+                    (row["ptid"], row["external_record_id"])
+                    if link_external_records else ()
+                ) + (row.get("created_at"), row.get("updated_at"))
                 for row in batch
             ]
             result = execute_values(
                 cur, query, values,
-                template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                template=template,
                 page_size=500, fetch=True,
             )
             inserted += len(result or ())
