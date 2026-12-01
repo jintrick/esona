@@ -1,3 +1,4 @@
+{% import "_ui.html" as ui %}
 <div class="calendar" role="grid" aria-label="{{ month.month_label }}" data-month-value="{{ month.month_value }}" data-prev-month="{{ month.previous_month }}" data-next-month="{{ month.next_month }}">
   <div class="calendar__weekdays" role="row">
     {% for day in ["日", "月", "火", "水", "木", "金", "土"] %}<div class="calendar__weekday" role="columnheader">{{ day }}</div>{% endfor %}
@@ -12,8 +13,9 @@
       </header>
       {% if cell.in_month %}<ul class="calendar-day__entries">
         {% for summary in cell.summaries %}
-        <li class="calendar-entry">
+        <li class="calendar-entry{% if summary.is_cancelled %} no-print{% endif %}">
           {% if summary.calendar_edit_url %}<a class="calendar-entry__label" href="{{ summary.calendar_edit_url }}" data-calendar-edit>{{ summary.calendar_parts|join(" ") }}</a>{% else %}<span class="calendar-entry__label">{{ summary.calendar_parts|join(" ") }}</span>{% endif %}
+          {% if summary.is_cancelled %}{{ ui.badge("取消") }}{% endif %}
         </li>
         {% endfor %}
       </ul>{% endif %}

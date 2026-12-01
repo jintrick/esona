@@ -154,6 +154,28 @@ def _fetch_for_form(
     return form.fetch_import(ptid) if form.fetch_import is not None else importer.fetch(ptid)
 
 
+def _external_record_state(
+    form: FormDefinition,
+    ptid: int,
+    record_id: str,
+    imported: importer.Imported | None = None,
+) -> dict[str, Any]:
+    if imported is not None and imported.external_state:
+        return imported.external_state
+    if form.fetch_external_state is None:
+        return {}
+    return form.fetch_external_state(ptid, record_id)
+
+
+def _read_external_record_state(form: FormDefinition, ptid: int, record_id: str) -> dict[str, Any]:
+    try:
+        return _external_record_state(form, ptid, record_id)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except psycopg2.Error as error:
+        raise HTTPException(503, "i-MEDIC から予定の状態を確認できませんでした。") from error
+
+
 def _imported_source(item: importer.ImportedValue) -> dict[str, Any]:
     return {
         "origin": "imedic", "recorded_on": item.recorded_on,
@@ -319,7 +341,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  extra_refs: dict[str, str] | None = None,
                  provenance_baseline: dict[str, Any] | None = None,
                  external_calendar_key: str | None = None,
-                 external_record_id: str | None = None) -> HTMLResponse:
+                 external_record_id: str | None = None,
+                 external_state: dict[str, Any] | None = None) -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。"""
     resolved_form = input_layout.resolve(
         form.schema,
@@ -374,21 +397,26 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     if external_calendar_key is not None:
         calendar_key = external_calendar_key
     external_form = external_calendar_key is not None and external_record_id is not None
+    external_state = external_state or {}
+    external_cancelled = bool(external_state.get("cancelled"))
     external_form_action = (
         f"{calendar_record_url(external_calendar_key, ptid, external_record_id)}?calendar_dialog=1"
         if external_form else ""
     )
     calendar_definition = CALENDARS.get(calendar_key)
-    copy_message = None
-    if summary is not None and form.hooks.copy_message is not None:
-        saved_values = dict(summary["field_values"])
-        _restore_calculated_fields(form, saved_values, summary=summary)
-        copy_message = form.hooks.copy_message(form.prepare_values(saved_values))
+    copy_values = dict(summary["field_values"]) if summary is not None else dict(values)
+    if summary is not None:
+        _restore_calculated_fields(form, copy_values, summary=summary)
+    copy_message_view = form.build_copy_message_view(
+        copy_values, external_state, has_saved_record=summary is not None,
+    )
+    layout_values = {**values, "_is_cancelled": external_cancelled}
     template_name = "form_fragment.html" if calendar_dialog else "form.html"
     context = {
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
         "values": values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
-        "copy_message": copy_message,
+        "copy_message": copy_message_view.message,
+        "copy_message_notice": copy_message_view.notice,
         "copy_message_title": form.copy_message_title or "連絡文",
         "copy_message_note": form.copy_message_note,
         "copy_message_byte_limit": form.copy_message_byte_limit,
@@ -402,13 +430,20 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
         "calendar_delete_url": f"/calendars/{calendar_key}/documents/{summary['id']}/delete"
                                if calendar_dialog and summary and isinstance(calendar_definition, CalendarDefinition) else "",
-        "calendar_can_print": isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition)),
+        "calendar_can_print": (
+            isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition))
+            and not external_cancelled
+        ),
         "external_form_action": external_form_action,
         "external_record_id": external_record_id if external_form else None,
+        "external_cancelled": external_cancelled,
+        "external_record_guidance": (
+            form.external_record_guidance if external_form and not external_cancelled else ()
+        ),
         "inactive_fields": form.inactive_fields(values),
         "hidden_fields": {
             key for key, field in resolved_form.all_fields.items()
-            if field.visible_when and not field.visible_when(values)
+            if field.visible_when and not field.visible_when(layout_values)
         },
     }
     if imp is not None or form.hooks.input_context is not None:
@@ -749,7 +784,10 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
                         provenance=provenance,
                         base=base_summary, has_previous=latest is not None, extra_refs=extra_refs,
                         external_calendar_key=external_calendar_key,
-                        external_record_id=external_record_id)
+                        external_record_id=external_record_id,
+                        external_state=_external_record_state(
+                            f, ptid, external_record_id, imported=imp,
+                        ) if external_record_id is not None else None)
 
 
 def _owned(f: FormDefinition, ptid: int, summary_id: int) -> dict[str, Any] | None:
@@ -799,6 +837,11 @@ async def _create_form_record(
         )
 
     values, errors = _parse(form, data, include_validation=False)
+    external_state = (
+        _external_record_state(form, ptid, external_record_id, imported=imp)
+        if external_record_id is not None else {}
+    )
+    values = form.prepare_external_input(values, external_state)
     submitted_state = _decode_provenance_state(data.get("_provenance_state"))
     trusted_provenance = _restore_calculated_fields(
         form, values, imp=imp,
@@ -822,6 +865,7 @@ async def _create_form_record(
             provenance_baseline=baseline_values,
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
+            external_state=external_state,
         )
 
     try:
@@ -856,6 +900,7 @@ def _edit_form_record(
     *,
     external_calendar_key: str | None = None,
     external_record_id: str | None = None,
+    external_state: dict[str, Any] | None = None,
 ):
     s = _owned(form, ptid, summary_id)
     if external_record_id is not None and (
@@ -872,6 +917,7 @@ def _edit_form_record(
         request, form, ptid, values, {}, summary=s, origin=origin,
         provenance=provenance, external_calendar_key=external_calendar_key,
         external_record_id=external_record_id,
+        external_state=external_state,
     )
 
 
@@ -892,8 +938,13 @@ async def _update_form_record(
     if not s:
         return _to_resident(ptid)
 
+    external_state = (
+        _read_external_record_state(form, ptid, external_record_id)
+        if external_record_id is not None else {}
+    )
     data = await request.form()
     values, errors = _parse(form, data, include_validation=False)
+    values = form.prepare_external_input(values, external_state)
     trusted_provenance = _restore_calculated_fields(form, values, summary=s)
     errors.update(form.validate(values))
     provenance = _saved_provenance(form, values, s, errors)
@@ -906,6 +957,7 @@ async def _update_form_record(
             provenance=provenance, provenance_baseline=s["field_values"],
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
+            external_state=external_state,
         )
 
     # 基本情報・病名・表示専用項目は作成時点の控えを保つ。
@@ -933,9 +985,10 @@ async def calendar_external_record(request: Request, calendar_key: str, ptid: in
     existing = store.by_external_key(form.key, ptid, record_id)
     if request.method == "GET":
         if existing:
+            external_state = _read_external_record_state(form, ptid, record_id)
             return _edit_form_record(
                 request, form, ptid, existing["id"], external_calendar_key=calendar_key,
-                external_record_id=record_id,
+                external_record_id=record_id, external_state=external_state,
             )
         return _new_summary(
             request, form, ptid, None, True,
@@ -987,6 +1040,11 @@ def _register_form_routes(slug: str, form_key: str) -> None:
         s = _owned(f, ptid, summary_id)
         if not s:
             return _to_resident(ptid)
+        external_record_id = s.get("external_record_id")
+        if external_record_id is not None and f.fetch_external_state is not None:
+            external_state = _read_external_record_state(f, ptid, external_record_id)
+            if external_state.get("cancelled"):
+                raise HTTPException(409, "取消された入所・SS の予定は印刷できません。")
         snap = s["imedic_snapshot"]
         basic = dict(snap.get("basic", {}))
         if f.current_basic_fields:

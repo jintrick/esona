@@ -3,12 +3,12 @@
 from datetime import date, datetime, time, timedelta
 from typing import Any, Mapping
 
-from app.forms.definition import FormDefinition, FormHooks
+from app.forms.definition import CopyMessageView, ExternalRecordGuidance, FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema, time_slots
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
 from app.forms.printing import format_print_date, format_print_time_parts, format_short_time
-from app.importer import AdmissionImportKey, fetch_admission_import
+from app.importer import AdmissionImportKey, fetch_admission_external_state, fetch_admission_import
 
 
 def _arrival_suggestion(values: dict[str, object]) -> str:
@@ -129,7 +129,11 @@ def build_bbs_message(values: dict[str, Any]) -> str:
         lines.append(f"[現状況] {values.get('before_status') or ''}")
 
     lines.append(f"[備考] {values.get('notes') or ''}")
-    return "\n".join(lines)
+    message = "\n".join(lines)
+    cancel_reason = str(values.get("cancel_reason") or "").strip()
+    if cancel_reason:
+        return f"下記予定はキャンセルとなります（{cancel_reason}）\n\n{message}"
+    return message
 
 
 def _date_print_node(
@@ -212,6 +216,28 @@ def _prepare_values(values: dict[str, object]) -> dict[str, object]:
     return _prepare_input(values)
 
 
+def _prepare_external_input(
+    values: dict[str, Any], external_state: dict[str, Any],
+) -> dict[str, Any]:
+    if not external_state.get("cancelled"):
+        values["cancel_reason"] = None
+    return values
+
+
+def _copy_message_view(
+    values: dict[str, Any], external_state: dict[str, Any], has_saved_record: bool,
+) -> CopyMessageView:
+    is_cancelled = bool(external_state.get("cancelled"))
+    copy_values = dict(values)
+    if not is_cancelled:
+        copy_values["cancel_reason"] = None
+    if is_cancelled and not str(copy_values.get("cancel_reason") or "").strip():
+        return CopyMessageView(notice="キャンセル理由を入力して保存すると、連絡文をコピーできます。")
+    if not has_saved_record:
+        return CopyMessageView()
+    return CopyMessageView(message=build_bbs_message(copy_values))
+
+
 HEAVY_CARE_FIELDS = (
     "sputum_suction",
     "ventilator",
@@ -288,6 +314,7 @@ FIELDS = (
     FieldDefinition("dropoff_notes", "送りの備考", "textarea", maxlen=255, rows=1),
     FieldDefinition("medication", "持参薬", "textarea", maxlen=255, rows=1),
     FieldDefinition("notes", "備考", "textarea", rows=1),
+    FieldDefinition("cancel_reason", "キャンセル理由", "textarea", maxlen=255, rows=1),
     FieldDefinition("sputum_suction", "常時喀痰吸引", "check"),
     FieldDefinition("ventilator", "人工呼吸器", "check"),
     FieldDefinition("central_venous_injection", "中心静脈注射", "check"),
@@ -301,7 +328,7 @@ FIELDS = (
     FieldDefinition("writer", "記載者", maxlen=255),
 )
 
-SCHEMA = FormSchema("admission", "入所連絡票", "2026-11-27", FIELDS)
+SCHEMA = FormSchema("admission", "入所連絡票", "2026-12-01", FIELDS)
 
 
 def _print_extras(values: dict[str, object]) -> dict[str, Any]:
@@ -475,6 +502,9 @@ INPUT_SECTIONS = (
         Group("備考", (Control("notes"),)),
         Group("重度療養管理加算", tuple(Control(key) for key in HEAVY_CARE_FIELDS), visible_when=_is_short_stay),
         Group("記載", (Control("written_on"), Control("writer"))),
+        Group("キャンセル理由", (
+            Control("cancel_reason", visible_when=lambda values: values.get("_is_cancelled") is True),
+        )),
     )),
 )
 
@@ -511,12 +541,26 @@ FORM = FormDefinition(
     hooks=FormHooks(
         validate_input=_validate_input,
         prepare_input=_prepare_input,
+        prepare_external_input=_prepare_external_input,
         prepare_values=_prepare_values,
         inactive_fields=_inactive_fields,
         dialog_title=_dialog_title,
         print_extras=_print_extras,
-        copy_message=build_bbs_message,
+        copy_message_view=_copy_message_view,
     ),
     show_resident_basic=False,
     fetch_external_import=fetch_admission_import,
+    fetch_external_state=fetch_admission_external_state,
+    external_record_guidance=(
+        ExternalRecordGuidance(
+            "application-cancellation",
+            "申込キャンセル",
+            "i-MEDIC の「入所サービス実績管理 > 入退所」で予定を取り消してください。取り消すとカレンダーのこの予定が「取消」になり、開いてキャンセル理由を書くとキャンセルの連絡文をコピーできます。",
+        ),
+        ExternalRecordGuidance(
+            "deletion",
+            "削除",
+            "i-MEDIC の「入所サービス実績管理 > 入退所」で削除の操作をしてください。",
+        ),
+    ),
 )

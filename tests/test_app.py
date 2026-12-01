@@ -840,8 +840,10 @@ class _CalendarGrid(HTMLParser):
     def __init__(self):
         super().__init__()
         self.entries: dict[str, list[str]] = {}
+        self.no_print_entries: list[str] = []
         self._date = ""
         self._entry_chunks: list[str] | None = None
+        self._entry_no_print = False
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
@@ -851,6 +853,7 @@ class _CalendarGrid(HTMLParser):
             self.entries.setdefault(self._date, [])
         elif tag == "li" and "calendar-entry" in classes and self._date:
             self._entry_chunks = []
+            self._entry_no_print = "no-print" in classes
 
     def handle_data(self, data):
         if self._entry_chunks is not None:
@@ -860,7 +863,10 @@ class _CalendarGrid(HTMLParser):
         if tag == "li" and self._entry_chunks is not None:
             text = " ".join("".join(self._entry_chunks).split())
             self.entries[self._date].append(text)
+            if self._entry_no_print:
+                self.no_print_entries.append(text)
             self._entry_chunks = None
+            self._entry_no_print = False
         elif tag == "section" and self._date:
             self._date = ""
 
@@ -869,6 +875,7 @@ def _expected_admission_calendar_rows(start_date: dt.date) -> list[dict]:
     end_date = (start_date.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
     query = """
         SELECT r.date_s, r.time_s, r.ptid, r.rireki_id, r.syurui_cd,
+               r.del_flg = 1 AS is_cancelled,
                p.pt_name,
                (
                    SELECT NULLIF(BTRIM(room.room_name), '')
@@ -890,7 +897,7 @@ def _expected_admission_calendar_rows(start_date: dt.date) -> list[dict]:
         FROM ktbl_riyorireki r
         JOIN tbl_ptinf p ON p.ptid = r.ptid
         WHERE r.date_s >= %(start_date)s AND r.date_s < %(end_date)s
-          AND r.syurui_cd IN ('52', '22', '25') AND r.del_flg = 0
+          AND r.syurui_cd IN ('52', '22', '25') AND r.del_flg IN (0, 1)
         ORDER BY r.date_s, r.time_s ASC NULLS LAST, r.ptid, r.rireki_id
     """
     with db.imedic_cursor() as cur:
@@ -929,6 +936,8 @@ def _admission_display(row: dict, category: str | None = None) -> str:
         parts.append(row["room_name"])
     if row["pt_name"]:
         parts.append(row["pt_name"])
+    if row["is_cancelled"]:
+        parts.append("取消")
     return " ".join(parts)
 
 
@@ -1206,7 +1215,7 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
     assert values[importer.AdmissionImportKey.BEFORE_FACILITY] == expected["before_facility"]
 
 
-def test_admission_calendar_excludes_canceled_and_other_service_records(client):
+def test_admission_calendar_includes_canceled_and_excludes_other_service_records(client):
     assert db.config.imedic_db().name == "imedic_dev"
     with db.imedic_cursor() as cur:
         cur.execute("""
@@ -1232,6 +1241,54 @@ def test_admission_calendar_excludes_canceled_and_other_service_records(client):
     for row in expected_rows:
         expected_by_day.setdefault(row["date_s"].strftime("%Y年%m月%d日"), []).append(_admission_display(row))
     assert {date: values for date, values in rendered.entries.items() if values} == expected_by_day
+    expected_canceled = {_admission_display(row) for row in expected_rows if row["is_cancelled"]}
+    assert expected_canceled
+    assert set(rendered.no_print_entries) == expected_canceled
+
+
+def test_admission_calendar_fetch_returns_canceled_and_replacement_for_same_resident():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT cancelled.ptid,
+                   cancelled.date_s AS cancelled_date,
+                   cancelled.rireki_id AS cancelled_id,
+                   active.date_s AS active_date,
+                   active.rireki_id AS active_id
+            FROM ktbl_riyorireki AS cancelled
+            JOIN ktbl_riyorireki AS active
+              ON active.ptid = cancelled.ptid
+             AND active.date_s > cancelled.date_s
+            WHERE cancelled.del_flg = 1
+              AND active.del_flg = 0
+              AND cancelled.syurui_cd IN ('52', '22', '25')
+              AND active.syurui_cd IN ('52', '22', '25')
+            ORDER BY cancelled.date_s, active.date_s, cancelled.ptid,
+                     cancelled.rireki_id, active.rireki_id
+            LIMIT 1
+        """)
+        pair = cur.fetchone()
+    assert pair is not None, "No canceled and active admission pair is available in imedic_dev"
+
+    months = {
+        pair["cancelled_date"].replace(day=1),
+        pair["active_date"].replace(day=1),
+    }
+    fetched_rows = []
+    for month_start in sorted(months):
+        next_month = (month_start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        fetched_rows.extend(importer.fetch_admission_calendar(month_start, next_month))
+
+    expected = {
+        (pair["cancelled_date"], str(pair["cancelled_id"]), True),
+        (pair["active_date"], str(pair["active_id"]), False),
+    }
+    actual = {
+        (row["calendar_date"], str(row["rireki_id"]), row["is_cancelled"])
+        for row in fetched_rows
+        if row["ptid"] == pair["ptid"]
+    }
+    assert expected <= actual
 
 
 def test_admission_calendar_classifies_preventive_ss_as_ss(client):
@@ -1250,7 +1307,10 @@ def test_admission_calendar_classifies_preventive_ss_as_ss(client):
 
     expected_rows = _expected_admission_calendar_rows(month_start)
     assert expected_rows
-    expected = [row for row in expected_rows if row["syurui_cd"] == "25"]
+    expected = [
+        row for row in expected_rows
+        if row["syurui_cd"] == "25" and not row["is_cancelled"]
+    ]
     response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
     assert response.status_code == 200
     rendered = _CalendarGrid()
@@ -1479,6 +1539,7 @@ def _mock_admission_import_queries(
         "room_name": "架空居室1-2",
         "before_kbn": "2",
         "before_kkn_name": "架空医療機関",
+        "is_cancelled": False,
     }
 
     def query(sql_file, **params):
@@ -1595,9 +1656,12 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     record["room_name"] = "架空居室8-1"
     basic["kaigodo_cd"] = "23"
     basic["kaigodo_name"] = "要介護3"
-    monkeypatch.setattr(db, "imedic_query", lambda *_args, **_kwargs: (_ for _ in ()).throw(
-        AssertionError("保存済み帳票を開く・更新するときは i-MEDIC を再取得しない")
-    ))
+    def fetch_current_status_only(sql_file, **params):
+        if sql_file == "admission_record.sql":
+            return [dict(record)]
+        raise AssertionError("保存済みの i-MEDIC 取り込み値を再取得しない")
+
+    monkeypatch.setattr(db, "imedic_query", fetch_current_status_only)
     reopened = client.get(f"{path}?calendar_dialog=1")
     assert reopened.status_code == 200
     assert 'data-calculated="admission_time" data-ui="field_control">11:45</span>' in reopened.text
@@ -1649,6 +1713,78 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert 'data-calculated="care_level" data-ui="field_control">要介護3' in fresh.text
     assert 'id="f_ventilator" name="ventilator" value="1" disabled' in fresh.text
     assert store.by_external_key("admission", ptid, fresh_record_id) is None
+
+
+def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(client, monkeypatch, cleanup):
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+
+    active_form = client.get(path)
+    assert active_form.status_code == 200
+    assert 'name="cancel_reason"' not in active_form.text
+    assert 'data-external-guidance="application-cancellation"' in active_form.text
+    assert 'data-external-guidance="deletion"' in active_form.text
+
+    record["is_cancelled"] = True
+    new_cancelled_form = client.get(path)
+    assert new_cancelled_form.status_code == 200
+    assert 'name="cancel_reason"' in new_cancelled_form.text
+    assert "キャンセル理由を入力して保存すると、連絡文をコピーできます。" in new_cancelled_form.text
+    assert 'data-copy-panel' not in new_cancelled_form.text
+
+    record["is_cancelled"] = False
+    created = client.post(path, data={
+        "_external_summary_id": "",
+        "written_on": "2026-11-27",
+        "notes": "予定時点で保存した内容",
+        "cancel_reason": "有効な予定から送信された値",
+    })
+    assert created.status_code == 200
+    summary_id = created.json()["summary_id"]
+    cleanup.append(summary_id)
+    saved = store.get(summary_id)
+    assert saved["field_values"]["cancel_reason"] is None
+    assert saved["field_values"]["notes"] == "予定時点で保存した内容"
+
+    record["is_cancelled"] = True
+    record["admission_time"] = "12:30"
+    cancelled_form = client.get(path)
+    assert cancelled_form.status_code == 200
+    assert 'data-ui="badge"' in cancelled_form.text and "取消" in cancelled_form.text
+    assert 'name="cancel_reason"' in cancelled_form.text
+    assert 'data-calendar-print=' not in cancelled_form.text
+    assert 'data-external-guidance="application-cancellation"' not in cancelled_form.text
+    assert "キャンセル理由を入力して保存すると、連絡文をコピーできます。" in cancelled_form.text
+    assert 'data-copy-panel' not in cancelled_form.text
+    assert 'data-calculated="admission_time" data-ui="field_control">10:15</span>' in cancelled_form.text
+    assert "予定時点で保存した内容" in cancelled_form.text
+
+    updated = client.post(path, data={
+        "_external_summary_id": str(summary_id),
+        "written_on": "2026-11-27",
+        "notes": "予定時点で保存した内容",
+        "cancel_reason": "ご本人の都合",
+    })
+    assert updated.status_code == 200
+    assert store.get(summary_id)["field_values"]["cancel_reason"] == "ご本人の都合"
+
+    reopened = client.get(path)
+    copy_text = re.search(r'data-copy-text[^>]*>(.*?)</textarea>', reopened.text, re.S)
+    assert copy_text is not None
+    assert html.unescape(copy_text.group(1)).startswith(
+        "下記予定はキャンセルとなります（ご本人の都合）\n\n[入所連絡] SS"
+    )
+    print_url = summary_url("admission", ptid, summary_id, "print")
+    assert client.get(print_url).status_code == 409
+
+    record["is_cancelled"] = False
+    active_reopened = client.get(path)
+    assert active_reopened.status_code == 200
+    assert 'name="cancel_reason"' not in active_reopened.text
+    active_copy = re.search(r'data-copy-text[^>]*>(.*?)</textarea>', active_reopened.text, re.S)
+    assert active_copy is not None
+    assert html.unescape(active_copy.group(1)).startswith("[入所連絡] SS")
+    assert client.get(print_url).status_code == 200
 
 
 def test_admission_external_import_failure_is_clear_and_does_not_save(client, monkeypatch):
@@ -2051,7 +2187,7 @@ def test_admission_transport_does_not_save_departure_date_without_a_selected_tim
     assert values["pickup_departure_time"] is None
 
 
-def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client, cleanup):
+def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client, monkeypatch, cleanup):
     ptid = 80999992
     record_id = "legacy-transport-116"
     summary_id = store.create(
@@ -2065,6 +2201,12 @@ def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client
         external_record_id=record_id,
     )
     cleanup.append(summary_id)
+    monkeypatch.setattr(
+        db,
+        "imedic_query",
+        lambda sql_file, **_: [{"is_cancelled": False}]
+        if sql_file == "admission_record.sql" else [],
+    )
 
     page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
     assert page.status_code == 200

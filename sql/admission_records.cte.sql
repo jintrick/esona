@@ -1,10 +1,11 @@
--- 入所・SS の有効な利用履歴と、入所日当日の居室。
+-- 入所・SS の有効・取消済み利用履歴と、入所日当日の居室。
 WITH admission_records AS (
     SELECT
         r.ptid,
         r.rireki_id,
         r.date_s,
         r.time_s,
+        (r.del_flg = 1) AS is_cancelled,
         CASE
             WHEN r.syurui_cd IN ('22', '25') THEN 'S'
             WHEN EXISTS (
@@ -48,5 +49,5 @@ WITH admission_records AS (
         LIMIT 1
     ) room ON TRUE
     WHERE r.syurui_cd IN ('52', '22', '25')
-      AND r.del_flg = 0
+      AND r.del_flg IN (0, 1)
 )

@@ -280,6 +280,7 @@ class Imported:
     warnings: dict[str, str] = field(default_factory=dict)
     basic_warnings: dict[str, str] = field(default_factory=dict)
     disease_warnings: dict[str, str] = field(default_factory=dict)
+    external_state: dict[str, Any] = field(default_factory=dict)
 
     @property
     def values(self) -> dict[str, Any]:
@@ -600,7 +601,22 @@ def fetch_admission_import(ptid: int, record_id: str) -> Imported:
         )
         for key, value in values.items()
     }
-    return Imported(basic=basic, diseases=[], items=items)
+    return Imported(
+        basic=basic,
+        diseases=[],
+        items=items,
+        external_state={"cancelled": bool(row.get("is_cancelled"))},
+    )
+
+
+def fetch_admission_external_state(ptid: int, record_id: str) -> dict[str, bool]:
+    """予定の現在の取消状態を、i-MEDIC の利用履歴IDから読む。"""
+    rows = db.imedic_query(
+        "admission_record.sql", ptid=ptid, record_id=record_id,
+    )
+    if not rows:
+        raise LookupError("入所・SS の予定が i-MEDIC に見つかりません。")
+    return {"cancelled": bool(rows[0].get("is_cancelled"))}
 
 
 def fetch_visit_resident(ptid: int) -> Imported:
