@@ -264,7 +264,7 @@ def _run_with_synthetic_access(monkeypatch, tmp_path, *, candidates, add_unknown
         )]
         source_data["入所"] = [(
             77, dt.datetime(2026, 11, 24), 421, dt.datetime(2026, 11, 25),
-            False, True, "10:15", "読めない", "公用車", "未対応値", "架空の薬", "架空の備考", True,
+            False, True, "9:30", "読めない", "公用車", "未対応値", "架空の薬", "架空の備考", True,
         )]
         source_data["送迎"] = [(
             88, 77, 421, dt.datetime(2026, 11, 25, 9, 10), None,
@@ -367,7 +367,7 @@ def test_synthetic_admission_copy_keeps_times_and_remaps_ride_foreign_key(monkey
     assert admission["ID"] != original["入所"][0][0]
     assert ride["入所ID"] == admission["ID"]
     assert admission["利用者ID"] == ride["利用者ID"]
-    assert admission["到着時刻"] == "10:15"
+    assert admission["到着時刻"] == "09:30"
     assert admission["抗原検査"] is None
     assert admission["入所時送迎"] == "公用車"
     assert admission["退所時送迎"] is None

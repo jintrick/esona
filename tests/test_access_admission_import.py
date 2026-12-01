@@ -60,19 +60,27 @@ def _ride(**changes):
 
 
 def test_admission_fields_map_without_access_identity_and_keep_unknown_transport_text():
-    row = admission_import.normalize_access_row(_row(退所時送迎="公用車"), _ride())
+    row = admission_import.normalize_access_row(_row(退所時送迎="公用車", 到着時刻="9:30"), _ride())
     values = row["values"]
 
     assert row["source_id"] == "legacy:入所:701"
     assert row["record_key"] == (421, dt.date(2026, 11, 25), True)
-    assert values["arrival_time"] == "10:20"
+    assert values["arrival_time"] == "09:30"
     assert values["antigen_test_time"] == "10:25"
     assert values["admission_transport"] == "公用車"
     assert values["discharge_transport"] == "公用車"
     assert values["pickup_departure_date"] == "2026-11-25"
     assert values["pickup_departure_time"] == "09:10"
+    assert values["pickup_wheelchair"] == "普通"
     assert values["pickup_destination"] == "架空迎え先"
+    assert values["pickup_companions"] == "架空迎え同乗者"
+    assert values["pickup_notes"] == "架空迎え備考"
+    assert values["dropoff_departure_date"] == "2026-12-02"
+    assert values["dropoff_departure_time"] == "09:20"
     assert values["dropoff_wheelchair"] == "リクライニング"
+    assert values["dropoff_destination"] == "架空送り先"
+    assert values["dropoff_companions"] == "架空送り同乗者"
+    assert values["dropoff_notes"] == "架空送り備考"
     assert values["medication"] == "架空の薬"
     assert values["notes"] == "架空の備考"
     assert values["cancel_reason"] == "架空の理由"

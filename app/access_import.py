@@ -100,7 +100,7 @@ def normalize_time_text(raw: Any) -> str | None:
     if not re.fullmatch(r"\d{1,2}:\d{2}", text):
         return None
     try:
-        value = dt.time.fromisoformat(text)
+        value = dt.time.fromisoformat(text.zfill(5))
     except ValueError:
         return None
     return value.strftime("%H:%M")
