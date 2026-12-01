@@ -3,7 +3,7 @@
 from datetime import date, datetime, time, timedelta
 from typing import Any, Mapping
 
-from app.forms.definition import ExternalRecordGuidance, FormDefinition, FormHooks
+from app.forms.definition import CopyMessageView, ExternalRecordGuidance, FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema, time_slots
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
@@ -222,6 +222,20 @@ def _prepare_external_input(
     if not external_state.get("cancelled"):
         values["cancel_reason"] = None
     return values
+
+
+def _copy_message_view(
+    values: dict[str, Any], external_state: dict[str, Any], has_saved_record: bool,
+) -> CopyMessageView:
+    is_cancelled = bool(external_state.get("cancelled"))
+    copy_values = dict(values)
+    if not is_cancelled:
+        copy_values["cancel_reason"] = None
+    if is_cancelled and not str(copy_values.get("cancel_reason") or "").strip():
+        return CopyMessageView(notice="キャンセル理由を入力して保存すると、連絡文をコピーできます。")
+    if not has_saved_record:
+        return CopyMessageView()
+    return CopyMessageView(message=build_bbs_message(copy_values))
 
 
 HEAVY_CARE_FIELDS = (
@@ -532,7 +546,7 @@ FORM = FormDefinition(
         inactive_fields=_inactive_fields,
         dialog_title=_dialog_title,
         print_extras=_print_extras,
-        copy_message=build_bbs_message,
+        copy_message_view=_copy_message_view,
     ),
     show_resident_basic=False,
     fetch_external_import=fetch_admission_import,

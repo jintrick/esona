@@ -404,27 +404,19 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         if external_form else ""
     )
     calendar_definition = CALENDARS.get(calendar_key)
-    copy_message = None
-    copy_reason_missing = False
-    if summary is not None and form.hooks.copy_message is not None:
-        saved_values = dict(summary["field_values"])
-        _restore_calculated_fields(form, saved_values, summary=summary)
-        if not external_cancelled and "cancel_reason" in form.schema.all_fields:
-            saved_values["cancel_reason"] = None
-        copy_reason_missing = (
-            external_cancelled
-            and "cancel_reason" in form.schema.all_fields
-            and not str(saved_values.get("cancel_reason") or "").strip()
-        )
-        if not copy_reason_missing:
-            copy_message = form.hooks.copy_message(form.prepare_values(saved_values))
+    copy_values = dict(summary["field_values"]) if summary is not None else dict(values)
+    if summary is not None:
+        _restore_calculated_fields(form, copy_values, summary=summary)
+    copy_message_view = form.build_copy_message_view(
+        copy_values, external_state, has_saved_record=summary is not None,
+    )
     layout_values = {**values, "_is_cancelled": external_cancelled}
     template_name = "form_fragment.html" if calendar_dialog else "form.html"
     context = {
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
         "values": values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
-        "copy_message": copy_message,
-        "copy_reason_missing": copy_reason_missing,
+        "copy_message": copy_message_view.message,
+        "copy_message_notice": copy_message_view.notice,
         "copy_message_title": form.copy_message_title or "連絡文",
         "copy_message_note": form.copy_message_note,
         "copy_message_byte_limit": form.copy_message_byte_limit,

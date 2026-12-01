@@ -44,8 +44,8 @@
   {% endfor %}
 {% endcall %}
 {% endif %}
-{% if copy_reason_missing %}
-  {% call ui.notice("caution") %}キャンセル理由を入力して保存すると、連絡文をコピーできます。{% endcall %}
+{% if copy_message_notice %}
+  {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
 {% endif %}
 {% if summary and copy_message is not none %}
 {{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="連絡文をコピー", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}

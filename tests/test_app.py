@@ -1246,31 +1246,49 @@ def test_admission_calendar_includes_canceled_and_excludes_other_service_records
     assert set(rendered.no_print_entries) == expected_canceled
 
 
-def test_admission_calendar_shows_canceled_and_replacement_for_the_same_resident(client, monkeypatch):
-    rows = [
-        {
-            "ptid": 421, "rireki_id": "99001", "calendar_date": dt.date(2026, 9, 10),
-            "admission_time": "10:00", "admission_category": "新", "room_name": "201-1",
-            "resident_name": "架空利用者", "is_cancelled": True,
-        },
-        {
-            "ptid": 421, "rireki_id": "99002", "calendar_date": dt.date(2026, 9, 12),
-            "admission_time": "10:00", "admission_category": "新", "room_name": "201-1",
-            "resident_name": "架空利用者", "is_cancelled": False,
-        },
-    ]
-    monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: rows)
+def test_admission_calendar_fetch_returns_canceled_and_replacement_for_same_resident():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT cancelled.ptid,
+                   cancelled.date_s AS cancelled_date,
+                   cancelled.rireki_id AS cancelled_id,
+                   active.date_s AS active_date,
+                   active.rireki_id AS active_id
+            FROM ktbl_riyorireki AS cancelled
+            JOIN ktbl_riyorireki AS active
+              ON active.ptid = cancelled.ptid
+             AND active.date_s > cancelled.date_s
+            WHERE cancelled.del_flg = 1
+              AND active.del_flg = 0
+              AND cancelled.syurui_cd IN ('52', '22', '25')
+              AND active.syurui_cd IN ('52', '22', '25')
+            ORDER BY cancelled.date_s, active.date_s, cancelled.ptid,
+                     cancelled.rireki_id, active.rireki_id
+            LIMIT 1
+        """)
+        pair = cur.fetchone()
+    assert pair is not None, "No canceled and active admission pair is available in imedic_dev"
 
-    response = client.get("/calendars/admissions/month?month=2026-09")
+    months = {
+        pair["cancelled_date"].replace(day=1),
+        pair["active_date"].replace(day=1),
+    }
+    fetched_rows = []
+    for month_start in sorted(months):
+        next_month = (month_start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        fetched_rows.extend(importer.fetch_admission_calendar(month_start, next_month))
 
-    assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
-    assert rendered.entries["2026年09月10日"] == ["[新] 201-1 架空利用者 取消"]
-    assert rendered.entries["2026年09月12日"] == ["[新] 201-1 架空利用者"]
-    assert rendered.no_print_entries == ["[新] 201-1 架空利用者 取消"]
-    assert 'href="/calendars/admissions/records/421/99001"' in response.text
-    assert 'href="/calendars/admissions/records/421/99002"' in response.text
+    expected = {
+        (pair["cancelled_date"], str(pair["cancelled_id"]), True),
+        (pair["active_date"], str(pair["active_id"]), False),
+    }
+    actual = {
+        (row["calendar_date"], str(row["rireki_id"]), row["is_cancelled"])
+        for row in fetched_rows
+        if row["ptid"] == pair["ptid"]
+    }
+    assert expected <= actual
 
 
 def test_admission_calendar_classifies_preventive_ss_as_ss(client):
@@ -1707,6 +1725,14 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
     assert 'data-external-guidance="application-cancellation"' in active_form.text
     assert 'data-external-guidance="deletion"' in active_form.text
 
+    record["is_cancelled"] = True
+    new_cancelled_form = client.get(path)
+    assert new_cancelled_form.status_code == 200
+    assert 'name="cancel_reason"' in new_cancelled_form.text
+    assert "キャンセル理由を入力して保存すると、連絡文をコピーできます。" in new_cancelled_form.text
+    assert 'data-copy-panel' not in new_cancelled_form.text
+
+    record["is_cancelled"] = False
     created = client.post(path, data={
         "_external_summary_id": "",
         "written_on": "2026-11-27",
