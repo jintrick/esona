@@ -373,7 +373,7 @@ describe("calendar dialog", () => {
     expect(unsavedNote.hidden).toBe(true);
   });
 
-  it("keeps the copy button disabled while submitting even if inputs are reverted until reopened", async () => {
+  it("keeps print and copy buttons disabled while submitting even if inputs are reverted until reopened", async () => {
     const dialog = calendarPage();
     let resolveSave;
     const savePromise = new Promise((resolve) => { resolveSave = resolve; });
@@ -386,6 +386,7 @@ describe("calendar dialog", () => {
         <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
           <input name="notes" value="保存済み備考">
           <button type="submit" disabled>保存する</button>
+          <button type="button" data-calendar-print="/calendars/admissions/records/421/99001/print" disabled>印刷する</button>
         </form>
       </div>`;
     const reopenedHtml = `
@@ -397,6 +398,7 @@ describe("calendar dialog", () => {
         <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
           <input name="notes" value="更新後の備考">
           <button type="submit" disabled>保存する</button>
+          <button type="button" data-calendar-print="/calendars/admissions/records/421/99001/print" disabled>印刷する</button>
         </form>
       </div>`;
     const fetchMock = vi.fn()
@@ -411,28 +413,38 @@ describe("calendar dialog", () => {
 
     const form = dialog.querySelector("form[data-calendar-form]");
     const notes = form.querySelector('[name="notes"]');
+    const printButton = form.querySelector("[data-calendar-print]");
     const copyButton = dialog.querySelector("[data-copy-trigger]");
+
+    expect(printButton.disabled).toBe(false);
+    expect(copyButton.disabled).toBe(false);
 
     notes.value = "更新後の備考";
     notes.dispatchEvent(new Event("input", { bubbles: true }));
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(printButton.disabled).toBe(true);
     expect(copyButton.disabled).toBe(true);
 
-    // 送信中に入力を元へ戻しても、保存が完了して開き直されるまでコピーは無効のまま。
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(printButton.disabled).toBe(true);
+    expect(copyButton.disabled).toBe(true);
+
+    // 送信中に入力を元へ戻しても、保存が完了して開き直されるまで印刷もコピーも無効のまま。
     notes.value = "保存済み備考";
     notes.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(printButton.disabled).toBe(true);
     expect(copyButton.disabled).toBe(true);
 
     resolveSave({
       ok: true,
       status: 200,
-      text: async () => JSON.stringify({ summary_id: 10, edit_url: "/calendars/admissions/records/421/99001", print_url: "" }),
+      text: async () => JSON.stringify({ summary_id: 10, edit_url: "/calendars/admissions/records/421/99001", print_url: "/calendars/admissions/records/421/99001/print" }),
     });
     await vi.waitFor(() => expect(dialog.querySelector('[name="notes"]')?.value).toBe("更新後の備考"));
+    expect(dialog.querySelector("[data-calendar-print]").disabled).toBe(false);
     expect(dialog.querySelector("[data-copy-trigger]").disabled).toBe(false);
   });
 
-  it("keeps the stale copy button disabled when reopening the saved form fails", async () => {
+  it("keeps print and copy buttons disabled when reopening the saved form fails", async () => {
     const dialog = calendarPage();
     const initialHtml = `
       <div class="calendar-dialog__form">
@@ -443,6 +455,7 @@ describe("calendar dialog", () => {
         <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
           <input name="notes" value="保存済み備考">
           <button type="submit" disabled>保存する</button>
+          <button type="button" data-calendar-print="/calendars/admissions/records/421/99001/print" disabled>印刷する</button>
         </form>
       </div>`;
     vi.stubGlobal("fetch", vi.fn()
@@ -450,7 +463,7 @@ describe("calendar dialog", () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ summary_id: 10, edit_url: "/calendars/admissions/records/421/99001", print_url: "" }),
+        text: async () => JSON.stringify({ summary_id: 10, edit_url: "/calendars/admissions/records/421/99001", print_url: "/calendars/admissions/records/421/99001/print" }),
       })
       .mockRejectedValueOnce(new Error("再読み込み失敗"))
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div>' }));
@@ -460,17 +473,22 @@ describe("calendar dialog", () => {
 
     const form = dialog.querySelector("form[data-calendar-form]");
     const notes = form.querySelector('[name="notes"]');
+    const printButton = form.querySelector("[data-calendar-print]");
     const copyButton = dialog.querySelector("[data-copy-trigger]");
+
+    expect(printButton.disabled).toBe(false);
+    expect(copyButton.disabled).toBe(false);
 
     notes.value = "更新後の備考";
     notes.dispatchEvent(new Event("input", { bubbles: true }));
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
-    // 送信中に入力を元へ戻したあと開き直しに失敗しても、古い連絡文のコピーは無効のまま。
+    // 送信中に入力を元へ戻したあと開き直しに失敗しても、印刷も古い連絡文のコピーも無効のまま。
     notes.value = "保存済み備考";
     notes.dispatchEvent(new Event("input", { bubbles: true }));
 
     await vi.waitFor(() => expect(dialog.querySelector("[data-calendar-error]")?.textContent).toContain("入力画面を開き直せませんでした"));
+    expect(printButton.disabled).toBe(true);
     expect(copyButton.disabled).toBe(true);
     expect(dialog.querySelector("[data-copy-unsaved]").hidden).toBe(false);
   });

@@ -45,12 +45,12 @@
     const update = () => {
       const changed = form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
       const submitting = form.dataset.submitting === "1";
-      const copyLocked = changed || submitting || form.dataset.copyStale === "1";
+      const matchesSaved = !changed && !submitting && form.dataset.savedStale !== "1";
       if (save && !submitting) save.disabled = !changed;
-      if (print) print.disabled = changed || submitting || !print.dataset.calendarPrint || print.dataset.printing === "1";
-      for (const trigger of copyTriggers) trigger.disabled = copyLocked;
-      for (const note of copyUnsavedNotes) note.hidden = !copyLocked;
-      if (copyLocked) {
+      if (print) print.disabled = !matchesSaved || !print.dataset.calendarPrint || print.dataset.printing === "1";
+      for (const trigger of copyTriggers) trigger.disabled = !matchesSaved;
+      for (const note of copyUnsavedNotes) note.hidden = matchesSaved;
+      if (!matchesSaved) {
         for (const status of copyStatuses) {
           status.textContent = "";
           status.classList.remove("copy-panel__status--ok", "copy-panel__status--error");
@@ -152,7 +152,7 @@
       try {
         await openForm(result.edit_url);
       } catch (error) {
-        form.dataset.copyStale = "1";
+        form.dataset.savedStale = "1";
         note = `保存しましたが、入力画面を開き直せませんでした。${error.message}`;
       }
       try {
