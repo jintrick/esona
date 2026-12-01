@@ -391,6 +391,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "copy_message": copy_message,
         "copy_message_title": form.copy_message_title or "連絡文",
         "copy_message_note": form.copy_message_note,
+        "copy_message_byte_limit": form.copy_message_byte_limit,
         "basic_warnings": basic_warnings, "disease_warnings": disease_warnings,
         "origin": origin or {}, "offers": offers or {}, "base": base, "has_previous": has_previous,
         "provenance": provenance,

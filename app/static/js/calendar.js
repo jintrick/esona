@@ -25,6 +25,7 @@
   function initializeDialogForm() {
     initializePicker();
     window.SummaryForm?.initialize(dialogContent);
+    window.CopyPanel?.initialize(dialogContent);
     const form = dialogContent.querySelector("form[data-calendar-form]");
     if (!form) return;
     form.addEventListener("submit", submitForm);

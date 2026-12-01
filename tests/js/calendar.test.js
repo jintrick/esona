@@ -492,4 +492,50 @@ describe("calendar dialog", () => {
     expect(copyButton.disabled).toBe(true);
     expect(dialog.querySelector("[data-copy-unsaved]").hidden).toBe(false);
   });
+
+  it("keeps save disabled and print/copy enabled when editing the copy message textarea", async () => {
+    const dialog = calendarPage();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
+      <div class="calendar-dialog__form">
+        <section class="panel copy-panel" data-copy-panel>
+          <button type="button" data-copy-trigger>連絡文をコピー</button>
+          <span class="copy-panel__status" data-copy-status role="status"></span>
+          <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
+          <textarea class="input input--paragraph copy-panel__text" data-copy-text rows="10" data-copy-byte-limit="400">元の文</textarea>
+          <div class="copy-panel__footer"><span class="copy-panel__bytes" data-copy-bytes></span></div>
+        </section>
+        <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
+          <input name="notes" value="保存済み備考">
+          <button type="submit" disabled>保存する</button>
+          <button type="button" data-calendar-print="/calendars/admissions/records/421/99001/print" disabled>印刷する</button>
+        </form>
+      </div>` }));
+    await import("../../app/static/js/clipboard.js");
+    await loadCalendarScript();
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
+
+    const form = dialog.querySelector("form[data-calendar-form]");
+    const saveButton = form.querySelector('button[type="submit"]');
+    const printButton = form.querySelector("[data-calendar-print]");
+    const copyButton = dialog.querySelector("[data-copy-trigger]");
+    const unsavedNote = dialog.querySelector("[data-copy-unsaved]");
+    const messageInput = dialog.querySelector("[data-copy-text]");
+    const bytes = dialog.querySelector("[data-copy-bytes]");
+
+    expect(bytes.textContent).toBe("6Byte");
+    expect(saveButton.disabled).toBe(true);
+    expect(printButton.disabled).toBe(false);
+    expect(copyButton.disabled).toBe(false);
+
+    messageInput.value = "a".repeat(400);
+    messageInput.dispatchEvent(new Event("input", { bubbles: true }));
+    messageInput.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(bytes.textContent).toBe("400Byte（400Byte以上）");
+    expect(saveButton.disabled).toBe(true);
+    expect(printButton.disabled).toBe(false);
+    expect(copyButton.disabled).toBe(false);
+    expect(unsavedNote.hidden).toBe(true);
+  });
 });

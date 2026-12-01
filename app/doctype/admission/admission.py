@@ -507,6 +507,7 @@ FORM = FormDefinition(
     carry_overrides={field.key: "none" for field in FIELDS},
     copy_message_title="掲示板に貼る連絡文",
     copy_message_note="保存済みの内容から作成した連絡文です。",
+    copy_message_byte_limit=400,
     hooks=FormHooks(
         validate_input=_validate_input,
         prepare_input=_prepare_input,
