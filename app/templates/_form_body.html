@@ -48,7 +48,7 @@
   {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
 {% endif %}
 {% if summary and copy_message is not none %}
-{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="連絡文をコピー", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
+{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="クリップボードにコピー", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
 {% endif %}
 
 <div class="summary-editor">
@@ -108,7 +108,7 @@
     {{ ui.button("キャンセル", type="button", kind="secondary", attrs="data-dialog-close") }}
     {% if calendar_delete_url %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% else %}
-    {{ ui.button("保存して印刷イメージを表示", type="submit") }}
+    {{ ui.button("保存して印刷イメージを表示" if form_printable else "保存する", type="submit") }}
     <a href="/residents/{{ ptid }}">保存せずに戻る</a>
   {% endif %}
 </div>

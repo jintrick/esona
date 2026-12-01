@@ -7,7 +7,7 @@
 <p>{{ basic.sex or "" }}　{{ basic.birth_date|wareki }}{% if basic.age is not none %}（{{ basic.age }}歳）{% endif %}　{{ basic.care_level or "" }}</p>
 
 {% call ui.toolbar() %}
-  {% for key, f in forms.items() %}
+  {% for key, f in forms.items() if f.show_in_resident %}
     {{ ui.button(f.title ~ "を新規作成", href=summary_url(key, ptid), kind="secondary") }}
   {% endfor %}
 {% endcall %}
@@ -19,11 +19,11 @@
   <tbody>
   {% for s in summaries %}
     <tr>
-      <td>{{ forms[s.form_type].title }}</td>
+      <td>{{ summary_forms[s.form_type].title }}</td>
       <td data-sort-value="{{ s.written_on or '' }}">{{ s.written_on|ymd }}</td>
       <td>{{ s.writer }}</td>
       <td data-sort-value="{{ s.updated_at.isoformat() }}">{{ s.updated_at.strftime("%Y/%m/%d %H:%M") }}{% if s.revisions %} {{ ui.badge("修正 " ~ s.revisions ~ "回") }}{% endif %}</td>
-      <td><a href="{{ summary_url(s.form_type, ptid, s.id, 'print') }}">表示・印刷</a>　<a href="{{ summary_url(s.form_type, ptid, s.id) }}">修正</a>　<a href="{{ summary_url(s.form_type, ptid) }}?base={{ s.id }}">これを元に新規作成</a></td>
+      <td>{% if summary_forms[s.form_type].printable %}<a href="{{ summary_url(s.form_type, ptid, s.id, 'print') }}">表示・印刷</a>　{% endif %}<a href="{{ summary_url(s.form_type, ptid, s.id) }}">修正</a>{% if summary_forms[s.form_type].show_in_resident %}　<a href="{{ summary_url(s.form_type, ptid) }}?base={{ s.id }}">これを元に新規作成</a>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

@@ -836,6 +836,249 @@ def test_calendar_index_lists_every_registered_calendar(client):
     assert 'href="/calendars/admissions"' in page.text
 
 
+@pytest.mark.parametrize(
+    ("ptid", "previous_date", "category"),
+    [(80999991, None, "新規"), (80999992, dt.date(2024, 4, 1), "再利用")],
+)
+def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
+    client, monkeypatch, cleanup, ptid, previous_date, category,
+):
+    basic = {
+        "ptid": ptid, "name": "架空利用者", "kana": "ｶｸｳﾘﾖｳｼｬ", "birth_date": None,
+        "age": None, "sex": None, "address": None, "care_level": None,
+        "key_person_name": None, "key_person_relationship": None,
+        "key_person_phone_1": None, "key_person_phone_2": None,
+    }
+    monkeypatch.setattr(importer, "fetch_basic", lambda requested_ptid: basic)
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
+        "ptid": ptid, "name": basic["name"], "kana": basic["kana"],
+        "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
+        "in_residence": True, "admission_date": None, "discharge_date": None,
+    }])
+
+    def imedic_query(sql_file, **params):
+        if sql_file == "waiting_list_import.sql":
+            return [{"previous_admission_date": previous_date}]
+        if sql_file == "waiting_list_schedules.sql":
+            return []
+        raise AssertionError(f"Unexpected i-MEDIC query: {sql_file}")
+
+    monkeypatch.setattr(db, "imedic_query", imedic_query)
+    monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: [])
+
+    picker = client.get("/calendars/admissions/new")
+    assert picker.status_code == 200
+    assert f'data-calendar-resident="{ptid}"' in picker.text
+    assert "待機者" not in client.get("/").text
+
+    form_path = f"/calendars/admissions/new/{ptid}?calendar_dialog=1"
+    form = client.get(form_path)
+    assert form.status_code == 200
+    assert f'data-calculated="resident_id" data-ui="field_control">{ptid}</span>' in form.text
+    assert 'data-calculated="resident_name" data-ui="field_control">架空利用者</span>' in form.text
+    assert f'data-calculated="admission_category" data-ui="field_control">{category}</span>' in form.text
+    assert 'name="notes"' in form.text
+    assert 'name="resident_id"' not in form.text
+    assert 'name="resident_name"' not in form.text
+    assert 'name="admission_category"' not in form.text
+
+    notes = "1行目\n2行目"
+    saved = client.post(
+        f"/waiting_list/{ptid}?calendar_dialog=1",
+        data={"notes": notes},
+    )
+    assert saved.status_code == 200, saved.text
+    saved_result = saved.json()
+    summary_id = saved_result["summary_id"]
+    cleanup.append(summary_id)
+    assert saved_result["print_url"] == ""
+    assert store.get(summary_id)["field_values"] == {
+        "resident_id": ptid,
+        "resident_name": "架空利用者",
+        "admission_category": category,
+        "notes": notes,
+    }
+
+    for month in ("2026-09", "2026-12"):
+        page = client.get(f"/calendars/admissions/month?month={month}")
+        assert page.status_code == 200
+        assert f"[{category}] 架空利用者" in page.text
+        assert f'href="/waiting_list/{ptid}/{summary_id}?calendar_dialog=1"' in page.text
+        assert "日付未定" not in page.text
+    calendar = client.get("/calendars/admissions")
+    assert "待機者を登録" in calendar.text
+    assert 'data-calendar-create data-date=""' in calendar.text
+
+    edit_path = f"/waiting_list/{ptid}/{summary_id}?calendar_dialog=1"
+    reopened = client.get(edit_path)
+    assert reopened.status_code == 200
+    copy_match = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', reopened.text, re.S)
+    assert copy_match is not None
+    assert html.unescape(copy_match.group(1)) == (
+        f"入所連絡:[{category}・待機]\n[ID]{ptid}\n[氏名]架空利用者\n[備考]{notes}"
+    )
+    assert 'data-copy-byte-limit="400"' in reopened.text
+    assert 'data-copy-trigger' in reopened.text
+    copy_button = re.search(r'<button[^>]*data-copy-trigger[^>]*>(.*?)</button>', reopened.text, re.S)
+    assert copy_button is not None
+    assert html.unescape(copy_button.group(1)) == "クリップボードにコピー"
+
+    resident_page = client.get(f"/residents/{ptid}")
+    assert resident_page.status_code == 200
+    assert "待機者" in resident_page.text
+    assert "表示・印刷" not in resident_page.text
+    assert "これを元に新規作成" not in resident_page.text
+    assert client.get("/waiting_list/").status_code == 404
+    assert client.get(f"/waiting_list/{ptid}").status_code == 405
+    assert client.get(f"/waiting_list/{ptid}/{summary_id}/print").status_code == 404
+    full_edit = client.get(f"/waiting_list/{ptid}/{summary_id}")
+    assert full_edit.status_code == 200
+    assert "保存する" in full_edit.text
+    assert "保存して印刷イメージを表示" not in full_edit.text
+
+    edited = client.post(edit_path, data={"notes": "更新後の備考"})
+    assert edited.status_code == 200, edited.text
+    assert store.get(summary_id)["field_values"]["notes"] == "更新後の備考"
+    assert store.get(summary_id)["field_values"]["admission_category"] == category
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) AS count FROM summary_revision WHERE summary_id = %s", (summary_id,))
+        assert cur.fetchone()["count"] == 1
+
+    deleted = client.post(f"/calendars/admissions/documents/{summary_id}/delete")
+    assert deleted.status_code == 200
+    assert deleted.json() == {"deleted": True}
+    assert store.get(summary_id) is None
+
+
+def test_waiting_list_calendar_hides_scheduled_residents_from_saved_date(client, monkeypatch, cleanup):
+    created_on = dt.datetime(2026, 10, 10, 15, 0, tzinfo=dt.timezone.utc)
+    records = (
+        (80999981, dt.date(2026, 10, 11)),
+        (80999982, dt.date(2026, 10, 10)),
+        (80999983, None),
+    )
+    saved_ids = []
+    for index, (ptid, _) in enumerate(records):
+        saved_ids.append(store.create(
+            "waiting_list", ptid,
+            {
+                "resident_id": ptid, "resident_name": f"架空利用者{index + 1}",
+                "admission_category": "新規", "notes": None,
+            },
+            {"basic": {"ptid": ptid, "name": f"架空利用者{index + 1}"}, "diseases": []},
+            created_at=created_on,
+        ))
+    cleanup.extend(saved_ids)
+    monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: [])
+    monkeypatch.setattr(importer, "fetch_waiting_list_schedule_dates", lambda _: {
+        records[0][0]: dt.date(2026, 10, 11),
+        records[1][0]: dt.date(2026, 10, 10),
+    })
+
+    for month in ("2026-09", "2026-12"):
+        page = client.get(f"/calendars/admissions/month?month={month}")
+        assert page.status_code == 200
+        assert "架空利用者1" not in page.text
+        assert "架空利用者2" in page.text
+        assert "架空利用者3" in page.text
+    assert all(store.get(summary_id) for summary_id in saved_ids)
+
+
+def test_waiting_list_schedule_import_matches_latest_active_imedic_dates():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT DISTINCT ptid
+            FROM ktbl_riyorireki
+            WHERE syurui_cd IN ('22', '25', '52') AND del_flg IN (0, 1)
+        """)
+        ptids = [int(row["ptid"]) for row in cur.fetchall()]
+
+        cur.execute("""
+            SELECT ptid, date_s
+            FROM (
+                SELECT ptid, date_s,
+                       row_number() OVER (
+                           PARTITION BY ptid ORDER BY date_s DESC, rireki_id DESC
+                       ) AS row_rank
+                FROM ktbl_riyorireki
+                WHERE syurui_cd IN ('22', '25', '52') AND del_flg = 0
+                  AND date_s IS NOT NULL
+            ) AS ranked
+            WHERE row_rank = 1
+        """)
+        expected_dates = {
+            int(row["ptid"]): row["date_s"]
+            for row in cur.fetchall()
+        }
+
+        cur.execute("""
+            SELECT count(*) FILTER (WHERE active_count > 1) AS multiple_active_residents,
+                   count(*) FILTER (
+                       WHERE latest_cancelled_date > latest_active_date
+                   ) AS canceled_after_active_residents
+            FROM (
+                SELECT ptid,
+                       count(*) FILTER (WHERE del_flg = 0) AS active_count,
+                       max(date_s) FILTER (WHERE del_flg = 0) AS latest_active_date,
+                       max(date_s) FILTER (WHERE del_flg = 1) AS latest_cancelled_date
+                FROM ktbl_riyorireki
+                WHERE syurui_cd IN ('22', '25', '52') AND del_flg IN (0, 1)
+                GROUP BY ptid
+            ) AS grouped
+        """)
+        coverage = dict(cur.fetchone())
+
+    assert ptids, "imedic_dev に入所・SS履歴がありません"
+    assert expected_dates, "imedic_dev に取り消されていない入所・SS履歴がありません"
+    assert coverage["multiple_active_residents"] > 0, "imedic_dev に複数の有効な入所・SS履歴を持つ利用者がいません"
+    assert coverage["canceled_after_active_residents"] > 0, "imedic_dev に有効予定より後日の取り消し予定がありません"
+
+    actual_dates = importer.fetch_waiting_list_schedule_dates(ptids)
+    if len(actual_dates) != len(expected_dates):
+        pytest.fail("入所・SS予定の対象利用者が SQL の独立集計と一致しません")
+    for ptid, expected_date in expected_dates.items():
+        if actual_dates.get(ptid) != expected_date:
+            pytest.fail("利用者ごとの最新の有効な入所・SS日が一致しません")
+
+
+def test_waiting_list_with_only_pre_registration_imedic_schedule_remains_visible(client, cleanup):
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid
+            FROM ktbl_riyorireki
+            WHERE syurui_cd IN ('22', '25', '52') AND del_flg = 0
+            ORDER BY date_s DESC, ptid
+            LIMIT 1
+        """)
+        candidate = cur.fetchone()
+    assert candidate is not None, "imedic_dev に有効な入所・SS予定がありません"
+
+    ptid = int(candidate["ptid"])
+    latest_schedule = importer.fetch_waiting_list_schedule_dates([ptid]).get(ptid)
+    assert latest_schedule is not None, "imedic_dev の有効予定日を待機者用 SQL から取得できません"
+    registered_on = latest_schedule + dt.timedelta(days=1)
+    japan = dt.timezone(dt.timedelta(hours=9))
+    created_at = dt.datetime.combine(registered_on, dt.time(12), tzinfo=japan)
+    resident_name = "実データ照合用の架空利用者"
+    summary_id = store.create(
+        "waiting_list", ptid,
+        {
+            "resident_id": ptid, "resident_name": resident_name,
+            "admission_category": "新規", "notes": None,
+        },
+        {"basic": {"ptid": ptid, "name": resident_name}, "diseases": []},
+        created_at=created_at,
+    )
+    cleanup.append(summary_id)
+
+    page = client.get(f"/calendars/admissions/month?month={latest_schedule:%Y-%m}")
+    assert page.status_code == 200
+    if resident_name not in page.text:
+        pytest.fail("登録日より前の有効予定で待機者が欄から消えました")
+
+
 class _CalendarGrid(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -989,7 +1232,7 @@ def test_admission_calendar_matches_september_imedic_records(client):
     assert 'onclick="window.print()"' in page.text
 
     assert client.get("/calendars/ss").status_code == 404
-    assert client.get("/calendars/admissions/new").status_code == 404
+    assert client.get("/calendars/admissions/new").status_code == 200
     assert client.get("/calendars/admissions/new/421").status_code == 404
     assert client.post("/calendars/admissions/documents/1/delete").status_code == 403
 
@@ -1774,6 +2017,9 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
     assert html.unescape(copy_text.group(1)).startswith(
         "下記予定はキャンセルとなります（ご本人の都合）\n\n[入所連絡] SS"
     )
+    copy_button = re.search(r'<button[^>]*data-copy-trigger[^>]*>(.*?)</button>', reopened.text, re.S)
+    assert copy_button is not None
+    assert html.unescape(copy_button.group(1)) == "クリップボードにコピー"
     print_url = summary_url("admission", ptid, summary_id, "print")
     assert client.get(print_url).status_code == 409
 

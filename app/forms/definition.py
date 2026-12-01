@@ -53,6 +53,10 @@ class ExternalRecordGuidance:
 class FormDefinition:
     schema: FormSchema
     slug: str = ""
+    show_in_dashboard: bool = True
+    show_in_resident: bool = True
+    printable: bool = True
+    calendar_only_creation: bool = False
     print_title: str = ""
     print_title_field: str = ""
     print_callout_field: str = ""

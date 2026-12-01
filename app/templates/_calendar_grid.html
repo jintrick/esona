@@ -34,3 +34,13 @@
     {% endfor %}
   </ul>{% else %}<p class="text-note">予定はありません。</p>{% endif %}
 </section>{% endif %}
+{% if calendar.has_waiting_list %}<section class="calendar-undated no-print" aria-labelledby="calendar-waiting-list-title">
+  <h2 id="calendar-waiting-list-title">待機者</h2>
+  {% if month.waiting_list %}<ul class="calendar-undated__entries">
+    {% for summary in month.waiting_list %}
+    <li class="calendar-entry">
+      <a class="calendar-entry__edit" href="{{ summary.calendar_edit_url }}" data-calendar-edit>{{ summary.calendar_parts|join(" ") }}</a>
+    </li>
+    {% endfor %}
+  </ul>{% else %}<p class="text-note">待機者はいません。</p>{% endif %}
+</section>{% endif %}

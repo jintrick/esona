@@ -5,7 +5,7 @@
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calendar.css') }}">{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (calendar.title, none)]) }}{% endblock %}
 {% block main %}
-<div class="calendar-page" data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month"{% if calendar.has_documents %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
+<div class="calendar-page" data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month"{% if calendar.can_add %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
   <div class="calendar-header">
     {{ ui.page_title(calendar.title) }}
     <div class="calendar-toolbar__month no-print" aria-live="polite">
@@ -14,7 +14,7 @@
       <button type="button" class="btn btn--secondary" data-calendar-month="{{ month.next_month }}" aria-label="翌月を表示">翌月</button>
     </div>
     <div class="calendar-toolbar__actions no-print">
-      {% if calendar.has_documents %}{{ ui.button("予定を追加", kind="secondary", attrs='data-calendar-create data-date=""') }}{% endif %}
+      {% if calendar.has_waiting_list %}{{ ui.button("待機者を登録", kind="secondary", attrs='data-calendar-create data-date=""') }}{% elif calendar.has_documents %}{{ ui.button("予定を追加", kind="secondary", attrs='data-calendar-create data-date=""') }}{% endif %}
       {{ ui.button("印刷", attrs='onclick="window.print()"') }}
     </div>
   </div>

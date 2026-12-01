@@ -26,7 +26,7 @@ from app import (
     store,
 )
 from app.calendars import CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month
-from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF
+from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, SLUG_OF
 from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRESSURE_RAW_KEY
 from app.forms import input_layout, population, print_layout
 from app.forms.definition import FormDefinition
@@ -392,7 +392,9 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     calendar_dialog = request.query_params.get("calendar_dialog") == "1"
     calendar_key = next((
         key for key, definition in CALENDARS.items()
-        if isinstance(definition, CalendarDefinition) and definition.form_key == form.key
+        if (isinstance(definition, CalendarDefinition) and definition.form_key == form.key)
+        or (isinstance(definition, ImedicCalendarDefinition)
+            and definition.waiting_list_form_key == form.key)
     ), "")
     if external_calendar_key is not None:
         calendar_key = external_calendar_key
@@ -414,6 +416,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     template_name = "form_fragment.html" if calendar_dialog else "form.html"
     context = {
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
+        "form_printable": form.printable,
         "values": values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
         "copy_message": copy_message_view.message,
         "copy_message_notice": copy_message_view.notice,
@@ -429,10 +432,14 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
         "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
         "calendar_delete_url": f"/calendars/{calendar_key}/documents/{summary['id']}/delete"
-                               if calendar_dialog and summary and isinstance(calendar_definition, CalendarDefinition) else "",
+                               if calendar_dialog and summary and (
+                                   isinstance(calendar_definition, CalendarDefinition)
+                                   or isinstance(calendar_definition, ImedicCalendarDefinition)
+                                   and calendar_definition.waiting_list_form_key == form.key
+                               ) else "",
         "calendar_can_print": (
             isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition))
-            and not external_cancelled
+            and form.printable and not external_cancelled
         ),
         "external_form_action": external_form_action,
         "external_record_id": external_record_id if external_form else None,
@@ -487,7 +494,7 @@ def dashboard(request: Request):
     """総合案内。各画面への入口を並べる。"""
     entry_forms = [{"title": form.schema.title, "href": f"/{form.slug}/"}
                    for key, form in FORM_DEFINITIONS.items()
-                   if key != "visit" and form.fetch_external_import is None]
+                   if form.show_in_dashboard and form.fetch_external_import is None]
     return templates.TemplateResponse(request, "dashboard.html", {
         "calendars": CALENDARS.values(), "entry_forms": entry_forms,
     })
@@ -499,13 +506,18 @@ def resident(request: Request, ptid: int):
         basic = importer.fetch_basic(ptid)
     except LookupError as e:
         raise HTTPException(404, str(e))
-    forms = {
-        key: form for key, form in FORMS.items()
-        if FORM_DEFINITIONS[key].fetch_external_import is None
+    summary_forms = {
+        key: form for key, form in FORM_DEFINITIONS.items()
+        if form.fetch_external_import is None
     }
-    summaries = [row for row in store.list_for_resident(ptid) if row["form_type"] in forms]
+    forms = {
+        key: form for key, form in summary_forms.items()
+        if form.show_in_resident
+    }
+    summaries = [row for row in store.list_for_resident(ptid) if row["form_type"] in summary_forms]
     return templates.TemplateResponse(request, "resident.html", {
         "ptid": ptid, "basic": basic, "summaries": summaries, "forms": forms,
+        "summary_forms": summary_forms,
     })
 
 
@@ -588,13 +600,6 @@ def _calendar_definition(key: str) -> CalendarDefinition | ImedicCalendarDefinit
     return definition
 
 
-def _form_calendar_definition(key: str) -> CalendarDefinition:
-    definition = _calendar_definition(key)
-    if not isinstance(definition, CalendarDefinition):
-        raise HTTPException(404, "このカレンダーでは帳票操作を利用できません。")
-    return definition
-
-
 def _calendar_data(
     definition: CalendarDefinition | ImedicCalendarDefinition,
     month_text: str,
@@ -633,8 +638,40 @@ def _calendar_data(
             row["calendar_edit_url"] = calendar_record_url(
                 definition.key, int(row["ptid"]), row[definition.record_id_field],
             ) if definition.form_key else None
+    waiting_list_rows: list[dict[str, Any]] = []
+    if isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:
+        records = store.list_waiting_list(definition.waiting_list_form_key)
+        schedule_dates = importer.fetch_waiting_list_schedule_dates(
+            [int(record["ptid"]) for record in records],
+        )
+        japan = dt.timezone(dt.timedelta(hours=9))
+        for record in records:
+            created_at = record["created_at"]
+            if isinstance(created_at, dt.datetime):
+                created_date = (
+                    created_at.astimezone(japan).date()
+                    if created_at.tzinfo else created_at.date()
+                )
+            else:
+                created_date = dt.date.fromisoformat(str(created_at)[:10])
+            scheduled_date = schedule_dates.get(int(record["ptid"]))
+            if scheduled_date is not None and scheduled_date >= created_date:
+                continue
+            values = record.get("field_values") or {}
+            record["calendar_parts"] = [
+                f"[{values.get('admission_category') or ''}]",
+                str(values.get("resident_name") or ""),
+            ]
+            record["calendar_edit_url"] = (
+                f"{summary_url(definition.waiting_list_form_key, int(record['ptid']), int(record['id']))}"
+                "?calendar_dialog=1"
+            )
+            waiting_list_rows.append(record)
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
-    return calendar_month(rows, definition, month_start.year, month_start.month, today)
+    return calendar_month(
+        rows, definition, month_start.year, month_start.month, today,
+        waiting_list=waiting_list_rows,
+    )
 
 
 def _calendar_today_month() -> str:
@@ -684,7 +721,13 @@ def _picker_values(request: Request, people: list[dict[str, Any]]) -> tuple[list
 
 @app.get("/calendars/{calendar_key}/new", response_class=HTMLResponse)
 def calendar_new_picker(request: Request, calendar_key: str, on: str | None = None):
-    definition = _form_calendar_definition(calendar_key)
+    definition = _calendar_definition(calendar_key)
+    if isinstance(definition, CalendarDefinition):
+        _form(definition.form_key)
+    elif isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:
+        _form(definition.waiting_list_form_key)
+    else:
+        raise HTTPException(404, "このカレンダーでは帳票を登録できません。")
     if on:
         try:
             dt.date.fromisoformat(on)
@@ -700,28 +743,42 @@ def calendar_new_picker(request: Request, calendar_key: str, on: str | None = No
 
 @app.get("/calendars/{calendar_key}/new/{ptid}", response_class=HTMLResponse)
 def calendar_new_form(request: Request, calendar_key: str, ptid: int, on: str | None = None):
-    definition = _form_calendar_definition(calendar_key)
+    definition = _calendar_definition(calendar_key)
     if on:
         try:
             dt.date.fromisoformat(on)
         except ValueError as error:
             raise HTTPException(400, "日付の形式が正しくありません。") from error
-    return _new_summary(
-        request, _form(definition.form_key), ptid, None, True,
-        calendar_date=on, calendar_date_field=definition.date_field,
-    )
+    if isinstance(definition, CalendarDefinition):
+        return _new_summary(
+            request, _form(definition.form_key), ptid, None, True,
+            calendar_date=on, calendar_date_field=definition.date_field,
+        )
+    if isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:
+        if on:
+            raise HTTPException(400, "待機者登録に日付は指定できません。")
+        return _new_summary(request, _form(definition.waiting_list_form_key), ptid, None, True)
+    raise HTTPException(404, "このカレンダーでは帳票を登録できません。")
 
 
 @app.post("/calendars/{calendar_key}/documents/{summary_id}/delete")
 def delete_calendar_document(calendar_key: str, summary_id: int):
     definition = _calendar_definition(calendar_key)
-    if not isinstance(definition, CalendarDefinition):
+    if isinstance(definition, CalendarDefinition):
+        form_key = definition.form_key
+        summary = store.get(summary_id)
+        if not summary or summary["form_type"] != form_key:
+            raise HTTPException(404, "予定が見つかりません。")
+    elif isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:
+        form_key = definition.waiting_list_form_key
+        summary = store.get(summary_id)
+        if not summary or summary["form_type"] != form_key:
+            raise HTTPException(403, "予定の取り消しは i-MEDIC から行ってください。")
+    else:
         raise HTTPException(403, "予定の取り消しは i-MEDIC から行ってください。")
-    summary = store.get(summary_id)
-    if not summary or summary["form_type"] != definition.form_key:
-        raise HTTPException(404, "予定が見つかりません。")
-    if not store.delete(summary_id, definition.form_key):
-        raise HTTPException(404, "予定が見つかりません。")
+    if not store.delete(summary_id, form_key):
+        message = "予定が見つかりません。" if isinstance(definition, CalendarDefinition) else "帳票が見つかりません。"
+        raise HTTPException(404, message)
     return JSONResponse({"deleted": True})
 
 
@@ -887,9 +944,14 @@ async def _create_form_record(
             if external_calendar_key is not None and external_record_id is not None
             else summary_url(form.key, ptid, summary_id)
         )
-        print_url = "" if external_record_id is not None else summary_url(form.key, ptid, summary_id, "print")
+        print_url = "" if external_record_id is not None or not form.printable else summary_url(
+            form.key, ptid, summary_id, "print",
+        )
         return JSONResponse({"summary_id": summary_id, "edit_url": edit_url, "print_url": print_url})
-    return RedirectResponse(summary_url(form.key, ptid, summary_id, "print"), status_code=303)
+    destination = summary_url(form.key, ptid, summary_id, "print") if form.printable else summary_url(
+        form.key, ptid, summary_id,
+    )
+    return RedirectResponse(destination, status_code=303)
 
 
 def _edit_form_record(
@@ -968,9 +1030,14 @@ async def _update_form_record(
             if external_calendar_key is not None and external_record_id is not None
             else summary_url(form.key, ptid, summary_id)
         )
-        print_url = "" if external_record_id is not None else summary_url(form.key, ptid, summary_id, "print")
+        print_url = "" if external_record_id is not None or not form.printable else summary_url(
+            form.key, ptid, summary_id, "print",
+        )
         return JSONResponse({"summary_id": summary_id, "edit_url": edit_url, "print_url": print_url})
-    return RedirectResponse(summary_url(form.key, ptid, summary_id, "print"), status_code=303)
+    destination = summary_url(form.key, ptid, summary_id, "print") if form.printable else summary_url(
+        form.key, ptid, summary_id,
+    )
+    return RedirectResponse(destination, status_code=303)
 
 
 @app.api_route(
@@ -1028,6 +1095,8 @@ def _register_form_routes(slug: str, form_key: str) -> None:
         return _new_summary(request, f, ptid, base, blank)
 
     async def create(request: Request, ptid: int):
+        if f.calendar_only_creation and request.query_params.get("calendar_dialog") != "1":
+            raise HTTPException(404, "この帳票はカレンダーから登録してください。")
         return await _create_form_record(request, f, ptid)
 
     def edit(request: Request, ptid: int, summary_id: int):
@@ -1060,18 +1129,21 @@ def _register_form_routes(slug: str, form_key: str) -> None:
                              s.get("field_provenance") or {})
 
     if f.fetch_external_import is not None:
-        app.add_api_route(
-            f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"],
-            response_class=HTMLResponse, name=f"{slug}_print",
-        )
+        if f.printable:
+            app.add_api_route(
+                f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"],
+                response_class=HTMLResponse, name=f"{slug}_print",
+            )
         return
 
-    app.add_api_route(f"/{slug}/", pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
-    app.add_api_route(f"/{slug}/{{ptid}}", new, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_new")
+    if not f.calendar_only_creation:
+        app.add_api_route(f"/{slug}/", pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
+        app.add_api_route(f"/{slug}/{{ptid}}", new, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_new")
     app.add_api_route(f"/{slug}/{{ptid}}", create, methods=["POST"], name=f"{slug}_create")
     app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", edit, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_edit")
     app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", update, methods=["POST"], name=f"{slug}_update")
-    app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_print")
+    if f.printable:
+        app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_print")
 
 
 for _slug, _form_key in FORM_SLUGS.items():
