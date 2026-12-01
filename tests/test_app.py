@@ -2251,8 +2251,13 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
 
     reopened = client.get(path)
     assert reopened.status_code == 200
-    match = re.search(r'<pre class="copy-panel__text" data-copy-text>(.*?)</pre>', reopened.text, re.S)
+    match = re.search(r'<textarea([^>]*)data-copy-text([^>]*)>(.*?)</textarea>', reopened.text, re.S)
     assert match is not None
+    attrs = match.group(1) + match.group(2)
+    assert 'data-copy-byte-limit="400"' in attrs
+    assert "disabled" not in attrs
+    assert "readonly" not in attrs
+    assert "data-copy-bytes" in reopened.text
     expected_saved_text = "\n".join([
         "[入所連絡] 新規入所",
         f"[I D] {ptid}",
@@ -2264,7 +2269,7 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
         "[現状況] 医療機関（協力）",
         "[備考] 保存済みの備考",
     ])
-    assert html.unescape(match.group(1)) == expected_saved_text
+    assert html.unescape(match.group(3)) == expected_saved_text
     assert re.search(r'<button[^>]*data-copy-trigger(?![^>]*disabled)[^>]*>', reopened.text)
 
     invalid_update = client.post(path, data={
@@ -2275,7 +2280,7 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
         "notes": "未保存の変更備考",
     })
     assert invalid_update.status_code == 422
-    match_422 = re.search(r'<pre class="copy-panel__text" data-copy-text>(.*?)</pre>', invalid_update.text, re.S)
+    match_422 = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', invalid_update.text, re.S)
     assert match_422 is not None
     assert html.unescape(match_422.group(1)) == expected_saved_text
     assert "未保存の変更備考" not in match_422.group(1)

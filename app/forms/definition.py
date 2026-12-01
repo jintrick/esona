@@ -43,6 +43,7 @@ class FormDefinition:
     past_history_note_field: str = ""
     copy_message_title: str = ""
     copy_message_note: str = ""
+    copy_message_byte_limit: int | None = None
     input_sections: tuple[Section, ...] | None = None
     print_sections: tuple[PrintSection, ...] | None = None
     print_structure: tuple[PrintNode, ...] = ()

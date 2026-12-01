@@ -196,7 +196,12 @@
 .copy-panel__unsaved { margin: 0 0 var(--space-1-5); font-size: var(--font-sm); font-weight: 600; color: var(--color-caution-ink); }
 .copy-panel__unsaved[hidden] { display: none; }
 .copy-panel__text {
-  margin: 0; padding: var(--space-2) var(--space-3); border: var(--border-width-thin) solid var(--color-line-soft);
-  border-radius: var(--radius-sm); background: var(--color-surface-subtle); font-family: var(--font-family);
-  font-size: var(--font-sm); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: block; width: 100%; margin: 0; padding: var(--space-2) var(--space-3);
+  border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-sm);
+  background: var(--color-surface); font-family: var(--font-family); font-size: var(--font-sm);
+  line-height: var(--line-height); resize: vertical;
 }
+.copy-panel__text--over-limit { background: var(--color-danger-bg); border-color: var(--color-danger-line); }
+.copy-panel__footer { display: flex; justify-content: flex-end; margin-top: var(--space-1); }
+.copy-panel__bytes { font-size: var(--font-xs); color: var(--color-muted); }
+.copy-panel__bytes--over-limit { color: var(--color-danger); font-weight: 700; }
