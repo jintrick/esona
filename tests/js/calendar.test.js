@@ -33,6 +33,43 @@ function setFrameBody(frame, html) {
 }
 
 describe("calendar dialog", () => {
+  it("shows external-record guidance without submitting or changing the form", async () => {
+    const dialog = calendarPage();
+    const dialogContent = dialog.querySelector("#calendar-dialog-content");
+    dialogContent.innerHTML = [
+      '<div class="calendar-dialog__form">',
+      "<section>",
+      '<button type="button" data-external-guidance="application-cancellation">申込キャンセル</button>',
+      '<button type="button" data-external-guidance="deletion">削除</button>',
+      '<div data-external-guidance-message="application-cancellation" hidden>取消の案内</div>',
+      '<div data-external-guidance-message="deletion" hidden>削除の案内</div>',
+      "</section>",
+      '<form data-calendar-form><input name="notes" value="保存済みの入力"></form>',
+      "</div>",
+    ].join("");
+    const form = dialogContent.querySelector("form");
+    const notes = form.querySelector("[name=notes]");
+    const submit = vi.fn();
+    form.addEventListener("submit", submit);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await loadCalendarScript();
+    dialog.showModal();
+
+    dialogContent.querySelector('[data-external-guidance="application-cancellation"]').click();
+    expect(dialogContent.querySelector('[data-external-guidance-message="application-cancellation"]').hidden).toBe(false);
+    expect(dialogContent.querySelector('[data-external-guidance-message="deletion"]').hidden).toBe(true);
+
+    dialogContent.querySelector('[data-external-guidance="deletion"]').click();
+    expect(dialogContent.querySelector('[data-external-guidance-message="application-cancellation"]').hidden).toBe(true);
+    expect(dialogContent.querySelector('[data-external-guidance-message="deletion"]').hidden).toBe(false);
+    expect(notes.value).toBe("保存済みの入力");
+    expect(submit).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(dialog.open).toBe(true);
+    expect(dialog.close).not.toHaveBeenCalled();
+  });
+
   it("opens the linked admission form from its read-only calendar", async () => {
     document.body.innerHTML = `
       <main data-calendar data-month-url="/calendars/admissions/month">

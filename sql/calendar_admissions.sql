@@ -1,10 +1,11 @@
--- 入所SSカレンダー。表示月の入所・SS 記録だけを読み、i-MEDIC の最新状態を返す。
+-- 入所SSカレンダー。表示月の有効・取消済み予定を i-MEDIC から都度読む。
 SELECT
     r.ptid,
     r.rireki_id,
     r.date_s AS calendar_date,
     r.time_s AS admission_time,
     r.admission_category,
+    r.is_cancelled,
     r.room_name,
     COALESCE(NULLIF(BTRIM(p.pt_name), ''), '') AS resident_name
 FROM admission_records r

@@ -22,6 +22,7 @@ class FormHooks:
     validate_input: Callable[[dict[str, Any]], dict[str, str]] | None = None
     # 送信値の整形。画面表示や既存の帳票値ではなく、新規・更新の保存入力に適用する。
     prepare_input: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    prepare_external_input: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None
     prepare_values: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     input_context: Callable[[], dict[str, Any]] | None = None
     # 入力値から、現在利用できない項目のキーを返す。
@@ -31,6 +32,13 @@ class FormHooks:
     dialog_title: Callable[[dict[str, Any]], str] | None = None
     # 保存済みの値から、職員がコピーして使う連絡文などを組み立てる。
     copy_message: Callable[[dict[str, Any]], str] | None = None
+
+
+@dataclass(frozen=True)
+class ExternalRecordGuidance:
+    key: str
+    label: str
+    message: str
 
 
 @dataclass(frozen=True)
@@ -64,6 +72,8 @@ class FormDefinition:
     fetch_import: Callable[[int], Any] | None = None
     # 予定など、利用者以外の識別子で外部データを読み込む帳票用。
     fetch_external_import: Callable[[int, str], Any] | None = None
+    fetch_external_state: Callable[[int, str], dict[str, Any]] | None = None
+    external_record_guidance: tuple[ExternalRecordGuidance, ...] = ()
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.schema, name)
@@ -90,6 +100,13 @@ class FormDefinition:
         if self.hooks.prepare_input is None:
             return values
         return self.hooks.prepare_input(values)
+
+    def prepare_external_input(
+        self, values: dict[str, Any], external_state: dict[str, Any],
+    ) -> dict[str, Any]:
+        if self.hooks.prepare_external_input is None:
+            return values
+        return self.hooks.prepare_external_input(values, external_state)
 
     def input_context(self) -> dict[str, Any]:
         if self.hooks.input_context is None:

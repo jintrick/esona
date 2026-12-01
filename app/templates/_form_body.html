@@ -30,6 +30,23 @@
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
 {% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
 {{ ui.error_summary(errors, labels) }}
+{% if external_record_guidance %}
+{% call ui.panel("予定の操作") %}
+  {% call ui.toolbar() %}
+    {% for action in external_record_guidance %}
+      {{ ui.button(action.label, kind="secondary", attrs='data-external-guidance="' ~ action.key ~ '" aria-controls="external-guidance-' ~ action.key ~ '"') }}
+    {% endfor %}
+  {% endcall %}
+  {% for action in external_record_guidance %}
+  <div id="external-guidance-{{ action.key }}" data-external-guidance-message="{{ action.key }}" hidden>
+    {% call ui.notice("info") %}{{ action.message }}{% endcall %}
+  </div>
+  {% endfor %}
+{% endcall %}
+{% endif %}
+{% if copy_reason_missing %}
+  {% call ui.notice("caution") %}キャンセル理由を入力して保存すると、連絡文をコピーできます。{% endcall %}
+{% endif %}
 {% if summary and copy_message is not none %}
 {{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="連絡文をコピー", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
 {% endif %}

@@ -271,10 +271,16 @@
     const deleteButton = event.target.closest("[data-calendar-delete]");
     const closeButton = event.target.closest("[data-dialog-close]");
     const printButton = event.target.closest("[data-calendar-print]");
+    const guidanceButton = event.target.closest("[data-external-guidance]");
     try {
       if (monthButton) await showMonth(monthButton.dataset.calendarMonth);
       else if (createButton) await openNewPicker(createButton.dataset.date);
-      else if (editLink) {
+      else if (guidanceButton) {
+        const root = guidanceButton.closest(".calendar-dialog__form");
+        for (const message of root.querySelectorAll("[data-external-guidance-message]")) {
+          message.hidden = message.dataset.externalGuidanceMessage !== guidanceButton.dataset.externalGuidance;
+        }
+      } else if (editLink) {
         event.preventDefault();
         await openForm(editLink.href);
       } else if (residentLink) {

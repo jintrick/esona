@@ -3,6 +3,7 @@ SELECT
     ptid,
     rireki_id,
     admission_category,
+    is_cancelled,
     date_s,
     to_char(time_s, 'HH24:MI') AS admission_time,
     discharge_date,
