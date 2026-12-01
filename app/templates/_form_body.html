@@ -48,7 +48,7 @@
   {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
 {% endif %}
 {% if summary and copy_message is not none %}
-{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="連絡文をコピー", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
+{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="クリップボードにコピー", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
 {% endif %}
 
 <div class="summary-editor">
