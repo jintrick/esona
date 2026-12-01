@@ -217,6 +217,7 @@ PRINT_STRUCTURE = (PrintNode("visit-document", children=(
 FORM = FormDefinition(
     schema=SCHEMA,
     slug="visit",
+    show_in_dashboard=False,
     print_title="受診予定",
     input_sections=INPUT_SECTIONS,
     print_sections=(),

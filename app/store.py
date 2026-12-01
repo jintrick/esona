@@ -167,6 +167,18 @@ def list_for_calendar(form_type: str, date_key: str, month_key: str,
         return [dict(row) for row in cur.fetchall()]
 
 
+def list_waiting_list(form_type: str) -> list[dict[str, Any]]:
+    """未削除の待機者記録を保存日時の新しい順で返す。"""
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT id, ptid, field_values, imedic_snapshot, created_at, updated_at "
+            "FROM summary WHERE form_type = %s AND deleted_at IS NULL "
+            "ORDER BY created_at DESC, id DESC",
+            (form_type,),
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+
 def delete(summary_id: int, form_type: str) -> bool:
     """帳票種別を確かめて論理削除する。移行元IDは行に残して再取込を防ぐ。"""
     with db.app_cursor() as cur:

@@ -101,6 +101,12 @@ class AdmissionImportKey:
     BEFORE_FACILITY = "admission_before_facility"
 
 
+class WaitingListImportKey:
+    RESIDENT_ID = "waiting_list_resident_id"
+    RESIDENT_NAME = "waiting_list_resident_name"
+    CATEGORY = "waiting_list_category"
+
+
 VALUE_KEYS = frozenset(
     value for name, value in vars(ImportKey).items() if name.isupper()
 )
@@ -113,7 +119,10 @@ IMPORTED_KEYS = VALUE_KEYS | REFERENCE_KEYS | PARTIAL_KEYS
 ADMISSION_IMPORT_KEYS = frozenset(
     value for name, value in vars(AdmissionImportKey).items() if name.isupper()
 )
-PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | frozenset((
+WAITING_LIST_IMPORT_KEYS = frozenset(
+    value for name, value in vars(WaitingListImportKey).items() if name.isupper()
+)
+PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | frozenset((
     VisitImportKey.RESIDENT_ID,
     VisitImportKey.RESIDENT_NAME,
     VisitImportKey.RESIDENT_FLOOR,
@@ -534,6 +543,43 @@ def fetch_admission_calendar(start_date: dt.date, end_date: dt.date) -> list[dic
     return db.imedic_query(
         "calendar_admissions.sql", start_date=start_date, end_date=end_date,
     )
+
+
+def fetch_waiting_list_import(ptid: int) -> Imported:
+    """待機者帳票に必要な利用者情報と、過去の有効な入所・SS履歴を読む。"""
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
+    basic = fetch_basic(ptid)
+    rows = db.imedic_query("waiting_list_import.sql", ptid=ptid, as_of_date=today)
+    prior_date = _date_str(rows[0].get("previous_admission_date")) if rows else None
+    category = "再利用" if prior_date else "新規"
+    items = {
+        WaitingListImportKey.RESIDENT_ID: ImportedValue(
+            value=basic.get("ptid"), recorded_on=today.isoformat(),
+            source_label="利用者台帳", date_kind="記録日", status="present",
+        ),
+        WaitingListImportKey.RESIDENT_NAME: ImportedValue(
+            value=basic.get("name"), recorded_on=today.isoformat(),
+            source_label="利用者台帳", date_kind="記録日", status="present",
+        ),
+        WaitingListImportKey.CATEGORY: ImportedValue(
+            value=category, recorded_on=today.isoformat(),
+            source_label="入所・SS 履歴", date_kind="利用日", status="present",
+        ),
+    }
+    return Imported(basic=basic, diseases=[], items=items)
+
+
+def fetch_waiting_list_schedule_dates(ptids: list[int]) -> dict[int, dt.date]:
+    """各利用者の最新の有効な入所・SS予定日を i-MEDIC から都度読む。"""
+    unique_ptids = list(dict.fromkeys(ptids))
+    if not unique_ptids:
+        return {}
+    rows = db.imedic_query("waiting_list_schedules.sql", ptids=unique_ptids)
+    return {
+        int(row["ptid"]): dt.date.fromisoformat(date_text)
+        for row in rows
+        if (date_text := _date_str(row.get("latest_admission_date"))) is not None
+    }
 
 
 _BEFORE_ADMISSION_STATUS = {

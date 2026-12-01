@@ -22,6 +22,14 @@ class CalendarDefinition:
     def has_documents(self) -> bool:
         return True
 
+    @property
+    def has_waiting_list(self) -> bool:
+        return False
+
+    @property
+    def can_add(self) -> bool:
+        return self.has_documents or self.has_waiting_list
+
 
 @dataclass(frozen=True)
 class ImedicCalendarDefinition:
@@ -29,10 +37,19 @@ class ImedicCalendarDefinition:
     title: str
     form_key: str = ""
     record_id_field: str = ""
+    waiting_list_form_key: str = ""
 
     @property
     def has_documents(self) -> bool:
         return False
+
+    @property
+    def has_waiting_list(self) -> bool:
+        return bool(self.waiting_list_form_key)
+
+    @property
+    def can_add(self) -> bool:
+        return self.has_waiting_list
 
 
 CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
@@ -44,6 +61,7 @@ CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
     ),
     "admissions": ImedicCalendarDefinition(
         key="admissions", title="入所SSカレンダー", form_key="admission", record_id_field="rireki_id",
+        waiting_list_form_key="waiting_list",
     ),
 }
 
@@ -56,7 +74,8 @@ def month_dates(year: int, month: int) -> tuple[dt.date, ...]:
 
 
 def calendar_month(rows: list[dict[str, Any]], definition: CalendarDefinition | ImedicCalendarDefinition,
-                   year: int, month: int, today: dt.date) -> dict[str, Any]:
+                   year: int, month: int, today: dt.date,
+                   waiting_list: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     dates = month_dates(year, month)
     day_map = {date.isoformat(): [] for date in dates if date.month == month}
     month_value = f"{year:04d}-{month:02d}"
@@ -88,6 +107,7 @@ def calendar_month(rows: list[dict[str, Any]], definition: CalendarDefinition | 
         "month_label": f"{year}年{month}月", "cells": cells,
         "weeks": [cells[offset:offset + 7] for offset in range(0, len(cells), 7)],
         "undated": undated,
+        "waiting_list": waiting_list or [],
         "previous_month": previous.strftime("%Y-%m"),
         "next_month": next_month.strftime("%Y-%m"),
         "definition": definition,
