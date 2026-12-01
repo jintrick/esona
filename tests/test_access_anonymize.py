@@ -47,7 +47,9 @@ def _catalog():
     return columns, indexes
 
 
-def _rules_file(path: Path, *, include_summary_note: bool = True) -> Path:
+def _rules_file(
+    path: Path, *, include_summary_note: bool = True, include_admission: bool = False,
+) -> Path:
     rows = [
         ("受診予定", "ID", "FAKE_VISIT_ID", "開発用の一意IDへ置換"),
         ("受診予定", "利用者ID", "REMAP_RESIDENT", "開発用利用者へ対応"),
@@ -61,6 +63,30 @@ def _rules_file(path: Path, *, include_summary_note: bool = True) -> Path:
     ]
     if include_summary_note:
         rows.append(("介護サマリー", "既往歴_備考", "EMPTY", "自由記述を空欄化"))
+    if include_admission:
+        rows.extend([
+            ("入所", "ID", "FAKE_KEY", "主キーを架空値へ置換"),
+            ("入所", "last_update", "KEEP", "型付き履歴日時を保持"),
+            ("入所", "利用者ID", "REMAP_RESIDENT", "開発用利用者へ対応"),
+            ("入所", "入所日時", "KEEP", "予定日を保持"),
+            ("入所", "待機", "KEEP", "待機区分を保持"),
+            ("入所", "キャンセル", "KEEP", "取消状態を保持"),
+            ("入所", "到着時刻", "TIME", "有効な時刻だけを保持"),
+            ("入所", "抗原検査", "TIME", "有効な時刻だけを保持"),
+            ("入所", "入所時送迎", "ALLOWLIST", "帳票の選択肢だけ保持"),
+            ("入所", "退所時送迎", "ALLOWLIST", "帳票の選択肢だけ保持"),
+            ("入所", "持参薬", "EMPTY", "自由記述を空欄化"),
+            ("入所", "備考", "EMPTY", "自由記述を空欄化"),
+            ("入所", "加算_人工呼吸器", "KEEP", "型付き業務項目を保持"),
+            ("送迎", "ID", "FAKE_KEY", "主キーを架空値へ置換"),
+            ("送迎", "入所ID", "FAKE_KEY_REFERENCE", "親IDと同じ置換値を使う"),
+            ("送迎", "利用者ID", "REMAP_RESIDENT", "開発用利用者へ対応"),
+            ("送迎", "出発日時_迎", "KEEP", "型付き出発日時を保持"),
+            ("送迎", "出発日時_送", "KEEP", "型付き出発日時を保持"),
+            ("送迎", "車椅子_迎", "ALLOWLIST", "帳票の選択肢だけ保持"),
+            ("送迎", "行き先_迎", "EMPTY", "自由記述を空欄化"),
+            ("送迎", "備考_迎", "EMPTY", "自由記述を空欄化"),
+        ])
     with path.open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
         writer.writerow(("table_name", "column_name", "action", "rationale"))
@@ -199,9 +225,51 @@ def _synthetic_source():
 
 
 def _run_with_synthetic_access(monkeypatch, tmp_path, *, candidates, add_unknown_column=False,
-                               fail_if_create=False):
+                               fail_if_create=False, include_admission=False):
     columns, indexes = _catalog()
     source_data = _synthetic_source()
+    if include_admission:
+        columns["入所"] = [
+            _column("ID", access_anonymize.SQL_INTEGER, "integer", 4),
+            _column("last_update", access_anonymize.SQL_TIMESTAMP, "datetime", 8),
+            _column("利用者ID", access_anonymize.SQL_INTEGER, "integer", 4),
+            _column("入所日時", access_anonymize.SQL_TIMESTAMP, "datetime", 8),
+            _column("待機", access_anonymize.SQL_BIT, "bit", 1),
+            _column("キャンセル", access_anonymize.SQL_BIT, "bit", 1),
+            _column("到着時刻", access_anonymize.SQL_VARCHAR, "varchar"),
+            _column("抗原検査", access_anonymize.SQL_VARCHAR, "varchar"),
+            _column("入所時送迎", access_anonymize.SQL_VARCHAR, "varchar"),
+            _column("退所時送迎", access_anonymize.SQL_VARCHAR, "varchar"),
+            _column("持参薬", access_anonymize.SQL_VARCHAR, "varchar"),
+            _column("備考", access_anonymize.SQL_LONGVARCHAR, "longvarchar", 0),
+            _column("加算_人工呼吸器", access_anonymize.SQL_BIT, "bit", 1),
+        ]
+        columns["送迎"] = [
+            _column("ID", access_anonymize.SQL_INTEGER, "integer", 4),
+            _column("入所ID", access_anonymize.SQL_INTEGER, "integer", 4),
+            _column("利用者ID", access_anonymize.SQL_INTEGER, "integer", 4),
+            _column("出発日時_迎", access_anonymize.SQL_TIMESTAMP, "datetime", 8),
+            _column("出発日時_送", access_anonymize.SQL_TIMESTAMP, "datetime", 8),
+            _column("車椅子_迎", access_anonymize.SQL_VARCHAR, "varchar"),
+            _column("行き先_迎", access_anonymize.SQL_VARCHAR, "varchar"),
+            _column("備考_迎", access_anonymize.SQL_VARCHAR, "varchar"),
+        ]
+        indexes["入所"] = [SimpleNamespace(
+            index_name="PrimaryKey", non_unique=False, ordinal_position=1,
+            column_name="ID", type=3,
+        )]
+        indexes["送迎"] = [SimpleNamespace(
+            index_name="PrimaryKey", non_unique=False, ordinal_position=1,
+            column_name="ID", type=3,
+        )]
+        source_data["入所"] = [(
+            77, dt.datetime(2026, 11, 24), 421, dt.datetime(2026, 11, 25),
+            False, True, "9:30", "読めない", "公用車", "未対応値", "架空の薬", "架空の備考", True,
+        )]
+        source_data["送迎"] = [(
+            88, 77, 421, dt.datetime(2026, 11, 25, 9, 10), None,
+            "普通", "架空の行き先", "架空の送迎備考",
+        )]
     if add_unknown_column:
         columns["介護サマリー"].append(
             _column("新規列", access_anonymize.SQL_VARCHAR, "varchar"),
@@ -210,7 +278,7 @@ def _run_with_synthetic_access(monkeypatch, tmp_path, *, candidates, add_unknown
     source_path = tmp_path / "fictional-source.mdb"
     output_path = tmp_path / "fictional-output.mdb"
     source_path.write_bytes(b"synthetic access fixture")
-    rules_path = _rules_file(tmp_path / "rules.csv")
+    rules_path = _rules_file(tmp_path / "rules.csv", include_admission=include_admission)
     created = []
     target_connection = _Connection(copy.deepcopy(columns), indexes, {table: [] for table in columns})
     source_connection = _Connection(copy.deepcopy(columns), indexes, source_data)
@@ -277,6 +345,38 @@ def test_synthetic_access_copy_replaces_person_ids_and_clears_free_text(monkeypa
         if column.column_name == "利用者ID"
     )
     assert target_column.data_type == access_anonymize.SQL_INTEGER
+
+
+def test_synthetic_admission_copy_keeps_times_and_remaps_ride_foreign_key(monkeypatch, tmp_path):
+    result, _source, _output, original, target_connection, _created = _run_with_synthetic_access(
+        monkeypatch, tmp_path,
+        candidates=[
+            {"ptid": 50002, "in_residence": True},
+            {"ptid": 50003, "in_residence": True},
+            {"ptid": 50004, "in_residence": True},
+        ],
+        include_admission=True,
+    )
+    copied = target_connection.data
+    admission_columns = [column.column_name for column in target_connection.columns_by_table["入所"]]
+    ride_columns = [column.column_name for column in target_connection.columns_by_table["送迎"]]
+    admission = dict(zip(admission_columns, copied["入所"][0], strict=True))
+    ride = dict(zip(ride_columns, copied["送迎"][0], strict=True))
+
+    assert result["tables"] == 4
+    assert admission["ID"] != original["入所"][0][0]
+    assert ride["入所ID"] == admission["ID"]
+    assert admission["利用者ID"] == ride["利用者ID"]
+    assert admission["到着時刻"] == "09:30"
+    assert admission["抗原検査"] is None
+    assert admission["入所時送迎"] == "公用車"
+    assert admission["退所時送迎"] is None
+    assert admission["持参薬"] is None
+    assert admission["備考"] is None
+    assert admission["加算_人工呼吸器"] is True
+    assert ride["車椅子_迎"] == "普通"
+    assert ride["行き先_迎"] is None
+    assert ride["備考_迎"] is None
 
 
 def test_unknown_column_stops_before_replacing_existing_copy(monkeypatch, tmp_path):

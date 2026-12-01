@@ -21,7 +21,7 @@ import psycopg2
 import pytest
 from fastapi.testclient import TestClient
 
-from app import access_import, db, importer, store
+from app import access_admission_import, access_import, db, importer, store
 from app.doctype import FORM_DEFINITIONS
 from app.doctype.admission.admission import build_bbs_message
 from app.forms import population
@@ -90,6 +90,111 @@ def test_access_import_is_idempotent_even_after_the_imported_form_is_deleted(pti
     finally:
         with db.app_cursor() as cur:
             cur.execute("DELETE FROM summary WHERE access_source_id = %s", (source_id,))
+
+
+def test_admission_candidate_query_matches_real_imedic_dev_history():
+    with db.imedic_cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT ON (del_flg) ptid, date_s, del_flg "
+            "FROM ktbl_riyorireki "
+            "WHERE syurui_cd IN ('22', '25', '52') AND del_flg IN (0, 1) "
+            "ORDER BY del_flg, date_s DESC, ptid, rireki_id"
+        )
+        samples = [dict(row) for row in cur.fetchall()]
+        expected: dict[tuple[int, dt.date, bool], set[str]] = {}
+        for sample in samples:
+            key = (sample["ptid"], sample["date_s"], sample["del_flg"] == 1)
+            cur.execute(
+                "SELECT rireki_id::text AS record_id FROM ktbl_riyorireki "
+                "WHERE ptid = %s AND date_s = %s AND del_flg = %s "
+                "AND syurui_cd IN ('22', '25', '52') ORDER BY rireki_id",
+                (sample["ptid"], sample["date_s"], sample["del_flg"]),
+            )
+            expected[key] = {row["record_id"] for row in cur.fetchall()}
+
+    assert samples, "imedic_dev に入所・SS の利用履歴がありません"
+    candidates = importer.fetch_admission_import_candidates([
+        {
+            "ptid": sample["ptid"],
+            "admission_date": sample["date_s"],
+            "cancelled": sample["del_flg"] == 1,
+        }
+        for sample in samples
+    ])
+    actual = {
+        key: set(record_ids)
+        for key, record_ids in access_admission_import._candidate_map(candidates).items()
+    }
+
+    assert actual == expected
+
+
+def test_admission_access_import_skips_deleted_external_records_and_is_idempotent():
+    db.init_app_db()
+    existing_ptid = 9_000_000_221
+    imported_ptid = 9_000_000_222
+    deleted_record_id = f"issue21-deleted-{uuid.uuid4().hex}"
+    imported_record_id = f"issue21-imported-{uuid.uuid4().hex}"
+    deleted_source_id = f"legacy:入所:deleted-{uuid.uuid4().hex}"
+    imported_source_id = f"legacy:入所:imported-{uuid.uuid4().hex}"
+    created_ids = []
+    deleted_summary_id = store.create(
+        "admission", existing_ptid,
+        {"written_on": "2026-11-25", "notes": "元の入力"},
+        {"basic": {}, "diseases": []},
+        external_record_id=deleted_record_id,
+    )
+    created_ids.append(deleted_summary_id)
+
+    def imported_row(ptid, source_id, record_id):
+        return {
+            "ptid": ptid,
+            "source_id": source_id,
+            "external_record_id": record_id,
+            "values": {"written_on": "2026-11-25", "notes": "Access入力"},
+            "provenance": {},
+            "snapshot": {"basic": {}, "diseases": []},
+        }
+
+    try:
+        assert store.delete(deleted_summary_id, "admission")
+        assert store.existing_external_record_keys(
+            "admission", [(existing_ptid, deleted_record_id)],
+        ) == {(existing_ptid, deleted_record_id)}
+        assert store.import_access_rows(
+            [imported_row(existing_ptid, deleted_source_id, deleted_record_id)],
+            "admission", conflict_target="all_unique_constraints",
+        ) == 0
+
+        row = imported_row(imported_ptid, imported_source_id, imported_record_id)
+        assert store.import_access_rows(
+            [row], "admission", conflict_target="all_unique_constraints",
+        ) == 1
+        assert store.import_access_rows(
+            [row], "admission", conflict_target="all_unique_constraints",
+        ) == 0
+        imported_summary = store.by_external_key("admission", imported_ptid, imported_record_id)
+        assert imported_summary is not None
+        created_ids.append(imported_summary["id"])
+        assert store.delete(imported_summary["id"], "admission")
+        assert store.import_access_rows(
+            [row], "admission", conflict_target="all_unique_constraints",
+        ) == 0
+
+        with db.app_cursor() as cur:
+            cur.execute(
+                "SELECT origin, field_values ->> 'notes' AS notes, deleted_at "
+                "FROM summary WHERE id = %s",
+                (deleted_summary_id,),
+            )
+            saved = dict(cur.fetchone())
+        assert saved["origin"] == "app"
+        assert saved["notes"] == "元の入力"
+        assert saved["deleted_at"] is not None
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary_revision WHERE summary_id = ANY(%s)", (created_ids,))
+            cur.execute("DELETE FROM summary WHERE id = ANY(%s)", (created_ids,))
 
 
 def test_prepared_access_row_saves_without_translating_its_shape(ptid):

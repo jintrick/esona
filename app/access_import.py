@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -28,6 +29,18 @@ ACCESS_FIELDS = {
     "家族待合せ場所": ("family_meeting_place", {"施設", "病院", "その他"}),
     "車椅子": ("wheelchair", {"車椅子", "リクライニング車椅子", "ストレッチャー"}),
 }
+ACCESS_FIELD_OPTIONS = {
+    TABLE: {column: choices for column, (_, choices) in ACCESS_FIELDS.items()},
+    "入所": {
+        "入所時送迎": {"公用車", "家族", "タクシー", "その他"},
+        "退所時送迎": {"公用車", "家族", "タクシー", "その他"},
+    },
+    "送迎": {
+        "車椅子_迎": {"普通", "リクライニング", "なし", "ストレッチャー"},
+        "車椅子_送": {"普通", "リクライニング", "なし", "ストレッチャー"},
+    },
+}
+ACCESS_KEY_REFERENCES = {("送迎", "入所ID"): ("入所", "ID")}
 TEXT_FIELDS = {
     "病院名": ("hospital", 255), "科": ("department", 255),
     "受診内容": ("visit_reason", 255), "備考": ("notes", 255), "入力者名": ("writer", 255),
@@ -40,7 +53,7 @@ class RowRejected(ValueError):
         self.reason = reason
 
 
-def _clean_text(raw: Any, label: str, max_length: int) -> str | None:
+def _clean_text(raw: Any, label: str, max_length: int | None) -> str | None:
     if raw is None:
         return None
     if not isinstance(raw, str):
@@ -48,7 +61,7 @@ def _clean_text(raw: Any, label: str, max_length: int) -> str | None:
     value = raw.strip()
     if not value:
         return None
-    if len(value) > max_length:
+    if max_length is not None and len(value) > max_length:
         raise RowRejected(f"{label}が帳票の上限超過")
     return value
 
@@ -73,6 +86,30 @@ def _time_value(raw: Any, label: str) -> str | None:
     return value.strftime("%H:%M")
 
 
+def normalize_time_text(raw: Any) -> str | None:
+    """Return a valid minute-resolution time without exposing malformed source text."""
+    if raw is None:
+        return None
+    if isinstance(raw, dt.datetime):
+        raw = raw.time()
+    if isinstance(raw, dt.time):
+        return raw.strftime("%H:%M") if not raw.second and not raw.microsecond else None
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not re.fullmatch(r"\d{1,2}:\d{2}", text):
+        return None
+    try:
+        value = dt.time.fromisoformat(text.zfill(5))
+    except ValueError:
+        return None
+    return value.strftime("%H:%M")
+
+
+def allowed_values(table: str, column: str) -> set[str]:
+    return ACCESS_FIELD_OPTIONS.get(table, {}).get(column, set())
+
+
 def _month_value(raw: Any) -> str | None:
     text = _date_value(raw, "予定月")
     return text[:7] if text else None
@@ -88,7 +125,7 @@ def _boolean_value(raw: Any, label: str) -> bool | None:
     raise RowRejected(f"{label}の形式不正")
 
 
-def _source_id(raw: Any) -> str:
+def _source_id(raw: Any, table: str = TABLE) -> str:
     if raw is None:
         raise RowRejected("Access IDなし")
     if not isinstance(raw, str):
@@ -96,7 +133,7 @@ def _source_id(raw: Any) -> str:
     value = str(raw).strip()
     if not value:
         raise RowRejected("Access IDなし")
-    return f"legacy:{TABLE}:{value}"
+    return f"legacy:{table}:{value}"
 
 
 def _source_identifier(raw: Any) -> str:
@@ -261,15 +298,20 @@ def connect_access(path: Path, *, readonly: bool, pyodbc: Any | None = None) -> 
     )
 
 
-def _read_access_rows(connection: Any) -> list[dict[str, Any]]:
+def _read_access_rows(
+    connection: Any,
+    table: str = TABLE,
+    schema_columns: tuple[str, ...] = SCHEMA_COLUMNS,
+    select_columns: tuple[str, ...] = SELECT_COLUMNS,
+) -> list[dict[str, Any]]:
     cursor = connection.cursor()
-    columns = {row.column_name for row in cursor.columns(table=TABLE)}
-    missing = set(SCHEMA_COLUMNS) - columns
+    columns = {row.column_name for row in cursor.columns(table=table)}
+    missing = set(schema_columns) - columns
     if missing:
         names = "、".join(sorted(missing))
-        raise RuntimeError(f"Accessの{TABLE}テーブルに必要な列がありません: {names}")
-    selected = ", ".join(f'"{column}"' for column in SELECT_COLUMNS)
-    cursor.execute(f'SELECT {selected} FROM "{TABLE}"')
+        raise RuntimeError(f"Accessの{table}テーブルに必要な列がありません: {names}")
+    selected = ", ".join(f'"{column}"' for column in select_columns)
+    cursor.execute(f'SELECT {selected} FROM "{table}"')
     names = [column[0] for column in cursor.description]
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
@@ -294,8 +336,12 @@ def choose_access_file(title: str = "Accessデータベースを選んでくだ�
     return Path(selected) if selected else None
 
 
-def _choose_file() -> Path | None:
-    return choose_access_file("受診予定が入ったAccessファイルを選んでください")
+def _choose_file(table: str = TABLE) -> Path | None:
+    titles = {
+        TABLE: "受診予定が入ったAccessファイルを選んでください",
+        "入所": "入所記録が入ったAccessファイルを選んでください",
+    }
+    return choose_access_file(titles.get(table, f"{table}が入ったAccessファイルを選んでください"))
 
 
 def _print_preview(result: dict[str, Any], matched_count: int, access_ptids: set[int]) -> None:

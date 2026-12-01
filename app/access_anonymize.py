@@ -17,8 +17,8 @@ from app import config, importer
 from app import access_import
 
 RULE_ACTIONS = {
-    "KEEP", "FAKE_KEY", "FAKE_VISIT_ID", "REMAP_RESIDENT",
-    "REMAP_RESIDENT_LONG", "ALLOWLIST", "EMPTY",
+    "KEEP", "FAKE_KEY", "FAKE_VISIT_ID", "FAKE_KEY_REFERENCE", "REMAP_RESIDENT",
+    "REMAP_RESIDENT_LONG", "ALLOWLIST", "TIME", "EMPTY",
 }
 BATCH_SIZE = 500
 VISIT_ID_PREFIX = "DEV63-VISIT-"
@@ -435,14 +435,23 @@ def _build_value_maps(cursor: Any, tables: list[Table], rules: dict[str, dict[st
                 value_maps[(table.name, column.name)] = _fake_key_map(
                     column, action, source_values,
                 )
+    for table in tables:
+        for column in table.columns:
+            action = rules[table.name][column.name]["action"]
+            if action == "FAKE_KEY_REFERENCE":
+                target = access_import.ACCESS_KEY_REFERENCES.get((table.name, column.name))
+                if target is None or target not in value_maps:
+                    raise AnonymizationError("置き換え元の識別子を確認できませんでした。")
+                source_values = _source_values(cursor, table, column.name)
+                parent_map = value_maps[target]
+                value_maps[(table.name, column.name)] = {
+                    value: parent_map[value] for value in source_values if value in parent_map
+                }
     return value_maps, resident_map
 
 
 def _allowed_values(table_name: str, column_name: str) -> set[str]:
-    specification = access_import.ACCESS_FIELDS.get(column_name)
-    if table_name != access_import.TABLE or specification is None:
-        return set()
-    return specification[1]
+    return access_import.allowed_values(table_name, column_name)
 
 
 def _transform(value: Any, table_name: str, column_name: str,
@@ -454,6 +463,10 @@ def _transform(value: Any, table_name: str, column_name: str,
         return None
     if action == "ALLOWLIST":
         return value if value in _allowed_values(table_name, column_name) else None
+    if action == "TIME":
+        return access_import.normalize_time_text(value)
+    if action == "FAKE_KEY_REFERENCE":
+        return value_maps[(table_name, column_name)].get(value)
     if action in {"REMAP_RESIDENT", "REMAP_RESIDENT_LONG"}:
         try:
             return resident_map[value]
@@ -543,8 +556,8 @@ def _verify_copy(source: Any, target: Any, tables: list[Table],
         for column in table.columns:
             action = rules[table.name][column.name]["action"]
             if action not in {
-                "EMPTY", "FAKE_KEY", "FAKE_VISIT_ID", "REMAP_RESIDENT",
-                "REMAP_RESIDENT_LONG",
+                "EMPTY", "FAKE_KEY", "FAKE_VISIT_ID", "FAKE_KEY_REFERENCE",
+                "REMAP_RESIDENT", "REMAP_RESIDENT_LONG", "TIME",
             }:
                 continue
             target_cursor.execute(
@@ -560,6 +573,20 @@ def _verify_copy(source: Any, target: Any, tables: list[Table],
                 expected = set(value_maps[(table.name, column.name)].values())
                 if source_values & target_values or target_values != expected:
                     raise AnonymizationError("置き換え対象の識別子を確認できませんでした。")
+            elif action == "FAKE_KEY_REFERENCE":
+                expected = set(value_maps[(table.name, column.name)].values())
+                if target_values != expected:
+                    raise AnonymizationError("外部キーの置き換えを確認できませんでした。")
+            elif action == "TIME":
+                source_values = _source_values(source_cursor, table, column.name)
+                expected = {
+                    transformed for value in source_values
+                    if (transformed := _transform(
+                        value, table.name, column.name, action, value_maps, resident_map,
+                    )) is not None
+                }
+                if target_values != expected:
+                    raise AnonymizationError("選択肢または時刻の匿名化を確認できませんでした。")
             else:
                 source_values = _source_values(source_cursor, table, column.name)
                 expected = {resident_map[value] for value in source_values}

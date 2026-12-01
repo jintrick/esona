@@ -545,6 +545,18 @@ def fetch_admission_calendar(start_date: dt.date, end_date: dt.date) -> list[dic
     )
 
 
+def fetch_admission_import_candidates(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Match Access admission keys to exact i-MEDIC history records in one query."""
+    if not records:
+        return []
+    return db.imedic_query(
+        "admission_import_candidates.sql",
+        ptids=[record["ptid"] for record in records],
+        admission_dates=[record["admission_date"] for record in records],
+        cancelled=[record["cancelled"] for record in records],
+    )
+
+
 def fetch_waiting_list_import(ptid: int) -> Imported:
     """待機者帳票に必要な利用者情報と、過去の有効な入所・SS履歴を読む。"""
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
