@@ -165,18 +165,7 @@ def test_access_query_validates_schema_but_never_selects_name_or_floor():
 
 @pytest.mark.parametrize("answers", [("未確認",), ("同番号体系を確認", "実行しない")])
 def test_access_import_needs_both_confirmations_before_app_database_write(monkeypatch, capsys, answers):
-    class Odbc:
-        @staticmethod
-        def drivers():
-            return ["Microsoft Access Driver (*.mdb, *.accdb)"]
-
-        @staticmethod
-        def connect(*args, **kwargs):
-            assert kwargs["readonly"] is True
-            return SimpleNamespace(close=lambda: None)
-
-    monkeypatch.setitem(sys.modules, "pyodbc", Odbc)
-    monkeypatch.setattr(access_import, "_read_access_rows", lambda _connection: [_access_row()])
+    monkeypatch.setattr(access_import, "_read_access_table", lambda _path: [_access_row()])
     monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {421: _resident()})
     monkeypatch.setattr(access_import.store, "access_source_ids", lambda _source_ids: set())
     database_preparations = []
@@ -197,16 +186,6 @@ def test_access_import_needs_both_confirmations_before_app_database_write(monkey
 
 
 def test_access_import_imports_out_of_hours_official_car_without_date_rejection(monkeypatch, capsys):
-    class Odbc:
-        @staticmethod
-        def drivers():
-            return ["Microsoft Access Driver (*.mdb, *.accdb)"]
-
-        @staticmethod
-        def connect(*args, **kwargs):
-            assert kwargs["readonly"] is True
-            return SimpleNamespace(close=lambda: None)
-
     test_ptid = 9_000_000_100
     resident = Imported(
         basic={"ptid": test_ptid}, diseases=[], items={
@@ -227,8 +206,7 @@ def test_access_import_imports_out_of_hours_official_car_without_date_rejection(
             出発時間=dt.datetime(2026, 12, 4, 17, 30),
         ),
     ]
-    monkeypatch.setitem(sys.modules, "pyodbc", Odbc)
-    monkeypatch.setattr(access_import, "_read_access_rows", lambda _connection: rows)
+    monkeypatch.setattr(access_import, "_read_access_table", lambda _path: rows)
     monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {test_ptid: resident})
     answers = iter(("同番号体系を確認", "取込実行"))
 
@@ -254,16 +232,6 @@ def test_access_import_imports_out_of_hours_official_car_without_date_rejection(
 
 
 def test_access_import_rejects_invalid_date_rows_without_saving(monkeypatch, capsys):
-    class Odbc:
-        @staticmethod
-        def drivers():
-            return ["Microsoft Access Driver (*.mdb, *.accdb)"]
-
-        @staticmethod
-        def connect(*args, **kwargs):
-            assert kwargs["readonly"] is True
-            return SimpleNamespace(close=lambda: None)
-
     test_ptid = 9_000_000_101
     resident = Imported(
         basic={"ptid": test_ptid}, diseases=[], items={
@@ -284,8 +252,7 @@ def test_access_import_rejects_invalid_date_rows_without_saving(monkeypatch, cap
             出発時間=dt.datetime(2026, 12, 6, 9, 0),
         ),
     ]
-    monkeypatch.setitem(sys.modules, "pyodbc", Odbc)
-    monkeypatch.setattr(access_import, "_read_access_rows", lambda _connection: rows)
+    monkeypatch.setattr(access_import, "_read_access_table", lambda _path: rows)
     monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {test_ptid: resident})
     db.init_app_db()
 

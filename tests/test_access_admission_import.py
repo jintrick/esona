@@ -151,21 +151,8 @@ def test_preview_classifies_unmatched_ambiguous_existing_and_already_imported_ro
 
 @pytest.mark.parametrize("answers", [("確認しない",), ("内容確認済み", "中止")])
 def test_run_needs_both_confirmations_before_app_database_write(monkeypatch, capsys, answers):
-    class Odbc:
-        Error = RuntimeError
-
-        @staticmethod
-        def drivers():
-            return ["Microsoft Access Driver (*.mdb, *.accdb)"]
-
-        @staticmethod
-        def connect(*_args, **kwargs):
-            assert kwargs["readonly"] is True
-            return SimpleNamespace(close=lambda: None)
-
     row = _row(ID=705)
-    monkeypatch.setitem(sys.modules, "pyodbc", Odbc)
-    monkeypatch.setattr(admission_import, "_read_access_tables", lambda _connection: ([row], []))
+    monkeypatch.setattr(admission_import, "_read_access_tables", lambda _path: ([row], []))
     monkeypatch.setattr(
         admission_import.importer,
         "fetch_admission_import_candidates",

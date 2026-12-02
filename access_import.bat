@@ -11,7 +11,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-py -3.12 -u -m app.access_import
+py -3.12 -u -m app.access_import %*
 if errorlevel 1 (
   echo.
   echo [エラー] 取り込みを完了できませんでした。上の表示を開発担当に伝えてください。

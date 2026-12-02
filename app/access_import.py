@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
-from app import config, db, importer, store
+from app import access_reader, config, db, importer, store
 from app.doctype.visit.visit import FORM
 from app.importer import ImportKey, Imported
 
@@ -279,8 +279,8 @@ def load_pyodbc() -> Any:
 
 
 def access_driver(pyodbc: Any) -> str:
-    drivers = [driver for driver in pyodbc.drivers()
-               if driver == "Microsoft Access Driver (*.mdb, *.accdb)"]
+    installed = set(pyodbc.drivers())
+    drivers = [driver for driver in access_reader.ACCESS_DRIVERS if driver in installed]
     if not drivers:
         raise RuntimeError("Microsoft Access ODBCドライバーがありません。Accessドライバー導入後に再実行してください。")
     return drivers[0]
@@ -314,6 +314,20 @@ def _read_access_rows(
     cursor.execute(f'SELECT {selected} FROM "{table}"')
     names = [column[0] for column in cursor.description]
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+
+def _read_access_table(
+    path: Path,
+    table: str = TABLE,
+    schema_columns: tuple[str, ...] = SCHEMA_COLUMNS,
+    select_columns: tuple[str, ...] = SELECT_COLUMNS,
+) -> list[dict[str, Any]]:
+    spec = {
+        "table": table,
+        "schema_columns": list(schema_columns),
+        "select_columns": list(select_columns),
+    }
+    return access_reader.read_tables(path, [spec])[0]
 
 
 def choose_access_file(title: str = "Accessデータベースを選んでください") -> Path | None:
@@ -357,20 +371,7 @@ def _print_preview(result: dict[str, Any], matched_count: int, access_ptids: set
 
 
 def run(path: Path, input_fn=input) -> int:
-    pyodbc = load_pyodbc()
-    try:
-        connection = connect_access(path, readonly=True, pyodbc=pyodbc)
-    except pyodbc.Error as error:
-        raise RuntimeError("Accessを読み取り専用で開けませんでした。ファイルとODBCドライバーを確認してください。") from error
-    try:
-        try:
-            source_rows = _read_access_rows(connection)
-        except RuntimeError:
-            raise
-        except pyodbc.Error as error:
-            raise RuntimeError("Accessの受診予定テーブルを読み取れませんでした。") from error
-    finally:
-        connection.close()
+    source_rows = _read_access_table(path)
 
     normalized_ptids = set()
     for row in source_rows:

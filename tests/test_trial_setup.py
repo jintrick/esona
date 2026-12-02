@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import zipfile
+
 import pytest
 
 import trial_setup
@@ -97,3 +99,67 @@ def test_trial_start_uses_saved_listener_settings(monkeypatch):
     assert started["command"][-4:] == ["--host", "127.0.0.1", "--port", "9123"]
     assert started["cwd"] == trial_setup.HERE
     assert settings["TRIAL_APP_URL"] in messages[0]
+
+
+def _access_runtime_fixture(tmp_path, monkeypatch):
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    python_archive = wheels / "python-3.12.10-embed-win32.zip"
+    with zipfile.ZipFile(python_archive, "w") as archive:
+        archive.writestr("python.exe", b"test executable")
+        archive.writestr("python312._pth", "python312.zip\n.\n#import site\n")
+        archive.writestr("python312.zip", b"test standard library")
+
+    pyodbc_wheel = wheels / "pyodbc-5.5.0-cp312-cp312-win32.whl"
+    with zipfile.ZipFile(pyodbc_wheel, "w") as archive:
+        archive.writestr("pyodbc.cp312-win32.pyd", b"test extension")
+        archive.writestr("pyodbc-5.5.0.data/platlib/msvcp140-test.dll", b"test dependency")
+
+    runtime_root = tmp_path / "runtime"
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "WHEELS", wheels)
+    monkeypatch.setattr(trial_setup, "ACCESS_PYTHON_ARCHIVE", python_archive)
+    monkeypatch.setattr(trial_setup, "ACCESS_PYODBC_WHEEL", pyodbc_wheel)
+    monkeypatch.setattr(trial_setup, "ACCESS_RUNTIME", runtime_root / "access32")
+    monkeypatch.setattr(trial_setup, "ACCESS_RUNTIME_STAGE", runtime_root / "access32-staging")
+    monkeypatch.setattr(trial_setup, "ACCESS_RUNTIME_BACKUP", runtime_root / "access32-previous")
+    monkeypatch.setattr(trial_setup, "say", lambda *_args: None)
+
+
+def test_access_runtime_setup_installs_offline_parts_and_reuses_them(monkeypatch, tmp_path):
+    _access_runtime_fixture(tmp_path, monkeypatch)
+    verified = []
+
+    def verify(python_exe):
+        verified.append(python_exe)
+        return python_exe.is_file()
+
+    monkeypatch.setattr(trial_setup, "_verify_access_runtime", verify)
+
+    trial_setup.prepare_access_runtime()
+    installed_runtime = trial_setup.ACCESS_RUNTIME
+
+    assert (installed_runtime / "python.exe").is_file()
+    assert (installed_runtime / "Lib" / "site-packages" / "pyodbc.cp312-win32.pyd").is_file()
+    assert (installed_runtime / "Lib" / "site-packages" / "msvcp140-test.dll").is_file()
+    assert (installed_runtime / "python312._pth").read_text(encoding="ascii").splitlines() == [
+        "python312.zip", ".", "Lib\\site-packages", "..\\..", "import site",
+    ]
+    first_verification_count = len(verified)
+
+    trial_setup.prepare_access_runtime()
+
+    assert len(verified) == first_verification_count + 1
+    assert not trial_setup.ACCESS_RUNTIME_STAGE.exists()
+
+
+def test_access_runtime_setup_cleans_incomplete_extraction_for_retry(monkeypatch, tmp_path):
+    _access_runtime_fixture(tmp_path, monkeypatch)
+    trial_setup.ACCESS_PYTHON_ARCHIVE.write_bytes(b"not a zip archive")
+    monkeypatch.setattr(trial_setup, "_verify_access_runtime", lambda _python_exe: False)
+
+    with pytest.raises(SystemExit):
+        trial_setup.prepare_access_runtime()
+
+    assert not trial_setup.ACCESS_RUNTIME.exists()
+    assert not trial_setup.ACCESS_RUNTIME_STAGE.exists()
