@@ -5,6 +5,9 @@ from app.forms.form_schema import FieldDefinition, FormSchema, TimeSlotRule, tim
 from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
 from app.forms.printing import format_print_date, format_print_floor, format_print_time
+from app.forms.access_migration import (
+    AccessColumn, AccessDuplicateRule, AccessMigration, AccessTable,
+)
 from app.importer import VisitImportKey, fetch_visit_resident
 
 
@@ -214,6 +217,66 @@ PRINT_STRUCTURE = (PrintNode("visit-document", children=(
 )),)
 
 
+ACCESS_MIGRATION = AccessMigration(
+    primary_table="受診予定",
+    patient_number_column="利用者ID",
+    access_id_column="ID",
+    access_id_type="text",
+    tables=(AccessTable(
+        name="受診予定",
+        schema_columns=(
+            "ID", "last_update", "利用者ID", "フロア", "氏名", "定期か緊急", "病院名", "科",
+            "受診日", "予定月", "受診内容", "診療情報提供書", "予約時間", "出発時間", "送迎方法",
+            "車椅子", "公用車手配", "家族待合せ場所", "備考", "入力者名", "create_date",
+        ),
+        # Accessに重複保存された氏名・フロアは存在確認だけ行い、行データは読み出さない。
+        select_columns=(
+            "ID", "last_update", "利用者ID", "定期か緊急", "病院名", "科", "受診日", "予定月",
+            "受診内容", "診療情報提供書", "予約時間", "出発時間", "送迎方法", "車椅子",
+            "公用車手配", "家族待合せ場所", "備考", "入力者名", "create_date",
+        ),
+    ),),
+    columns=(
+        AccessColumn("受診日", "visit_date", converter="date"),
+        AccessColumn("予定月", "planned_month", converter="month"),
+        AccessColumn("出発時間", "departure_time", converter="time"),
+        AccessColumn("予約時間", "appointment_time", converter="time"),
+        AccessColumn(
+            "定期か緊急", "schedule_type", converter="choice", allowed_values=("定期", "緊急"),
+        ),
+        AccessColumn(
+            "送迎方法", "transport", converter="choice",
+            allowed_values=("公用車あり", "自家用車", "介護タクシー", "救急車", "家族送迎", "その他"),
+        ),
+        AccessColumn("公用車手配", "public_car_arranged", converter="boolean"),
+        AccessColumn(
+            "家族待合せ場所", "family_meeting_place", converter="choice",
+            allowed_values=("施設", "病院", "その他"),
+        ),
+        AccessColumn(
+            "車椅子", "wheelchair", converter="choice",
+            allowed_values=("車椅子", "リクライニング車椅子", "ストレッチャー"),
+        ),
+        AccessColumn("病院名", "hospital"),
+        AccessColumn("科", "department"),
+        AccessColumn("受診内容", "visit_reason"),
+        AccessColumn("備考", "notes"),
+        AccessColumn("入力者名", "writer"),
+        AccessColumn("create_date", "written_on", converter="date", required=True),
+    ),
+    duplicate_rule=AccessDuplicateRule(
+        fields=("access_id",), mode="reject_all", phase="source", reason="Access ID重複",
+    ),
+    created_at_column="create_date",
+    updated_at_column="last_update",
+    required_timestamps=("created_at", "updated_at"),
+    reject_created_after_updated=True,
+    validation_reasons=(("planned_month", "受診日・予定月なし"),),
+    validation_fallback_reason="日付項目不正",
+    source_label="Access 受診予定",
+)
+
+
 FORM = FormDefinition(
     schema=SCHEMA,
     slug="visit",
@@ -237,4 +300,5 @@ FORM = FormDefinition(
     show_writer=True,
     show_resident_basic=False,
     fetch_import=fetch_visit_resident,
+    access_migration=ACCESS_MIGRATION,
 )

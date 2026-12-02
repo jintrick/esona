@@ -127,6 +127,17 @@ def test_admission_candidate_query_matches_real_imedic_dev_history():
     }
 
     assert actual == expected
+    for candidate in candidates:
+        key = (
+            candidate["ptid"],
+            candidate["admission_date"],
+            candidate["is_cancelled"],
+        )
+        expected_count = len(expected[key])
+        assert candidate["candidate_count"] == expected_count
+        assert candidate["match_status"] == (
+            "matched" if expected_count == 1 else "multiple_candidates"
+        )
 
 
 def test_access_patient_match_query_handles_zero_padding_and_ambiguous_numbers():

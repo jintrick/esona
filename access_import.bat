@@ -1,5 +1,5 @@
 @echo off
-rem Import legacy Access visit schedules without prompts and write esona.log.
+rem Import legacy Access forms without prompts and write esona.log.
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
@@ -17,7 +17,7 @@ pause
 exit /b 1
 
 :run
-py -3.12 -u -m app.access_import %*
+py -3.12 -u -m app.access_migration %*
 set "EXIT_CODE=%errorlevel%"
 "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%BASE_DIR%app\batch_message.ps1" -Action finish -Batch access_import -LogPath "%LOG_FILE%" -ExitCode %EXIT_CODE%
 pause

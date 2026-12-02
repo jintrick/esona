@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from app.forms.form_schema import FormSchema
+from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
 from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSection
 from app.forms.printing import (
@@ -86,6 +87,7 @@ class FormDefinition:
     fetch_external_import: Callable[[int, str], Any] | None = None
     fetch_external_state: Callable[[int, str], dict[str, Any]] | None = None
     external_record_guidance: tuple[ExternalRecordGuidance, ...] = ()
+    access_migration: AccessMigration | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.schema, name)
