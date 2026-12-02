@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import builtins
+import io
 import os
 import zipfile
 
+import psycopg2
 import pytest
 
 import trial_setup
@@ -79,27 +81,33 @@ def test_trial_check_uses_saved_db_and_listener_settings(monkeypatch, tmp_path):
 
 def test_trial_start_uses_saved_listener_settings(monkeypatch, tmp_path):
     settings = {
-        "TRIAL_APP_BIND_HOST": "0.0.0.0",
-        "TRIAL_APP_URL": "http://example.invalid:8001/",
-        "APP_PORT": "8001",
+        "TRIAL_APP_BIND_HOST": "127.0.0.1",
+        "TRIAL_APP_URL": "http://example.invalid:9123/",
+        "APP_PORT": "9123",
     }
     started = {}
     messages = []
 
-    def call(command, *, cwd, env):
+    class FakeProc:
+        stdout = io.StringIO("INFO:     Application startup complete.\n")
+
+        def wait(self):
+            return 0
+
+    def popen(command, *, cwd, env, **_kwargs):
         started.update(command=command, cwd=cwd, env=env)
-        return 0
+        return FakeProc()
 
     monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
     monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
-    monkeypatch.setattr(trial_setup.subprocess, "call", call)
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", popen)
     monkeypatch.setattr(trial_setup, "say", messages.append)
 
     with pytest.raises(SystemExit) as result:
         trial_setup.start()
 
     assert result.value.code == 0
-    assert started["command"][-4:] == ["--host", "0.0.0.0", "--port", "8001"]
+    assert started["command"][-4:] == ["--host", "127.0.0.1", "--port", "9123"]
     assert started["cwd"] == trial_setup.HERE
     assert settings["TRIAL_APP_URL"] in messages[0]
 
@@ -342,3 +350,142 @@ def test_trial_setup_failure_logs_stage_settings_and_traceback_without_password(
     assert "スタックトレース:" in log_text
     assert "APP_PORT: 8001" in log_text
     assert "TopSecretTrialPw" not in log_text
+
+
+def test_connect_failure_chains_original_exception_into_failure_log(monkeypatch, tmp_path):
+    lib = tmp_path / "lib"
+    (lib / "fastapi").mkdir(parents=True)
+    (lib / "psycopg2").mkdir(parents=True)
+    (lib / "pyodbc.cp312-win_amd64.pyd").write_bytes(b"pyd")
+    env_path = tmp_path / ".env"
+    env_path.write_text(
+        "\n".join([
+            "IMEDIC_DB_HOST=10.255.255.99",
+            "IMEDIC_DB_PORT=5432",
+            "IMEDIC_DB_NAME=imedic_dev",
+            "IMEDIC_DB_USER=postgres",
+            "IMEDIC_DB_PASSWORD=SecretImedicConnPw",
+            "APP_DB_HOST=127.0.0.1",
+            "APP_DB_PORT=5432",
+            "APP_DB_NAME=resona_app_trial",
+            "APP_DB_USER=postgres",
+            "APP_DB_PASSWORD=SecretAppConnPw",
+            "APP_PORT=8001",
+            "TRIAL_APP_BIND_HOST=0.0.0.0",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    def fail_connect(**_kwargs):
+        raise psycopg2.OperationalError('could not connect to server: Connection refused')
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LIB", lib)
+    monkeypatch.setattr(trial_setup, "ENV", env_path)
+    monkeypatch.setattr(trial_setup, "_verify_access_runtime", lambda _exe: True)
+    monkeypatch.setattr(trial_setup, "_try_existing_app_db", lambda _v: True)
+    monkeypatch.setattr(psycopg2, "connect", fail_connect)
+    monkeypatch.setattr(trial_setup.sys, "path", list(trial_setup.sys.path))
+
+    log_path = tmp_path / "esona.log"
+    code = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert code == 1
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "UnboundLocalError" not in log_text
+    assert "失敗段階: i-MEDICへの接続確認" in log_text
+    assert "エラー種別: SetupError" in log_text
+    assert "psycopg2.OperationalError" in log_text
+    assert "10.255.255.99" in log_text
+    assert "SecretImedicConnPw" not in log_text
+    assert "SecretAppConnPw" not in log_text
+
+
+def test_start_uvicorn_startup_failure_logs_output_exit_code_stage_and_redacts_secrets(monkeypatch, tmp_path):
+    settings = {
+        "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "APP_PORT": "8001",
+        "APP_DB_PASSWORD": "SecretStartupPw",
+    }
+    (tmp_path / ".env").write_text("APP_DB_PASSWORD=SecretStartupPw\nAPP_PORT=8001\n", encoding="utf-8")
+    secret_name = "秘匿患者" + "氏名"
+    secret_pw = "SecretStartup" + "Pw"
+    startup_stderr = "\n".join([
+        "Traceback (most recent call last):",
+        "  File \"app/main.py\", line 1, in <module>",
+        "ModuleNotFoundError: No module named 'missing_dep'",
+        f"DETAIL: Key (name)=({secret_name}) pw={secret_pw}",
+    ]) + "\n"
+
+    class FakeFailedProc:
+        stdout = io.StringIO(startup_stderr)
+
+        def wait(self):
+            return 3
+
+    real_popen = trial_setup.subprocess.Popen
+
+    def fake_popen(command, *args, **kwargs):
+        if "-m" in command and "uvicorn" in command:
+            return FakeFailedProc()
+        return real_popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
+    monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", fake_popen)
+
+    log_path = tmp_path / "esona.log"
+    code = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert code == 1
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "失敗段階: アプリの起動" in log_text
+    assert "終了コード: 3" in log_text
+    assert "ModuleNotFoundError: No module named 'missing_dep'" in log_text
+    assert "APP_PORT: 8001" in log_text
+    assert secret_pw not in log_text
+    assert secret_name not in log_text
+
+
+def test_start_uvicorn_does_not_write_normal_access_logs_after_startup(monkeypatch, tmp_path):
+    settings = {
+        "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "APP_PORT": "8001",
+    }
+    normal_stream = "\n".join([
+        "INFO:     Started server process [1234]",
+        "INFO:     Application startup complete.",
+        "INFO:     Uvicorn running on http://0.0.0.0:8001 (Press CTRL+C to quit)",
+        'INFO:     127.0.0.1:50000 - "GET /residents/999 HTTP/1.1" 200 OK',
+    ]) + "\n"
+
+    class FakeOkProc:
+        stdout = io.StringIO(normal_stream)
+
+        def wait(self):
+            return 0
+
+    real_popen = trial_setup.subprocess.Popen
+
+    def fake_popen(command, *args, **kwargs):
+        if "-m" in command and "uvicorn" in command:
+            return FakeOkProc()
+        return real_popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
+    monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", fake_popen)
+
+    log_path = tmp_path / "esona.log"
+    with pytest.raises(SystemExit) as exit_info:
+        trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert exit_info.value.code == 0
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "アプリを起動します。" in log_text
+    assert "GET /residents/999" not in log_text

@@ -1,7 +1,12 @@
 """Tests for scripts/build_bundle.py offline bundle assembly."""
 from __future__ import annotations
 
+import os
+import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from scripts import build_bundle
 
@@ -25,6 +30,7 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     }
     for bat_name in ("trial_start.bat", "admission_import.bat", "access_import.bat"):
         raw = (output / bat_name).read_bytes()
+        assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
 
     system = output / "system"
@@ -50,3 +56,42 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     ):
         assert not (output / forbidden).exists()
         assert not (system / forbidden).exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_batches_log_timestamped_error_and_print_log_path_when_python_is_missing(tmp_path):
+    wheels = tmp_path / "wheels_src"
+    wheels.mkdir()
+    output = tmp_path / "bundle_out"
+    build_bundle.build_bundle(output, wheels_dir=wheels)
+
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    env = {
+        **os.environ,
+        "PATH": f"{system_root}\\System32",
+    }
+
+    for bat_name in ("trial_start.bat", "admission_import.bat", "access_import.bat"):
+        result = subprocess.run(
+            ["cmd.exe", "/c", str(output / bat_name)],
+            cwd=output,
+            input="\n",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=10,
+            check=False,
+        )
+        assert result.returncode == 1
+        assert f"記録ファイル: {output}\\esona.log" in result.stdout
+
+    log_text = (output / "esona.log").read_text(encoding="utf-8")
+    assert len(re.findall(r"=== \S+ \d{2}:\d{2}:\d{2} ", log_text)) == 3
+    assert log_text.count("[エラー] Python 3.12 が見つかりません。") == 3
+    assert log_text.count("失敗段階: Python 3.12 の確認") == 3
+    assert log_text.count("エラー種別: PythonNotFound") == 3
+    assert "アプリの起動準備・起動 (trial_start)" in log_text
+    assert "入所記録の移行 (admission_import)" in log_text
+    assert "受診予定の取り込み (access_import)" in log_text

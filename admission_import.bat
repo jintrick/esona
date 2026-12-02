@@ -1,5 +1,5 @@
 @echo off
-rem Accessの入所記録を入所連絡票へ一度だけ移行する。確認入力なしで実行し、結果を esona.log に残す。
+rem Import legacy Access admission records without prompts and write esona.log.
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
@@ -8,19 +8,17 @@ set "ESONA_LOG_DIR=%~dp0"
 set "BASE_DIR=%~dp0"
 if exist "%~dp0system\app\__init__.py" set "BASE_DIR=%~dp0system\"
 set "PYTHONPATH=%BASE_DIR%lib;%BASE_DIR%"
+set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+set "LOG_FILE=%~dp0esona.log"
 py -3.12 --version >nul 2>nul
-if errorlevel 1 (
-  echo [エラー] Python 3.12 が見つかりません。
-  pause
-  exit /b 1
-)
+if not errorlevel 1 goto :run
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%BASE_DIR%app\batch_message.ps1" -Action missing_python -Batch admission_import -LogPath "%LOG_FILE%"
+pause
+exit /b 1
+
+:run
 py -3.12 -u -m app.access_admission_import %*
 set "EXIT_CODE=%errorlevel%"
-if not "%EXIT_CODE%"=="0" (
-  echo.
-  echo [エラー] 移行を完了できませんでした。記録ファイルを開発担当に渡してください。
-)
-echo.
-echo 記録ファイル: %~dp0esona.log
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%BASE_DIR%app\batch_message.ps1" -Action finish -Batch admission_import -LogPath "%LOG_FILE%" -ExitCode %EXIT_CODE%
 pause
 exit /b %EXIT_CODE%

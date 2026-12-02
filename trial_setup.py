@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import zipfile
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from app.batch_log import BatchLogger, default_log_dir, default_log_path  # noqa: E402
+from app.batch_log import BatchLogger, default_log_dir, default_log_path, mask_secrets  # noqa: E402
 
 LIB = HERE / "lib"
 WHEELS = HERE / "wheels"
@@ -218,6 +219,7 @@ def connect_until_ok(
                 dbname=name, connect_timeout=10, options=options,
             )
         except (psycopg2.OperationalError, UnicodeDecodeError) as e:
+            caught_error = e
             problem = explain(e, what=what, host=host, port=port, user=user, dbname=name)
         say()
         for line in problem.message.splitlines():
@@ -230,7 +232,7 @@ def connect_until_ok(
         elif problem.kind == DATABASE and dbname is None:
             v[f"{prefix}_NAME"] = ask(f"{what} の正しいデータベース名")
         else:
-            raise SetupError(f"{what} に接続できませんでした。\n{problem.message}") from e
+            raise SetupError(f"{what} に接続できませんでした。\n{problem.message}") from caught_error
         say("      もう一度つないでみます。（やめるときは、この窓を閉じます）")
 
 
@@ -642,6 +644,55 @@ def main() -> None:
     say("準備できました。trial_start.bat を実行すると、アプリが起動します。")
 
 
+def _sanitize_startup_output(lines: deque[str]) -> list[str]:
+    secrets = _logger._secrets() if _logger is not None else []
+    sanitized = []
+    for line in lines:
+        cleaned = re.sub(r"DETAIL:\s*.*", "DETAIL: [保護のため省略]", line)
+        sanitized.append(mask_secrets(cleaned, secrets))
+    return sanitized
+
+
+def _run_uvicorn(command: list[str], *, cwd: Path, env: dict[str, str]) -> int:
+    proc = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    startup_lines: deque[str] = deque(maxlen=80)
+    started = False
+    try:
+        if proc.stdout is not None:
+            for raw_line in proc.stdout:
+                line = raw_line.rstrip("\r\n")
+                print(line, flush=True)
+                if not started:
+                    startup_lines.append(line)
+                    if "Application startup complete." in line or "Uvicorn running on" in line:
+                        started = True
+        code = proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        raise
+    if code != 0:
+        if not started and startup_lines:
+            excerpt = "\n".join(_sanitize_startup_output(startup_lines))
+            raise SetupError(f"アプリを起動できませんでした（終了コード: {code}）。\n起動時の出力:\n{excerpt}")
+        if started:
+            raise SetupError(f"アプリが異常終了しました（終了コード: {code}）。")
+        raise SetupError(f"アプリを起動できませんでした（終了コード: {code}）。")
+    return 0
+
+
 def start(*, run_setup: bool = True) -> None:
     settings = prepare_and_check(run_migrations=True) if run_setup else (check() or read_env())
     app_port = settings["APP_PORT"]
@@ -658,7 +709,7 @@ def start(*, run_setup: bool = True) -> None:
         sys.executable, "-m", "uvicorn", "app.main:app",
         "--host", bind_host, "--port", app_port,
     ]
-    raise SystemExit(subprocess.call(command, cwd=HERE, env=environment))
+    raise SystemExit(_run_uvicorn(command, cwd=HERE, env=environment))
 
 
 def run_cli(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
