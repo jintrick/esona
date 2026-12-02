@@ -215,6 +215,43 @@ def test_access_query_validates_schema_but_never_selects_name_or_floor():
     assert set(rows[0]) == set(access_import.SELECT_COLUMNS)
 
 
+def test_source_duplicates_are_counted_once_when_the_source_id_was_already_imported(
+    monkeypatch, capsys,
+):
+    existing_source_ids = {"legacy:受診予定:DUPLICATE"}
+    rows = [
+        _access_row(ID="DUPLICATE"),
+        _access_row(ID="DUPLICATE"),
+        _access_row(ID="VISIT-OK"),
+    ]
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [rows])
+    monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {"visit": FORM})
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(importer, "fetch_visit_residents", lambda _ptids: {9001: _resident(9001)})
+    monkeypatch.setattr(
+        store, "access_source_ids",
+        lambda source_ids: existing_source_ids.intersection(source_ids),
+    )
+
+    def save_rows(rows_to_save, _form_type, **_kwargs):
+        existing_source_ids.update(row["source_id"] for row in rows_to_save)
+        return len(rows_to_save)
+
+    monkeypatch.setattr(store, "import_access_rows", save_rows)
+
+    assert access_migration.run(Path("fictional.mdb"), forms=(FORM,)) == 0
+    first_output = capsys.readouterr().out
+    assert access_migration.run(Path("fictional.mdb"), forms=(FORM,)) == 0
+    second_output = capsys.readouterr().out
+
+    duplicate_count = "  Access ID重複: 2件"
+    assert duplicate_count in first_output
+    assert duplicate_count in second_output
+    assert "受診予定: 対象 3件 / 移した 1件 / 移行済みで飛ばした 0件 / 移さない 2件" in first_output
+    assert "受診予定: 対象 3件 / 移した 0件 / 移行済みで飛ばした 1件 / 移さない 2件" in second_output
+
+
 def test_visit_import_runs_without_confirmation_initializes_db_and_skips_duplicates_on_rerun(
     monkeypatch, capsys,
 ):

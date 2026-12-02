@@ -127,6 +127,69 @@ def test_latest_access_row_wins_duplicate_resident_and_admission_day():
     assert plan["rejects"]["重複で古い方"] == 1
 
 
+def test_mapped_duplicate_keeps_existing_winner_in_the_group_on_rerun(monkeypatch, capsys):
+    older = _row(ID=701, last_update=dt.datetime(2026, 11, 24, 10))
+    latest = _row(ID=702, last_update=dt.datetime(2026, 11, 24, 16))
+    rows = [older, latest]
+    rides = [_ride(ID=901, 入所ID=701), _ride(ID=902, 入所ID=702)]
+    existing_source_ids = set()
+    saved_rows = []
+    test_form = replace(
+        admission_import.FORM,
+        fetch_external_import=lambda *_args: SimpleNamespace(
+            basic={"ptid": INTERNAL_PTID}, diseases=[], items={}, external_state={"cancelled": True},
+        ),
+    )
+
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [rows, rides])
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(
+        importer, "fetch_access_patient_matches",
+        lambda numbers: {number: [INTERNAL_PTID] for number in numbers},
+    )
+
+    def fetch_candidates(records):
+        return [
+            {
+                "ptid": record["ptid"],
+                "admission_date": record["admission_date"],
+                "is_cancelled": record["cancelled"],
+                "match_status": "matched",
+                "candidate_count": 1,
+                "record_ids": ["history-latest"],
+            }
+            for record in records
+        ]
+
+    monkeypatch.setattr(importer, "fetch_admission_import_candidates", fetch_candidates)
+    monkeypatch.setattr(
+        store, "access_source_ids",
+        lambda source_ids: existing_source_ids.intersection(source_ids),
+    )
+    monkeypatch.setattr(store, "existing_external_record_keys", lambda *_args: set())
+
+    def save_rows(rows_to_save, _form_type, **_kwargs):
+        saved_rows.extend(rows_to_save)
+        existing_source_ids.update(row["source_id"] for row in rows_to_save)
+        return len(rows_to_save)
+
+    monkeypatch.setattr(store, "import_access_rows", save_rows)
+
+    assert access_migration.run(Path("fictional.mdb"), forms=(test_form,)) == 0
+    first_lines = capsys.readouterr().out.splitlines()
+    assert len(saved_rows) == 1
+    assert saved_rows[0]["source_id"] == "legacy:入所:702"
+    assert existing_source_ids == {"legacy:入所:702"}
+
+    assert access_migration.run(Path("fictional.mdb"), forms=(test_form,)) == 0
+    second_lines = capsys.readouterr().out.splitlines()
+
+    assert len(saved_rows) == 1
+    assert "入所: 対象 2件 / 移した 1件 / 移行済みで飛ばした 0件 / 移さない 1件" == first_lines[0]
+    assert "入所: 対象 2件 / 移した 0件 / 移行済みで飛ばした 1件 / 移さない 1件" == second_lines[0]
+    assert first_lines[1:] == second_lines[1:] == ["  重複で古い方: 1件"]
+
+
 def test_preview_classifies_unmatched_ambiguous_existing_and_already_imported_rows():
     rows = [
         _row(ID=701, 入所日時=dt.datetime(2026, 11, 25)),

@@ -466,17 +466,21 @@ def plan_migration(
     indexes = _related_indexes(migration, related_tables)
 
     for source in source_rows:
+        identifier = _source_identifier(source.get(migration.access_id_column))
+        if identifier in duplicated_source_ids:
+            continue
         try:
             access_id = _access_id(source.get(migration.access_id_column), migration)
         except RowRejected:
             access_id = None
-        if access_id is not None and _source_id(access_id, migration.primary_table) in existing_source_ids:
+        is_existing = (
+            access_id is not None
+            and _source_id(access_id, migration.primary_table) in existing_source_ids
+        )
+        if is_existing and rule.phase == "source":
             already_imported += 1
             continue
 
-        identifier = _source_identifier(source.get(migration.access_id_column))
-        if identifier in duplicated_source_ids:
-            continue
         excluded = False
         try:
             for exclusion in migration.exclusions:
@@ -486,18 +490,29 @@ def plan_migration(
                     excluded = True
                     break
             if excluded:
+                if is_existing:
+                    already_imported += 1
                 continue
             record = normalize_row(form, migration, source, _join_row(migration, source, indexes))
         except RowRejected as error:
-            rejects[error.reason] += 1
+            if is_existing:
+                already_imported += 1
+            else:
+                rejects[error.reason] += 1
             continue
 
         matches = patient_matches.get(record["access_patient_number"], [])
         if not matches:
-            rejects[UNMATCHED_PATIENT_NUMBER] += 1
+            if is_existing:
+                already_imported += 1
+            else:
+                rejects[UNMATCHED_PATIENT_NUMBER] += 1
             continue
         if len(matches) > 1:
-            rejects[AMBIGUOUS_PATIENT_NUMBER] += 1
+            if is_existing:
+                already_imported += 1
+            else:
+                rejects[AMBIGUOUS_PATIENT_NUMBER] += 1
             continue
         record["ptid"] = matches[0]
         if migration.lookup.kind == "admission_history":
@@ -510,6 +525,9 @@ def plan_migration(
         records.append(record)
 
     records = _deduplicate(migration, records, rejects)
+    if rule.phase == "mapped":
+        already_imported += sum(row["source_id"] in existing_source_ids for row in records)
+        records = [row for row in records if row["source_id"] not in existing_source_ids]
     if rule.phase == "source" and rule.mode == "reject_all" and duplicated_source_ids:
         rejects[rule.reason] += sum(
             1 for row in source_rows
@@ -537,7 +555,11 @@ def _patient_numbers(
                 access_id = _access_id(row.get(migration.access_id_column), migration)
             except RowRejected:
                 access_id = None
-            if access_id is not None and _source_id(access_id, migration.primary_table) in existing_source_ids:
+            if (
+                migration.duplicate_rule.phase == "source"
+                and access_id is not None
+                and _source_id(access_id, migration.primary_table) in existing_source_ids
+            ):
                 continue
             try:
                 numbers.add(_positive_int(row.get(migration.patient_number_column), "利用者ID"))
@@ -663,6 +685,9 @@ def _prepare_preview(
     invalid_times: Counter[str] = Counter()
     matched_candidates = 0
     for row in plan["records"]:
+        if row["source_id"] in existing_source_ids:
+            already_imported += 1
+            continue
         imported = None
         external_record_id = None
         if migration.lookup.kind == "resident":
@@ -682,9 +707,6 @@ def _prepare_preview(
                 continue
             matched_candidates += 1
             external_record_id = record_ids[0]
-        if row["source_id"] in existing_source_ids:
-            already_imported += 1
-            continue
         if external_record_id is not None and (row["ptid"], external_record_id) in existing_external_keys:
             rejects["アプリに既に入所連絡票がある"] += 1
             continue
