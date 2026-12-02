@@ -1,19 +1,24 @@
 @echo off
-rem Accessの受診予定を一度だけアプリへ取り込む。事前確認で承認するまでDBへ書き込まない。
+rem Import legacy Access visit schedules without prompts and write esona.log.
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
-set "PYTHONPATH=%~dp0lib;%~dp0"
-py -3.12 --version >nul 2>nul
-if errorlevel 1 (
-  echo [エラー] Python 3.12 が見つかりません。
-  pause
-  exit /b 1
-)
-py -3.12 -u -m app.access_import %*
-if errorlevel 1 (
-  echo.
-  echo [エラー] 取り込みを完了できませんでした。上の表示を開発担当に伝えてください。
-)
+set "ESONA_LOG_DIR=%~dp0"
+set "BASE_DIR=%~dp0"
+if exist "%~dp0system\app\__init__.py" set "BASE_DIR=%~dp0system\"
+set "PYTHONPATH=%BASE_DIR%lib;%BASE_DIR%"
+set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+set "LOG_FILE=%~dp0esona.log"
+call py -3.12 --version >nul 2>nul
+if not errorlevel 1 goto :run
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%BASE_DIR%app\batch_message.ps1" -Action missing_python -Batch access_import -LogPath "%LOG_FILE%"
 pause
+exit /b 1
+
+:run
+py -3.12 -u -m app.access_import %*
+set "EXIT_CODE=%errorlevel%"
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%BASE_DIR%app\batch_message.ps1" -Action finish -Batch access_import -LogPath "%LOG_FILE%" -ExitCode %EXIT_CODE%
+pause
+exit /b %EXIT_CODE%

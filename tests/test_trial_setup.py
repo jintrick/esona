@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import builtins
+import io
+import os
 import zipfile
 
+import psycopg2
 import pytest
 
 import trial_setup
+from app import db
 
 
 def test_trial_env_rewrite_preserves_facility_settings(monkeypatch, tmp_path):
@@ -74,7 +79,7 @@ def test_trial_check_uses_saved_db_and_listener_settings(monkeypatch, tmp_path):
     assert probed_address == [("127.0.0.1", 9123)]
 
 
-def test_trial_start_uses_saved_listener_settings(monkeypatch):
+def test_trial_start_uses_saved_listener_settings(monkeypatch, tmp_path):
     settings = {
         "TRIAL_APP_BIND_HOST": "127.0.0.1",
         "TRIAL_APP_URL": "http://example.invalid:9123/",
@@ -83,13 +88,20 @@ def test_trial_start_uses_saved_listener_settings(monkeypatch):
     started = {}
     messages = []
 
-    def call(command, *, cwd, env):
-        started.update(command=command, cwd=cwd, env=env)
-        return 0
+    class FakeProc:
+        stdout = io.StringIO("INFO:     Application startup complete.\n")
+        stderr = io.StringIO("")
 
-    monkeypatch.setattr(trial_setup, "check", lambda: None)
-    monkeypatch.setattr(trial_setup, "read_env", lambda: settings)
-    monkeypatch.setattr(trial_setup.subprocess, "call", call)
+        def wait(self):
+            return 0
+
+    def popen(command, *, cwd, env, **_kwargs):
+        started.update(command=command, cwd=cwd, env=env)
+        return FakeProc()
+
+    monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
+    monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", popen)
     monkeypatch.setattr(trial_setup, "say", messages.append)
 
     with pytest.raises(SystemExit) as result:
@@ -158,8 +170,392 @@ def test_access_runtime_setup_cleans_incomplete_extraction_for_retry(monkeypatch
     trial_setup.ACCESS_PYTHON_ARCHIVE.write_bytes(b"not a zip archive")
     monkeypatch.setattr(trial_setup, "_verify_access_runtime", lambda _python_exe: False)
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(trial_setup.SetupError):
         trial_setup.prepare_access_runtime()
 
     assert not trial_setup.ACCESS_RUNTIME.exists()
     assert not trial_setup.ACCESS_RUNTIME_STAGE.exists()
+
+
+def test_ensure_trial_settings_uses_defaults_without_asking_port_host_or_url(monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        trial_setup, "ask",
+        lambda label, **_kwargs: asked.append(label) or "imedic.example.invalid",
+    )
+
+    fresh = {}
+    trial_setup.ensure_trial_settings(fresh)
+    assert fresh == {
+        "APP_PORT": "8001",
+        "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "IMEDIC_DB_PORT": "5432",
+        "IMEDIC_DB_HOST": "imedic.example.invalid",
+    }
+    assert asked == ["i-MEDIC データベースのホスト名またはIPアドレス"]
+
+    existing = {
+        "APP_PORT": "9123",
+        "TRIAL_APP_BIND_HOST": "127.0.0.1",
+        "TRIAL_APP_URL": "http://example.invalid:9123/",
+        "IMEDIC_DB_PORT": "5433",
+        "IMEDIC_DB_HOST": "saved.example.invalid",
+    }
+    asked.clear()
+    trial_setup.ensure_trial_settings(existing)
+    assert existing["APP_PORT"] == "9123"
+    assert existing["TRIAL_APP_BIND_HOST"] == "127.0.0.1"
+    assert existing["TRIAL_APP_URL"] == "http://example.invalid:9123/"
+    assert asked == []
+
+
+def test_prepare_and_check_skips_completed_setup_and_updates_app_db_schema(monkeypatch, tmp_path):
+    for key in (
+        "IMEDIC_DB_HOST", "IMEDIC_DB_PORT", "IMEDIC_DB_NAME", "IMEDIC_DB_USER", "IMEDIC_DB_PASSWORD",
+        "APP_DB_HOST", "APP_DB_PORT", "APP_DB_NAME", "APP_DB_USER", "APP_DB_PASSWORD",
+        "APP_PORT", "TRIAL_APP_BIND_HOST",
+    ):
+        if key in os.environ:
+            monkeypatch.setenv(key, os.environ[key])
+        else:
+            monkeypatch.delenv(key, raising=False)
+
+    lib = tmp_path / "lib"
+    (lib / "fastapi").mkdir(parents=True)
+    (lib / "psycopg2").mkdir(parents=True)
+    (lib / "pyodbc.cp312-win_amd64.pyd").write_bytes(b"pyd")
+    env_path = tmp_path / ".env"
+    env_path.write_text(
+        "\n".join([
+            "IMEDIC_DB_HOST=imedic.example.invalid",
+            "IMEDIC_DB_PORT=5432",
+            "IMEDIC_DB_NAME=imedic_dev",
+            "IMEDIC_DB_USER=postgres",
+            "IMEDIC_DB_PASSWORD=secret-imedic",
+            "APP_DB_HOST=127.0.0.1",
+            "APP_DB_PORT=5432",
+            "APP_DB_NAME=resona_app_trial",
+            "APP_DB_USER=postgres",
+            "APP_DB_PASSWORD=secret-app",
+            "APP_PORT=8001",
+            "TRIAL_APP_BIND_HOST=0.0.0.0",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    events = []
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def execute(self, _query):
+            pass
+
+        def fetchone(self):
+            return ("PostgreSQL 17.0, compiled",)
+
+    class FakeConnection:
+        def set_session(self, **_kwargs):
+            pass
+
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LIB", lib)
+    monkeypatch.setattr(trial_setup, "ENV", env_path)
+    monkeypatch.setattr(trial_setup, "ACCESS_RUNTIME", tmp_path / "runtime" / "access32")
+    monkeypatch.setattr(trial_setup, "_verify_access_runtime", lambda _exe: True)
+    monkeypatch.setattr(trial_setup, "run_with_heartbeat", lambda *_args: pytest.fail("must skip pip install"))
+    monkeypatch.setattr(trial_setup, "find_postgresql", lambda: pytest.fail("must skip registry scan"))
+    monkeypatch.setattr(trial_setup, "_try_existing_app_db", lambda _v: True)
+    monkeypatch.setattr(trial_setup, "connect_until_ok", lambda *_args, **_kwargs: FakeConnection())
+    monkeypatch.setattr(trial_setup, "port_in_use", lambda *_args: False)
+    monkeypatch.setattr(trial_setup, "say", lambda *_args: None)
+    monkeypatch.setattr(builtins, "input", lambda *_args: pytest.fail("must not prompt"))
+    monkeypatch.setattr(db, "init_app_db", lambda: events.append("init_app_db"))
+    monkeypatch.setattr(trial_setup.sys, "path", list(trial_setup.sys.path))
+
+    result = trial_setup.prepare_and_check(run_migrations=True)
+
+    assert result["APP_PORT"] == "8001"
+    assert events == ["init_app_db"]
+
+
+def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(monkeypatch, tmp_path):
+    app_home = tmp_path / "esona"
+    system_dir = app_home / "system"
+    system_dir.mkdir(parents=True)
+    (app_home / "app").mkdir()
+    (app_home / "app" / "old.py").write_text("old", encoding="utf-8")
+    (app_home / "tests").mkdir()
+    (app_home / "trial_setup.bat").write_text("old bat", encoding="utf-8")
+    (app_home / "app_start.bat").write_text("dev bat", encoding="utf-8")
+    (app_home / ".env").write_text("APP_DB_PASSWORD=keep-secret\nAPP_PORT=8001\n", encoding="utf-8")
+    (app_home / "setup.log").write_text("前のログ記録\n", encoding="utf-8")
+    (app_home / "README.md").write_text("new readme", encoding="utf-8")
+    (app_home / "trial_start.bat").write_text("new bat", encoding="utf-8")
+    (app_home / "担当者メモ.txt").write_text("消さないファイル", encoding="utf-8")
+    (app_home / "custom.mdb").write_bytes(b"keep")
+
+    monkeypatch.setattr(trial_setup, "HERE", system_dir)
+    monkeypatch.setattr(trial_setup, "ENV", system_dir / ".env")
+    monkeypatch.setattr(trial_setup, "LOG_DIR", app_home)
+
+    log_path = app_home / "esona.log"
+    with trial_setup.BatchLogger("起動", log_path, app_root=system_dir) as logger:
+        monkeypatch.setattr(trial_setup, "_logger", logger)
+        trial_setup.migrate_legacy_layout()
+
+    assert (system_dir / ".env").read_text(encoding="utf-8") == "APP_DB_PASSWORD=keep-secret\nAPP_PORT=8001\n"
+    assert not (app_home / "app").exists()
+    assert not (app_home / "tests").exists()
+    assert not (app_home / "trial_setup.bat").exists()
+    assert not (app_home / "app_start.bat").exists()
+    assert not (app_home / ".env").exists()
+    assert not (app_home / "setup.log").exists()
+    assert (app_home / "README.md").is_file()
+    assert (app_home / "trial_start.bat").is_file()
+    assert (app_home / "担当者メモ.txt").read_text(encoding="utf-8") == "消さないファイル"
+    assert (app_home / "custom.mdb").is_file()
+    archive_roots = list((system_dir / "old_layout").iterdir())
+    assert len(archive_roots) == 1
+    archived = archive_roots[0]
+    assert (archived / "app" / "old.py").read_text(encoding="utf-8") == "old"
+    assert (archived / "tests").is_dir()
+    assert (archived / "trial_setup.bat").read_text(encoding="utf-8") == "old bat"
+    assert (archived / "app_start.bat").read_text(encoding="utf-8") == "dev bat"
+    assert (archived / ".env").read_text(encoding="utf-8") == "APP_DB_PASSWORD=keep-secret\nAPP_PORT=8001\n"
+    assert (archived / "setup.log").read_text(encoding="utf-8") == "前のログ記録\n"
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "前のログ記録" in log_text
+
+
+def test_trial_setup_failure_logs_stage_settings_and_traceback_without_password(monkeypatch, tmp_path):
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    (tmp_path / ".env").write_text("APP_DB_PASSWORD=TopSecretTrialPw\nAPP_PORT=8001\n", encoding="utf-8")
+
+    def boom(**_kwargs):
+        trial_setup.set_stage("i-MEDICへの接続確認")
+        trial_setup.fail("i-MEDIC（10.0.0.99 のポート 5432）に届きません。")
+
+    monkeypatch.setattr(trial_setup, "prepare_and_check", boom)
+    log_path = tmp_path / "esona.log"
+
+    code = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert code == 1
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "失敗段階: i-MEDICへの接続確認" in log_text
+    assert "エラー種別: SetupError" in log_text
+    assert "i-MEDIC（10.0.0.99 のポート 5432）に届きません。" in log_text
+    assert "スタックトレース:" in log_text
+    assert "APP_PORT: 8001" in log_text
+    assert "TopSecretTrialPw" not in log_text
+
+
+def test_connect_failure_chains_original_exception_into_failure_log(monkeypatch, tmp_path):
+    lib = tmp_path / "lib"
+    (lib / "fastapi").mkdir(parents=True)
+    (lib / "psycopg2").mkdir(parents=True)
+    (lib / "pyodbc.cp312-win_amd64.pyd").write_bytes(b"pyd")
+    env_path = tmp_path / ".env"
+    env_path.write_text(
+        "\n".join([
+            "IMEDIC_DB_HOST=10.255.255.99",
+            "IMEDIC_DB_PORT=5432",
+            "IMEDIC_DB_NAME=imedic_dev",
+            "IMEDIC_DB_USER=postgres",
+            "IMEDIC_DB_PASSWORD=SecretImedicConnPw",
+            "APP_DB_HOST=127.0.0.1",
+            "APP_DB_PORT=5432",
+            "APP_DB_NAME=resona_app_trial",
+            "APP_DB_USER=postgres",
+            "APP_DB_PASSWORD=SecretAppConnPw",
+            "APP_PORT=8001",
+            "TRIAL_APP_BIND_HOST=0.0.0.0",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    def fail_connect(**_kwargs):
+        raise psycopg2.OperationalError('could not connect to server: Connection refused')
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LIB", lib)
+    monkeypatch.setattr(trial_setup, "ENV", env_path)
+    monkeypatch.setattr(trial_setup, "_verify_access_runtime", lambda _exe: True)
+    monkeypatch.setattr(trial_setup, "_try_existing_app_db", lambda _v: True)
+    monkeypatch.setattr(psycopg2, "connect", fail_connect)
+    monkeypatch.setattr(trial_setup.sys, "path", list(trial_setup.sys.path))
+
+    log_path = tmp_path / "esona.log"
+    code = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert code == 1
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "UnboundLocalError" not in log_text
+    assert "失敗段階: i-MEDICへの接続確認" in log_text
+    assert "エラー種別: SetupError" in log_text
+    assert "psycopg2.OperationalError" in log_text
+    assert "10.255.255.99" in log_text
+    assert "SecretImedicConnPw" not in log_text
+    assert "SecretAppConnPw" not in log_text
+
+
+def test_start_uvicorn_startup_failure_logs_output_exit_code_stage_and_redacts_secrets(monkeypatch, tmp_path):
+    settings = {
+        "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "APP_PORT": "8001",
+        "APP_DB_PASSWORD": "SecretStartupPw",
+    }
+    (tmp_path / ".env").write_text("APP_DB_PASSWORD=SecretStartupPw\nAPP_PORT=8001\n", encoding="utf-8")
+    secret_name = "秘匿患者" + "氏名"
+    secret_pw = "SecretStartup" + "Pw"
+    startup_stderr = "\n".join([
+        "Traceback (most recent call last):",
+        "  File \"app/main.py\", line 1, in <module>",
+        "ModuleNotFoundError: No module named 'missing_dep'",
+        f"DETAIL: Key (name)=({secret_name}) pw={secret_pw}",
+    ]) + "\n"
+
+    class FakeFailedProc:
+        stdout = io.StringIO("")
+        stderr = io.StringIO(startup_stderr)
+
+        def wait(self):
+            return 3
+
+    real_popen = trial_setup.subprocess.Popen
+
+    def fake_popen(command, *args, **kwargs):
+        if "-m" in command and "uvicorn" in command:
+            return FakeFailedProc()
+        return real_popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
+    monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", fake_popen)
+
+    log_path = tmp_path / "esona.log"
+    code = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert code == 1
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "失敗段階: アプリの起動" in log_text
+    assert "終了コード: 3" in log_text
+    assert "ModuleNotFoundError: No module named 'missing_dep'" in log_text
+    assert "APP_PORT: 8001" in log_text
+    assert secret_pw not in log_text
+    assert secret_name not in log_text
+
+
+def test_start_uvicorn_does_not_write_normal_access_logs_after_startup(monkeypatch, tmp_path):
+    settings = {
+        "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "APP_PORT": "8001",
+    }
+    normal_stream = "\n".join([
+        "INFO:     Started server process [1234]",
+        "INFO:     Application startup complete.",
+        "INFO:     Uvicorn running on http://0.0.0.0:8001 (Press CTRL+C to quit)",
+        'INFO:     127.0.0.1:50000 - "GET /residents/999 HTTP/1.1" 200 OK',
+    ]) + "\n"
+
+    class FakeOkProc:
+        stdout = io.StringIO(normal_stream)
+        stderr = io.StringIO("")
+
+        def wait(self):
+            return 0
+
+    real_popen = trial_setup.subprocess.Popen
+
+    def fake_popen(command, *args, **kwargs):
+        if "-m" in command and "uvicorn" in command:
+            return FakeOkProc()
+        return real_popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
+    monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", fake_popen)
+
+    log_path = tmp_path / "esona.log"
+    with pytest.raises(SystemExit) as exit_info:
+        trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert exit_info.value.code == 0
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "アプリを起動します。" in log_text
+    assert "GET /residents/999" not in log_text
+
+
+def test_start_uvicorn_runtime_crash_after_startup_logs_stderr_without_secrets_or_access_logs(
+    monkeypatch, tmp_path,
+):
+    settings = {
+        "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "APP_PORT": "8001",
+        "APP_DB_PASSWORD": "SecretRuntimePw",
+    }
+    (tmp_path / ".env").write_text("APP_DB_PASSWORD=SecretRuntimePw\nAPP_PORT=8001\n", encoding="utf-8")
+    secret_name = "秘匿利用者" + "花子"
+    secret_pw = "SecretRuntime" + "Pw"
+    stdout_stream = "\n".join([
+        "INFO:     Application startup complete.",
+        'INFO:     127.0.0.1:50001 - "GET /residents/888 HTTP/1.1" 200 OK',
+    ]) + "\n"
+    stderr_stream = "\n".join([
+        "INFO:     Started server process [2222]",
+        "ERROR:    Exception in ASGI application",
+        "Traceback (most recent call last):",
+        '  File "app/main.py", line 10, in endpoint',
+        "RuntimeError: unexpected server failure",
+        f"DETAIL: Key (name)=({secret_name}) pw={secret_pw}",
+    ]) + "\n"
+
+    class FakeCrashedProc:
+        stdout = io.StringIO(stdout_stream)
+        stderr = io.StringIO(stderr_stream)
+
+        def wait(self):
+            return 1
+
+    real_popen = trial_setup.subprocess.Popen
+
+    def fake_popen(command, *args, **kwargs):
+        if "-m" in command and "uvicorn" in command:
+            return FakeCrashedProc()
+        return real_popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
+    monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", fake_popen)
+
+    log_path = tmp_path / "esona.log"
+    code = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert code == 1
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "失敗段階: アプリの起動" in log_text
+    assert "アプリが異常終了しました（終了コード: 1）。" in log_text
+    assert "ERROR:    Exception in ASGI application" in log_text
+    assert "RuntimeError: unexpected server failure" in log_text
+    assert "GET /residents/888" not in log_text
+    assert secret_pw not in log_text
+    assert secret_name not in log_text

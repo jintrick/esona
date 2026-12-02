@@ -25,6 +25,7 @@ Thumbs.db
 lib/
 wheels/
 setup.log
+esona.log
 .env.bak
 
 # 作業フォルダ内の施設固有情報

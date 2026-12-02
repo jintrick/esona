@@ -1,6 +1,7 @@
 """Access admission migration contracts using fictional records only."""
 from __future__ import annotations
 
+import builtins
 import datetime as dt
 import sys
 from dataclasses import replace
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import access_admission_import as admission_import
+from app import db, store
 
 INTERNAL_PTID = 9_000_000_421
 PATIENT_MATCHES = {421: [INTERNAL_PTID]}
@@ -186,59 +188,60 @@ def test_unreadable_patient_number_table_stops_admission_import_before_app_datab
     )
 
     with pytest.raises(RuntimeError, match="tbl_ptcnv") as error:
-        admission_import.run(
-            Path("fictional.mdb"),
-            input_fn=lambda _prompt: pytest.fail("must stop before confirmation"),
-        )
+        admission_import.run(Path("fictional.mdb"))
 
     assert "何も書き込みません" in str(error.value)
     assert database_preparations == []
 
 
-@pytest.mark.parametrize("answers", [("確認しない",), ("内容確認済み", "中止")])
-def test_run_needs_both_confirmations_before_app_database_write(monkeypatch, capsys, answers):
-    row = _row(ID=705)
+def test_admission_import_runs_without_confirmation_initializes_db_and_skips_duplicates_on_rerun(
+    monkeypatch, capsys,
+):
+    test_ptid = 9_000_000_705
+    row = _row(ID=705, 利用者ID=705)
     monkeypatch.setattr(admission_import, "_read_access_tables", lambda _path: ([row], []))
     monkeypatch.setattr(
         admission_import.importer, "fetch_access_patient_matches",
-        lambda _ids: PATIENT_MATCHES,
+        lambda _ids: {705: [test_ptid]},
     )
     monkeypatch.setattr(
         admission_import.importer,
         "fetch_admission_import_candidates",
         lambda _records: [{
-            "ptid": INTERNAL_PTID, "admission_date": dt.date(2026, 11, 25),
+            "ptid": test_ptid, "admission_date": dt.date(2026, 11, 25),
             "is_cancelled": True, "record_id": "history-705",
         }],
     )
-    monkeypatch.setattr(admission_import.store, "access_source_ids", lambda _ids: set())
-    monkeypatch.setattr(admission_import.store, "existing_external_record_keys", lambda *_args: set())
-    database_preparations = []
-    writes = []
-    imported = SimpleNamespace(basic={}, diseases=[], items={}, external_state={"cancelled": True})
+    imported = SimpleNamespace(
+        basic={"ptid": test_ptid}, diseases=[], items={}, external_state={"cancelled": True},
+    )
     monkeypatch.setattr(
         admission_import, "FORM",
         replace(admission_import.FORM, fetch_external_import=lambda *_args: imported),
     )
-    monkeypatch.setattr(admission_import.db, "init_app_db", lambda: database_preparations.append(True))
-    monkeypatch.setattr(
-        admission_import.store,
-        "import_access_rows",
-        lambda *args, **kwargs: writes.append((args, kwargs)) or 1,
-    )
-    answers_iter = iter(answers)
+    monkeypatch.setattr(builtins, "input", lambda *_args: pytest.fail("confirmation must not be requested"))
+    init_calls = []
+    real_init = db.init_app_db
+    monkeypatch.setattr(admission_import.db, "init_app_db", lambda: init_calls.append(True) or real_init())
 
-    result = admission_import.run(
-        Path("fictional.mdb"), input_fn=lambda _prompt: next(answers_iter),
-    )
+    try:
+        first = admission_import.run(Path("fictional.mdb"))
+        first_out = capsys.readouterr().out
+        second = admission_import.run(Path("fictional.mdb"))
+        second_out = capsys.readouterr().out
 
-    assert result == 2
-    assert database_preparations == []
-    assert writes == []
-    output = capsys.readouterr().out
-    assert "移行候補: 1件" in output
-    assert "705" not in output
-    assert "421" not in output
+        assert first == 0
+        assert second == 0
+        assert len(init_calls) == 2
+        assert "移行候補: 1件" in first_out
+        assert "移行完了: 新規1件" in first_out
+        assert "既に移行済み: 1件" in second_out
+        assert "移行候補: 0件" in second_out
+        assert "705" not in first_out
+        assert len(store.list_for_resident(test_ptid)) == 1
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE ptid = %s", (test_ptid,))
 
 
 def test_run_resolves_access_number_to_imedic_ptid_before_saving(monkeypatch, capsys):
@@ -271,14 +274,83 @@ def test_run_resolves_access_number_to_imedic_ptid_before_saving(monkeypatch, ca
         admission_import.store, "import_access_rows",
         lambda rows, *_args, **_kwargs: writes.extend(rows) or len(rows),
     )
-    answers = iter(("内容確認済み", "移行実行"))
 
-    result = admission_import.run(
-        Path("fictional.mdb"), input_fn=lambda _prompt: next(answers),
-    )
+    result = admission_import.run(Path("fictional.mdb"))
 
     assert result == 0
     assert len(writes) == 1
     assert writes[0]["ptid"] == INTERNAL_PTID
     assert writes[0]["ptid"] != row["利用者ID"]
     assert "移行完了: 新規1件" in capsys.readouterr().out
+
+
+def test_admission_import_main_logs_results_errors_and_never_writes_pii_or_passwords(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_DB_PASSWORD", "SecretAdmAppPw")
+    monkeypatch.setenv("IMEDIC_DB_PASSWORD", "SecretAdmImedicPw")
+    mdb_path = tmp_path / "fictional.mdb"
+    mdb_path.write_bytes(b"placeholder")
+    log_path = tmp_path / "esona.log"
+
+    row = _row(
+        ID=8801,
+        利用者ID=8802,
+        キャンセル理由="個人情報を含む秘匿キャンセル理由",
+        持参薬="個人情報を含む秘匿持参薬",
+        備考="個人情報を含む秘匿備考",
+    )
+    ride = _ride(
+        入所ID=8801,
+        行き先_迎="個人情報を含む秘匿迎え先",
+        同乗者_迎="個人情報を含む秘匿同乗者",
+        備考_迎="個人情報を含む秘匿送迎備考",
+    )
+    monkeypatch.setattr(admission_import, "_read_access_tables", lambda _path: ([row], [ride]))
+    monkeypatch.setattr(
+        admission_import.importer, "fetch_access_patient_matches",
+        lambda _ids: {8802: [9_000_008_802]},
+    )
+    monkeypatch.setattr(
+        admission_import.importer, "fetch_admission_import_candidates",
+        lambda _records: [],
+    )
+    monkeypatch.setattr(admission_import.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(admission_import.store, "access_source_ids", lambda _ids: set())
+    monkeypatch.setattr(admission_import.store, "existing_external_record_keys", lambda *_args: set())
+
+    ok_code = admission_import.main(["--path", str(mdb_path)], log_path=log_path)
+
+    monkeypatch.setattr(
+        admission_import.importer, "fetch_access_patient_matches",
+        lambda _ids: (_ for _ in ()).throw(PermissionError("permission denied for tbl_ptcnv")),
+    )
+    err_code = admission_import.main(["--path", str(mdb_path)], log_path=log_path)
+    missing_code = admission_import.main(["--path", str(tmp_path / "missing.mdb")], log_path=log_path)
+
+    assert ok_code == 0
+    assert err_code == 1
+    assert missing_code == 2
+    content = log_path.read_text(encoding="utf-8")
+    assert content.count("入所記録の移行 (admission_import)") == 3
+    assert "i-MEDICに結び付かない: 1件" in content
+    assert "新しく移行できる行がありません。データベースは変更していません。" in content
+    assert "失敗段階: i-MEDICの照合（利用者番号変換表）" in content
+    assert "tbl_ptcnv" in content
+    assert "スタックトレース:" in content
+    assert "失敗段階: Accessファイルの確認" in content
+    assert "エラー種別: FileNotFoundError" in content
+    assert "FileNotFoundError: 選択したAccessファイルが見つかりません。" in content
+    assert "選択したAccessファイルが見つかりません。" in content
+    for forbidden in (
+        "SecretAdmAppPw",
+        "SecretAdmImedicPw",
+        "8801",
+        "8802",
+        "9000008802",
+        "個人情報を含む秘匿キャンセル理由",
+        "個人情報を含む秘匿持参薬",
+        "個人情報を含む秘匿備考",
+        "個人情報を含む秘匿迎え先",
+        "個人情報を含む秘匿同乗者",
+        "個人情報を含む秘匿送迎備考",
+    ):
+        assert forbidden not in content

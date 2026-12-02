@@ -1,0 +1,137 @@
+"""Build the offline distribution bundle for facility servers."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SYSTEM_DIR_NAME = "system"
+FACILITY_BATCHES = ("trial_start.bat", "admission_import.bat", "access_import.bat")
+SYSTEM_FILES = ("trial_setup.py", "requirements.txt", ".env.example")
+SYSTEM_DIRS = ("app", "sql")
+README_SOURCE = REPO_ROOT / "docs" / "bundle_readme.md"
+
+
+def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
+    current = Path(directory)
+    ignored = {name for name in names if name == "__pycache__" or name.endswith((".pyc", ".pyo"))}
+    if current.name == "app" and current.parent == REPO_ROOT and "data" in names:
+        ignored.add("data")
+    return ignored
+
+
+def _resolve_wheels_dir(wheels_dir: Path | None) -> Path:
+    if wheels_dir is not None:
+        return wheels_dir
+    env_dir = os.environ.get("ESONA_WHEELS_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    local_wheels = REPO_ROOT / "wheels"
+    if local_wheels.is_dir():
+        return local_wheels
+    raise FileNotFoundError(
+        "wheels フォルダが見つかりません。--wheels または環境変数 ESONA_WHEELS_DIR で指定してください。"
+    )
+
+
+def _git_revision(repo_root: Path) -> str:
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=5,
+            check=False,
+        )
+        if completed.returncode == 0 and completed.stdout.strip():
+            return completed.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "unknown"
+
+
+def build_bundle(
+    output_dir: Path,
+    *,
+    wheels_dir: Path | None = None,
+    repo_root: Path = REPO_ROOT,
+    clean: bool = False,
+) -> Path:
+    """Create the facility bundle with only batches and README at top level."""
+    resolved_wheels = _resolve_wheels_dir(wheels_dir)
+    if not resolved_wheels.is_dir():
+        raise FileNotFoundError(f"wheels フォルダが見つかりません: {resolved_wheels}")
+
+    readme_src = repo_root / "docs" / "bundle_readme.md"
+    if not readme_src.is_file():
+        raise FileNotFoundError(f"配布用 README が見つかりません: {readme_src}")
+
+    if clean and output_dir.exists():
+        shutil.rmtree(output_dir)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    system_dir = output_dir / SYSTEM_DIR_NAME
+    system_dir.mkdir(parents=True, exist_ok=True)
+
+    for batch_name in FACILITY_BATCHES:
+        src = repo_root / batch_name
+        if not src.is_file():
+            raise FileNotFoundError(f"施設用バッチが見つかりません: {src}")
+        shutil.copy2(src, output_dir / batch_name)
+
+    shutil.copy2(readme_src, output_dir / "README.md")
+
+    for dir_name in SYSTEM_DIRS:
+        src_dir = repo_root / dir_name
+        if not src_dir.is_dir():
+            raise FileNotFoundError(f"必要なフォルダが見つかりません: {src_dir}")
+        dest_dir = system_dir / dir_name
+        if dest_dir.exists():
+            shutil.rmtree(dest_dir)
+        shutil.copytree(src_dir, dest_dir, ignore=_ignore_dev_artifacts)
+
+    for file_name in SYSTEM_FILES:
+        src_file = repo_root / file_name
+        if not src_file.is_file():
+            raise FileNotFoundError(f"必要なファイルが見つかりません: {src_file}")
+        shutil.copy2(src_file, system_dir / file_name)
+
+    dest_wheels = system_dir / "wheels"
+    if resolved_wheels.resolve() != dest_wheels.resolve():
+        if dest_wheels.exists():
+            shutil.rmtree(dest_wheels)
+        shutil.copytree(resolved_wheels, dest_wheels)
+
+    stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    revision = _git_revision(repo_root)
+    (system_dir / "version.txt").write_text(
+        f"git:{revision}\nbuilt_at:{stamp}\n",
+        encoding="utf-8",
+    )
+    return output_dir
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="施設へ持ち込む一式を作成します")
+    parser.add_argument("--output", type=Path, required=True, help="一式を出力するフォルダ")
+    parser.add_argument("--wheels", type=Path, help="取り込む wheels フォルダ（省略時は ESONA_WHEELS_DIR または wheels/）")
+    parser.add_argument("--clean", action="store_true", help="出力先をいったん空にしてから作成する")
+    args = parser.parse_args(argv)
+    try:
+        built = build_bundle(args.output, wheels_dir=args.wheels, clean=args.clean)
+    except (FileNotFoundError, OSError) as error:
+        print(f"[エラー] {error}", file=sys.stderr)
+        return 1
+    print(f"持ち込む一式を作成しました: {built}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

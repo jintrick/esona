@@ -116,12 +116,19 @@ def _validate_specs(specs: Any) -> list[dict[str, Any]]:
     return validated
 
 
+def _pyodbc_sqlstate(error: BaseException) -> str | None:
+    first = error.args[0] if getattr(error, "args", ()) else None
+    if isinstance(first, str) and len(first.strip()) == 5 and first.strip().isalnum():
+        return first.strip()
+    return None
+
+
 def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     try:
         import pyodbc
     except ImportError as error:
         raise AccessReadError(
-            "32ビットの Access 読み取り部品がありません。先に trial_setup.bat を実行してください。"
+            "32ビットの Access 読み取り部品がありません。先に trial_start.bat を実行してください。"
         ) from error
 
     driver = _driver_name(pyodbc)
@@ -130,8 +137,10 @@ def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, 
             f"DRIVER={{{driver}}};DBQ={path};", readonly=True, timeout=10,
         )
     except pyodbc.Error as error:
+        state = _pyodbc_sqlstate(error)
+        suffix = f"（SQLSTATE={state}）" if state else ""
         raise AccessReadError(
-            "Accessを読み取り専用で開けませんでした。ファイル形式と32ビット ODBC ドライバーを確認してください。"
+            f"Accessを読み取り専用で開けませんでした{suffix}。ファイル形式と32ビット ODBC ドライバーを確認してください。"
         ) from error
     try:
         try:
@@ -139,7 +148,9 @@ def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, 
         except AccessReadError:
             raise
         except pyodbc.Error as error:
-            raise AccessReadError("Accessのテーブルを読み取れませんでした。") from error
+            state = _pyodbc_sqlstate(error)
+            suffix = f"（SQLSTATE={state}）" if state else ""
+            raise AccessReadError(f"Accessのテーブルを読み取れませんでした{suffix}。") from error
     finally:
         connection.close()
 
@@ -148,7 +159,7 @@ def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, 
     """Run table reads in the bundled runtime and restore ODBC value types."""
     if not ACCESS_PYTHON.is_file():
         raise AccessReadError(
-            "32ビット Python がありません。持ち込んだ一式から trial_setup.bat を実行してください。"
+            "32ビット Python がありません。持ち込んだ一式から trial_start.bat を実行してください。"
         )
 
     request = {"path": str(path.resolve()), "tables": specs}
@@ -164,7 +175,7 @@ def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, 
     except subprocess.TimeoutExpired as error:
         raise AccessReadError("Accessの読み取りに時間がかかりすぎたため中断しました。") from error
     except OSError as error:
-        raise AccessReadError("32ビット Python を起動できませんでした。trial_setup.bat を確認してください。") from error
+        raise AccessReadError("32ビット Python を起動できませんでした。trial_start.bat を確認してください。") from error
 
     try:
         output = completed.stdout
