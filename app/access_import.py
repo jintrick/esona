@@ -298,24 +298,6 @@ def connect_access(path: Path, *, readonly: bool, pyodbc: Any | None = None) -> 
     )
 
 
-def _read_access_rows(
-    connection: Any,
-    table: str = TABLE,
-    schema_columns: tuple[str, ...] = SCHEMA_COLUMNS,
-    select_columns: tuple[str, ...] = SELECT_COLUMNS,
-) -> list[dict[str, Any]]:
-    cursor = connection.cursor()
-    columns = {row.column_name for row in cursor.columns(table=table)}
-    missing = set(schema_columns) - columns
-    if missing:
-        names = "、".join(sorted(missing))
-        raise RuntimeError(f"Accessの{table}テーブルに必要な列がありません: {names}")
-    selected = ", ".join(f'"{column}"' for column in select_columns)
-    cursor.execute(f'SELECT {selected} FROM "{table}"')
-    names = [column[0] for column in cursor.description]
-    return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
-
-
 def _read_access_table(
     path: Path,
     table: str = TABLE,

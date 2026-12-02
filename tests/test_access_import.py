@@ -9,7 +9,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from app import access_import, db, main, store
+from app import access_import, access_reader, db, main, store
 from app.calendars import CalendarDefinition, ImedicCalendarDefinition, calendar_month, month_dates
 from app.doctype.visit.visit import FORM
 from app.forms import print_layout
@@ -155,7 +155,12 @@ def test_access_query_validates_schema_but_never_selects_name_or_floor():
             return self.cursor_value
 
     connection = Connection()
-    rows = access_import._read_access_rows(connection)
+    spec = {
+        "table": access_import.TABLE,
+        "schema_columns": list(access_import.SCHEMA_COLUMNS),
+        "select_columns": list(access_import.SELECT_COLUMNS),
+    }
+    rows = access_reader._read_table(connection, spec)
 
     assert len(rows) == 1
     assert "\"氏名\"" not in connection.cursor_value.statement

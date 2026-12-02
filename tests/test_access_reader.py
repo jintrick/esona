@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -84,6 +85,65 @@ def test_reader_child_uses_utf8_for_japanese_request_and_response(monkeypatch):
 
     assert result == 0
     assert response == {"tables": [[{"表示": "合成データ"}]]}
+
+
+def test_child_opens_access_readonly_and_reads_the_selected_columns(monkeypatch):
+    spec = {
+        "table": "受診予定",
+        "schema_columns": ["ID", "利用者ID", "氏名"],
+        "select_columns": ["ID", "利用者ID"],
+    }
+    statements = []
+    connect_options = []
+
+    class Cursor:
+        description = [("ID",), ("利用者ID",)]
+
+        def columns(self, *, table):
+            assert table == spec["table"]
+            return [SimpleNamespace(column_name=name) for name in spec["schema_columns"]]
+
+        def execute(self, statement):
+            statements.append(statement)
+
+        def fetchall(self):
+            return [(701, 421)]
+
+    class Connection:
+        closed = False
+
+        def cursor(self):
+            return Cursor()
+
+        def close(self):
+            self.closed = True
+
+    class OdbcError(Exception):
+        pass
+
+    connection = Connection()
+
+    def connect(connection_string, *, readonly, timeout):
+        connect_options.append((connection_string, readonly, timeout))
+        return connection
+
+    pyodbc = SimpleNamespace(
+        Error=OdbcError,
+        drivers=lambda: ["Microsoft Access Driver (*.mdb, *.accdb)"],
+        connect=connect,
+    )
+    monkeypatch.setitem(sys.modules, "pyodbc", pyodbc)
+
+    rows = access_reader._read_tables("fictional.mdb", [spec])
+
+    assert connect_options == [(
+        "DRIVER={Microsoft Access Driver (*.mdb, *.accdb)};DBQ=fictional.mdb;",
+        True,
+        10,
+    )]
+    assert statements == ['SELECT "ID", "利用者ID" FROM "受診予定"']
+    assert rows == [[{"ID": 701, "利用者ID": 421}]]
+    assert connection.closed
 
 
 @pytest.mark.parametrize(
