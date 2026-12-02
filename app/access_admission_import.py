@@ -1,14 +1,13 @@
 """Windows-only migration from legacy Access admission records."""
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from app import access_import, db, importer, store
+from app import access_import, batch_log, db, importer, store
 from app.doctype.admission.admission import FORM
 from app.forms.records import imported_source, restore_calculated_fields, snapshot
 from app.importer import Imported
@@ -311,17 +310,18 @@ def _candidate_map(records: list[dict[str, Any]]) -> dict[tuple[int, dt.date, bo
     return dict(result)
 
 
-def _print_preview(result: dict[str, Any]) -> None:
-    print(f"Accessの入所行数: {result['total']}件")
-    print(f"待機（対象外）: {result['waiting']}件")
-    print(f"移行候補: {len(result['rows'])}件")
-    print(f"既に移行済み: {result['already_imported']}件")
+def _print_preview(result: dict[str, Any], log: batch_log.BatchLogger | None = None) -> None:
+    say = log.say if log is not None else print
+    say(f"Accessの入所行数: {result['total']}件")
+    say(f"待機（対象外）: {result['waiting']}件")
+    say(f"移行候補: {len(result['rows'])}件")
+    say(f"既に移行済み: {result['already_imported']}件")
     excluded = sum(result["rejects"].values())
-    print(f"移行しない行: {excluded}件")
+    say(f"移行しない行: {excluded}件")
     for reason, count in sorted(result["rejects"].items()):
-        print(f"  {reason}: {count}件")
+        say(f"  {reason}: {count}件")
     for field, count in sorted(result["invalid_times"].items()):
-        print(f"時刻として読めない{field}: {count}件（空欄で移行）")
+        say(f"時刻として読めない{field}: {count}件（空欄で移行）")
 
 
 def _form_import_row(row: dict[str, Any], imp: Imported) -> dict[str, Any]:
@@ -352,9 +352,17 @@ def _form_import_row(row: dict[str, Any], imp: Imported) -> dict[str, Any]:
     }
 
 
-def run(path: Path, input_fn=input) -> int:
+def run(path: Path, log: batch_log.BatchLogger | None = None) -> int:
+    say = log.say if log is not None else print
+
+    def stage(name: str) -> None:
+        if log is not None:
+            log.set_stage(name)
+
+    stage("Accessファイルの読み取り")
     source_rows, rides = _read_access_tables(path)
 
+    stage("i-MEDICの照合（利用者番号変換表）")
     try:
         patient_matches = importer.fetch_access_patient_matches(access_import.patient_numbers(source_rows))
     except Exception as error:
@@ -363,70 +371,48 @@ def run(path: Path, input_fn=input) -> int:
             "権限と接続を確認してください。何も書き込みません。"
         ) from error
     plan = _plan_access_rows(source_rows, rides, patient_matches)
+
+    stage("i-MEDICの照合（入所・SS予定候補）")
     try:
         candidate_rows = importer.fetch_admission_import_candidates(plan["records"])
         candidates = _candidate_map(candidate_rows)
     except Exception as error:
         raise RuntimeError("i-MEDICの入所・SS予定を確認できませんでした。何も書き込みません。") from error
+
+    stage("独自データ用DBの表の更新")
+    try:
+        db.init_app_db()
+    except Exception as error:
+        raise RuntimeError(
+            "独自データ用DBの準備または表の更新に失敗しました。接続設定と権限を確認してください。"
+        ) from error
+
     unique_record_keys = {
         (row["ptid"], record_ids[0])
         for row in plan["records"]
         if len(record_ids := candidates.get(row["record_key"], [])) == 1
     }
     source_ids = [row["source_id"] for row in plan["records"]]
+    stage("既存移行履歴の確認")
     try:
         existing_source_ids = store.access_source_ids(source_ids)
         existing_record_keys = store.existing_external_record_keys(FORM_TYPE, list(unique_record_keys))
     except Exception as error:
-        raise RuntimeError("独自データ用DBで移行履歴を確認できませんでした。先にアプリを起動してください。") from error
+        raise RuntimeError("独自データ用DBで移行履歴を確認できませんでした。接続設定と権限を確認してください。") from error
+
     preview = prepare_import(plan, candidates, existing_source_ids, existing_record_keys)
-    _print_preview(preview)
+    _print_preview(preview, log=log)
     if not preview["rows"]:
-        print("新しく移行できる行がありません。データベースは変更していません。")
+        say("新しく移行できる行がありません。データベースは変更していません。")
         return 0
 
-    if input_fn("表示した件数と理由を確認したら「内容確認済み」と入力: ").strip() != "内容確認済み":
-        print("確認されなかったため、データベースは変更していません。")
-        return 2
-    if input_fn("独自データ用DBへ入所連絡票として移行するには「移行実行」と入力: ").strip() != "移行実行":
-        print("実行されなかったため、データベースは変更していません。")
-        return 2
-
+    stage("独自データ用DBへの保存")
     try:
-        refreshed_patient_matches = importer.fetch_access_patient_matches(
-            access_import.patient_numbers(source_rows),
-        )
-    except Exception as error:
-        raise RuntimeError(
-            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
-            "権限と接続を確認してください。何も書き込みません。"
-        ) from error
-    if any(
-        refreshed_patient_matches.get(row["access_patient_number"]) != [row["ptid"]]
-        for row in preview["rows"]
-    ):
-        raise RuntimeError("確認中に利用者番号の対応が変わりました。最初から再実行してください。")
-
-    try:
-        refreshed_candidates = _candidate_map(importer.fetch_admission_import_candidates(plan["records"]))
-        if any(refreshed_candidates.get(row["record_key"]) != candidates.get(row["record_key"])
-               for row in preview["rows"]):
-            raise RuntimeError("確認中にi-MEDICの予定が変わりました。最初から再実行してください。")
-        db.init_app_db()
-        refreshed_source_ids = store.access_source_ids([row["source_id"] for row in preview["rows"]])
-        refreshed_record_keys = store.existing_external_record_keys(
-            FORM_TYPE, [(row["ptid"], row["external_record_id"]) for row in preview["rows"]],
-        )
-        to_import = [
-            row for row in preview["rows"]
-            if row["source_id"] not in refreshed_source_ids
-            and (row["ptid"], row["external_record_id"]) not in refreshed_record_keys
-        ]
         imported_rows = []
-        for row in to_import:
+        for row in preview["rows"]:
             imp = FORM.fetch_external_import(row["ptid"], row["external_record_id"])
             if bool(imp.external_state.get("cancelled")) is not row["cancelled"]:
-                raise RuntimeError("確認中にi-MEDICの予定状態が変わりました。最初から再実行してください。")
+                raise RuntimeError("移行中にi-MEDICの予定状態が変わりました。最初から再実行してください。")
             imported_rows.append(_form_import_row(row, imp))
         imported_count = store.import_access_rows(
             imported_rows, FORM_TYPE, conflict_target="all_unique_constraints",
@@ -435,27 +421,20 @@ def run(path: Path, input_fn=input) -> int:
         raise
     except Exception as error:
         raise RuntimeError("i-MEDICの予定を読み取るか、独自データ用DBへ一括移行できませんでした。保存は開始していません。") from error
-    skipped_after_confirmation = len(preview["rows"]) - len(to_import) + len(to_import) - imported_count
-    print(f"移行完了: 新規{imported_count}件、確認後に別処理で登録済み{skipped_after_confirmation}件。")
+    skipped = len(preview["rows"]) - imported_count
+    say(f"移行完了: 新規{imported_count}件、別処理で登録済み{skipped}件。")
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Accessの入所記録を入所連絡票へ一方向に移行します")
-    parser.add_argument("--path", type=Path, help="Accessファイル。省略時はファイル選択画面を開く")
-    args = parser.parse_args(argv)
-    path = args.path or access_import._choose_file(TABLE)
-    if path is None:
-        print("キャンセルしました。データベースは変更していません。")
-        return 0
-    if not path.is_file():
-        print("選択したAccessファイルが見つかりません。")
-        return 2
-    try:
-        return run(path)
-    except (RuntimeError, OSError) as error:
-        print(f"[エラー] {error}")
-        return 1
+def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
+    return batch_log.run_batch(
+        description="Accessの入所記録を入所連絡票へ一方向に移行します",
+        batch_label="入所記録の移行 (admission_import)",
+        argv=argv,
+        choose_file_fn=lambda: access_import._choose_file(TABLE),
+        run_fn=run,
+        log_path=log_path,
+    )
 
 
 if __name__ == "__main__":

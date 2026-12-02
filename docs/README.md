@@ -11,5 +11,6 @@
 - `docs/specified_disease.md` — 特定疾患帳票の要件
 - `docs/table_naming_conventions.md` — DB テーブルの命名規則
 - `docs/access-anonymization.md` — Access データの開発用匿名化スクリプトの使い方
+- `docs/bundle_readme.md` — 施設へ持ち込む一式に含める手順書（`README.md` の元）
 - `docs/adr/` — 設計判断の記録
 - `docs/ui-guidelines.md` — 画面と印刷の規約

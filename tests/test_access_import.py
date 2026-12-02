@@ -1,6 +1,7 @@
 """Access migration contracts; only fictional rows are used here."""
 from __future__ import annotations
 
+import builtins
 import datetime as dt
 import re
 from pathlib import Path
@@ -165,10 +166,7 @@ def test_unreadable_patient_number_table_stops_visit_import_before_app_database_
     )
 
     with pytest.raises(RuntimeError, match="tbl_ptcnv") as error:
-        access_import.run(
-            Path("fictional.mdb"),
-            input_fn=lambda _prompt: pytest.fail("must stop before confirmation"),
-        )
+        access_import.run(Path("fictional.mdb"))
 
     assert "何も書き込みません" in str(error.value)
     assert database_preparations == []
@@ -212,34 +210,140 @@ def test_access_query_validates_schema_but_never_selects_name_or_floor():
     assert set(rows[0]) == set(access_import.SELECT_COLUMNS)
 
 
-@pytest.mark.parametrize("answers", [("未確認",), ("同番号体系を確認", "実行しない")])
-def test_access_import_needs_both_confirmations_before_app_database_write(monkeypatch, capsys, answers):
+def test_visit_import_runs_without_confirmation_initializes_db_and_skips_duplicates_on_rerun(
+    monkeypatch, capsys,
+):
+    test_ptid = 9_000_000_421
     monkeypatch.setattr(access_import, "_read_access_table", lambda _path: [_access_row()])
-    internal_ptid = 9_000_000_421
     monkeypatch.setattr(
         access_import.importer, "fetch_access_patient_matches",
-        lambda _ids: {421: [internal_ptid]},
+        lambda _ids: {421: [test_ptid]},
     )
     monkeypatch.setattr(
         access_import.importer, "fetch_visit_residents",
-        lambda _ptids: {internal_ptid: _resident(internal_ptid)},
+        lambda _ptids: {test_ptid: _resident(test_ptid)},
     )
-    monkeypatch.setattr(access_import.store, "access_source_ids", lambda _source_ids: set())
-    database_preparations = []
-    writes = []
-    monkeypatch.setattr(access_import.db, "init_app_db", lambda: database_preparations.append(True))
-    monkeypatch.setattr(access_import.store, "import_access_rows", lambda rows: writes.append(rows) or len(rows))
-    answers_iter = iter(answers)
+    monkeypatch.setattr(builtins, "input", lambda *_args: pytest.fail("confirmation must not be requested"))
+    init_calls = []
+    real_init = db.init_app_db
+    monkeypatch.setattr(access_import.db, "init_app_db", lambda: init_calls.append(True) or real_init())
 
-    result = access_import.run(Path("fictional.mdb"), input_fn=lambda _prompt: next(answers_iter))
+    try:
+        first = access_import.run(Path("fictional.mdb"))
+        first_out = capsys.readouterr().out
+        second = access_import.run(Path("fictional.mdb"))
+        second_out = capsys.readouterr().out
 
-    assert result == 2
-    assert database_preparations == []
-    assert writes == []
-    output = capsys.readouterr().out
-    assert "1/1" in output
-    assert "421" not in output
-    assert "Access name must not be used" not in output
+        assert first == 0
+        assert second == 0
+        assert len(init_calls) == 2
+        assert "1/1" in first_out
+        assert "新規取込候補: 1件" in first_out
+        assert "取込完了: 新規1件" in first_out
+        assert "取込済み（再実行のため対象外）: 1件" in second_out
+        assert "新規取込候補: 0件" in second_out
+        assert "421" not in first_out
+        assert "Access name must not be used" not in first_out
+        assert len(store.list_for_resident(test_ptid)) == 1
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE ptid = %s", (test_ptid,))
+
+
+def test_visit_import_main_logs_results_errors_and_never_writes_pii_or_passwords(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_DB_PASSWORD", "SecretVisitAppPw")
+    monkeypatch.setenv("IMEDIC_DB_PASSWORD", "SecretVisitImedicPw")
+    mdb_path = tmp_path / "visit.mdb"
+    mdb_path.write_bytes(b"placeholder")
+    log_path = tmp_path / "esona.log"
+    test_ptid = 9_000_008_803
+
+    bad_row = _access_row(
+        ID="SECRET-VISIT-ID-01",
+        利用者ID=8803,
+        氏名="秘匿受診氏名",
+        フロア="秘匿フロア",
+        病院名="秘匿病院名",
+        受診内容="秘匿受診内容",
+        備考="秘匿備考欄",
+        入力者名="秘匿入力職員",
+        送迎方法="未対応の送迎値",
+    )
+    valid_row = _access_row(
+        ID="SECRET-VISIT-ID-02",
+        利用者ID=8803,
+        氏名="秘匿受診氏名",
+        フロア="秘匿フロア",
+        病院名="秘匿病院名",
+        受診内容="秘匿受診内容",
+        備考="秘匿備考欄",
+        入力者名="秘匿入力職員",
+    )
+    resident = Imported(
+        basic={"ptid": test_ptid, "name": "秘匿iMedic氏名"},
+        diseases=[],
+        items={
+            VisitImportKey.RESIDENT_ID: ImportedValue(test_ptid, "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_NAME: ImportedValue("秘匿iMedic氏名", "2026-11-20", "利用者台帳", status="present"),
+            VisitImportKey.RESIDENT_FLOOR: ImportedValue("秘匿iMedicフロア", "2026-11-22", "病床配置", status="present"),
+        },
+    )
+    monkeypatch.setattr(access_import, "_read_access_table", lambda _path: [bad_row, valid_row])
+    monkeypatch.setattr(
+        access_import.importer, "fetch_access_patient_matches",
+        lambda _ids: {8803: [test_ptid]},
+    )
+    monkeypatch.setattr(
+        access_import.importer, "fetch_visit_residents",
+        lambda _ptids: {test_ptid: resident},
+    )
+    monkeypatch.setattr(access_import.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(access_import.store, "access_source_ids", lambda _ids: set())
+    monkeypatch.setattr(access_import.store, "import_access_rows", lambda rows: len(rows))
+
+    ok_code = access_import.main(["--path", str(mdb_path)], log_path=log_path)
+
+    class FakeDbError(Exception):
+        __module__ = "psycopg2.errors"
+        pgcode = "42501"
+
+    secret_name = "秘匿iMedic" + "氏名"
+    secret_pw = "SecretVisit" + "AppPw"
+    payload = f'permission denied; DETAIL: ("{secret_name}") {secret_pw}'
+
+    def fail_save(_rows):
+        raise FakeDbError(payload)
+
+    monkeypatch.setattr(access_import.store, "import_access_rows", fail_save)
+    err_code = access_import.main(["--path", str(mdb_path)], log_path=log_path)
+
+    assert ok_code == 0
+    assert err_code == 1
+    content = log_path.read_text(encoding="utf-8")
+    assert content.count("受診予定の取り込み (access_import)") == 2
+    assert "送迎方法に未対応の値: 1件" in content
+    assert "取込完了: 新規1件" in content
+    assert "失敗段階: 独自データ用DBへの保存" in content
+    assert "SQLSTATE=42501" in content
+    assert "スタックトレース:" in content
+    for forbidden in (
+        "SecretVisitAppPw",
+        "SecretVisitImedicPw",
+        "SECRET-VISIT-ID-01",
+        "SECRET-VISIT-ID-02",
+        "8803",
+        "9000008803",
+        "秘匿受診氏名",
+        "秘匿フロア",
+        "秘匿病院名",
+        "秘匿受診内容",
+        "秘匿備考欄",
+        "秘匿入力職員",
+        "未対応の送迎値",
+        "秘匿iMedic氏名",
+        "秘匿iMedicフロア",
+    ):
+        assert forbidden not in content
 
 
 def test_access_import_imports_out_of_hours_official_car_without_date_rejection(monkeypatch, capsys):
@@ -269,10 +373,8 @@ def test_access_import_imports_out_of_hours_official_car_without_date_rejection(
         lambda _ids: {100: [test_ptid]},
     )
     monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {test_ptid: resident})
-    answers = iter(("同番号体系を確認", "取込実行"))
-
     try:
-        result = access_import.run(Path("fictional.mdb"), input_fn=lambda _prompt: next(answers))
+        result = access_import.run(Path("fictional.mdb"))
         output = capsys.readouterr().out
         saved = store.list_for_resident(test_ptid)
 
@@ -322,7 +424,7 @@ def test_access_import_rejects_invalid_date_rows_without_saving(monkeypatch, cap
     db.init_app_db()
 
     try:
-        result = access_import.run(Path("fictional.mdb"), input_fn=lambda _prompt: pytest.fail("confirmations must not run"))
+        result = access_import.run(Path("fictional.mdb"))
         output = capsys.readouterr().out
 
         assert result == 0

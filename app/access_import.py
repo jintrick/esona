@@ -1,7 +1,6 @@
 """Windows-only, one-way importer for the legacy Access appointment table."""
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import re
 import sys
@@ -9,7 +8,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
-from app import access_reader, config, db, importer, store
+from app import access_reader, batch_log, config, db, importer, store
 from app.doctype.visit.visit import FORM
 from app.importer import ImportKey, Imported
 
@@ -296,7 +295,7 @@ def load_pyodbc() -> Any:
     try:
         import pyodbc
     except ImportError as error:
-        raise RuntimeError("pyodbcがありません。新しい配布一式でtrial_setup.batを実行してください。") from error
+        raise RuntimeError("pyodbcがありません。新しい配布一式でtrial_start.batを実行してください。") from error
     return pyodbc
 
 
@@ -362,22 +361,36 @@ def _choose_file(table: str = TABLE) -> Path | None:
     return choose_access_file(titles.get(table, f"{table}が入ったAccessファイルを選んでください"))
 
 
-def _print_preview(result: dict[str, Any], matched_count: int, access_ids: set[int]) -> None:
-    print(f"Accessの行数: {result['total']}")
-    print(f"Access 利用者番号: {len(access_ids)}人")
-    print(f"i-MEDIC利用者番号から一意に引けた: {matched_count}/{len(access_ids)}人")
-    print(f"新規取込候補: {len(result['rows'])}件")
-    print(f"取込済み（再実行のため対象外）: {result['already_imported']}件")
+def _print_preview(
+    result: dict[str, Any],
+    matched_count: int,
+    access_ids: set[int],
+    log: batch_log.BatchLogger | None = None,
+) -> None:
+    say = log.say if log is not None else print
+    say(f"Accessの行数: {result['total']}")
+    say(f"Access 利用者番号: {len(access_ids)}人")
+    say(f"i-MEDIC利用者番号から一意に引けた: {matched_count}/{len(access_ids)}人")
+    say(f"新規取込候補: {len(result['rows'])}件")
+    say(f"取込済み（再実行のため対象外）: {result['already_imported']}件")
     rejected_count = sum(len(identifiers) for identifiers in result["rejects"].values())
-    print(f"取込対象外: {rejected_count}件")
+    say(f"取込対象外: {rejected_count}件")
     for reason, identifiers in sorted(result["rejects"].items()):
-        print(f"  {reason}: {len(identifiers)}件")
+        say(f"  {reason}: {len(identifiers)}件")
 
 
-def run(path: Path, input_fn=input) -> int:
+def run(path: Path, log: batch_log.BatchLogger | None = None) -> int:
+    say = log.say if log is not None else print
+
+    def stage(name: str) -> None:
+        if log is not None:
+            log.set_stage(name)
+
+    stage("Accessファイルの読み取り")
     source_rows = _read_access_table(path)
 
     access_ids = set(patient_numbers(source_rows))
+    stage("i-MEDICの照合（利用者番号変換表）")
     try:
         patient_matches = importer.fetch_access_patient_matches(sorted(access_ids))
     except Exception as error:
@@ -388,10 +401,20 @@ def run(path: Path, input_fn=input) -> int:
     resident_ptids = sorted({
         ptids[0] for ptids in patient_matches.values() if len(ptids) == 1
     })
+    stage("i-MEDICの照合（利用者情報）")
     try:
         residents = importer.fetch_visit_residents(resident_ptids)
     except Exception as error:
         raise RuntimeError("i-MEDICから利用者情報を確認できませんでした。何も書き込みません。") from error
+
+    stage("独自データ用DBの表の更新")
+    try:
+        db.init_app_db()
+    except Exception as error:
+        raise RuntimeError(
+            "独自データ用DBの準備または表の更新に失敗しました。接続設定と権限を確認してください。"
+        ) from error
+
     # 値が不正な行も含め、同じAccess IDの既取込状況を事前表示する。
     source_ids = []
     for row in source_rows:
@@ -399,71 +422,37 @@ def run(path: Path, input_fn=input) -> int:
             source_ids.append(_source_id(row.get("ID")))
         except RowRejected:
             continue
+    stage("既存取込履歴の確認")
     try:
         existing = store.access_source_ids(source_ids)
     except Exception as error:
-        raise RuntimeError("独自データ用DBで取込履歴を確認できませんでした。先に新しいアプリを一度起動してください。") from error
+        raise RuntimeError("独自データ用DBで取込履歴を確認できませんでした。接続設定と権限を確認してください。") from error
     preview = prepare_import(source_rows, patient_matches, residents, existing)
     matched = sum(1 for ptids in patient_matches.values() if len(ptids) == 1)
-    _print_preview(preview, matched, access_ids)
+    _print_preview(preview, matched, access_ids, log=log)
     if not preview["rows"]:
-        print("新規に取り込める行がありません。データベースは変更していません。")
+        say("新規に取り込める行がありません。データベースは変更していません。")
         return 0
 
-    confirmation = input_fn("利用者IDが同じ番号体系だと施設で確認済みなら「同番号体系を確認」と入力: ").strip()
-    if confirmation != "同番号体系を確認":
-        print("確認されなかったため、データベースは変更していません。")
-        return 2
-    confirmation = input_fn("表示した内容で独自データ用DBへ一方向に取り込むには「取込実行」と入力: ").strip()
-    if confirmation != "取込実行":
-        print("実行されなかったため、データベースは変更していません。")
-        return 2
-
+    stage("独自データ用DBへの保存")
     try:
-        refreshed_patient_matches = importer.fetch_access_patient_matches(sorted(access_ids))
-        if any(
-            refreshed_patient_matches.get(row["access_patient_number"]) != [row["ptid"]]
-            for row in preview["rows"]
-        ):
-            raise RuntimeError("確認中に利用者番号の対応が変わりました。最初から再実行してください。")
-    except RuntimeError:
-        raise
-    except Exception as error:
-        raise RuntimeError(
-            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
-            "権限と接続を確認してください。何も書き込みません。"
-        ) from error
-    try:
-        db.init_app_db()
-    except Exception as error:
-        raise RuntimeError("独自データ用DBを準備できませんでした。取り込みは開始していません。") from error
-    # 事前確認後に別プロセスが先に取り込んだ場合も、最新の台帳で重複を除く。
-    try:
-        existing_after_confirmation = store.access_source_ids([row["source_id"] for row in preview["rows"]])
-        to_import = [row for row in preview["rows"] if row["source_id"] not in existing_after_confirmation]
-        imported_count = store.import_access_rows(to_import)
+        imported_count = store.import_access_rows(preview["rows"])
     except Exception as error:
         raise RuntimeError("独自データ用DBへの一括取り込みに失敗しました。全件を取り消しました。") from error
-    print(f"取込完了: 新規{imported_count}件、実行確認後に別処理で取込済み{len(to_import) - imported_count}件。")
+    skipped = len(preview["rows"]) - imported_count
+    say(f"取込完了: 新規{imported_count}件、別処理で取込済み{skipped}件。")
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Accessの受診予定を帳票へ一方向に取り込みます")
-    parser.add_argument("--path", type=Path, help="Accessファイル。省略時はファイル選択画面を開く")
-    args = parser.parse_args(argv)
-    path = args.path or _choose_file()
-    if path is None:
-        print("キャンセルしました。データベースは変更していません。")
-        return 0
-    if not path.is_file():
-        print("選択したAccessファイルが見つかりません。")
-        return 2
-    try:
-        return run(path)
-    except (RuntimeError, OSError) as error:
-        print(f"[エラー] {error}")
-        return 1
+def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
+    return batch_log.run_batch(
+        description="Accessの受診予定を帳票へ一方向に取り込みます",
+        batch_label="受診予定の取り込み (access_import)",
+        argv=argv,
+        choose_file_fn=_choose_file,
+        run_fn=run,
+        log_path=log_path,
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,52 @@
+"""Tests for scripts/build_bundle.py offline bundle assembly."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from scripts import build_bundle
+
+
+def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_files(tmp_path):
+    wheels = tmp_path / "wheels_src"
+    wheels.mkdir()
+    (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
+    (wheels / "python-3.12.10-embed-win32.zip").write_bytes(b"zip")
+
+    output = tmp_path / "bundle_out"
+    build_bundle.build_bundle(output, wheels_dir=wheels)
+
+    top_entries = {p.name for p in output.iterdir()}
+    assert top_entries == {
+        "trial_start.bat",
+        "admission_import.bat",
+        "access_import.bat",
+        "README.md",
+        "system",
+    }
+    for bat_name in ("trial_start.bat", "admission_import.bat", "access_import.bat"):
+        raw = (output / bat_name).read_bytes()
+        assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
+
+    system = output / "system"
+    system_entries = {p.name for p in system.iterdir()}
+    assert system_entries == {
+        "app",
+        "sql",
+        "wheels",
+        "trial_setup.py",
+        "requirements.txt",
+        ".env.example",
+        "version.txt",
+    }
+    assert (system / "wheels" / "python-3.12.10-embed-win32.zip").is_file()
+    assert (system / "app" / "batch_log.py").is_file()
+    assert (system / "sql" / "admission_import_candidates.sql").is_file()
+    assert not (system / "app" / "data").exists()
+    assert not list(system.rglob("__pycache__"))
+    for forbidden in (
+        "app_start.bat", "postgre_start.bat", "postgre_stop.bat",
+        "access_anonymize.bat", "trial_setup.bat", "tests", "tools",
+        "scripts", "docs", "package.json", "eslint.config.js", ".env",
+    ):
+        assert not (output / forbidden).exists()
+        assert not (system / forbidden).exists()
