@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import errno
 import os
 import platform
 import re
 import subprocess
 import sys
+import threading
 import traceback
 from pathlib import Path
 from typing import Any, Callable, TextIO
@@ -221,6 +223,7 @@ class BatchLogger:
         self.app_root = app_root or APP_ROOT
         self._now_fn = now_fn or dt.datetime.now
         self._file: TextIO | None = None
+        self._lock = threading.Lock()
         self.stage = "開始"
         self.access_file: Path | None = None
         self.extra_context: dict[str, Any] = {}
@@ -244,9 +247,10 @@ class BatchLogger:
         return self
 
     def __exit__(self, *_exc_info: Any) -> None:
-        if self._file is not None:
-            self._file.close()
-            self._file = None
+        with self._lock:
+            if self._file is not None:
+                self._file.close()
+                self._file = None
 
     def _secrets(self) -> list[str]:
         return _collect_secrets(self.app_root / ".env")
@@ -262,11 +266,12 @@ class BatchLogger:
 
     def record(self, line: str = "") -> None:
         """Write a line only to the log file."""
-        if self._file is None:
-            return
-        safe_line = mask_secrets(line, self._secrets())
-        self._file.write(safe_line + "\n")
-        self._file.flush()
+        with self._lock:
+            if self._file is None:
+                return
+            safe_line = mask_secrets(line, self._secrets())
+            self._file.write(safe_line + "\n")
+            self._file.flush()
 
     def say(self, line: str = "") -> None:
         """Print to console without timestamps and mirror to the log file."""
@@ -290,19 +295,6 @@ class BatchLogger:
         self.record("スタックトレース:")
         for trace_line in format_safe_traceback(error, secrets).splitlines():
             self.record(f"  {trace_line}")
-
-    def record_diagnostics_error(self, message: str, *, stage: str | None = None) -> None:
-        """Record a non-exception stop reason together with settings."""
-        if stage:
-            self.stage = stage
-        secrets = self._secrets()
-        self.say(f"[エラー] {mask_secrets(message, secrets)}")
-        self.record(f"失敗段階: {self.stage}")
-        self.record("設定と環境:")
-        for key, value in collect_safe_settings(
-            self.app_root, access_file=self.access_file, extra=self.extra_context,
-        ):
-            self.record(f"  {key}: {mask_secrets(value, secrets)}")
 
 
 def run_batch(
@@ -329,10 +321,18 @@ def run_batch(
                 return 0
             log.set_access_file(path)
             if not path.is_file():
-                log.record_diagnostics_error(
-                    "選択したAccessファイルが見つかりません。",
-                    stage="Accessファイルの確認",
-                )
+                log.set_stage("Accessファイルの確認")
+                try:
+                    raise FileNotFoundError(
+                        errno.ENOENT,
+                        "選択したAccessファイルが見つかりません。",
+                        str(path),
+                    )
+                except FileNotFoundError as error:
+                    log.record_failure(
+                        error,
+                        display_message="選択したAccessファイルが見つかりません。",
+                    )
                 return 2
             return run_fn(path, log)
         except (RuntimeError, OSError) as error:

@@ -65,10 +65,14 @@ def test_batches_log_timestamped_error_and_print_log_path_when_python_is_missing
     output = tmp_path / "bundle_out"
     build_bundle.build_bundle(output, wheels_dir=wheels)
 
-    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    (fake_bin / "py.cmd").write_bytes(b"@echo off\r\nexit /b 1\r\n")
+
+    current_path = os.environ.get("PATH", "")
     env = {
         **os.environ,
-        "PATH": f"{system_root}\\System32",
+        "PATH": f"{fake_bin}{os.pathsep}{current_path}",
     }
 
     for bat_name in ("trial_start.bat", "admission_import.bat", "access_import.bat"):

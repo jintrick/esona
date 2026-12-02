@@ -10,7 +10,7 @@ if exist "%~dp0system\app\__init__.py" set "BASE_DIR=%~dp0system\"
 set "PYTHONPATH=%BASE_DIR%lib;%BASE_DIR%"
 set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "LOG_FILE=%~dp0esona.log"
-py -3.12 --version >nul 2>nul
+call py -3.12 --version >nul 2>nul
 if not errorlevel 1 goto :run
 "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%BASE_DIR%app\batch_message.ps1" -Action missing_python -Batch access_import -LogPath "%LOG_FILE%"
 pause

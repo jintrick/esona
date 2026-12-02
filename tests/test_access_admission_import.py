@@ -336,6 +336,9 @@ def test_admission_import_main_logs_results_errors_and_never_writes_pii_or_passw
     assert "失敗段階: i-MEDICの照合（利用者番号変換表）" in content
     assert "tbl_ptcnv" in content
     assert "スタックトレース:" in content
+    assert "失敗段階: Accessファイルの確認" in content
+    assert "エラー種別: FileNotFoundError" in content
+    assert "FileNotFoundError: 選択したAccessファイルが見つかりません。" in content
     assert "選択したAccessファイルが見つかりません。" in content
     for forbidden in (
         "SecretAdmAppPw",

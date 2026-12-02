@@ -90,6 +90,7 @@ def test_trial_start_uses_saved_listener_settings(monkeypatch, tmp_path):
 
     class FakeProc:
         stdout = io.StringIO("INFO:     Application startup complete.\n")
+        stderr = io.StringIO("")
 
         def wait(self):
             return 0
@@ -324,6 +325,15 @@ def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(mo
     assert (app_home / "trial_start.bat").is_file()
     assert (app_home / "担当者メモ.txt").read_text(encoding="utf-8") == "消さないファイル"
     assert (app_home / "custom.mdb").is_file()
+    archive_roots = list((system_dir / "old_layout").iterdir())
+    assert len(archive_roots) == 1
+    archived = archive_roots[0]
+    assert (archived / "app" / "old.py").read_text(encoding="utf-8") == "old"
+    assert (archived / "tests").is_dir()
+    assert (archived / "trial_setup.bat").read_text(encoding="utf-8") == "old bat"
+    assert (archived / "app_start.bat").read_text(encoding="utf-8") == "dev bat"
+    assert (archived / ".env").read_text(encoding="utf-8") == "APP_DB_PASSWORD=keep-secret\nAPP_PORT=8001\n"
+    assert (archived / "setup.log").read_text(encoding="utf-8") == "前のログ記録\n"
     log_text = log_path.read_text(encoding="utf-8")
     assert "前のログ記録" in log_text
 
@@ -419,7 +429,8 @@ def test_start_uvicorn_startup_failure_logs_output_exit_code_stage_and_redacts_s
     ]) + "\n"
 
     class FakeFailedProc:
-        stdout = io.StringIO(startup_stderr)
+        stdout = io.StringIO("")
+        stderr = io.StringIO(startup_stderr)
 
         def wait(self):
             return 3
@@ -464,6 +475,7 @@ def test_start_uvicorn_does_not_write_normal_access_logs_after_startup(monkeypat
 
     class FakeOkProc:
         stdout = io.StringIO(normal_stream)
+        stderr = io.StringIO("")
 
         def wait(self):
             return 0
@@ -489,3 +501,61 @@ def test_start_uvicorn_does_not_write_normal_access_logs_after_startup(monkeypat
     log_text = log_path.read_text(encoding="utf-8")
     assert "アプリを起動します。" in log_text
     assert "GET /residents/999" not in log_text
+
+
+def test_start_uvicorn_runtime_crash_after_startup_logs_stderr_without_secrets_or_access_logs(
+    monkeypatch, tmp_path,
+):
+    settings = {
+        "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "APP_PORT": "8001",
+        "APP_DB_PASSWORD": "SecretRuntimePw",
+    }
+    (tmp_path / ".env").write_text("APP_DB_PASSWORD=SecretRuntimePw\nAPP_PORT=8001\n", encoding="utf-8")
+    secret_name = "秘匿利用者" + "花子"
+    secret_pw = "SecretRuntime" + "Pw"
+    stdout_stream = "\n".join([
+        "INFO:     Application startup complete.",
+        'INFO:     127.0.0.1:50001 - "GET /residents/888 HTTP/1.1" 200 OK',
+    ]) + "\n"
+    stderr_stream = "\n".join([
+        "INFO:     Started server process [2222]",
+        "ERROR:    Exception in ASGI application",
+        "Traceback (most recent call last):",
+        '  File "app/main.py", line 10, in endpoint',
+        "RuntimeError: unexpected server failure",
+        f"DETAIL: Key (name)=({secret_name}) pw={secret_pw}",
+    ]) + "\n"
+
+    class FakeCrashedProc:
+        stdout = io.StringIO(stdout_stream)
+        stderr = io.StringIO(stderr_stream)
+
+        def wait(self):
+            return 1
+
+    real_popen = trial_setup.subprocess.Popen
+
+    def fake_popen(command, *args, **kwargs):
+        if "-m" in command and "uvicorn" in command:
+            return FakeCrashedProc()
+        return real_popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG", tmp_path / "esona.log")
+    monkeypatch.setattr(trial_setup, "prepare_and_check", lambda **_kwargs: settings)
+    monkeypatch.setattr(trial_setup.subprocess, "Popen", fake_popen)
+
+    log_path = tmp_path / "esona.log"
+    code = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    assert code == 1
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "失敗段階: アプリの起動" in log_text
+    assert "アプリが異常終了しました（終了コード: 1）。" in log_text
+    assert "ERROR:    Exception in ASGI application" in log_text
+    assert "RuntimeError: unexpected server failure" in log_text
+    assert "GET /residents/888" not in log_text
+    assert secret_pw not in log_text
+    assert secret_name not in log_text

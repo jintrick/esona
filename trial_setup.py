@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import os
 import re
 import shutil
@@ -129,8 +130,17 @@ def write_env(v: dict[str, str]) -> None:
     say(f"      {ENV} に保存しました。次からは聞きません。")
 
 
+def _unique_archive_dir(base_dir: Path, stamp: str) -> Path:
+    candidate = base_dir / stamp
+    index = 1
+    while candidate.exists():
+        index += 1
+        candidate = base_dir / f"{stamp}_{index}"
+    return candidate
+
+
 def migrate_legacy_layout() -> None:
-    """一式を旧配置の上へ上書きした場合、.env と旧記録を引き継いで決め打ちの旧項目を片付ける。"""
+    """一式を旧配置の上へ上書きした場合、.env と旧記録を引き継いで決め打ちの旧項目を退避する。"""
     app_home = LOG_DIR.resolve()
     here_resolved = HERE.resolve()
     if here_resolved.name != "system" or app_home != here_resolved.parent:
@@ -141,8 +151,8 @@ def migrate_legacy_layout() -> None:
     if not present_dirs and not present_files:
         return
 
-    set_stage("旧配置の引き継ぎと片付け")
-    say("旧配置のファイルを新しい配置へ引き継ぎ、整理します。")
+    set_stage("旧配置の引き継ぎと退避")
+    say("旧配置のファイルを新しい配置へ引き継ぎ、退避します。")
 
     legacy_env = app_home / ".env"
     if legacy_env.is_file() and not ENV.exists():
@@ -163,17 +173,24 @@ def migrate_legacy_layout() -> None:
             _logger.record(f"--- 旧 {legacy_log_name} ここまで ---")
             say(f"      前の {legacy_log_name} を記録ファイルへ引き継ぎました。")
 
+    archive_dir = _unique_archive_dir(
+        here_resolved / "old_layout",
+        dt.datetime.now().strftime("%Y%m%d-%H%M%S"),
+    )
+    archive_dir.mkdir(parents=True, exist_ok=True)
     for name in present_dirs:
         target = app_home / name
-        shutil.rmtree(target)
+        destination = archive_dir / name
+        shutil.move(str(target), str(destination))
         if _logger is not None:
-            _logger.record(f"      削除（旧フォルダ）: {name}")
+            _logger.record(f"      退避（旧フォルダ）: {name} -> {destination}")
     for name in present_files:
         target = app_home / name
-        target.unlink()
+        destination = archive_dir / name
+        shutil.move(str(target), str(destination))
         if _logger is not None:
-            _logger.record(f"      削除（旧ファイル）: {name}")
-    say("      旧配置の片付けが終わりました。")
+            _logger.record(f"      退避（旧ファイル）: {name} -> {destination}")
+    say(f"      旧配置のファイルを {archive_dir} へ退避しました。")
 
 
 def ensure_trial_settings(v: dict[str, str]) -> None:
@@ -644,13 +661,19 @@ def main() -> None:
     say("準備できました。trial_start.bat を実行すると、アプリが起動します。")
 
 
-def _sanitize_startup_output(lines: deque[str]) -> list[str]:
-    secrets = _logger._secrets() if _logger is not None else []
-    sanitized = []
-    for line in lines:
-        cleaned = re.sub(r"DETAIL:\s*.*", "DETAIL: [保護のため省略]", line)
-        sanitized.append(mask_secrets(cleaned, secrets))
-    return sanitized
+def _sanitize_stream_line(line: str, secrets: list[str]) -> str:
+    cleaned = re.sub(r"DETAIL:\s*.*", "DETAIL: [保護のため省略]", line)
+    cleaned = re.sub(
+        r"(psycopg2\.errors\.[A-Za-z0-9_]+|RowRejected):\s*.*",
+        r"\1: [保護のため省略]",
+        cleaned,
+    )
+    return mask_secrets(cleaned, secrets)
+
+
+def _sanitize_startup_output(lines: deque[str], secrets: list[str] | None = None) -> list[str]:
+    active_secrets = secrets if secrets is not None else (_logger._secrets() if _logger is not None else [])
+    return [_sanitize_stream_line(line, active_secrets) for line in lines]
 
 
 def _run_uvicorn(command: list[str], *, cwd: Path, env: dict[str, str]) -> int:
@@ -659,22 +682,51 @@ def _run_uvicorn(command: list[str], *, cwd: Path, env: dict[str, str]) -> int:
         cwd=cwd,
         env=env,
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
     startup_lines: deque[str] = deque(maxlen=80)
-    started = False
+    stderr_lines: deque[str] = deque(maxlen=120)
+    started = threading.Event()
+    secrets = _logger._secrets() if _logger is not None else []
+
+    def read_stdout() -> None:
+        if proc.stdout is None:
+            return
+        for raw_line in proc.stdout:
+            line = raw_line.rstrip("\r\n")
+            print(line, flush=True)
+            if not started.is_set():
+                startup_lines.append(line)
+                if "Application startup complete." in line or "Uvicorn running on" in line:
+                    started.set()
+
+    def read_stderr() -> None:
+        if proc.stderr is None:
+            return
+        for raw_line in proc.stderr:
+            line = raw_line.rstrip("\r\n")
+            print(line, file=sys.stderr, flush=True)
+            safe_line = _sanitize_stream_line(line, secrets)
+            stderr_lines.append(safe_line)
+            if _logger is not None:
+                _logger.record(f"[uvicorn stderr] {safe_line}")
+            if not started.is_set() and (
+                "Application startup complete." in line or "Uvicorn running on" in line
+            ):
+                started.set()
+
+    threads = [
+        threading.Thread(target=read_stdout, daemon=True),
+        threading.Thread(target=read_stderr, daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
     try:
-        if proc.stdout is not None:
-            for raw_line in proc.stdout:
-                line = raw_line.rstrip("\r\n")
-                print(line, flush=True)
-                if not started:
-                    startup_lines.append(line)
-                    if "Application startup complete." in line or "Uvicorn running on" in line:
-                        started = True
+        for thread in threads:
+            thread.join()
         code = proc.wait()
     except KeyboardInterrupt:
         proc.terminate()
@@ -684,12 +736,11 @@ def _run_uvicorn(command: list[str], *, cwd: Path, env: dict[str, str]) -> int:
             proc.kill()
         raise
     if code != 0:
-        if not started and startup_lines:
-            excerpt = "\n".join(_sanitize_startup_output(startup_lines))
-            raise SetupError(f"アプリを起動できませんでした（終了コード: {code}）。\n起動時の出力:\n{excerpt}")
-        if started:
-            raise SetupError(f"アプリが異常終了しました（終了コード: {code}）。")
-        raise SetupError(f"アプリを起動できませんでした（終了コード: {code}）。")
+        combined = list(stderr_lines) if stderr_lines else _sanitize_startup_output(startup_lines, secrets)
+        excerpt = "\n".join(combined)
+        detail = f"\nエラー出力:\n{excerpt}" if excerpt else ""
+        prefix = "アプリを起動できませんでした" if not started.is_set() else "アプリが異常終了しました"
+        raise SetupError(f"{prefix}（終了コード: {code}）。{detail}")
     return 0
 
 
