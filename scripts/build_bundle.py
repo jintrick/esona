@@ -11,7 +11,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SYSTEM_DIR_NAME = "system"
-FACILITY_BATCHES = ("trial_start.bat", "admission_import.bat", "access_import.bat")
+FACILITY_BATCHES = ("trial_start.bat", "access_import.bat")
 SYSTEM_FILES = ("trial_setup.py", "requirements.txt", ".env.example")
 SYSTEM_DIRS = ("app", "sql")
 README_SOURCE = REPO_ROOT / "docs" / "bundle_readme.md"
@@ -77,6 +77,9 @@ def build_bundle(
         shutil.rmtree(output_dir)
 
     output_dir.mkdir(parents=True, exist_ok=True)
+    retired_batch = output_dir / "admission_import.bat"
+    if retired_batch.exists():
+        retired_batch.unlink()
     system_dir = output_dir / SYSTEM_DIR_NAME
     system_dir.mkdir(parents=True, exist_ok=True)
 

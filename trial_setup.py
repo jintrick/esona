@@ -57,6 +57,7 @@ LEGACY_FILES = (
     "AGENTS.md", "REVIEW.md", "ruff.toml", "eslint.config.js",
     "package.json", "package-lock.json", "vitest.config.js",
     "app_start.bat", "postgre_start.bat", "postgre_stop.bat", "access_anonymize.bat",
+    "admission_import.bat",
 )
 
 _logger: BatchLogger | None = None
@@ -398,22 +399,26 @@ def _verify_access_runtime(python_exe: Path) -> bool:
     return result.returncode == 0 and result.stdout.strip() == "32"
 
 
-def _extract_access_runtime() -> None:
-    if not ACCESS_PYTHON_ARCHIVE.is_file() or not ACCESS_PYODBC_WHEEL.is_file():
+def _extract_access_runtime(
+    runtime_stage: Path = ACCESS_RUNTIME_STAGE,
+    python_archive: Path = ACCESS_PYTHON_ARCHIVE,
+    pyodbc_wheel: Path = ACCESS_PYODBC_WHEEL,
+) -> None:
+    if not python_archive.is_file() or not pyodbc_wheel.is_file():
         fail("wheels に32ビット Python と pyodbc がありません。持ち込んだ一式を確認してください。")
 
-    if ACCESS_RUNTIME_STAGE.exists():
-        shutil.rmtree(ACCESS_RUNTIME_STAGE)
-    ACCESS_RUNTIME_STAGE.mkdir(parents=True)
+    if runtime_stage.exists():
+        shutil.rmtree(runtime_stage)
+    runtime_stage.mkdir(parents=True)
     try:
-        with zipfile.ZipFile(ACCESS_PYTHON_ARCHIVE) as archive:
+        with zipfile.ZipFile(python_archive) as archive:
             for member in archive.infolist():
-                _archive_target(ACCESS_RUNTIME_STAGE, member.filename)
-            archive.extractall(ACCESS_RUNTIME_STAGE)
+                _archive_target(runtime_stage, member.filename)
+            archive.extractall(runtime_stage)
 
-        site_packages = ACCESS_RUNTIME_STAGE / "Lib" / "site-packages"
+        site_packages = runtime_stage / "Lib" / "site-packages"
         site_packages.mkdir(parents=True)
-        with zipfile.ZipFile(ACCESS_PYODBC_WHEEL) as wheel:
+        with zipfile.ZipFile(pyodbc_wheel) as wheel:
             for member in wheel.infolist():
                 name = member.filename
                 platlib_prefix = "pyodbc-5.5.0.data/platlib/"
@@ -434,47 +439,54 @@ def _extract_access_runtime() -> None:
         extension = list(site_packages.glob("pyodbc*.pyd"))
         if not extension or not list(site_packages.glob("msvcp140-*.dll")):
             raise ValueError("pyodbc の32ビット部品が不完全です。")
-        pth = ACCESS_RUNTIME_STAGE / "python312._pth"
+        pth = runtime_stage / "python312._pth"
         if not pth.is_file():
             raise ValueError("32ビット Python の検索パス設定が見つかりません。")
         pth.write_text(
             "python312.zip\n.\nLib\\site-packages\n..\\..\nimport site\n",
             encoding="ascii",
         )
-        if not _verify_access_runtime(ACCESS_RUNTIME_STAGE / "python.exe"):
+        if not _verify_access_runtime(runtime_stage / "python.exe"):
             raise ValueError("32ビット Python または pyodbc を起動できません。")
     except (OSError, zipfile.BadZipFile, ValueError) as error:
-        if ACCESS_RUNTIME_STAGE.exists():
-            shutil.rmtree(ACCESS_RUNTIME_STAGE)
+        if runtime_stage.exists():
+            shutil.rmtree(runtime_stage)
         raise SetupError(f"32ビット Python の準備に失敗しました。配布一式の wheels を確認してください。\n{error}") from error
 
 
-def prepare_access_runtime() -> None:
+def prepare_access_runtime(runtime_root: Path | None = None, wheels_dir: Path | None = None) -> None:
     """Install and verify the offline 32-bit Access reader under this application."""
-    if _verify_access_runtime(ACCESS_RUNTIME / "python.exe"):
+    runtime = ACCESS_RUNTIME if runtime_root is None else runtime_root
+    wheels = WHEELS if wheels_dir is None else wheels_dir
+    runtime_stage = ACCESS_RUNTIME_STAGE if runtime_root is None else runtime.with_name(f"{runtime.name}-staging")
+    runtime_backup = ACCESS_RUNTIME_BACKUP if runtime_root is None else runtime.with_name(f"{runtime.name}-previous")
+    python_archive = ACCESS_PYTHON_ARCHIVE if wheels_dir is None else wheels / ACCESS_PYTHON_ARCHIVE.name
+    pyodbc_wheel = ACCESS_PYODBC_WHEEL if wheels_dir is None else wheels / ACCESS_PYODBC_WHEEL.name
+
+    if _verify_access_runtime(runtime / "python.exe"):
         say("      Access読み取り用の32ビット Python は準備済みです。")
         return
 
     say("      Access読み取り用の32ビット Python を用意しています。")
-    _extract_access_runtime()
-    if ACCESS_RUNTIME_BACKUP.exists():
-        shutil.rmtree(ACCESS_RUNTIME_BACKUP)
-    if ACCESS_RUNTIME.exists():
-        ACCESS_RUNTIME.replace(ACCESS_RUNTIME_BACKUP)
+    _extract_access_runtime(runtime_stage, python_archive, pyodbc_wheel)
+    if runtime_backup.exists():
+        shutil.rmtree(runtime_backup)
+    if runtime.exists():
+        runtime.replace(runtime_backup)
     try:
-        ACCESS_RUNTIME_STAGE.replace(ACCESS_RUNTIME)
+        runtime_stage.replace(runtime)
     except OSError:
-        if ACCESS_RUNTIME_BACKUP.exists() and not ACCESS_RUNTIME.exists():
-            ACCESS_RUNTIME_BACKUP.replace(ACCESS_RUNTIME)
+        if runtime_backup.exists() and not runtime.exists():
+            runtime_backup.replace(runtime)
         raise
 
-    if not _verify_access_runtime(ACCESS_RUNTIME / "python.exe"):
-        shutil.rmtree(ACCESS_RUNTIME)
-        if ACCESS_RUNTIME_BACKUP.exists():
-            ACCESS_RUNTIME_BACKUP.replace(ACCESS_RUNTIME)
+    if not _verify_access_runtime(runtime / "python.exe"):
+        shutil.rmtree(runtime)
+        if runtime_backup.exists():
+            runtime_backup.replace(runtime)
         fail("配置した32ビット Python を起動できませんでした。")
-    if ACCESS_RUNTIME_BACKUP.exists():
-        shutil.rmtree(ACCESS_RUNTIME_BACKUP)
+    if runtime_backup.exists():
+        shutil.rmtree(runtime_backup)
     say("      完了")
 
 

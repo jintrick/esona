@@ -18,17 +18,18 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     (wheels / "python-3.12.10-embed-win32.zip").write_bytes(b"zip")
 
     output = tmp_path / "bundle_out"
+    output.mkdir()
+    (output / "admission_import.bat").write_text("old batch", encoding="ascii")
     build_bundle.build_bundle(output, wheels_dir=wheels)
 
     top_entries = {p.name for p in output.iterdir()}
     assert top_entries == {
         "trial_start.bat",
-        "admission_import.bat",
         "access_import.bat",
         "README.md",
         "system",
     }
-    for bat_name in ("trial_start.bat", "admission_import.bat", "access_import.bat"):
+    for bat_name in ("trial_start.bat", "access_import.bat"):
         raw = (output / bat_name).read_bytes()
         assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
@@ -75,7 +76,7 @@ def test_batches_log_timestamped_error_and_print_log_path_when_python_is_missing
         "PATH": f"{fake_bin}{os.pathsep}{current_path}",
     }
 
-    for bat_name in ("trial_start.bat", "admission_import.bat", "access_import.bat"):
+    for bat_name in ("trial_start.bat", "access_import.bat"):
         result = subprocess.run(
             ["cmd.exe", "/c", str(output / bat_name)],
             cwd=output,
@@ -92,10 +93,9 @@ def test_batches_log_timestamped_error_and_print_log_path_when_python_is_missing
         assert f"記録ファイル: {output}\\esona.log" in result.stdout
 
     log_text = (output / "esona.log").read_text(encoding="utf-8")
-    assert len(re.findall(r"=== \S+ \d{2}:\d{2}:\d{2} ", log_text)) == 3
-    assert log_text.count("[エラー] Python 3.12 が見つかりません。") == 3
-    assert log_text.count("失敗段階: Python 3.12 の確認") == 3
-    assert log_text.count("エラー種別: PythonNotFound") == 3
+    assert len(re.findall(r"=== \S+ \d{2}:\d{2}:\d{2} ", log_text)) == 2
+    assert log_text.count("[エラー] Python 3.12 が見つかりません。") == 2
+    assert log_text.count("失敗段階: Python 3.12 の確認") == 2
+    assert log_text.count("エラー種別: PythonNotFound") == 2
     assert "アプリの起動準備・起動 (trial_start)" in log_text
-    assert "入所記録の移行 (admission_import)" in log_text
-    assert "受診予定の取り込み (access_import)" in log_text
+    assert "Access帳票移行" in log_text

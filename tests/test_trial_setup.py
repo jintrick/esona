@@ -297,6 +297,7 @@ def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(mo
     (app_home / "app" / "old.py").write_text("old", encoding="utf-8")
     (app_home / "tests").mkdir()
     (app_home / "trial_setup.bat").write_text("old bat", encoding="utf-8")
+    (app_home / "admission_import.bat").write_text("retired batch", encoding="utf-8")
     (app_home / "app_start.bat").write_text("dev bat", encoding="utf-8")
     (app_home / ".env").write_text("APP_DB_PASSWORD=keep-secret\nAPP_PORT=8001\n", encoding="utf-8")
     (app_home / "setup.log").write_text("前のログ記録\n", encoding="utf-8")
@@ -319,6 +320,7 @@ def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(mo
     assert not (app_home / "tests").exists()
     assert not (app_home / "trial_setup.bat").exists()
     assert not (app_home / "app_start.bat").exists()
+    assert not (app_home / "admission_import.bat").exists()
     assert not (app_home / ".env").exists()
     assert not (app_home / "setup.log").exists()
     assert (app_home / "README.md").is_file()
@@ -332,6 +334,7 @@ def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(mo
     assert (archived / "tests").is_dir()
     assert (archived / "trial_setup.bat").read_text(encoding="utf-8") == "old bat"
     assert (archived / "app_start.bat").read_text(encoding="utf-8") == "dev bat"
+    assert (archived / "admission_import.bat").read_text(encoding="utf-8") == "retired batch"
     assert (archived / ".env").read_text(encoding="utf-8") == "APP_DB_PASSWORD=keep-secret\nAPP_PORT=8001\n"
     assert (archived / "setup.log").read_text(encoding="utf-8") == "前のログ記録\n"
     log_text = log_path.read_text(encoding="utf-8")

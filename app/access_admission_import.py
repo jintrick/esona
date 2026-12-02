@@ -1,4 +1,4 @@
-"""Windows-only migration from legacy Access admission records."""
+"""Admission field conversion helpers and compatibility entry point for the shared migration."""
 from __future__ import annotations
 
 import datetime as dt
@@ -7,55 +7,14 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from app import access_import, batch_log, db, importer, store
+from app import access_import, batch_log
 from app.doctype.admission.admission import FORM
-from app.forms.records import imported_source, restore_calculated_fields, snapshot
-from app.importer import Imported
+from app.doctype.admission.access_migration import (
+    ADDITION_FIELDS, RIDE_FIELDS, RIDE_COLUMNS, RIDES_TABLE, SCHEMA_COLUMNS, SELECT_COLUMNS, TABLE,
+)
+from app.forms.records import restore_calculated_fields, snapshot
 
-TABLE = "入所"
-RIDES_TABLE = "送迎"
 FORM_TYPE = "admission"
-SCHEMA_COLUMNS = (
-    "ID", "last_update", "利用者ID", "入所日時", "待機", "キャンセル", "キャンセル理由",
-    "到着時刻", "抗原検査", "入所時送迎", "退所時送迎", "持参薬", "備考",
-    "加算_常時喀痰吸引", "加算_人工呼吸器", "加算_中心静脈注射", "加算_人工腎臓",
-    "加算_常時モニター", "加算_ストーマ処置", "加算_胃ろう等", "加算_褥そう治療",
-    "加算_気管切開",
-)
-SELECT_COLUMNS = SCHEMA_COLUMNS
-RIDE_COLUMNS = (
-    "ID", "入所ID", "last_update", "出発日時_迎", "出発日時_送", "車椅子_迎", "車椅子_送",
-    "行き先_迎", "行き先_送", "同乗者_迎", "同乗者_送", "備考_迎", "備考_送",
-)
-ADDITION_FIELDS = {
-    "加算_常時喀痰吸引": "sputum_suction",
-    "加算_人工呼吸器": "ventilator",
-    "加算_中心静脈注射": "central_venous_injection",
-    "加算_人工腎臓": "artificial_dialysis",
-    "加算_常時モニター": "constant_monitoring",
-    "加算_ストーマ処置": "stoma_care",
-    "加算_胃ろう等": "gastrostomy",
-    "加算_褥そう治療": "bedsore_treatment",
-    "加算_気管切開": "tracheotomy",
-}
-RIDE_FIELDS = {
-    "迎": {
-        "departure": "pickup_departure",
-        "wheelchair": "pickup_wheelchair",
-        "destination": "pickup_destination",
-        "companions": "pickup_companions",
-        "notes": "pickup_notes",
-        "transport": "admission_transport",
-    },
-    "送": {
-        "departure": "dropoff_departure",
-        "wheelchair": "dropoff_wheelchair",
-        "destination": "dropoff_destination",
-        "companions": "dropoff_companions",
-        "notes": "dropoff_notes",
-        "transport": "discharge_transport",
-    },
-}
 JST = access_import.JST
 
 
@@ -127,7 +86,13 @@ def normalize_access_row(
     cancelled = access_import._boolean_value(row.get("キャンセル"), "キャンセル")
     if cancelled is None:
         raise access_import.RowRejected("キャンセルの形式不正")
-    updated_at = _optional_timestamp(row.get("last_update"), "最終更新日時")
+    from app.doctype import FORM_DEFINITIONS
+
+    migration = FORM_DEFINITIONS["admission"].access_migration
+    if migration is None:
+        raise RuntimeError("入所記録のAccess移行対応表が登録されていません。")
+    created_at = _optional_timestamp(row.get(migration.created_at_column), "作成日時")
+    updated_at = _optional_timestamp(row.get(migration.updated_at_column), "最終更新日時")
     arrival_time, arrival_invalid = _time(row.get("到着時刻"), "到着時刻")
     antigen_time, antigen_invalid = _time(row.get("抗原検査"), "抗原検査")
     admission_transport, admission_transport_note = _transport(
@@ -148,7 +113,10 @@ def normalize_access_row(
         "medication": access_import._clean_text(row.get("持参薬"), "持参薬", 255),
         "notes": access_import._clean_text(row.get("備考"), "備考", None),
         "cancel_reason": access_import._clean_text(row.get("キャンセル理由"), "キャンセル理由", 255),
-        "written_on": updated_at.date().isoformat() if updated_at else None,
+        "written_on": (
+            _optional_timestamp(row.get(migration.written_on_column), "記載日時").date().isoformat()
+            if row.get(migration.written_on_column) is not None else None
+        ),
     })
     for column, field_key in ADDITION_FIELDS.items():
         values[field_key] = access_import._boolean_value(row.get(column), column)
@@ -163,7 +131,7 @@ def normalize_access_row(
         "cancelled": cancelled,
         "access_id": access_id,
         "values": values,
-        "created_at": updated_at,
+        "created_at": created_at,
         "updated_at": updated_at,
         "invalid_times": {
             key for key, invalid in (
@@ -176,15 +144,24 @@ def normalize_access_row(
 def _plan_access_rows(
     rows: list[dict[str, Any]], rides: list[dict[str, Any]],
     patient_matches: dict[int, list[int]],
+    *,
+    waiting_column: str = "待機",
+    waiting_value: Any = True,
+    ride_source_key: str = "ID",
+    ride_related_key: str = "入所ID",
+    ride_latest_by: str = "last_update",
+    duplicate_fields: tuple[str, ...] = ("ptid", "admission_date"),
+    duplicate_order: tuple[str, ...] = ("updated_at", "access_id"),
+    duplicate_mode: str = "keep_latest",
 ) -> dict[str, Any]:
     rides_by_access_id: dict[int, dict[str, Any]] = {}
     for ride in rides:
-        raw_access_id = ride.get("入所ID")
+        raw_access_id = ride.get(ride_related_key)
         if isinstance(raw_access_id, bool) or not isinstance(raw_access_id, int):
             continue
         previous = rides_by_access_id.get(raw_access_id)
-        timestamp = ride.get("last_update")
-        previous_timestamp = previous.get("last_update") if previous else None
+        timestamp = ride.get(ride_latest_by)
+        previous_timestamp = previous.get(ride_latest_by) if previous else None
         if previous is None or (timestamp is not None and (previous_timestamp is None or timestamp > previous_timestamp)):
             rides_by_access_id[raw_access_id] = ride
 
@@ -193,10 +170,10 @@ def _plan_access_rows(
     normalized: list[dict[str, Any]] = []
     for row in rows:
         try:
-            if access_import._boolean_value(row.get("待機"), "待機") is True:
+            if access_import._boolean_value(row.get(waiting_column), waiting_column) is waiting_value:
                 waiting += 1
                 continue
-            access_id = _access_id(row.get("ID"))
+            access_id = _access_id(row.get(ride_source_key))
             normalized_row = normalize_access_row(row, rides_by_access_id.get(access_id))
         except access_import.RowRejected as error:
             rejects[error.reason] += 1
@@ -214,19 +191,26 @@ def _plan_access_rows(
         )
         normalized.append(normalized_row)
 
-    grouped: dict[tuple[int, dt.date], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
     for row in normalized:
-        grouped[(row["ptid"], row["admission_date"])].append(row)
+        grouped[tuple(row[field] for field in duplicate_fields)].append(row)
     selected: list[dict[str, Any]] = []
     duplicate_count = 0
     for group in grouped.values():
-        winner = max(
-            group,
-            key=lambda row: (
-                row["updated_at"] or dt.datetime.min.replace(tzinfo=JST),
-                row["access_id"],
-            ),
-        )
+        if duplicate_mode == "reject_all":
+            duplicate_count += len(group)
+            continue
+        if duplicate_mode != "keep_latest":
+            raise ValueError("入所記録の重複処理が対応表と一致しません。")
+
+        def sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
+            return tuple(
+                row[field] if row[field] is not None or not field.endswith("_at")
+                else dt.datetime.min.replace(tzinfo=JST)
+                for field in duplicate_order
+            )
+
+        winner = max(group, key=sort_key)
         selected.append(winner)
         duplicate_count += len(group) - 1
     if duplicate_count:
@@ -244,6 +228,7 @@ def prepare_import(
     candidates: dict[tuple[int, dt.date, bool], list[str]],
     existing_source_ids: set[str],
     existing_record_keys: set[tuple[int, str]],
+    candidate_reasons: dict[tuple[int, dt.date, bool], str] | None = None,
 ) -> dict[str, Any]:
     rejects: Counter[str] = Counter(plan["rejects"])
     already_imported = 0
@@ -252,10 +237,16 @@ def prepare_import(
     for row in plan["records"]:
         record_ids = candidates.get(row["record_key"], [])
         if not record_ids:
-            rejects["i-MEDICに結び付かない"] += 1
+            reason = (candidate_reasons or {}).get(
+                row["record_key"], "i-MEDICに結び付かない",
+            )
+            rejects[reason] += 1
             continue
         if len(record_ids) != 1:
-            rejects["i-MEDICの候補が1件に決まらない"] += 1
+            reason = (candidate_reasons or {}).get(
+                row["record_key"], "i-MEDICの候補が1件に決まらない",
+            )
+            rejects[reason] += 1
             continue
         record_key = (row["ptid"], record_ids[0])
         if row["source_id"] in existing_source_ids:
@@ -278,23 +269,6 @@ def prepare_import(
     }
 
 
-def _read_access_tables(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    specs = [
-        {
-            "table": TABLE,
-            "schema_columns": list(SCHEMA_COLUMNS),
-            "select_columns": list(SELECT_COLUMNS),
-        },
-        {
-            "table": RIDES_TABLE,
-            "schema_columns": list(RIDE_COLUMNS),
-            "select_columns": list(RIDE_COLUMNS),
-        },
-    ]
-    records, rides = access_import.access_reader.read_tables(path, specs)
-    return records, rides
-
-
 def _candidate_map(records: list[dict[str, Any]]) -> dict[tuple[int, dt.date, bool], list[str]]:
     result: dict[tuple[int, dt.date, bool], list[str]] = defaultdict(list)
     for record in records:
@@ -306,22 +280,35 @@ def _candidate_map(records: list[dict[str, Any]]) -> dict[tuple[int, dt.date, bo
             else dt.date.fromisoformat(str(admission_date)),
             bool(record["is_cancelled"]),
         )
-        result[key].append(str(record["record_id"]))
+        if record.get("record_ids") is not None:
+            result[key].extend(str(record_id) for record_id in record["record_ids"])
+        elif record.get("record_id") is not None:
+            result[key].append(str(record["record_id"]))
     return dict(result)
 
 
-def _print_preview(result: dict[str, Any], log: batch_log.BatchLogger | None = None) -> None:
-    say = log.say if log is not None else print
-    say(f"Accessの入所行数: {result['total']}件")
-    say(f"待機（対象外）: {result['waiting']}件")
-    say(f"移行候補: {len(result['rows'])}件")
-    say(f"既に移行済み: {result['already_imported']}件")
-    excluded = sum(result["rejects"].values())
-    say(f"移行しない行: {excluded}件")
-    for reason, count in sorted(result["rejects"].items()):
-        say(f"  {reason}: {count}件")
-    for field, count in sorted(result["invalid_times"].items()):
-        say(f"時刻として読めない{field}: {count}件（空欄で移行）")
+_CANDIDATE_REASONS = {
+    "no_same_day_record": "利用者はいるがその日の予定が無い",
+    "unsupported_record_type": "予定の種類が対象外",
+    "cancellation_state_mismatch": "取消の状態が合わない",
+    "multiple_candidates": "候補が複数ある",
+}
+
+
+def _candidate_reasons(records: list[dict[str, Any]]) -> dict[tuple[int, dt.date, bool], str]:
+    reasons = {}
+    for record in records:
+        if record.get("match_status") in _CANDIDATE_REASONS:
+            raw_date = record["admission_date"]
+            admission_date = raw_date.date() if isinstance(raw_date, dt.datetime) else raw_date
+            key = (
+                int(record["ptid"]),
+                admission_date if isinstance(admission_date, dt.date)
+                else dt.date.fromisoformat(str(admission_date)),
+                bool(record["is_cancelled"]),
+            )
+            reasons[key] = _CANDIDATE_REASONS[record["match_status"]]
+    return reasons
 
 
 def _form_import_row(row: dict[str, Any], imp: Imported) -> dict[str, Any]:
@@ -353,89 +340,19 @@ def _form_import_row(row: dict[str, Any], imp: Imported) -> dict[str, Any]:
 
 
 def run(path: Path, log: batch_log.BatchLogger | None = None) -> int:
-    say = log.say if log is not None else print
+    from app.access_migration import run as run_shared_migration
+    from app.doctype import FORM_DEFINITIONS
 
-    def stage(name: str) -> None:
-        if log is not None:
-            log.set_stage(name)
-
-    stage("Accessファイルの読み取り")
-    source_rows, rides = _read_access_tables(path)
-
-    stage("i-MEDICの照合（利用者番号変換表）")
-    try:
-        patient_matches = importer.fetch_access_patient_matches(access_import.patient_numbers(source_rows))
-    except Exception as error:
-        raise RuntimeError(
-            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
-            "権限と接続を確認してください。何も書き込みません。"
-        ) from error
-    plan = _plan_access_rows(source_rows, rides, patient_matches)
-
-    stage("i-MEDICの照合（入所・SS予定候補）")
-    try:
-        candidate_rows = importer.fetch_admission_import_candidates(plan["records"])
-        candidates = _candidate_map(candidate_rows)
-    except Exception as error:
-        raise RuntimeError("i-MEDICの入所・SS予定を確認できませんでした。何も書き込みません。") from error
-
-    stage("独自データ用DBの表の更新")
-    try:
-        db.init_app_db()
-    except Exception as error:
-        raise RuntimeError(
-            "独自データ用DBの準備または表の更新に失敗しました。接続設定と権限を確認してください。"
-        ) from error
-
-    unique_record_keys = {
-        (row["ptid"], record_ids[0])
-        for row in plan["records"]
-        if len(record_ids := candidates.get(row["record_key"], [])) == 1
-    }
-    source_ids = [row["source_id"] for row in plan["records"]]
-    stage("既存移行履歴の確認")
-    try:
-        existing_source_ids = store.access_source_ids(source_ids)
-        existing_record_keys = store.existing_external_record_keys(FORM_TYPE, list(unique_record_keys))
-    except Exception as error:
-        raise RuntimeError("独自データ用DBで移行履歴を確認できませんでした。接続設定と権限を確認してください。") from error
-
-    preview = prepare_import(plan, candidates, existing_source_ids, existing_record_keys)
-    _print_preview(preview, log=log)
-    if not preview["rows"]:
-        say("新しく移行できる行がありません。データベースは変更していません。")
-        return 0
-
-    stage("独自データ用DBへの保存")
-    try:
-        imported_rows = []
-        for row in preview["rows"]:
-            imp = FORM.fetch_external_import(row["ptid"], row["external_record_id"])
-            if bool(imp.external_state.get("cancelled")) is not row["cancelled"]:
-                raise RuntimeError("移行中にi-MEDICの予定状態が変わりました。最初から再実行してください。")
-            imported_rows.append(_form_import_row(row, imp))
-        imported_count = store.import_access_rows(
-            imported_rows, FORM_TYPE, conflict_target="all_unique_constraints",
-        )
-    except RuntimeError:
-        raise
-    except Exception as error:
-        raise RuntimeError("i-MEDICの予定を読み取るか、独自データ用DBへ一括移行できませんでした。保存は開始していません。") from error
-    skipped = len(preview["rows"]) - imported_count
-    say(f"移行完了: 新規{imported_count}件、別処理で登録済み{skipped}件。")
-    return 0
+    mapping = FORM_DEFINITIONS["admission"].access_migration
+    if mapping is None:
+        raise RuntimeError("入所記録のAccess移行対応表が登録されていません。")
+    return run_shared_migration(path, log, migrations=(mapping,))
 
 
 def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
-    return batch_log.run_batch(
-        description="Accessの入所記録を入所連絡票へ一方向に移行します",
-        batch_label="入所記録の移行 (admission_import)",
-        argv=argv,
-        choose_file_fn=lambda: access_import._choose_file(TABLE),
-        run_fn=run,
-        log_path=log_path,
-    )
+    from app.access_migration import main as run_shared_batch
 
+    return run_shared_batch(argv, log_path=log_path)
 
 if __name__ == "__main__":
     sys.exit(main())
