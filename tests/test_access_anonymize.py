@@ -224,8 +224,9 @@ def _synthetic_source():
     }
 
 
-def _run_with_synthetic_access(monkeypatch, tmp_path, *, candidates, add_unknown_column=False,
-                               fail_if_create=False, include_admission=False):
+def _run_with_synthetic_access(monkeypatch, tmp_path, *, patient_matches,
+                               add_unknown_column=False, fail_if_create=False,
+                               include_admission=False):
     columns, indexes = _catalog()
     source_data = _synthetic_source()
     if include_admission:
@@ -304,40 +305,53 @@ def _run_with_synthetic_access(monkeypatch, tmp_path, *, candidates, add_unknown
         path.write_bytes(b"fictional empty database")
 
     monkeypatch.setattr(access_anonymize, "_create_access_database", create_database)
+    monkeypatch.setattr(
+        access_anonymize.importer, "fetch_access_patient_matches",
+        lambda access_ids: {
+            access_id: patient_matches[access_id]
+            for access_id in access_ids
+            if access_id in patient_matches
+        },
+    )
     result = access_anonymize.anonymize_database(
-        source_path, output_path, candidates, rules_path=rules_path, pyodbc=Odbc,
+        source_path, output_path, rules_path=rules_path, pyodbc=Odbc,
     )
     return result, source_path, output_path, source_data, target_connection, created
 
 
-def test_synthetic_access_copy_replaces_person_ids_and_clears_free_text(monkeypatch, tmp_path):
+def test_synthetic_access_copy_preserves_unique_patient_numbers_and_clears_free_text(
+    monkeypatch, tmp_path,
+):
     result, source, output, original, target_connection, created = _run_with_synthetic_access(
         monkeypatch, tmp_path,
-        candidates=[
-            {"ptid": 50002, "in_residence": True},
-            {"ptid": 50003, "in_residence": True},
-            {"ptid": 40001, "in_residence": False},
-        ],
+        patient_matches={421: [50003], 422: [], 423: [50004, 50005]},
     )
     copied = target_connection.data
 
-    assert result == {"tables": 2, "rows": 4, "checked_columns": 7}
+    assert result == {
+        "tables": 2,
+        "rows": 4,
+        "checked_columns": 7,
+        "matched_resident_ids": 1,
+        "unmatched_resident_ids": 1,
+        "ambiguous_resident_ids": 1,
+    }
     assert source.read_bytes() == b"synthetic access fixture"
     assert output.read_bytes() == b"fictional empty database"
     assert len(created) == 1
     assert copied["受診予定"][0][0].startswith("DEV63-VISIT-")
     assert copied["受診予定"][0][0] != original["受診予定"][0][0]
-    assert copied["受診予定"][0][1] == 50003
+    assert copied["受診予定"][0][1] == 421
     assert copied["受診予定"][0][2] is None
     assert copied["受診予定"][0][3] == "緊急"
     assert copied["受診予定"][0][4] == dt.datetime(2026, 11, 15, 10, 30)
     assert copied["受診予定"][0][5] is None
     assert copied["受診予定"][0][6] is None
-    assert copied["受診予定"][1][1] == 50002
+    assert copied["受診予定"][1][1] is None
     assert copied["受診予定"][1][3] is None
     assert copied["受診予定"][1][5] == dt.datetime(2026, 12, 1)
-    assert copied["受診予定"][2][1] == 50003
-    assert copied["介護サマリー"][0][1] == 40001
+    assert copied["受診予定"][2][1] == 421
+    assert copied["介護サマリー"][0][1] is None
     assert copied["介護サマリー"][0][2] is None
     assert copied["介護サマリー"][0][0] != original["介護サマリー"][0][0]
     target_column = next(
@@ -350,11 +364,7 @@ def test_synthetic_access_copy_replaces_person_ids_and_clears_free_text(monkeypa
 def test_synthetic_admission_copy_keeps_times_and_remaps_ride_foreign_key(monkeypatch, tmp_path):
     result, _source, _output, original, target_connection, _created = _run_with_synthetic_access(
         monkeypatch, tmp_path,
-        candidates=[
-            {"ptid": 50002, "in_residence": True},
-            {"ptid": 50003, "in_residence": True},
-            {"ptid": 50004, "in_residence": True},
-        ],
+        patient_matches={421: [50002], 422: [50003], 423: [50004]},
         include_admission=True,
     )
     copied = target_connection.data
@@ -378,6 +388,21 @@ def test_synthetic_admission_copy_keeps_times_and_remaps_ride_foreign_key(monkey
     assert ride["行き先_迎"] is None
     assert ride["備考_迎"] is None
 
+    identifying_fields = {
+        "受診予定": ("氏名", "病院名"),
+        "介護サマリー": ("既往歴_備考",),
+        "入所": ("持参薬", "備考"),
+        "送迎": ("行き先_迎", "備考_迎"),
+    }
+    remaining_values = 0
+    for table_name, field_names in identifying_fields.items():
+        columns = [column.column_name for column in target_connection.columns_by_table[table_name]]
+        for row in copied[table_name]:
+            remaining_values += sum(
+                row[columns.index(field_name)] is not None for field_name in field_names
+            )
+    assert remaining_values == 0
+
 
 def test_unknown_column_stops_before_replacing_existing_copy(monkeypatch, tmp_path):
     output = tmp_path / "fictional-output.mdb"
@@ -386,7 +411,7 @@ def test_unknown_column_stops_before_replacing_existing_copy(monkeypatch, tmp_pa
     with pytest.raises(access_anonymize.AnonymizationError):
         _run_with_synthetic_access(
             monkeypatch, tmp_path,
-            candidates=[{"ptid": 9001, "in_residence": True}],
+            patient_matches={},
             add_unknown_column=True,
             fail_if_create=True,
         )
@@ -425,20 +450,20 @@ def test_missing_rules_stop_before_replacing_existing_copy(monkeypatch, tmp_path
     )
 
     with pytest.raises(access_anonymize.AnonymizationError, match="ルールのパスが設定"):
-        access_anonymize.anonymize_database(source_path, output_path, [], pyodbc=Odbc)
+        access_anonymize.anonymize_database(source_path, output_path, pyodbc=Odbc)
 
     assert output_path.read_bytes() == b"previous anonymized copy"
 
 
-def test_resident_shortage_reports_count_without_identifier_values():
-    with pytest.raises(access_anonymize.AnonymizationError, match="不足件数: 1") as error:
-        access_anonymize._resident_mapping(
-            {421, 422}, 32767,
-            [{"ptid": 9001, "in_residence": True}],
-        )
+def test_unmatched_and_ambiguous_patient_numbers_are_blank():
+    mapping, unmatched, ambiguous = access_anonymize._resident_mapping(
+        {421, 422, 423},
+        {421: [9001], 422: [], 423: [9002, 9003]},
+    )
 
-    assert "421" not in str(error.value)
-    assert "422" not in str(error.value)
+    assert mapping == {421: 421, 422: None, 423: None}
+    assert unmatched == 1
+    assert ambiguous == 1
 
 
 def test_visit_ids_stay_stable_when_new_source_rows_are_added():
@@ -455,7 +480,7 @@ def test_visit_ids_stay_stable_when_new_source_rows_are_added():
     assert not original_values & set(expanded_mapping.values())
 
 
-def test_imedic_database_guard_stops_before_loading_residents(monkeypatch, tmp_path):
+def test_imedic_database_guard_stops_before_access_copy(monkeypatch, tmp_path):
     class Odbc:
         @staticmethod
         def drivers():
@@ -464,8 +489,10 @@ def test_imedic_database_guard_stops_before_loading_residents(monkeypatch, tmp_p
     monkeypatch.setattr(access_anonymize.access_import, "load_pyodbc", lambda: Odbc)
     monkeypatch.setattr(access_anonymize.config, "imedic_db", lambda: SimpleNamespace(name="imedic"))
     monkeypatch.setattr(
-        access_anonymize.importer, "fetch_resident_directory",
-        lambda: pytest.fail("The source database guard must run before the resident query."),
+        access_anonymize, "anonymize_database",
+        lambda *_args, **_kwargs: pytest.fail(
+            "The source database guard must run before opening or querying Access data."
+        ),
     )
 
     source_path = tmp_path / "fictional.mdb"

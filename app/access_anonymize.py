@@ -4,14 +4,13 @@ from __future__ import annotations
 import argparse
 import csv
 import ctypes
-import datetime as dt
 import os
 import secrets
 import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from app import config, importer
 from app import access_import
@@ -334,19 +333,14 @@ def _fake_key_map(column: Column, action: str, source_values: set[Any]) -> dict[
 
 
 def _resident_id_values(cursor: Any, tables: list[Table], rules: dict[str, dict[str, dict[str, str]]]
-                        ) -> tuple[set[int], int]:
+                        ) -> set[int]:
     resident_ids: set[int] = set()
-    maximum = 2147483647
     invalid_count = 0
     for table in tables:
         for column in table.columns:
             action = rules[table.name][column.name]["action"]
             if action not in {"REMAP_RESIDENT", "REMAP_RESIDENT_LONG"}:
                 continue
-            column_maximum = (
-                2147483647 if action == "REMAP_RESIDENT_LONG" else _integer_domain(column)
-            )
-            maximum = min(maximum, column_maximum)
             for value in _source_values(cursor, table, column.name):
                 if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                     invalid_count += 1
@@ -354,78 +348,28 @@ def _resident_id_values(cursor: Any, tables: list[Table], rules: dict[str, dict[
                     resident_ids.add(value)
     if invalid_count:
         raise AnonymizationError(f"利用者 ID を対応付けできない値があります（件数: {invalid_count}）。")
-    return resident_ids, maximum
+    return resident_ids
 
 
-def _appointment_dates(cursor: Any, tables: list[Table]) -> dict[int, dt.date]:
-    appointments = next((table for table in tables if table.name == access_import.TABLE), None)
-    if appointments is None:
-        return {}
-    available = {column.name for column in appointments.columns}
-    date_columns = [name for name in ("受診日", "予定月") if name in available]
-    if "利用者ID" not in available or not date_columns:
-        return {}
-
-    selected = ["利用者ID", *date_columns]
-    projection = ", ".join(_identifier(name) for name in selected)
-    cursor.execute(f"SELECT {projection} FROM {_identifier(appointments.name)}")
-    latest: dict[int, dt.date] = {}
-    for row in cursor.fetchall():
-        resident_id = row[0]
-        if isinstance(resident_id, bool) or not isinstance(resident_id, int) or resident_id <= 0:
-            continue
-        values = dict(zip(selected[1:], row[1:], strict=True))
-        appointment_date = None
-        raw_visit_date = values.get("受診日")
-        try:
-            visit_date = access_import._date_value(raw_visit_date, "受診日")
-        except access_import.RowRejected:
-            visit_date = None
-        if visit_date is not None:
-            appointment_date = dt.date.fromisoformat(visit_date)
-        else:
-            try:
-                planned_month = access_import._month_value(values.get("予定月"))
-            except access_import.RowRejected:
-                planned_month = None
-            if planned_month is not None:
-                appointment_date = dt.date.fromisoformat(f"{planned_month}-01")
-        if appointment_date is not None and appointment_date > latest.get(resident_id, dt.date.min):
-            latest[resident_id] = appointment_date
-    return latest
-
-
-def _resident_mapping(resident_ids: set[int], maximum: int, residents: Iterable[dict[str, Any]],
-                      appointment_dates: dict[int, dt.date] | None = None) -> dict[int, int]:
-    states: dict[int, bool] = {}
-    for resident in residents:
-        ptid = resident.get("ptid")
-        if isinstance(ptid, bool) or not isinstance(ptid, int) or ptid <= 0 or ptid > maximum:
-            continue
-        states[ptid] = states.get(ptid, False) or bool(resident.get("in_residence"))
-    candidates = sorted(ptid for ptid, active in states.items() if active)
-    candidates.extend(sorted(ptid for ptid, active in states.items() if not active))
-    candidates = [ptid for ptid in candidates if ptid not in resident_ids]
-    missing = len(resident_ids) - len(candidates)
-    if missing > 0:
-        raise AnonymizationError(f"利用者 ID の割当先が不足しています（不足件数: {missing}）。")
-    appointment_dates = appointment_dates or {}
-    source_order = sorted(
-        resident_ids,
-        key=lambda source_id: (
-            source_id not in appointment_dates,
-            -appointment_dates[source_id].toordinal() if source_id in appointment_dates else 0,
-            source_id,
-        ),
-    )
-    return dict(zip(source_order, candidates, strict=False))
+def _resident_mapping(
+    resident_ids: set[int], matches: dict[int, list[int]],
+) -> tuple[dict[int, int | None], int, int]:
+    """Keep the Access patient number only when it resolves to one i-MEDIC resident."""
+    mapping = {
+        resident_id: resident_id if len(matches.get(resident_id, [])) == 1 else None
+        for resident_id in resident_ids
+    }
+    unmatched = sum(not matches.get(resident_id) for resident_id in resident_ids)
+    ambiguous = sum(len(matches.get(resident_id, [])) > 1 for resident_id in resident_ids)
+    return mapping, unmatched, ambiguous
 
 
 def _build_value_maps(cursor: Any, tables: list[Table], rules: dict[str, dict[str, dict[str, str]]],
-                      residents: Iterable[dict[str, Any]]) -> tuple[dict[tuple[str, str], dict[Any, Any]], dict[int, int]]:
-    resident_ids, max_resident_id = _resident_id_values(cursor, tables, rules)
-    appointment_dates = _appointment_dates(cursor, tables)
-    resident_map = _resident_mapping(resident_ids, max_resident_id, residents, appointment_dates)
+                      patient_matcher: Callable[[list[int]], dict[int, list[int]]]
+                      ) -> tuple[dict[tuple[str, str], dict[Any, Any]], dict[int, int | None], int, int]:
+    resident_ids = _resident_id_values(cursor, tables, rules)
+    matches = patient_matcher(sorted(resident_ids))
+    resident_map, unmatched, ambiguous = _resident_mapping(resident_ids, matches)
     value_maps: dict[tuple[str, str], dict[Any, Any]] = {}
     for table in tables:
         for column in table.columns:
@@ -447,7 +391,7 @@ def _build_value_maps(cursor: Any, tables: list[Table], rules: dict[str, dict[st
                 value_maps[(table.name, column.name)] = {
                     value: parent_map[value] for value in source_values if value in parent_map
                 }
-    return value_maps, resident_map
+    return value_maps, resident_map, unmatched, ambiguous
 
 
 def _allowed_values(table_name: str, column_name: str) -> set[str]:
@@ -456,7 +400,7 @@ def _allowed_values(table_name: str, column_name: str) -> set[str]:
 
 def _transform(value: Any, table_name: str, column_name: str,
                action: str, value_maps: dict[tuple[str, str], dict[Any, Any]],
-               resident_map: dict[int, int]) -> Any:
+               resident_map: dict[int, int | None]) -> Any:
     if value is None or action == "KEEP":
         return value
     if action == "EMPTY":
@@ -516,7 +460,8 @@ def _verify_target_schema(connection: Any, tables: list[Table],
 
 def _copy_rows(source: Any, target: Any, tables: list[Table],
                rules: dict[str, dict[str, dict[str, str]]],
-               value_maps: dict[tuple[str, str], dict[Any, Any]], resident_map: dict[int, int]) -> int:
+               value_maps: dict[tuple[str, str], dict[Any, Any]],
+               resident_map: dict[int, int | None]) -> int:
     source_cursor = source.cursor()
     target_cursor = target.cursor()
     total = 0
@@ -543,7 +488,7 @@ def _copy_rows(source: Any, target: Any, tables: list[Table],
 def _verify_copy(source: Any, target: Any, tables: list[Table],
                  rules: dict[str, dict[str, dict[str, str]]],
                  value_maps: dict[tuple[str, str], dict[Any, Any]],
-                 resident_map: dict[int, int]) -> int:
+                 resident_map: dict[int, int | None]) -> int:
     source_cursor = source.cursor()
     target_cursor = target.cursor()
     checks = 0
@@ -589,8 +534,11 @@ def _verify_copy(source: Any, target: Any, tables: list[Table],
                     raise AnonymizationError("選択肢または時刻の匿名化を確認できませんでした。")
             else:
                 source_values = _source_values(source_cursor, table, column.name)
-                expected = {resident_map[value] for value in source_values}
-                if source_values & target_values or target_values != expected:
+                expected = {
+                    mapped for value in source_values
+                    if (mapped := resident_map[value]) is not None
+                }
+                if target_values != expected:
                     raise AnonymizationError("利用者 ID の置き換えを確認できませんでした。")
             checks += 1
     return checks
@@ -612,7 +560,7 @@ def _remove_temporary_files(path: Path) -> None:
             pass
 
 
-def anonymize_database(source_path: Path, output_path: Path, residents: Iterable[dict[str, Any]],
+def anonymize_database(source_path: Path, output_path: Path,
                        *, rules_path: Path | None = None,
                        pyodbc: Any | None = None) -> dict[str, int]:
     if source_path.resolve() == output_path.resolve():
@@ -634,7 +582,9 @@ def anonymize_database(source_path: Path, output_path: Path, residents: Iterable
         # Read ODBC catalog metadata before querying PostgreSQL; the installed Access driver
         # can return undecodable catalog text if PostgreSQL has already been queried in-process.
         _verify_target_schema(target, tables, rules)
-        value_maps, resident_map = _build_value_maps(source.cursor(), tables, rules, residents)
+        value_maps, resident_map, unmatched_resident_ids, ambiguous_resident_ids = _build_value_maps(
+            source.cursor(), tables, rules, importer.fetch_access_patient_matches,
+        )
         total_rows = _copy_rows(source, target, tables, rules, value_maps, resident_map)
         checks = _verify_copy(source, target, tables, rules, value_maps, resident_map)
         target.close()
@@ -642,7 +592,14 @@ def anonymize_database(source_path: Path, output_path: Path, residents: Iterable
         source.close()
         source = None
         os.replace(temporary, output_path)
-        return {"tables": len(tables), "rows": total_rows, "checked_columns": checks}
+        return {
+            "tables": len(tables),
+            "rows": total_rows,
+            "checked_columns": checks,
+            "matched_resident_ids": sum(value is not None for value in resident_map.values()),
+            "unmatched_resident_ids": unmatched_resident_ids,
+            "ambiguous_resident_ids": ambiguous_resident_ids,
+        }
     finally:
         if target is not None:
             target.close()
@@ -664,12 +621,15 @@ def run(source_path: Path, output_path: Path, rules_path: Path | None = None) ->
         raise AnonymizationError(str(error)) from error
     if settings.name != "imedic_dev":
         raise AnonymizationError("接続先が imedic_dev ではないため処理を停止しました。")
-    def resident_directory() -> Iterable[dict[str, Any]]:
-        yield from importer.fetch_resident_directory()
-
-    result = anonymize_database(source_path, output_path, resident_directory(),
+    result = anonymize_database(source_path, output_path,
                                 rules_path=rules_path, pyodbc=driver_module)
-    print(f"匿名化した表: {result['tables']}、行: {result['rows']}、検査列: {result['checked_columns']}、残存: 0件")
+    print(
+        f"匿名化した表: {result['tables']}、行: {result['rows']}、"
+        f"検査列: {result['checked_columns']}、残存: 0件。"
+        f"利用者番号は一意照合 {result['matched_resident_ids']} 件、"
+        f"該当なし {result['unmatched_resident_ids']} 件、"
+        f"複数一致 {result['ambiguous_resident_ids']} 件を空欄化しました。"
+    )
     return 0
 
 

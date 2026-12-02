@@ -6,6 +6,7 @@ legacy/
 
 # Python / 仮想環境 / テストキャッシュ
 .venv/
+runtime/
 __pycache__/
 *.py[cod]
 .pytest_cache/
