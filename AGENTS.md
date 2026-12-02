@@ -40,10 +40,11 @@
    - 取り込み用SQLを変更するときは、最新であることをテストで確認する（`tests/test_app.py`）。
 理由と経緯: docs/adr/0009-imported-value-foundation.md
 7. **帳票ごとに作り・振る舞いを変えない（重要要件）**:
-   - 作成・保存・書き足し・履歴・印刷・記載者の扱いは、すべての帳票で同じ方式にする。帳票の業務が段階的に進むように見えても、その帳票だけの方式を作らない。
+   - 作成・保存・書き足し・履歴・印刷・記載者の扱い、Access からの移行は、すべての帳票で同じ方式にする。Access からの移行は1つの仕組みで行い、帳票ごとの違いは対応表（Access の表・列 → 帳票の項目）だけにする。帳票の業務が段階的に進むように見えても、その帳票だけの方式を作らない。
 理由と経緯: docs/adr/0003-same-behavior-across-forms.md
 理由と経緯: docs/adr/0010-calendar-lists-forms.md
 理由と経緯: docs/adr/0012-calendar-lists-imedic-records.md
+理由と経緯: docs/adr/0015-one-migration-mechanism.md
 
 ### 2.2 アーキテクチャ・非機能要件
 1. **運用形態**:
