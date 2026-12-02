@@ -5,6 +5,9 @@ from typing import Any, Mapping
 
 from app.forms.definition import CopyMessageView, ExternalRecordGuidance, FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema, time_slots
+from app.forms.access_migration import (
+    AccessColumn, AccessDuplicateRule, AccessExclusion, AccessJoin, AccessLookup, AccessMigration, AccessTable,
+)
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
 from app.forms.printing import format_print_date, format_print_time_parts, format_short_time
@@ -508,6 +511,113 @@ INPUT_SECTIONS = (
     )),
 )
 
+ACCESS_MIGRATION = AccessMigration(
+    primary_table="入所",
+    patient_number_column="利用者ID",
+    access_id_column="ID",
+    access_id_type="integer",
+    tables=(
+        AccessTable(
+            name="入所",
+            schema_columns=(
+                "ID", "last_update", "利用者ID", "入所日時", "待機", "キャンセル", "キャンセル理由",
+                "到着時刻", "抗原検査", "入所時送迎", "退所時送迎", "持参薬", "備考",
+                "加算_常時喀痰吸引", "加算_人工呼吸器", "加算_中心静脈注射", "加算_人工腎臓",
+                "加算_常時モニター", "加算_ストーマ処置", "加算_胃ろう等", "加算_褥そう治療",
+                "加算_気管切開",
+            ),
+            select_columns=(
+                "ID", "last_update", "利用者ID", "入所日時", "待機", "キャンセル", "キャンセル理由",
+                "到着時刻", "抗原検査", "入所時送迎", "退所時送迎", "持参薬", "備考",
+                "加算_常時喀痰吸引", "加算_人工呼吸器", "加算_中心静脈注射", "加算_人工腎臓",
+                "加算_常時モニター", "加算_ストーマ処置", "加算_胃ろう等", "加算_褥そう治療",
+                "加算_気管切開",
+            ),
+        ),
+        AccessTable(
+            name="送迎",
+            schema_columns=(
+                "ID", "入所ID", "last_update", "出発日時_迎", "出発日時_送", "車椅子_迎", "車椅子_送",
+                "行き先_迎", "行き先_送", "同乗者_迎", "同乗者_送", "備考_迎", "備考_送",
+            ),
+            select_columns=(
+                "ID", "入所ID", "last_update", "出発日時_迎", "出発日時_送", "車椅子_迎", "車椅子_送",
+                "行き先_迎", "行き先_送", "同乗者_迎", "同乗者_送", "備考_迎", "備考_送",
+            ),
+        ),
+    ),
+    columns=(
+        AccessColumn("入所日時", "admission_date", converter="datetime_date", required=True),
+        AccessColumn("入所日時", "admission_time", converter="datetime_time"),
+        AccessColumn(
+            "入所時送迎", "admission_transport", converter="choice", unknown_choice="other",
+            unknown_field="admission_transport_note", max_length=255,
+        ),
+        AccessColumn(
+            "退所時送迎", "discharge_transport", converter="choice", unknown_choice="other",
+            unknown_field="discharge_transport_note", max_length=255,
+        ),
+        AccessColumn(
+            "到着時刻", "arrival_time", converter="time_text", invalid_time_label="到着時刻",
+        ),
+        AccessColumn(
+            "抗原検査", "antigen_test_time", converter="time_text", invalid_time_label="抗原検査",
+        ),
+        AccessColumn("持参薬", "medication"),
+        AccessColumn("備考", "notes"),
+        AccessColumn("キャンセル理由", "cancel_reason"),
+        AccessColumn("加算_常時喀痰吸引", "sputum_suction", converter="boolean"),
+        AccessColumn("加算_人工呼吸器", "ventilator", converter="boolean"),
+        AccessColumn("加算_中心静脈注射", "central_venous_injection", converter="boolean"),
+        AccessColumn("加算_人工腎臓", "artificial_dialysis", converter="boolean"),
+        AccessColumn("加算_常時モニター", "constant_monitoring", converter="boolean"),
+        AccessColumn("加算_ストーマ処置", "stoma_care", converter="boolean"),
+        AccessColumn("加算_胃ろう等", "gastrostomy", converter="boolean"),
+        AccessColumn("加算_褥そう治療", "bedsore_treatment", converter="boolean"),
+        AccessColumn("加算_気管切開", "tracheotomy", converter="boolean"),
+        AccessColumn("last_update", "written_on", converter="date"),
+        AccessColumn(
+            "出発日時_迎", "pickup_departure_date", table="送迎", converter="datetime_date",
+        ),
+        AccessColumn(
+            "出発日時_迎", "pickup_departure_time", table="送迎", converter="datetime_time",
+        ),
+        AccessColumn(
+            "車椅子_迎", "pickup_wheelchair", table="送迎", converter="choice", unknown_choice="clear",
+        ),
+        AccessColumn("行き先_迎", "pickup_destination", table="送迎"),
+        AccessColumn("同乗者_迎", "pickup_companions", table="送迎"),
+        AccessColumn("備考_迎", "pickup_notes", table="送迎"),
+        AccessColumn(
+            "出発日時_送", "dropoff_departure_date", table="送迎", converter="datetime_date",
+        ),
+        AccessColumn(
+            "出発日時_送", "dropoff_departure_time", table="送迎", converter="datetime_time",
+        ),
+        AccessColumn(
+            "車椅子_送", "dropoff_wheelchair", table="送迎", converter="choice", unknown_choice="clear",
+        ),
+        AccessColumn("行き先_送", "dropoff_destination", table="送迎"),
+        AccessColumn("同乗者_送", "dropoff_companions", table="送迎"),
+        AccessColumn("備考_送", "dropoff_notes", table="送迎"),
+    ),
+    exclusions=(AccessExclusion("待機", True, "待機（対象外）"),),
+    joins=(AccessJoin("送迎", "ID", "入所ID", "last_update"),),
+    duplicate_rule=AccessDuplicateRule(
+        fields=("ptid", "admission_date"),
+        order_by=("updated_at", "access_id"),
+        mode="keep_latest",
+        phase="mapped",
+    ),
+    lookup=AccessLookup(
+        kind="admission_history", date_field="admission_date", cancelled_column="キャンセル",
+    ),
+    created_at_column="last_update",
+    updated_at_column="last_update",
+    source_label="Access 入所記録",
+)
+
+
 FORM = FormDefinition(
     schema=SCHEMA,
     slug="admission",
@@ -551,6 +661,7 @@ FORM = FormDefinition(
     show_resident_basic=False,
     fetch_external_import=fetch_admission_import,
     fetch_external_state=fetch_admission_external_state,
+    access_migration=ACCESS_MIGRATION,
     external_record_guidance=(
         ExternalRecordGuidance(
             "application-cancellation",

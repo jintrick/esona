@@ -128,8 +128,8 @@ def test_preview_uses_imedic_identity_without_printing_access_identifiers(capsys
     assert imported["values"]["resident_floor"] != rows[0]["フロア"]
     assert imported["provenance"]["resident_name"]["recorded_on"] == "2026-11-20"
     assert imported["provenance"]["resident_floor"]["recorded_on"] == "2026-11-22"
-    assert result["rejects"][access_import.UNMATCHED_PATIENT_NUMBER] == ["UNKNOWN-ID"]
-    assert result["rejects"]["Access ID重複"] == ["DUPLICATE", "DUPLICATE"]
+    assert result["rejects"][access_import.UNMATCHED_PATIENT_NUMBER] == 1
+    assert result["rejects"]["Access ID重複"] == 2
 
     access_migration._format_result(
         FORM_DEFINITIONS["visit"].access_migration, result, 1, 0, None,
@@ -149,8 +149,8 @@ def test_preview_rejects_missing_and_ambiguous_imedic_patient_numbers(capsys):
     result = access_import.prepare_import(rows, {422: [], 423: [7001, 7002]}, {})
 
     assert result["rows"] == []
-    assert result["rejects"][access_import.UNMATCHED_PATIENT_NUMBER] == ["MISSING"]
-    assert result["rejects"][access_import.AMBIGUOUS_PATIENT_NUMBER] == ["AMBIGUOUS"]
+    assert result["rejects"][access_import.UNMATCHED_PATIENT_NUMBER] == 1
+    assert result["rejects"][access_import.AMBIGUOUS_PATIENT_NUMBER] == 1
     access_migration._format_result(
         FORM_DEFINITIONS["visit"].access_migration, result, 0, 0, None,
     )
@@ -299,7 +299,7 @@ def test_visit_import_main_logs_results_errors_and_never_writes_pii_or_passwords
         importer, "fetch_visit_residents",
         lambda _ptids: {test_ptid: resident},
     )
-    monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda: None)
+    monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda *_args: None)
     monkeypatch.setattr(db, "init_app_db", lambda: None)
     monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())
     monkeypatch.setattr(store, "existing_external_record_keys", lambda *_args: set())

@@ -1,9 +1,9 @@
-"""Declarations and callbacks for importing records from a legacy Access table."""
+"""Declarative Access source mappings attached to form definitions."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 
 @dataclass(frozen=True)
@@ -11,6 +11,26 @@ class AccessTable:
     name: str
     schema_columns: tuple[str, ...]
     select_columns: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class AccessColumn:
+    """Map one Access column to a form field using a shared converter."""
+
+    column: str
+    field: str
+    table: str | None = None
+    converter: Literal[
+        "text", "choice", "boolean", "date", "month", "time", "time_text",
+        "datetime_date", "datetime_time",
+    ] = "text"
+    required: bool = False
+    max_length: int | None = None
+    allowed_values: tuple[str, ...] = ()
+    unknown_choice: Literal["reject", "clear", "other"] = "reject"
+    unknown_field: str | None = None
+    invalid_time_label: str | None = None
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -23,7 +43,7 @@ class AccessExclusion:
 @dataclass(frozen=True)
 class AccessJoin:
     table: str
-    source_key: str
+    primary_key: str
     related_key: str
     latest_by: str
 
@@ -33,30 +53,37 @@ class AccessDuplicateRule:
     fields: tuple[str, ...]
     order_by: tuple[str, ...] = ()
     mode: Literal["reject_all", "keep_latest"] = "reject_all"
+    phase: Literal["source", "mapped"] = "mapped"
+    reason: str = "重複で古い方"
+
+
+@dataclass(frozen=True)
+class AccessLookup:
+    """Select an existing shared i-MEDIC import path for mapped rows."""
+
+    kind: Literal["resident", "admission_history"] = "resident"
+    date_field: str | None = None
+    cancelled_column: str | None = None
 
 
 @dataclass(frozen=True)
 class AccessMigration:
-    """The Access-specific mapping and row rules for one saved form."""
+    """Data-only Access mapping interpreted by the shared migration runner."""
 
-    form_type: str
     primary_table: str
     patient_number_column: str
     access_id_column: str
     tables: tuple[AccessTable, ...]
-    exclusions: tuple[AccessExclusion, ...]
-    joins: tuple[AccessJoin, ...]
-    duplicate_rule: AccessDuplicateRule
-    migrated_by: tuple[str, ...]
-    created_at_column: str
-    updated_at_column: str
-    written_on_column: str
-    conflict_target: str
-    plan_rows: Callable[[list[dict[str, Any]], dict[str, list[dict[str, Any]]], dict[int, list[int]]], Any]
-    resolve_imedic: Callable[[Any, dict[int, list[int]]], Any]
-    existing_source_ids: Callable[[Any, list[dict[str, Any]]], list[str]]
-    existing_external_keys: Callable[[Any, Any], list[tuple[int, str]]]
-    prepare_rows: Callable[[Any, Any, set[str], set[tuple[int, str]]], dict[str, Any]]
-    saved_rows: Callable[[dict[str, Any]], list[dict[str, Any]]]
-    description: str
-
+    columns: tuple[AccessColumn, ...]
+    exclusions: tuple[AccessExclusion, ...] = ()
+    joins: tuple[AccessJoin, ...] = ()
+    duplicate_rule: AccessDuplicateRule = AccessDuplicateRule(fields=("access_id",))
+    lookup: AccessLookup = AccessLookup()
+    access_id_type: Literal["text", "integer"] = "text"
+    created_at_column: str = ""
+    updated_at_column: str = ""
+    required_timestamps: tuple[str, ...] = ()
+    reject_created_after_updated: bool = False
+    validation_reasons: tuple[tuple[str, str], ...] = ()
+    validation_fallback_reason: str = "帳票項目不正"
+    source_label: str = ""

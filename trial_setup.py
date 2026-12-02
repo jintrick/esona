@@ -399,6 +399,12 @@ def _verify_access_runtime(python_exe: Path) -> bool:
     return result.returncode == 0 and result.stdout.strip() == "32"
 
 
+def access_runtime_ready(runtime_root: Path | None = None) -> bool:
+    """Return whether the existing local runtime is a working 32-bit Python with pyodbc."""
+    runtime = ACCESS_RUNTIME if runtime_root is None else runtime_root
+    return _verify_access_runtime(runtime / "python.exe")
+
+
 def _extract_access_runtime(
     runtime_stage: Path = ACCESS_RUNTIME_STAGE,
     python_archive: Path = ACCESS_PYTHON_ARCHIVE,

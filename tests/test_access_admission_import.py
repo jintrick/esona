@@ -254,7 +254,8 @@ def test_admission_import_runs_without_confirmation_initializes_db_and_skips_dup
         basic={"ptid": test_ptid}, diseases=[], items={}, external_state={"cancelled": True},
     )
     monkeypatch.setattr(
-        "app.doctype.admission.admission.FORM",
+        admission_import,
+        "FORM",
         replace(admission_import.FORM, fetch_external_import=lambda *_args: imported),
     )
     monkeypatch.setattr(builtins, "input", lambda *_args: pytest.fail("confirmation must not be requested"))
@@ -301,7 +302,8 @@ def test_run_resolves_access_number_to_imedic_ptid_before_saving(monkeypatch, ca
         basic={"ptid": INTERNAL_PTID}, diseases=[], items={}, external_state={"cancelled": True},
     )
     monkeypatch.setattr(
-        "app.doctype.admission.admission.FORM",
+        admission_import,
+        "FORM",
         replace(admission_import.FORM, fetch_external_import=lambda *_args: imported),
     )
     monkeypatch.setattr(db, "init_app_db", lambda: None)
@@ -353,7 +355,7 @@ def test_admission_import_main_logs_results_errors_and_never_writes_pii_or_passw
     monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())
     monkeypatch.setattr(store, "existing_external_record_keys", lambda *_args: set())
 
-    monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda: None)
+    monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda *_args: None)
     monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[], [row], [ride]])
     ok_code = access_migration.main(["--path", str(mdb_path)], log_path=log_path)
 

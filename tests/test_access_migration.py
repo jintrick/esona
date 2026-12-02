@@ -7,6 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from app import access_admission_import, access_migration, access_reader, db, importer, store
 from app.doctype import FORM_DEFINITIONS
 
@@ -104,10 +106,11 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
     imported = SimpleNamespace(
         basic={"ptid": 9001}, diseases=[], items={}, external_state={"cancelled": True},
     )
-    monkeypatch.setattr(
-        "app.doctype.admission.admission.FORM",
-        replace(FORM_DEFINITIONS["admission"], fetch_external_import=lambda *_args: imported),
+    definitions = dict(FORM_DEFINITIONS)
+    definitions["admission"] = replace(
+        definitions["admission"], fetch_external_import=lambda *_args: imported,
     )
+    monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", definitions)
 
     assert FORM_DEFINITIONS["kango"].access_migration is None
     assert access_migration.run(Path("fictional.mdb")) == 0
@@ -122,6 +125,106 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
     assert "受診予定: 対象 1件 / 移した 1件 / 移行済みで飛ばした 0件 / 移さない 0件" in output
     assert "入所: 対象 1件 / 移した 1件 / 移行済みで飛ばした 0件 / 移さない 0件" in output
 
+    writes.clear()
+
+    def fail_admission_save(rows, form_type, **kwargs):
+        if form_type == "admission":
+            raise RuntimeError("simulated admission write failure")
+        writes.append((form_type, rows, kwargs))
+        return len(rows)
+
+    monkeypatch.setattr(store, "import_access_rows", fail_admission_save)
+    with pytest.raises(RuntimeError, match="入所を独自データ用DBへ保存できませんでした"):
+        access_migration.run(Path("fictional.mdb"))
+
+    failure_output = capsys.readouterr().out
+    assert [(form_type, len(rows)) for form_type, rows, _ in writes] == [("visit", 1)]
+    assert "今回の失敗前に保存済みの帳票: 受診予定 1件" in failure_output
+
+
+def test_mapping_added_to_a_form_definition_is_discovered_without_migration_registration(
+    monkeypatch,
+):
+    from app import importer
+
+    base = FORM_DEFINITIONS["visit"]
+    future = replace(
+        base,
+        schema=replace(base.schema, key="future_form"),
+        slug="future_form",
+    )
+    row = {
+        "ID": "FUTURE-01",
+        "last_update": dt.datetime(2026, 11, 24, 16, 30),
+        "利用者ID": 421,
+        "定期か緊急": "緊急",
+        "病院名": "見本病院",
+        "科": "内科",
+        "受診日": dt.datetime(2026, 12, 3),
+        "予定月": None,
+        "送迎方法": "家族送迎",
+        "create_date": dt.datetime(2026, 10, 9, 8, 15),
+    }
+    monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {"future_form": future})
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[row]])
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(
+        importer, "fetch_visit_residents",
+        lambda _ptids: {9001: SimpleNamespace(basic={"ptid": 9001}, diseases=[], items={})},
+    )
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())
+    written = []
+    monkeypatch.setattr(
+        store, "import_access_rows",
+        lambda rows, form_type, **_kwargs: written.append((form_type, rows)) or len(rows),
+    )
+
+    assert access_migration.run(Path("fictional.mdb")) == 0
+    assert [(form_type, len(rows)) for form_type, rows in written] == [("future_form", 1)]
+
+
+def test_all_forms_are_prepared_before_the_first_form_is_written(monkeypatch):
+    visit = {
+        "ID": "PREP-FAIL-VISIT",
+        "last_update": dt.datetime(2026, 11, 24, 16, 30),
+        "利用者ID": 421,
+        "定期か緊急": "緊急",
+        "病院名": "見本病院",
+        "科": "内科",
+        "受診日": dt.datetime(2026, 12, 3),
+        "予定月": None,
+        "送迎方法": "家族送迎",
+        "create_date": dt.datetime(2026, 10, 9, 8, 15),
+    }
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[visit], [], []])
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(
+        importer, "fetch_visit_residents",
+        lambda _ptids: {9001: SimpleNamespace(basic={"ptid": 9001}, diseases=[], items={})},
+    )
+    monkeypatch.setattr(importer, "fetch_admission_import_candidates", lambda _records: [])
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())
+    writes = []
+    monkeypatch.setattr(
+        store, "import_access_rows",
+        lambda *_args, **_kwargs: writes.append(True) or 1,
+    )
+    build_saved_rows = access_migration._build_saved_rows
+
+    def fail_admission_preparation(form, migration, preview):
+        if form.key == "admission":
+            raise ValueError("simulated preparation failure")
+        return build_saved_rows(form, migration, preview)
+
+    monkeypatch.setattr(access_migration, "_build_saved_rows", fail_admission_preparation)
+
+    with pytest.raises(RuntimeError, match="保存は開始していません"):
+        access_migration.run(Path("fictional.mdb"))
+
+    assert writes == []
+
 
 def test_access_runtime_uses_bundle_wheels_next_to_the_shared_worktree(monkeypatch, tmp_path):
     repository_root = tmp_path / "esona"
@@ -133,6 +236,7 @@ def test_access_runtime_uses_bundle_wheels_next_to_the_shared_worktree(monkeypat
     (wheels / "pyodbc-5.5.0-cp312-cp312-win32.whl").touch()
     monkeypatch.delenv("ESONA_WHEELS_DIR", raising=False)
     monkeypatch.setattr(access_reader, "HERE", app_root)
+    monkeypatch.setattr("trial_setup.access_runtime_ready", lambda _runtime: False)
     monkeypatch.setattr(
         access_migration.subprocess,
         "run",
@@ -149,6 +253,22 @@ def test_access_runtime_uses_bundle_wheels_next_to_the_shared_worktree(monkeypat
     assert access_migration._wheels_directory(app_root) == wheels
     access_migration._prepare_access_runtime()
     assert runtime_calls == [(app_root / "runtime" / "access32", wheels)]
+
+
+def test_ready_access_runtime_skips_wheels_discovery(monkeypatch):
+    app_root = Path("worktree")
+    monkeypatch.setattr(access_reader, "HERE", app_root)
+    monkeypatch.setattr("trial_setup.access_runtime_ready", lambda _runtime: True)
+    monkeypatch.setattr(
+        access_migration, "_wheels_directory",
+        lambda _root: (_ for _ in ()).throw(AssertionError("wheels should not be searched")),
+    )
+    monkeypatch.setattr(
+        "trial_setup.prepare_access_runtime",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("runtime should not be reinstalled")),
+    )
+
+    access_migration._prepare_access_runtime()
 
 
 def test_worktree_batch_loads_workspace_env_when_it_has_no_local_env(monkeypatch, tmp_path):
