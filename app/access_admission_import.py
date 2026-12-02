@@ -266,9 +266,20 @@ def prepare_import(
     }
 
 
-def _read_access_tables(connection: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    records = access_import._read_access_rows(connection, TABLE, SCHEMA_COLUMNS, SELECT_COLUMNS)
-    rides = access_import._read_access_rows(connection, RIDES_TABLE, RIDE_COLUMNS, RIDE_COLUMNS)
+def _read_access_tables(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    specs = [
+        {
+            "table": TABLE,
+            "schema_columns": list(SCHEMA_COLUMNS),
+            "select_columns": list(SELECT_COLUMNS),
+        },
+        {
+            "table": RIDES_TABLE,
+            "schema_columns": list(RIDE_COLUMNS),
+            "select_columns": list(RIDE_COLUMNS),
+        },
+    ]
+    records, rides = access_import.access_reader.read_tables(path, specs)
     return records, rides
 
 
@@ -329,20 +340,7 @@ def _form_import_row(row: dict[str, Any], imp: Imported) -> dict[str, Any]:
 
 
 def run(path: Path, input_fn=input) -> int:
-    pyodbc = access_import.load_pyodbc()
-    try:
-        connection = access_import.connect_access(path, readonly=True, pyodbc=pyodbc)
-    except pyodbc.Error as error:
-        raise RuntimeError("Accessを読み取り専用で開けませんでした。ファイルとODBCドライバーを確認してください。") from error
-    try:
-        try:
-            source_rows, rides = _read_access_tables(connection)
-        except RuntimeError:
-            raise
-        except pyodbc.Error as error:
-            raise RuntimeError("Accessの入所記録テーブルを読み取れませんでした。") from error
-    finally:
-        connection.close()
+    source_rows, rides = _read_access_tables(path)
 
     plan = _plan_access_rows(source_rows, rides)
     try:

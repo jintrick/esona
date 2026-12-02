@@ -16,11 +16,13 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +37,11 @@ IMEDIC_OPTIONS = "-c default_transaction_read_only=on -c statement_timeout=30000
 DEFAULT_IMEDIC_PORT = "5432"
 HEARTBEAT_SEC = 10
 INSTALL_TIMEOUT_SEC = 10 * 60
+ACCESS_RUNTIME = HERE / "runtime" / "access32"
+ACCESS_RUNTIME_STAGE = HERE / "runtime" / "access32-staging"
+ACCESS_RUNTIME_BACKUP = HERE / "runtime" / "access32-previous"
+ACCESS_PYTHON_ARCHIVE = WHEELS / "python-3.12.10-embed-win32.zip"
+ACCESS_PYODBC_WHEEL = WHEELS / "pyodbc-5.5.0-cp312-cp312-win32.whl"
 CHECK_MODE = "--check" in sys.argv or "--start" in sys.argv
 _log = None
 
@@ -268,6 +275,112 @@ def port_in_use(host: str, port: int) -> bool:
     return False
 
 
+def _archive_target(root: Path, member_name: str) -> Path:
+    target = (root / member_name).resolve()
+    resolved_root = root.resolve()
+    if target != resolved_root and resolved_root not in target.parents:
+        raise ValueError("アーカイブに展開先の外を指す項目があります。")
+    return target
+
+
+def _verify_access_runtime(python_exe: Path) -> bool:
+    if not python_exe.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            [str(python_exe), "-c", "import struct, pyodbc; print(struct.calcsize('P') * 8)"],
+            cwd=HERE,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "32"
+
+
+def _extract_access_runtime() -> None:
+    if not ACCESS_PYTHON_ARCHIVE.is_file() or not ACCESS_PYODBC_WHEEL.is_file():
+        fail("wheels に32ビット Python と pyodbc がありません。持ち込んだ一式を確認してください。")
+
+    if ACCESS_RUNTIME_STAGE.exists():
+        shutil.rmtree(ACCESS_RUNTIME_STAGE)
+    ACCESS_RUNTIME_STAGE.mkdir(parents=True)
+    try:
+        with zipfile.ZipFile(ACCESS_PYTHON_ARCHIVE) as archive:
+            for member in archive.infolist():
+                _archive_target(ACCESS_RUNTIME_STAGE, member.filename)
+            archive.extractall(ACCESS_RUNTIME_STAGE)
+
+        site_packages = ACCESS_RUNTIME_STAGE / "Lib" / "site-packages"
+        site_packages.mkdir(parents=True)
+        with zipfile.ZipFile(ACCESS_PYODBC_WHEEL) as wheel:
+            for member in wheel.infolist():
+                name = member.filename
+                platlib_prefix = "pyodbc-5.5.0.data/platlib/"
+                if name.startswith(platlib_prefix):
+                    relative_name = name.removeprefix(platlib_prefix)
+                elif name.startswith("pyodbc-5.5.0.data/"):
+                    continue
+                else:
+                    relative_name = name
+                target = _archive_target(site_packages, relative_name)
+                if member.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with wheel.open(member) as source, target.open("wb") as destination:
+                    shutil.copyfileobj(source, destination)
+
+        extension = list(site_packages.glob("pyodbc*.pyd"))
+        if not extension or not list(site_packages.glob("msvcp140-*.dll")):
+            raise ValueError("pyodbc の32ビット部品が不完全です。")
+        pth = ACCESS_RUNTIME_STAGE / "python312._pth"
+        if not pth.is_file():
+            raise ValueError("32ビット Python の検索パス設定が見つかりません。")
+        pth.write_text(
+            "python312.zip\n.\nLib\\site-packages\n..\\..\nimport site\n",
+            encoding="ascii",
+        )
+        if not _verify_access_runtime(ACCESS_RUNTIME_STAGE / "python.exe"):
+            raise ValueError("32ビット Python または pyodbc を起動できません。")
+    except (OSError, zipfile.BadZipFile, ValueError) as error:
+        if ACCESS_RUNTIME_STAGE.exists():
+            shutil.rmtree(ACCESS_RUNTIME_STAGE)
+        fail(f"32ビット Python の準備に失敗しました。配布一式の wheels を確認してください。\n{error}")
+
+
+def prepare_access_runtime() -> None:
+    """Install and verify the offline 32-bit Access reader under this application."""
+    if _verify_access_runtime(ACCESS_RUNTIME / "python.exe"):
+        say("      Access読み取り用の32ビット Python は準備済みです。")
+        return
+
+    say("      Access読み取り用の32ビット Python を用意しています。")
+    _extract_access_runtime()
+    if ACCESS_RUNTIME_BACKUP.exists():
+        shutil.rmtree(ACCESS_RUNTIME_BACKUP)
+    if ACCESS_RUNTIME.exists():
+        ACCESS_RUNTIME.replace(ACCESS_RUNTIME_BACKUP)
+    try:
+        ACCESS_RUNTIME_STAGE.replace(ACCESS_RUNTIME)
+    except OSError:
+        if ACCESS_RUNTIME_BACKUP.exists() and not ACCESS_RUNTIME.exists():
+            ACCESS_RUNTIME_BACKUP.replace(ACCESS_RUNTIME)
+        raise
+
+    if not _verify_access_runtime(ACCESS_RUNTIME / "python.exe"):
+        shutil.rmtree(ACCESS_RUNTIME)
+        if ACCESS_RUNTIME_BACKUP.exists():
+            ACCESS_RUNTIME_BACKUP.replace(ACCESS_RUNTIME)
+        fail("配置した32ビット Python を起動できませんでした。")
+    if ACCESS_RUNTIME_BACKUP.exists():
+        shutil.rmtree(ACCESS_RUNTIME_BACKUP)
+    say("      完了")
+
+
 def check() -> None:
     """trial_start.bat から、アプリを起動する前に呼ばれる。"""
     if not (LIB / "fastapi").exists():
@@ -298,7 +411,7 @@ def main() -> None:
     if sys.version_info[:2] != (3, 12):
         fail("Python 3.12 で実行してください（trial_setup.bat から実行します）。")
 
-    step(1, "アプリが使う部品を lib に入れます（インターネットは使いません。30秒〜1分）")
+    step(1, "アプリと Access 読み取り用の部品を準備します（インターネットは使いません。30秒〜1分）")
     if ((LIB / "fastapi").exists() and (LIB / "psycopg2").exists()
             and any(LIB.glob("pyodbc*.pyd"))):
         say("      すでに入っているので、そのまま使います。")
@@ -314,6 +427,7 @@ def main() -> None:
         )
         if code != 0:
             fail("部品を入れられませんでした。")
+    prepare_access_runtime()
     sys.path.insert(0, str(LIB))
     sys.path.insert(0, str(HERE))
     from psycopg2 import sql  # noqa: E402
