@@ -129,6 +129,58 @@ def test_admission_candidate_query_matches_real_imedic_dev_history():
     assert actual == expected
 
 
+def test_access_patient_match_query_handles_zero_padding_and_ambiguous_numbers():
+    with db.app_cursor() as cur:
+        cur.execute(
+            "CREATE TEMPORARY TABLE tbl_ptcnv "
+            "(ptid bigint NOT NULL, pt_num text NOT NULL, ik_kbn text, kikan_cd text)"
+        )
+        cur.executemany(
+            "INSERT INTO tbl_ptcnv (ptid, pt_num, ik_kbn, kikan_cd) VALUES (%s, %s, %s, %s)",
+            [
+                (71, "00421", "0", "A"),
+                (71, "421", "1", "B"),
+                (82, "0422", "0", "A"),
+                (83, "422", "1", "A"),
+            ],
+        )
+
+        rows = db.run_sql(cur, "access_patient_matches.sql", access_ids=[421, 422, 423])
+
+    actual = {access_id: [] for access_id in (421, 422, 423)}
+    for row in rows:
+        if row["ptid"] is not None:
+            actual[int(row["access_id"])].append(int(row["ptid"]))
+
+    assert actual == {421: [71], 422: [82, 83], 423: []}
+
+
+def test_access_patient_matches_agree_with_independent_imedic_dev_lookup():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute(
+            "SELECT pt_num, array_agg(DISTINCT ptid ORDER BY ptid) AS ptids "
+            "FROM tbl_ptcnv WHERE pt_num ~ '^[0-9]+$' "
+            "GROUP BY pt_num ORDER BY length(pt_num), pt_num LIMIT 5"
+        )
+        samples = [dict(row) for row in cur.fetchall()]
+        cur.execute(
+            "SELECT max(pt_num::bigint) + 1 AS unmatched_id "
+            "FROM tbl_ptcnv WHERE pt_num ~ '^[0-9]+$'"
+        )
+        unmatched_id = int(cur.fetchone()["unmatched_id"])
+
+    assert samples, "imedic_dev に数字の pt_num がありません"
+    access_ids = [int(sample["pt_num"]) for sample in samples] + [unmatched_id]
+    expected = {
+        int(sample["pt_num"]): sorted({int(ptid) for ptid in sample["ptids"]})
+        for sample in samples
+    }
+    expected[unmatched_id] = []
+
+    assert importer.fetch_access_patient_matches(access_ids) == expected
+
+
 def test_admission_access_import_skips_deleted_external_records_and_is_idempotent():
     db.init_app_db()
     existing_ptid = 9_000_000_221
@@ -202,7 +254,7 @@ def test_prepared_access_row_saves_without_translating_its_shape(ptid):
     source = {
         "ID": f"FICTIONAL-{uuid.uuid4().hex}",
         "last_update": dt.datetime(2026, 11, 24, 16, 30),
-        "利用者ID": ptid,
+        "利用者ID": 421,
         "氏名": "Access name must not be used",
         "フロア": "Access floor must not be used",
         "定期か緊急": "緊急",
@@ -235,11 +287,12 @@ def test_prepared_access_row_saves_without_translating_its_shape(ptid):
             ),
         },
     )
-    result = access_import.prepare_import([source], {ptid: resident})
+    result = access_import.prepare_import([source], {421: [ptid]}, {ptid: resident})
     assert result["rejects"] == {}
     assert len(result["rows"]) == 1
     row = result["rows"][0]
     assert "written_on" not in row
+    assert row["ptid"] == ptid
     assert row["values"]["written_on"] == "2026-10-09"
 
     try:

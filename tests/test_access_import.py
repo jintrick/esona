@@ -53,10 +53,10 @@ def _access_row(**changes):
     return row | changes
 
 
-def _resident():
+def _resident(ptid=421):
     return Imported(
-        basic={"ptid": 421}, diseases=[], items={
-            VisitImportKey.RESIDENT_ID: ImportedValue(421, "2026-11-20", "利用者台帳", status="present"),
+        basic={"ptid": ptid}, diseases=[], items={
+            VisitImportKey.RESIDENT_ID: ImportedValue(ptid, "2026-11-20", "利用者台帳", status="present"),
             VisitImportKey.RESIDENT_NAME: ImportedValue("開発用花子", "2026-11-20", "利用者台帳", status="present"),
             VisitImportKey.RESIDENT_FLOOR: ImportedValue("2階", "2026-11-22", "病床配置", status="present"),
         },
@@ -67,6 +67,8 @@ def test_access_row_maps_values_and_local_timestamps_without_using_access_identi
     row = access_import.normalize_access_row(_access_row())
 
     assert row["source_id"] == "legacy:受診予定:FICTIONAL-01"
+    assert row["access_patient_number"] == 421
+    assert "ptid" not in row
     assert row["values"]["visit_date"] == "2026-12-03"
     assert row["values"]["planned_month"] is None
     assert row["values"]["departure_time"] == "09:45"
@@ -108,19 +110,23 @@ def test_preview_uses_imedic_identity_without_printing_access_identifiers(capsys
         _access_row(ID="DUPLICATE"),
         _access_row(ID="DUPLICATE"),
     ]
-    result = access_import.prepare_import(rows, {421: _resident()})
+    internal_ptid = 9_000_000_421
+    patient_matches = {421: [internal_ptid], 999999: []}
+    result = access_import.prepare_import(
+        rows, patient_matches, {internal_ptid: _resident(internal_ptid)},
+    )
 
     assert result["total"] == 4
     assert len(result["rows"]) == 1
     imported = result["rows"][0]
-    assert imported["values"]["resident_id"] == 421
+    assert imported["values"]["resident_id"] == internal_ptid
     assert imported["values"]["resident_name"] == "開発用花子"
     assert imported["values"]["resident_floor"] == "2階"
     assert imported["values"]["resident_name"] != rows[0]["氏名"]
     assert imported["values"]["resident_floor"] != rows[0]["フロア"]
     assert imported["provenance"]["resident_name"]["recorded_on"] == "2026-11-20"
     assert imported["provenance"]["resident_floor"]["recorded_on"] == "2026-11-22"
-    assert result["rejects"]["i-MEDIC利用者ID不一致"] == ["UNKNOWN-ID"]
+    assert result["rejects"][access_import.UNMATCHED_PATIENT_NUMBER] == ["UNKNOWN-ID"]
     assert result["rejects"]["Access ID重複"] == ["DUPLICATE", "DUPLICATE"]
 
     access_import._print_preview(result, 1, {421, 999999})
@@ -128,6 +134,44 @@ def test_preview_uses_imedic_identity_without_printing_access_identifiers(capsys
     assert "UNKNOWN-ID" not in output
     assert "DUPLICATE" not in output
     assert "999999" not in output
+
+
+def test_preview_rejects_missing_and_ambiguous_imedic_patient_numbers(capsys):
+    rows = [
+        _access_row(ID="MISSING", 利用者ID=422),
+        _access_row(ID="AMBIGUOUS", 利用者ID=423),
+    ]
+
+    result = access_import.prepare_import(rows, {422: [], 423: [7001, 7002]}, {})
+
+    assert result["rows"] == []
+    assert result["rejects"][access_import.UNMATCHED_PATIENT_NUMBER] == ["MISSING"]
+    assert result["rejects"][access_import.AMBIGUOUS_PATIENT_NUMBER] == ["AMBIGUOUS"]
+    access_import._print_preview(result, 0, {422, 423})
+    output = capsys.readouterr().out
+    assert f"{access_import.UNMATCHED_PATIENT_NUMBER}: 1件" in output
+    assert f"{access_import.AMBIGUOUS_PATIENT_NUMBER}: 1件" in output
+
+
+def test_unreadable_patient_number_table_stops_visit_import_before_app_database_write(monkeypatch):
+    monkeypatch.setattr(access_import, "_read_access_table", lambda _path: [_access_row()])
+    monkeypatch.setattr(
+        access_import.importer, "fetch_access_patient_matches",
+        lambda _ids: (_ for _ in ()).throw(PermissionError("permission denied")),
+    )
+    database_preparations = []
+    monkeypatch.setattr(
+        access_import.db, "init_app_db", lambda: database_preparations.append(True),
+    )
+
+    with pytest.raises(RuntimeError, match="tbl_ptcnv") as error:
+        access_import.run(
+            Path("fictional.mdb"),
+            input_fn=lambda _prompt: pytest.fail("must stop before confirmation"),
+        )
+
+    assert "何も書き込みません" in str(error.value)
+    assert database_preparations == []
 
 
 def test_access_query_validates_schema_but_never_selects_name_or_floor():
@@ -171,7 +215,15 @@ def test_access_query_validates_schema_but_never_selects_name_or_floor():
 @pytest.mark.parametrize("answers", [("未確認",), ("同番号体系を確認", "実行しない")])
 def test_access_import_needs_both_confirmations_before_app_database_write(monkeypatch, capsys, answers):
     monkeypatch.setattr(access_import, "_read_access_table", lambda _path: [_access_row()])
-    monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {421: _resident()})
+    internal_ptid = 9_000_000_421
+    monkeypatch.setattr(
+        access_import.importer, "fetch_access_patient_matches",
+        lambda _ids: {421: [internal_ptid]},
+    )
+    monkeypatch.setattr(
+        access_import.importer, "fetch_visit_residents",
+        lambda _ptids: {internal_ptid: _resident(internal_ptid)},
+    )
     monkeypatch.setattr(access_import.store, "access_source_ids", lambda _source_ids: set())
     database_preparations = []
     writes = []
@@ -201,17 +253,21 @@ def test_access_import_imports_out_of_hours_official_car_without_date_rejection(
     )
     rows = [
         _access_row(
-            ID="FICTIONAL-EARLY", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            ID="FICTIONAL-EARLY", 利用者ID=100, 送迎方法="公用車あり",
             受診日=dt.datetime(2026, 12, 3), 予定月=None,
             出発時間=dt.datetime(2026, 12, 3, 7, 45),
         ),
         _access_row(
-            ID="FICTIONAL-LATE", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            ID="FICTIONAL-LATE", 利用者ID=100, 送迎方法="公用車あり",
             受診日=dt.datetime(2026, 12, 4), 予定月=None,
             出発時間=dt.datetime(2026, 12, 4, 17, 30),
         ),
     ]
     monkeypatch.setattr(access_import, "_read_access_table", lambda _path: rows)
+    monkeypatch.setattr(
+        access_import.importer, "fetch_access_patient_matches",
+        lambda _ids: {100: [test_ptid]},
+    )
     monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {test_ptid: resident})
     answers = iter(("同番号体系を確認", "取込実行"))
 
@@ -247,17 +303,21 @@ def test_access_import_rejects_invalid_date_rows_without_saving(monkeypatch, cap
     )
     rows = [
         _access_row(
-            ID="FICTIONAL-NO-DATE", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            ID="FICTIONAL-NO-DATE", 利用者ID=101, 送迎方法="公用車あり",
             受診日=None, 予定月=None,
             出発時間=dt.datetime(2026, 12, 5, 9, 0),
         ),
         _access_row(
-            ID="FICTIONAL-BAD-DATE", 利用者ID=test_ptid, 送迎方法="公用車あり",
+            ID="FICTIONAL-BAD-DATE", 利用者ID=101, 送迎方法="公用車あり",
             受診日="2026-12-06", 予定月=None,
             出発時間=dt.datetime(2026, 12, 6, 9, 0),
         ),
     ]
     monkeypatch.setattr(access_import, "_read_access_table", lambda _path: rows)
+    monkeypatch.setattr(
+        access_import.importer, "fetch_access_patient_matches",
+        lambda _ids: {101: [test_ptid]},
+    )
     monkeypatch.setattr(access_import.importer, "fetch_visit_residents", lambda _ptids: {test_ptid: resident})
     db.init_app_db()
 

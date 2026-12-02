@@ -159,11 +159,10 @@ def normalize_access_row(
 
     return {
         "source_id": access_import._source_id(str(access_id), TABLE),
-        "ptid": ptid,
+        "access_patient_number": ptid,
         "admission_date": dt.date.fromisoformat(admission_date),
         "cancelled": cancelled,
         "access_id": access_id,
-        "record_key": (ptid, dt.date.fromisoformat(admission_date), cancelled),
         "values": values,
         "created_at": updated_at,
         "updated_at": updated_at,
@@ -177,6 +176,7 @@ def normalize_access_row(
 
 def _plan_access_rows(
     rows: list[dict[str, Any]], rides: list[dict[str, Any]],
+    patient_matches: dict[int, list[int]],
 ) -> dict[str, Any]:
     rides_by_access_id: dict[int, dict[str, Any]] = {}
     for ride in rides:
@@ -198,9 +198,22 @@ def _plan_access_rows(
                 waiting += 1
                 continue
             access_id = _access_id(row.get("ID"))
-            normalized.append(normalize_access_row(row, rides_by_access_id.get(access_id)))
+            normalized_row = normalize_access_row(row, rides_by_access_id.get(access_id))
         except access_import.RowRejected as error:
             rejects[error.reason] += 1
+            continue
+        matched_ptids = patient_matches.get(normalized_row["access_patient_number"], [])
+        if not matched_ptids:
+            rejects[access_import.UNMATCHED_PATIENT_NUMBER] += 1
+            continue
+        if len(matched_ptids) > 1:
+            rejects[access_import.AMBIGUOUS_PATIENT_NUMBER] += 1
+            continue
+        normalized_row["ptid"] = matched_ptids[0]
+        normalized_row["record_key"] = (
+            normalized_row["ptid"], normalized_row["admission_date"], normalized_row["cancelled"],
+        )
+        normalized.append(normalized_row)
 
     grouped: dict[tuple[int, dt.date], list[dict[str, Any]]] = defaultdict(list)
     for row in normalized:
@@ -342,7 +355,14 @@ def _form_import_row(row: dict[str, Any], imp: Imported) -> dict[str, Any]:
 def run(path: Path, input_fn=input) -> int:
     source_rows, rides = _read_access_tables(path)
 
-    plan = _plan_access_rows(source_rows, rides)
+    try:
+        patient_matches = importer.fetch_access_patient_matches(access_import.patient_numbers(source_rows))
+    except Exception as error:
+        raise RuntimeError(
+            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
+            "権限と接続を確認してください。何も書き込みません。"
+        ) from error
+    plan = _plan_access_rows(source_rows, rides, patient_matches)
     try:
         candidate_rows = importer.fetch_admission_import_candidates(plan["records"])
         candidates = _candidate_map(candidate_rows)
@@ -373,11 +393,26 @@ def run(path: Path, input_fn=input) -> int:
         return 2
 
     try:
-        db.init_app_db()
+        refreshed_patient_matches = importer.fetch_access_patient_matches(
+            access_import.patient_numbers(source_rows),
+        )
+    except Exception as error:
+        raise RuntimeError(
+            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
+            "権限と接続を確認してください。何も書き込みません。"
+        ) from error
+    if any(
+        refreshed_patient_matches.get(row["access_patient_number"]) != [row["ptid"]]
+        for row in preview["rows"]
+    ):
+        raise RuntimeError("確認中に利用者番号の対応が変わりました。最初から再実行してください。")
+
+    try:
         refreshed_candidates = _candidate_map(importer.fetch_admission_import_candidates(plan["records"]))
         if any(refreshed_candidates.get(row["record_key"]) != candidates.get(row["record_key"])
                for row in preview["rows"]):
             raise RuntimeError("確認中にi-MEDICの予定が変わりました。最初から再実行してください。")
+        db.init_app_db()
         refreshed_source_ids = store.access_source_ids([row["source_id"] for row in preview["rows"]])
         refreshed_record_keys = store.existing_external_record_keys(
             FORM_TYPE, [(row["ptid"], row["external_record_id"]) for row in preview["rows"]],
@@ -399,7 +434,7 @@ def run(path: Path, input_fn=input) -> int:
     except RuntimeError:
         raise
     except Exception as error:
-        raise RuntimeError("i-MEDICから値を取得するか、独自データ用DBへ一括移行できませんでした。保存は完了していません。") from error
+        raise RuntimeError("i-MEDICの予定を読み取るか、独自データ用DBへ一括移行できませんでした。保存は開始していません。") from error
     skipped_after_confirmation = len(preview["rows"]) - len(to_import) + len(to_import) - imported_count
     print(f"移行完了: 新規{imported_count}件、確認後に別処理で登録済み{skipped_after_confirmation}件。")
     return 0

@@ -14,6 +14,8 @@ from app.doctype.visit.visit import FORM
 from app.importer import ImportKey, Imported
 
 TABLE = "受診予定"
+UNMATCHED_PATIENT_NUMBER = "i-MEDIC利用者番号が見つからない"
+AMBIGUOUS_PATIENT_NUMBER = "i-MEDIC利用者番号が複数人に該当"
 SCHEMA_COLUMNS = (
     "ID", "last_update", "利用者ID", "フロア", "氏名", "定期か緊急", "病院名", "科",
     "受診日", "予定月", "受診内容", "診療情報提供書", "予約時間", "出発時間", "送迎方法",
@@ -194,14 +196,26 @@ def normalize_access_row(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "source_id": source_id,
         "source_identifier": _source_identifier(row.get("ID")),
-        "ptid": _ptid(row.get("利用者ID")),
+        "access_patient_number": _ptid(row.get("利用者ID")),
         "values": values,
         "created_at": created_at,
         "updated_at": updated_at,
     }
 
 
-def prepare_import(rows: Iterable[dict[str, Any]], residents: dict[int, Imported],
+def patient_numbers(rows: Iterable[dict[str, Any]]) -> list[int]:
+    """Access行から形式が正しい利用者番号だけを重複なく集める。"""
+    access_ids = set()
+    for row in rows:
+        try:
+            access_ids.add(_ptid(row.get("利用者ID")))
+        except RowRejected:
+            continue
+    return sorted(access_ids)
+
+
+def prepare_import(rows: Iterable[dict[str, Any]], patient_matches: dict[int, list[int]],
+                   residents: dict[int, Imported],
                    existing_ids: set[str] | None = None) -> dict[str, Any]:
     """事前確認用に変換し、理由別の拒否行と重複取込済み件数をまとめる。"""
     source_rows = list(rows)
@@ -222,6 +236,14 @@ def prepare_import(rows: Iterable[dict[str, Any]], residents: dict[int, Imported
         except RowRejected as error:
             rejects[error.reason].append(identifier)
             continue
+        matched_ptids = patient_matches.get(item["access_patient_number"], [])
+        if not matched_ptids:
+            rejects[UNMATCHED_PATIENT_NUMBER].append(identifier)
+            continue
+        if len(matched_ptids) > 1:
+            rejects[AMBIGUOUS_PATIENT_NUMBER].append(identifier)
+            continue
+        item["ptid"] = matched_ptids[0]
         imported = residents.get(item["ptid"])
         if imported is None:
             rejects["i-MEDIC利用者ID不一致"].append(identifier)
@@ -340,10 +362,10 @@ def _choose_file(table: str = TABLE) -> Path | None:
     return choose_access_file(titles.get(table, f"{table}が入ったAccessファイルを選んでください"))
 
 
-def _print_preview(result: dict[str, Any], matched_count: int, access_ptids: set[int]) -> None:
+def _print_preview(result: dict[str, Any], matched_count: int, access_ids: set[int]) -> None:
     print(f"Accessの行数: {result['total']}")
-    print(f"Access 利用者ID: {len(access_ptids)}人")
-    print(f"AccessのIDとi-MEDICのIDが一致: {matched_count}/{len(access_ptids)}人")
+    print(f"Access 利用者番号: {len(access_ids)}人")
+    print(f"i-MEDIC利用者番号から一意に引けた: {matched_count}/{len(access_ids)}人")
     print(f"新規取込候補: {len(result['rows'])}件")
     print(f"取込済み（再実行のため対象外）: {result['already_imported']}件")
     rejected_count = sum(len(identifiers) for identifiers in result["rejects"].values())
@@ -355,16 +377,21 @@ def _print_preview(result: dict[str, Any], matched_count: int, access_ptids: set
 def run(path: Path, input_fn=input) -> int:
     source_rows = _read_access_table(path)
 
-    normalized_ptids = set()
-    for row in source_rows:
-        try:
-            normalized_ptids.add(_ptid(row.get("利用者ID")))
-        except RowRejected:
-            continue
+    access_ids = set(patient_numbers(source_rows))
     try:
-        residents = importer.fetch_visit_residents(sorted(normalized_ptids))
+        patient_matches = importer.fetch_access_patient_matches(sorted(access_ids))
     except Exception as error:
-        raise RuntimeError("i-MEDICから利用者IDを確認できませんでした。何も書き込みません。") from error
+        raise RuntimeError(
+            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
+            "権限と接続を確認してください。何も書き込みません。"
+        ) from error
+    resident_ptids = sorted({
+        ptids[0] for ptids in patient_matches.values() if len(ptids) == 1
+    })
+    try:
+        residents = importer.fetch_visit_residents(resident_ptids)
+    except Exception as error:
+        raise RuntimeError("i-MEDICから利用者情報を確認できませんでした。何も書き込みません。") from error
     # 値が不正な行も含め、同じAccess IDの既取込状況を事前表示する。
     source_ids = []
     for row in source_rows:
@@ -376,9 +403,9 @@ def run(path: Path, input_fn=input) -> int:
         existing = store.access_source_ids(source_ids)
     except Exception as error:
         raise RuntimeError("独自データ用DBで取込履歴を確認できませんでした。先に新しいアプリを一度起動してください。") from error
-    preview = prepare_import(source_rows, residents, existing)
-    matched = len(set(normalized_ptids) & set(residents))
-    _print_preview(preview, matched, normalized_ptids)
+    preview = prepare_import(source_rows, patient_matches, residents, existing)
+    matched = sum(1 for ptids in patient_matches.values() if len(ptids) == 1)
+    _print_preview(preview, matched, access_ids)
     if not preview["rows"]:
         print("新規に取り込める行がありません。データベースは変更していません。")
         return 0
@@ -392,6 +419,20 @@ def run(path: Path, input_fn=input) -> int:
         print("実行されなかったため、データベースは変更していません。")
         return 2
 
+    try:
+        refreshed_patient_matches = importer.fetch_access_patient_matches(sorted(access_ids))
+        if any(
+            refreshed_patient_matches.get(row["access_patient_number"]) != [row["ptid"]]
+            for row in preview["rows"]
+        ):
+            raise RuntimeError("確認中に利用者番号の対応が変わりました。最初から再実行してください。")
+    except RuntimeError:
+        raise
+    except Exception as error:
+        raise RuntimeError(
+            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
+            "権限と接続を確認してください。何も書き込みません。"
+        ) from error
     try:
         db.init_app_db()
     except Exception as error:
