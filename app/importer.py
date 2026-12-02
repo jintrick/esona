@@ -538,6 +538,21 @@ def fetch_visit_residents(ptids: list[int]) -> dict[int, Imported]:
     }
 
 
+def fetch_access_patient_matches(access_ids: list[int]) -> dict[int, list[int]]:
+    """Accessの利用者番号ごとに一致するi-MEDIC内部ptidを返す。"""
+    if not access_ids:
+        return {}
+    rows = db.imedic_query(
+        "access_patient_matches.sql", access_ids=list(dict.fromkeys(access_ids)),
+    )
+    matches: dict[int, list[int]] = {access_id: [] for access_id in access_ids}
+    for row in rows:
+        ptid = row.get("ptid")
+        if ptid is not None:
+            matches[int(row["access_id"])].append(int(ptid))
+    return matches
+
+
 def fetch_admission_calendar(start_date: dt.date, end_date: dt.date) -> list[dict[str, Any]]:
     """表示月の入所・SS予定を i-MEDIC から都度読む。"""
     return db.imedic_query(
