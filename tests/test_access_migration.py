@@ -184,6 +184,35 @@ def test_mapping_added_to_a_form_definition_is_discovered_without_migration_regi
     assert [(form_type, len(rows)) for form_type, rows in written] == [("future_form", 1)]
 
 
+def test_existing_access_source_is_counted_before_patient_matching_or_row_conversion(
+    monkeypatch, capsys,
+):
+    from app.doctype.visit.visit import FORM as visit_form
+
+    row = {"ID": "IMPORTED-01", "利用者ID": "invalid patient number"}
+    source_id = "legacy:受診予定:IMPORTED-01"
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[row]])
+    source_checks = []
+    monkeypatch.setattr(
+        store, "access_source_ids",
+        lambda source_ids: source_checks.append(source_ids) or {source_id},
+    )
+    monkeypatch.setattr(
+        importer, "fetch_access_patient_matches",
+        lambda _numbers: pytest.fail("already imported rows must not be matched"),
+    )
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(
+        store, "import_access_rows",
+        lambda *_args, **_kwargs: pytest.fail("already imported rows must not be written"),
+    )
+
+    assert access_migration.run(Path("fictional.mdb"), forms=(visit_form,)) == 0
+
+    assert source_checks == [[source_id]]
+    assert "受診予定: 対象 1件 / 移した 0件 / 移行済みで飛ばした 1件 / 移さない 0件" in capsys.readouterr().out
+
+
 def test_all_forms_are_prepared_before_the_first_form_is_written(monkeypatch):
     visit = {
         "ID": "PREP-FAIL-VISIT",
@@ -272,6 +301,8 @@ def test_ready_access_runtime_skips_wheels_discovery(monkeypatch):
 
 
 def test_worktree_batch_loads_workspace_env_when_it_has_no_local_env(monkeypatch, tmp_path):
+    tracked_keys = ("IMEDIC_DB_NAME", "APP_DB_NAME")
+    original_values = {key: os.environ.get(key) for key in tracked_keys}
     repository_root = tmp_path / "esona"
     common_dir = repository_root / ".git"
     app_root = repository_root / ".gh-maestro" / "worktrees" / "issue-27"
@@ -281,6 +312,8 @@ def test_worktree_batch_loads_workspace_env_when_it_has_no_local_env(monkeypatch
         "IMEDIC_DB_NAME=imedic_dev\nAPP_DB_NAME=resona_app_dev\n",
         encoding="utf-8",
     )
+    for key in tracked_keys:
+        monkeypatch.setenv(key, "temporary-value")
     monkeypatch.delenv("IMEDIC_DB_NAME", raising=False)
     monkeypatch.delenv("APP_DB_NAME", raising=False)
     monkeypatch.setattr(
@@ -295,3 +328,26 @@ def test_worktree_batch_loads_workspace_env_when_it_has_no_local_env(monkeypatch
 
     assert os.environ["IMEDIC_DB_NAME"] == "imedic_dev"
     assert os.environ["APP_DB_NAME"] == "resona_app_dev"
+
+    monkeypatch.undo()
+    assert {key: os.environ.get(key) for key in tracked_keys} == original_values
+
+
+def test_access_source_lookup_returns_empty_before_app_schema_is_created(monkeypatch):
+    from contextlib import nullcontext
+
+    class Cursor:
+        fetch_count = 0
+
+        def execute(self, _query):
+            pass
+
+        def fetchone(self):
+            self.fetch_count += 1
+            return {"summary_table": None}
+
+    cursor = Cursor()
+    monkeypatch.setattr(db, "app_cursor", lambda: nullcontext(cursor))
+
+    assert store.access_source_ids(["legacy:受診予定:NEW-01"]) == set()
+    assert cursor.fetch_count == 1

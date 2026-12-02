@@ -163,6 +163,13 @@ def _access_id(raw: Any, migration: AccessMigration) -> str | int:
     return raw.strip()
 
 
+def _valid_access_id(raw: Any, migration: AccessMigration) -> str | int | None:
+    try:
+        return _access_id(raw, migration)
+    except RowRejected:
+        return None
+
+
 def _source_identifier(raw: Any) -> str:
     return "(空欄)" if raw is None or not str(raw).strip() else str(raw).strip()
 
@@ -444,10 +451,13 @@ def plan_migration(
     source_rows: list[dict[str, Any]],
     related_tables: dict[str, list[dict[str, Any]]],
     patient_matches: dict[int, list[int]],
+    existing_source_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     rejects: Counter[str] = Counter()
     waiting = 0
+    already_imported = 0
     records = []
+    existing_source_ids = existing_source_ids or set()
     rule = migration.duplicate_rule
     duplicated_source_ids: set[str] = set()
     if rule.phase == "source" and rule.mode == "reject_all":
@@ -456,6 +466,14 @@ def plan_migration(
     indexes = _related_indexes(migration, related_tables)
 
     for source in source_rows:
+        try:
+            access_id = _access_id(source.get(migration.access_id_column), migration)
+        except RowRejected:
+            access_id = None
+        if access_id is not None and _source_id(access_id, migration.primary_table) in existing_source_ids:
+            already_imported += 1
+            continue
+
         identifier = _source_identifier(source.get(migration.access_id_column))
         if identifier in duplicated_source_ids:
             continue
@@ -500,6 +518,7 @@ def plan_migration(
     return {
         "total": len(source_rows),
         "waiting": waiting,
+        "already_imported": already_imported,
         "records": records,
         "rejects": rejects,
     }
@@ -508,10 +527,18 @@ def plan_migration(
 def _patient_numbers(
     definitions: tuple[tuple[FormDefinition, AccessMigration], ...],
     tables: dict[str, list[dict[str, Any]]],
+    existing_source_ids: set[str] | None = None,
 ) -> list[int]:
     numbers = set()
+    existing_source_ids = existing_source_ids or set()
     for _form, migration in definitions:
         for row in tables[migration.primary_table]:
+            try:
+                access_id = _access_id(row.get(migration.access_id_column), migration)
+            except RowRejected:
+                access_id = None
+            if access_id is not None and _source_id(access_id, migration.primary_table) in existing_source_ids:
+                continue
             try:
                 numbers.add(_positive_int(row.get(migration.patient_number_column), "利用者ID"))
             except RowRejected:
@@ -632,7 +659,7 @@ def _prepare_preview(
 ) -> dict[str, Any]:
     rejects: Counter[str] = Counter(plan["rejects"])
     rows = []
-    already_imported = 0
+    already_imported = int(plan.get("already_imported", 0))
     invalid_times: Counter[str] = Counter()
     matched_candidates = 0
     for row in plan["records"]:
@@ -780,16 +807,33 @@ def run(
     table_rows = access_reader.read_tables(path, read_specs)
     tables = dict(zip(table_names, table_rows, strict=True))
 
-    stage("i-MEDICの照合（利用者番号変換表）")
+    source_ids = sorted({
+        _source_id(access_id, migration.primary_table)
+        for _form, migration in definitions
+        for source in tables[migration.primary_table]
+        for access_id in [_valid_access_id(source.get(migration.access_id_column), migration)]
+        if access_id is not None
+    })
+    stage("移行済みAccess行の確認")
     try:
-        patient_matches = importer.fetch_access_patient_matches(
-            _patient_numbers(definitions, tables),
-        )
+        existing_source_ids = store.access_source_ids(source_ids)
     except Exception as error:
         raise RuntimeError(
-            "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
-            "権限と接続を確認してください。何も書き込みません。"
+            "独自データ用DBで移行履歴を確認できませんでした。接続設定と権限を確認してください。"
         ) from error
+
+    stage("i-MEDICの照合（利用者番号変換表）")
+    patient_numbers = _patient_numbers(definitions, tables, existing_source_ids)
+    if patient_numbers:
+        try:
+            patient_matches = importer.fetch_access_patient_matches(patient_numbers)
+        except Exception as error:
+            raise RuntimeError(
+                "i-MEDICの利用者番号変換表（tbl_ptcnv）を読み取れませんでした。"
+                "権限と接続を確認してください。何も書き込みません。"
+            ) from error
+    else:
+        patient_matches = {}
 
     prepared = []
     for form, migration in definitions:
@@ -801,6 +845,7 @@ def run(
         }
         plan = plan_migration(
             form, migration, tables[migration.primary_table], related, patient_matches,
+            existing_source_ids,
         )
         prepared.append({
             "form": form,
@@ -821,11 +866,6 @@ def run(
             "独自データ用DBの準備または表の更新に失敗しました。接続設定と権限を確認してください。"
         ) from error
 
-    all_source_ids = sorted({
-        row["source_id"]
-        for item in prepared
-        for row in item["plan"]["records"]
-    })
     external_keys_by_form: dict[str, list[tuple[int, str]]] = {}
     for item in prepared:
         migration = item["migration"]
@@ -841,7 +881,6 @@ def run(
 
     stage("既存移行履歴の確認")
     try:
-        existing_source_ids = store.access_source_ids(all_source_ids)
         existing_external_by_form = {
             form_type: store.existing_external_record_keys(form_type, keys)
             for form_type, keys in external_keys_by_form.items()

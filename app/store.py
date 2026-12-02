@@ -195,6 +195,9 @@ def access_source_ids(source_ids: list[str]) -> set[str]:
     if not source_ids:
         return set()
     with db.app_cursor() as cur:
+        cur.execute("SELECT to_regclass('summary') AS summary_table")
+        if cur.fetchone()["summary_table"] is None:
+            return set()
         cur.execute(
             "SELECT access_source_id FROM summary WHERE access_source_id = ANY(%s)",
             (source_ids,),
