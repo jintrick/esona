@@ -8,7 +8,7 @@
 
 ## 匿名化済み MDB の作成
 
-開発担当者が開発機で `access_anonymize.bat` を実行します。匿名化前ファイルを選び、出力先には既存の匿名化済み MDB と異なる一時ファイル名を指定します。例として、worktree 内に `legacy/access/misatocc.resona.anonymized.candidate.mdb` を作成します。
+開発担当者が開発機で `access_anonymize.bat` を実行し、匿名化前ファイルを選びます。出力先を指定しない場合は、元ファイルと同じフォルダーに元ファイル名（拡張子を除く）へ `.anonymized.candidate.mdb` を付けたファイルを作成します。たとえば `misatocc.resona.mdb` から `misatocc.resona.anonymized.candidate.mdb` を作ります。既存の `misatocc.resona.anonymized.mdb` は既定の出力先になりません。
 
 コマンドで実行する場合は、worktree のルートで次の形を使います。`--output` は既存の `misatocc.resona.anonymized.mdb` と異なるファイルにしてください。
 
@@ -16,6 +16,6 @@
 access_anonymize.bat --source "<worktree>\legacy\access\misatocc.resona.mdb" --output "<worktree>\legacy\access\misatocc.resona.anonymized.candidate.mdb" --rules "<workspace>\site\archive\anonymization\rules\access_anonymization_rules.csv"
 ```
 
-処理結果には表・行・検査列・残存値・利用者番号の照合数だけが表示されます。名前や行の値は表示しません。出力先の候補 MDB を使って移行を確かめ、件数を PR に記録します。既存の `legacy/access/misatocc.resona.anonymized.mdb` は他の試験が使うため、置き換えが必要な場合は PR に置き換え可否を書き、承認を得てから行います。
+処理結果には表・行・検査項目数、空欄化対象列の残存値数、元の番号を保持した利用者番号数と照合不能数だけが表示されます。残存値 0 件は、検査した空欄化対象列に限ります。名前や行の値は表示しません。出力先の候補 MDB を使って移行を確かめ、件数を PR に記録します。既存の `legacy/access/misatocc.resona.anonymized.mdb` は他の試験が使うため、置き換えが必要な場合は PR に置き換え可否を書き、承認を得てから行います。
 
 開発時の i-MEDIC 接続先は匿名化済み開発 DB に限定します。匿名化ルールや施設環境の詳細は作業フォルダ直下の `site/`（worker worktree 外）で管理します。

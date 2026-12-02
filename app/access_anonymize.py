@@ -625,10 +625,11 @@ def run(source_path: Path, output_path: Path, rules_path: Path | None = None) ->
                                 rules_path=rules_path, pyodbc=driver_module)
     print(
         f"匿名化した表: {result['tables']}、行: {result['rows']}、"
-        f"検査列: {result['checked_columns']}、残存: 0件。"
-        f"利用者番号は一意照合 {result['matched_resident_ids']} 件、"
-        f"該当なし {result['unmatched_resident_ids']} 件、"
-        f"複数一致 {result['ambiguous_resident_ids']} 件を空欄化しました。"
+        f"検査項目: {result['checked_columns']}、"
+        "空欄化対象列の残存値: 0件。"
+        f"一意照合した利用者番号 {result['matched_resident_ids']} 種類は元の値を保持し、"
+        f"該当なし {result['unmatched_resident_ids']} 種類、"
+        f"複数一致 {result['ambiguous_resident_ids']} 種類を空欄化しました。"
     )
     return 0
 
@@ -647,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
             print("キャンセルしました。複製は作成していません。")
             return 0
         output_path = args.output or source_path.with_name(
-            f"{source_path.stem}.anonymized{source_path.suffix}"
+            f"{source_path.stem}.anonymized.candidate{source_path.suffix}"
         )
         return run(source_path, output_path, args.rules)
     except AnonymizationError as error:

@@ -501,14 +501,24 @@ def test_imedic_database_guard_stops_before_access_copy(monkeypatch, tmp_path):
         access_anonymize.run(source_path, tmp_path / "output.mdb")
 
 
-def test_anonymization_cli_uses_shared_access_file_picker(monkeypatch, tmp_path):
+def test_anonymization_cli_uses_safe_candidate_output_by_default(monkeypatch, tmp_path):
     selected = tmp_path / "fictional-source.mdb"
+    existing_copy = selected.with_name("fictional-source.anonymized.mdb")
+    existing_copy.write_bytes(b"existing anonymized copy")
+    candidate_copy = selected.with_name("fictional-source.anonymized.candidate.mdb")
     calls = []
     monkeypatch.setattr(access_anonymize.access_import, "choose_access_file", lambda _title: selected)
+
+    def create_candidate(source, output, rules):
+        calls.append((source, output, rules))
+        output.write_bytes(b"new candidate copy")
+        return 0
+
     monkeypatch.setattr(
-        access_anonymize, "run",
-        lambda source, output, rules: calls.append((source, output, rules)) or 0,
+        access_anonymize, "run", create_candidate,
     )
 
     assert access_anonymize.main([]) == 0
-    assert calls == [(selected, selected.with_name("fictional-source.anonymized.mdb"), None)]
+    assert calls == [(selected, candidate_copy, None)]
+    assert existing_copy.read_bytes() == b"existing anonymized copy"
+    assert candidate_copy.read_bytes() == b"new candidate copy"
