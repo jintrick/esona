@@ -12,6 +12,17 @@ import pytest
 from app import access_reader
 
 
+def _run_child_reader(monkeypatch, request):
+    input_buffer = io.BytesIO(json.dumps(request, ensure_ascii=False).encode("utf-8"))
+    output_buffer = io.BytesIO()
+    monkeypatch.setattr(access_reader.sys, "stdin", io.TextIOWrapper(input_buffer, encoding="cp932"))
+    monkeypatch.setattr(access_reader.sys, "stdout", io.TextIOWrapper(output_buffer, encoding="cp932"))
+    status = access_reader.main()
+    access_reader.sys.stdout.flush()
+    output_buffer.seek(0)
+    return status, json.loads(output_buffer.read().decode("utf-8"))
+
+
 def test_reader_restores_access_types_from_json_pipe(monkeypatch, tmp_path):
     python_exe = tmp_path / "python.exe"
     python_exe.touch()
@@ -85,6 +96,212 @@ def test_reader_child_uses_utf8_for_japanese_request_and_response(monkeypatch):
 
     assert result == 0
     assert response == {"tables": [[{"表示": "合成データ"}]]}
+
+
+def test_odbc_failure_keeps_structured_diagnostics_and_redacts_them_in_batch_log(
+    monkeypatch, tmp_path,
+):
+    from app import batch_log
+
+    spec = {
+        "table": "受診予定",
+        "schema_columns": ["利用者番号", "氏名"],
+        "select_columns": ["利用者番号", "氏名"],
+    }
+
+    class FakeOdbcError(Exception):
+        pass
+
+    class Cursor:
+        description = [("利用者番号",), ("氏名",)]
+
+        def columns(self, *, table):
+            return [SimpleNamespace(column_name=name) for name in spec["schema_columns"]]
+
+        def execute(self, _statement):
+            raise FakeOdbcError(
+                "42S02",
+                "[42S02] Cannot find table '架空秘匿氏名 764321'. "
+                "File C:\\private\\施設mdb\\source.mdb value 998877 (-1305) (SQLExecDirectW)",
+            )
+
+    class Connection:
+        def cursor(self):
+            return Cursor()
+
+        def close(self):
+            pass
+
+    pyodbc = SimpleNamespace(
+        Error=FakeOdbcError,
+        drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
+        connect=lambda *_args, **_kwargs: Connection(),
+    )
+    monkeypatch.setitem(sys.modules, "pyodbc", pyodbc)
+
+    request = {"path": "C:/fictional.mdb", "tables": [spec]}
+    status, child_response = _run_child_reader(monkeypatch, request)
+    assert status == 1
+    diagnostic = child_response["error"]["diagnostic"]
+    assert diagnostic["error_type"] == "FakeOdbcError"
+    assert diagnostic["sqlstate"] == "42S02"
+    assert diagnostic["native_error"] == -1305
+    assert diagnostic["stage"] == "Access表データの読み取り"
+    assert diagnostic["table"] == "受診予定"
+    assert diagnostic["columns"] == spec["select_columns"]
+    assert "架空秘匿氏名 764321" in diagnostic["driver_message"]
+
+    python_exe = tmp_path / "python.exe"
+    python_exe.touch()
+    monkeypatch.setattr(access_reader, "ACCESS_PYTHON", python_exe)
+    monkeypatch.setattr(
+        access_reader.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=1,
+            stdout=json.dumps(child_response, ensure_ascii=False).encode("utf-8"),
+            stderr=b"",
+        ),
+    )
+    log_path = tmp_path / "esona.log"
+    with batch_log.BatchLogger("Access帳票移行", log_path, app_root=tmp_path) as log:
+        log.set_stage("Accessファイルの読み取り")
+        try:
+            access_reader.read_tables(Path("fictional.mdb"), [spec])
+        except access_reader.AccessReadError as error:
+            log.record_failure(error)
+        else:
+            pytest.fail("ODBC の失敗が AccessReadError になりませんでした")
+
+    content = log_path.read_text(encoding="utf-8")
+    assert "失敗段階: Access表データの読み取り" in content
+    assert "エラー種別: FakeOdbcError" in content
+    assert "SQLSTATE=42S02" in content
+    assert "ODBC番号=-1305" in content
+    assert "表=受診予定" in content
+    assert "列=利用者番号, 氏名" in content
+    assert "Cannot find table" in content
+    assert "架空秘匿氏名" not in content
+    assert "764321" not in content
+    assert "998877" not in content
+    assert "C:\\private\\施設mdb" not in content
+
+
+def test_child_reports_missing_access_columns(monkeypatch):
+    spec = {
+        "table": "架空帳票",
+        "schema_columns": ["ID", "存在しない列"],
+        "select_columns": ["ID", "存在しない列"],
+    }
+
+    class FakeOdbcError(Exception):
+        pass
+
+    class Cursor:
+        def columns(self, *, table):
+            assert table == spec["table"]
+            return [SimpleNamespace(column_name="ID")]
+
+    class Connection:
+        def cursor(self):
+            return Cursor()
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
+        Error=FakeOdbcError,
+        drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
+        connect=lambda *_args, **_kwargs: Connection(),
+    ))
+    status, response = _run_child_reader(
+        monkeypatch, {"path": "C:/fictional.mdb", "tables": [spec]},
+    )
+
+    assert status == 1
+    assert response["error"]["diagnostic"] == {
+        "error_type": "AccessColumnMissing",
+        "sqlstate": None,
+        "native_error": None,
+        "stage": "Access表の列定義確認",
+        "table": "架空帳票",
+        "columns": ["存在しない列"],
+        "driver_message": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("driver_message", "native_error"),
+    [
+        (
+            "[HY000] Not an Access database 'C:\\private\\wrong.mdb' "
+            "resident 442211 (-1004) (SQLDriverConnect)",
+            -1004,
+        ),
+        (
+            "[HY000] Database is locked by '架空秘匿氏名' at C:\\private\\locked.mdb "
+            "resident 553322 (-3045) (SQLDriverConnect)",
+            -3045,
+        ),
+    ],
+    ids=["not-an-access-file", "file-in-use"],
+)
+def test_access_open_failures_reach_the_log_with_private_values_redacted(
+    monkeypatch, tmp_path, driver_message, native_error,
+):
+    from app import batch_log
+
+    spec = {"table": "受診予定", "schema_columns": ["ID"], "select_columns": ["ID"]}
+
+    class FakeOdbcError(Exception):
+        pass
+
+    def connect(*_args, **_kwargs):
+        raise FakeOdbcError("HY000", driver_message)
+
+    monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
+        Error=FakeOdbcError,
+        drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
+        connect=connect,
+    ))
+    status, child_response = _run_child_reader(
+        monkeypatch, {"path": "C:/fictional.mdb", "tables": [spec]},
+    )
+    assert status == 1
+    assert child_response["error"]["diagnostic"]["stage"] == "Accessファイルを開く"
+    assert child_response["error"]["diagnostic"]["native_error"] == native_error
+
+    python_exe = tmp_path / "python.exe"
+    python_exe.touch()
+    monkeypatch.setattr(access_reader, "ACCESS_PYTHON", python_exe)
+    monkeypatch.setattr(
+        access_reader.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=1,
+            stdout=json.dumps(child_response, ensure_ascii=False).encode("utf-8"),
+            stderr=b"",
+        ),
+    )
+    log_path = tmp_path / "esona.log"
+    with batch_log.BatchLogger("Access帳票移行", log_path, app_root=tmp_path) as log:
+        try:
+            access_reader.read_tables(Path("fictional.mdb"), [spec])
+        except access_reader.AccessReadError as error:
+            log.record_failure(error)
+        else:
+            pytest.fail("開く際の ODBC エラーが AccessReadError になりませんでした")
+
+    content = log_path.read_text(encoding="utf-8")
+    assert "失敗段階: Accessファイルを開く" in content
+    assert "エラー種別: FakeOdbcError" in content
+    assert "SQLSTATE=HY000" in content
+    assert f"ODBC番号={native_error}" in content
+    assert "ドライバー説明=" in content
+    assert "架空秘匿氏名" not in content
+    assert "442211" not in content
+    assert "553322" not in content
+    assert "C:\\private" not in content
 
 
 def test_child_opens_access_readonly_and_reads_the_selected_columns(monkeypatch):
@@ -181,7 +398,18 @@ def test_missing_driver_response_stops_both_importers_before_database_writes(
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=1,
             stdout=json.dumps({
-                "error": "32ビットの Microsoft Access ODBC ドライバーがありません。*.mdb に対応するドライバーを確認してください。"
+                "error": {
+                    "message": "32ビットの Microsoft Access ODBC ドライバーがありません。",
+                    "diagnostic": {
+                        "error_type": "AccessDriverNotFound",
+                        "stage": "ODBCドライバーの確認",
+                        "sqlstate": None,
+                        "native_error": None,
+                        "table": None,
+                        "columns": [],
+                        "driver_message": None,
+                    },
+                }
             }, ensure_ascii=False).encode("utf-8"),
             stderr=b"",
         ),
@@ -191,9 +419,10 @@ def test_missing_driver_response_stops_both_importers_before_database_writes(
     monkeypatch.setattr(store, "import_access_rows", lambda *_args, **_kwargs: writes.append("save"))
     run = access_import.run if importer == "visit" else access_admission_import.run
 
-    with pytest.raises(access_reader.AccessReadError, match="32ビットの Microsoft Access ODBC ドライバー"):
+    with pytest.raises(access_reader.AccessReadError) as error:
         run(Path("fictional.mdb"))
 
+    assert error.value.diagnostic["error_type"] == "AccessDriverNotFound"
     assert writes == []
 
 
