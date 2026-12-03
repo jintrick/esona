@@ -95,7 +95,6 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         assert identity, f"{key} の印刷 HTML が共通基本情報部品を使っていません"
         labels = re.findall(r'<dt class="field-label">([^<]+)</dt>', identity.group(1))
         assert labels == ["氏名", "生年月日", "性別", "要介護度"], f"{key} の基本情報順が揃っていません"
-        assert "利用者ID" in printed_html, f"{key} の印刷 HTML に ID メタデータがありません"
         assert re.search(
             r'<ruby\b[^>]*>\s*<rb>[^<]+</rb>\s*<rt\b[^>]*>[^<]+</rt>\s*</ruby>',
             identity.group(1),

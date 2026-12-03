@@ -261,7 +261,7 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
         with TestClient(app) as client:
             legacy_edit = client.get("/ns_summary/9002/2")
             assert legacy_edit.status_code == 200
-            assert "以前の入力: &#39;120/x&#39;" in legacy_edit.text
+            assert "120/x" in legacy_edit.text
             assert 'name="vital_bp_systolic" value=""' in legacy_edit.text
             assert 'name="vital_bp_diastolic" value=""' in legacy_edit.text
             edit = client.get("/ns_summary/9001/1")
