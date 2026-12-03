@@ -27,9 +27,6 @@ _SAFE_EXCEPTION_TYPES = (
 )
 _SAFE_EXCEPTION_NAMES = frozenset({"ConnectError", "AccessReadError"})
 _PYODBC_SQLSTATE = re.compile(r"^[0-9A-Za-z]{5}$")
-_ODBC_QUOTED_VALUE = re.compile(r"(['\"])(?:\\.|(?!\1).)*\1")
-_WINDOWS_PATH = re.compile(r"(?:[A-Za-z]:\\|\\\\)[^\s,;)]*")
-_UNIX_PATH = re.compile(r"(?<![\w:])/(?:[^\s/]+/)+[^\s,;)]*")
 _SENSITIVE_ENV_KEYS = ("APP_DB_PASSWORD", "IMEDIC_DB_PASSWORD")
 
 
@@ -115,20 +112,6 @@ def _is_safe_exception(exc: BaseException) -> bool:
     return isinstance(exc, _SAFE_EXCEPTION_TYPES)
 
 
-def _safe_driver_description(message: str, secrets: list[str] | None = None) -> str:
-    """Keep useful ODBC wording while removing quoted values, paths, and numbers."""
-    safe = mask_secrets(message, secrets)
-    safe = _ODBC_QUOTED_VALUE.sub("'[伏せ字]'", safe)
-    safe = _WINDOWS_PATH.sub("[パス伏せ字]", safe)
-    safe = _UNIX_PATH.sub("[パス伏せ字]", safe)
-    safe = re.sub(r"\d+", "[数値伏せ字]", safe)
-    safe = re.sub(r"[\r\n\t]+", " ", safe)
-    safe = re.sub(r"\s{2,}", " ", safe).strip()
-    if len(safe) > 500:
-        safe = safe[:500] + "…"
-    return safe
-
-
 def _access_read_diagnostic(exc: BaseException) -> dict[str, Any] | None:
     value = getattr(exc, "diagnostic", None)
     return value if isinstance(value, dict) else None
@@ -172,13 +155,6 @@ def safe_exception_summary(exc: BaseException, secrets: list[str] | None = None)
                 ]
                 if safe_columns:
                     parts.append(f"列={', '.join(safe_columns)}")
-            driver_message = diagnostic.get("driver_message")
-            if isinstance(driver_message, str) and driver_message:
-                description = _safe_driver_description(driver_message, secrets)
-                if description:
-                    parts.append(f"ドライバー説明={description}（可変値は伏せ字）")
-                else:
-                    parts.append("ドライバー説明=値を保護するため省略")
             if parts:
                 return "Access読み取りエラー（" + "、".join(parts) + "）"
         return "Accessの読み取り中にエラーが発生しました。"

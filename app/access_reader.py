@@ -37,7 +37,6 @@ def _diagnostic(
     columns: list[str] | None = None,
     sqlstate: str | None = None,
     native_error: int | None = None,
-    driver_message: str | None = None,
 ) -> dict[str, Any]:
     return {
         "error_type": error_type,
@@ -46,7 +45,6 @@ def _diagnostic(
         "stage": stage,
         "table": table,
         "columns": columns or [],
-        "driver_message": driver_message,
     }
 
 
@@ -65,15 +63,15 @@ def _odbc_diagnostic(
         if len(candidate) == 5 and candidate.isalnum():
             sqlstate = candidate
     message_arguments = arguments[1:] if sqlstate is not None else arguments
-    driver_message = " ".join(str(argument) for argument in message_arguments) or None
+    odbc_text = " ".join(str(argument) for argument in message_arguments)
     native_error = None
-    if driver_message:
-        match = re.search(r"\((-?\d+)\)(?:\s*\([^)]*\))?\s*$", driver_message)
+    if odbc_text:
+        match = re.search(r"\((-?\d+)\)(?:\s*\([^)]*\))?\s*$", odbc_text)
         if match:
             native_error = int(match.group(1))
     return _diagnostic(
         type(error).__name__, stage, table=table, columns=columns,
-        sqlstate=sqlstate, native_error=native_error, driver_message=driver_message,
+        sqlstate=sqlstate, native_error=native_error,
     )
 
 
@@ -129,10 +127,7 @@ def _driver_name(pyodbc: Any) -> str:
     raise AccessReadError(
         "32ビットの Microsoft Access ODBC ドライバーがありません。"
         "*.mdb に対応するドライバーを確認してください。",
-        diagnostic=_diagnostic(
-            "AccessDriverNotFound", "ODBCドライバーの確認",
-            driver_message="32ビットの Microsoft Access ODBC ドライバーがありません。",
-        ),
+        diagnostic=_diagnostic("AccessDriverNotFound", "ODBCドライバーの確認"),
     )
 
 
@@ -344,7 +339,6 @@ def _validated_diagnostic(value: Any) -> dict[str, Any] | None:
     native_error = value.get("native_error")
     if isinstance(native_error, bool) or not isinstance(native_error, int):
         native_error = None
-    driver_message = bounded_text("driver_message", 2000)
     return {
         "error_type": error_type,
         "sqlstate": sqlstate,
@@ -352,7 +346,6 @@ def _validated_diagnostic(value: Any) -> dict[str, Any] | None:
         "stage": stage,
         "table": bounded_text("table", 128),
         "columns": columns,
-        "driver_message": driver_message,
     }
 
 

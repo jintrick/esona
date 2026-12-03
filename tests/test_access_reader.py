@@ -98,7 +98,7 @@ def test_reader_child_uses_utf8_for_japanese_request_and_response(monkeypatch):
     assert response == {"tables": [[{"表示": "合成データ"}]]}
 
 
-def test_odbc_failure_keeps_structured_diagnostics_and_redacts_them_in_batch_log(
+def test_odbc_failure_keeps_only_structured_diagnostics_in_batch_log(
     monkeypatch, tmp_path,
 ):
     from app import batch_log
@@ -149,7 +149,7 @@ def test_odbc_failure_keeps_structured_diagnostics_and_redacts_them_in_batch_log
     assert diagnostic["stage"] == "Access表データの読み取り"
     assert diagnostic["table"] == "受診予定"
     assert diagnostic["columns"] == spec["select_columns"]
-    assert "架空秘匿氏名 764321" in diagnostic["driver_message"]
+    assert "driver_message" not in diagnostic
 
     python_exe = tmp_path / "python.exe"
     python_exe.touch()
@@ -180,7 +180,7 @@ def test_odbc_failure_keeps_structured_diagnostics_and_redacts_them_in_batch_log
     assert "ODBC番号=-1305" in content
     assert "表=受診予定" in content
     assert "列=利用者番号, 氏名" in content
-    assert "Cannot find table" in content
+    assert "Cannot find table" not in content
     assert "架空秘匿氏名" not in content
     assert "764321" not in content
     assert "998877" not in content
@@ -226,12 +226,11 @@ def test_child_reports_missing_access_columns(monkeypatch):
         "stage": "Access表の列定義確認",
         "table": "架空帳票",
         "columns": ["存在しない列"],
-        "driver_message": None,
     }
 
 
 @pytest.mark.parametrize(
-    ("driver_message", "native_error"),
+    ("odbc_message", "native_error"),
     [
         (
             "[HY000] Not an Access database 'C:\\private\\wrong.mdb' "
@@ -246,8 +245,8 @@ def test_child_reports_missing_access_columns(monkeypatch):
     ],
     ids=["not-an-access-file", "file-in-use"],
 )
-def test_access_open_failures_reach_the_log_with_private_values_redacted(
-    monkeypatch, tmp_path, driver_message, native_error,
+def test_access_open_failures_reach_the_log_without_driver_messages_or_private_values(
+    monkeypatch, tmp_path, odbc_message, native_error,
 ):
     from app import batch_log
 
@@ -257,7 +256,7 @@ def test_access_open_failures_reach_the_log_with_private_values_redacted(
         pass
 
     def connect(*_args, **_kwargs):
-        raise FakeOdbcError("HY000", driver_message)
+        raise FakeOdbcError("HY000", odbc_message)
 
     monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
         Error=FakeOdbcError,
@@ -297,7 +296,8 @@ def test_access_open_failures_reach_the_log_with_private_values_redacted(
     assert "エラー種別: FakeOdbcError" in content
     assert "SQLSTATE=HY000" in content
     assert f"ODBC番号={native_error}" in content
-    assert "ドライバー説明=" in content
+    assert "Database is locked by" not in content
+    assert "Not an Access database" not in content
     assert "架空秘匿氏名" not in content
     assert "442211" not in content
     assert "553322" not in content
@@ -407,7 +407,6 @@ def test_missing_driver_response_stops_both_importers_before_database_writes(
                         "native_error": None,
                         "table": None,
                         "columns": [],
-                        "driver_message": None,
                     },
                 }
             }, ensure_ascii=False).encode("utf-8"),
