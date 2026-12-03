@@ -12,6 +12,7 @@ import pytest
 
 from app import access_admission_import as admission_import
 from app import access_migration, access_reader, db, importer, store
+from app.doctype import FORM_DEFINITIONS
 
 INTERNAL_PTID = 9_000_000_421
 PATIENT_MATCHES = {421: [INTERNAL_PTID]}
@@ -112,7 +113,7 @@ def test_non_cancelled_rows_clear_cancel_reason_and_unreadable_times_are_counted
     preview = admission_import.prepare_import(plan, candidates, set(), set())
 
     assert normalized["values"]["cancel_reason"] is None
-    assert preview["invalid_times"] == {"到着時刻": 1}
+    assert preview["warnings"] == {"到着時刻を読めず空にした": 1}
     assert preview["rows"][0]["values"]["arrival_time"] is None
 
 
@@ -397,6 +398,7 @@ def test_run_resolves_access_number_to_imedic_ptid_before_saving(monkeypatch, ca
 
 
 def test_admission_import_main_logs_results_errors_and_never_writes_pii_or_passwords(monkeypatch, tmp_path):
+    monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {key: FORM_DEFINITIONS[key] for key in ("visit", "admission")})
     monkeypatch.setenv("APP_DB_PASSWORD", "SecretAdmAppPw")
     monkeypatch.setenv("IMEDIC_DB_PASSWORD", "SecretAdmImedicPw")
     mdb_path = tmp_path / "fictional.mdb"

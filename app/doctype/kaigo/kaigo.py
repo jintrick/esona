@@ -7,6 +7,7 @@ import math
 import re
 from typing import Any
 
+from app.doctype.kaigo.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
@@ -725,4 +726,5 @@ FORM = FormDefinition(
     carry_overrides=CARRY_OVERRIDES,
     show_address=True,
     show_writer=True,
+    access_migration=ACCESS_MIGRATION,
 )

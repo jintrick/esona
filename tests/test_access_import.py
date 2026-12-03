@@ -279,6 +279,7 @@ def test_visit_import_runs_without_confirmation_initializes_db_and_skips_duplica
 
 
 def test_visit_import_main_logs_results_errors_and_never_writes_pii_or_passwords(monkeypatch, tmp_path):
+    monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {key: FORM_DEFINITIONS[key] for key in ("visit", "admission")})
     monkeypatch.setenv("APP_DB_PASSWORD", "SecretVisitAppPw")
     monkeypatch.setenv("IMEDIC_DB_PASSWORD", "SecretVisitImedicPw")
     mdb_path = tmp_path / "visit.mdb"

@@ -66,6 +66,12 @@ for definition in FORM_DEFINITIONS.values():
             ACCESS_FIELD_OPTIONS.setdefault(source.table or migration.primary_table, {})[
                 source.column
             ] = set(source.allowed_values or definition.schema.all_fields[source.field].options)
+    for group in migration.choice_groups:
+        if group.summary_column:
+            field = definition.schema.all_fields[group.field]
+            ACCESS_FIELD_OPTIONS.setdefault(migration.primary_table, {})[
+                group.summary_column
+            ] = set(field.options) | {raw for raw, _mapped in group.summary_aliases}
     for join in migration.joins:
         ACCESS_KEY_REFERENCES[(join.table, join.related_key)] = (
             migration.primary_table, join.primary_key,
@@ -180,7 +186,6 @@ def normalize_access_row(row: dict[str, Any]) -> dict[str, Any]:
     normalized.pop("ptid", None)
     normalized.pop("record_key", None)
     normalized.pop("cancelled", None)
-    normalized.pop("invalid_times", None)
     normalized.pop("access_id", None)
     return normalized
 
@@ -227,7 +232,7 @@ def prepare_import(
         "rows": saved_rows,
         "already_imported": preview["already_imported"],
         "rejects": preview["rejects"],
-        "invalid_times": preview["invalid_times"],
+        "warnings": preview["warnings"],
         "waiting": preview["waiting"],
     }
 
