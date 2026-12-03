@@ -1832,6 +1832,78 @@ def test_discharge_info_hospitalizations_use_the_six_month_window():
     assert until.value is None
 
 
+def test_discharge_info_hospitalizations_exclude_later_life_assessments():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            WITH assessment_events AS (
+                SELECT life.ptid,
+                       CASE WHEN assessment.date_text ~ '^[0-9]{8}$'
+                            THEN to_date(assessment.date_text, 'YYYYMMDD') END AS evaluated_on,
+                       CASE WHEN event.date_text ~ '^[0-9]{8}$'
+                            THEN to_date(event.date_text, 'YYYYMMDD') END AS event_on
+                FROM ktbl_life_kagaku_2024 life
+                CROSS JOIN LATERAL (
+                    SELECT regexp_replace(COALESCE(life.evaluate_date, life.make_ymd)::text,
+                                          '[^0-9]', '', 'g') AS date_text
+                ) assessment
+                CROSS JOIN LATERAL (VALUES
+                    (life.emrgcy_hosptl_dt_01), (life.emrgcy_hosptl_dt_02),
+                    (life.emrgcy_hosptl_dt_03), (life.emrgcy_hosptl_dt_04),
+                    (life.emrgcy_hosptl_dt_05)
+                ) hospital(event_date)
+                CROSS JOIN LATERAL (
+                    SELECT regexp_replace(COALESCE(hospital.event_date, '')::text,
+                                          '[^0-9]', '', 'g') AS date_text
+                ) event
+            ),
+            candidate_dates AS (
+                SELECT DISTINCT evaluated_on AS as_of_date
+                FROM assessment_events
+                WHERE evaluated_on BETWEEN DATE '2025-01-01' AND DATE '2026-09-10'
+            ),
+            window_events AS (
+                SELECT dates.as_of_date, events.ptid, events.event_on,
+                       bool_or(events.evaluated_on <= dates.as_of_date) AS available_by_as_of,
+                       bool_or(events.evaluated_on > dates.as_of_date) AS available_after
+                FROM candidate_dates dates
+                JOIN assessment_events events
+                  ON events.evaluated_on IS NOT NULL
+                 AND events.event_on BETWEEN dates.as_of_date - INTERVAL '6 months'
+                                          AND dates.as_of_date
+                GROUP BY dates.as_of_date, events.ptid, events.event_on
+            ),
+            candidate_cases AS (
+                SELECT as_of_date, ptid,
+                       count(*) FILTER (WHERE available_by_as_of)::int AS expected_count,
+                       min(event_on) FILTER (WHERE available_by_as_of) AS expected_from,
+                       count(*) FILTER (
+                           WHERE available_after AND NOT available_by_as_of
+                       ) AS future_only_count
+                FROM window_events
+                GROUP BY as_of_date, ptid
+            )
+            SELECT as_of_date, ptid, expected_count, expected_from
+            FROM candidate_cases
+            WHERE expected_count > 0 AND future_only_count > 0
+            ORDER BY as_of_date DESC, ptid
+            LIMIT 1
+        """)
+        expected = cur.fetchone()
+        if expected is None:
+            pytest.skip("基準日前の救急搬送と、それを増やす基準日後の LIFE 評価がある匿名化テストデータがありません")
+
+    as_of = expected["as_of_date"]
+    actual_rows = db.imedic_query(
+        "discharge_info_hospitalizations.sql",
+        ptid=int(expected["ptid"]),
+        as_of_date=as_of,
+    )
+    actual = actual_rows[0]
+    assert actual["hospitalization_count"] == expected["expected_count"]
+    assert actual["hospitalization_from"] == expected["expected_from"]
+
+
 def test_admission_import_uses_the_selected_record_and_its_event_care_level():
     assert db.config.imedic_db().name == "imedic_dev"
     with db.imedic_cursor() as cur:

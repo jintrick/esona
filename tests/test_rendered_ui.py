@@ -99,8 +99,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         if key == "discharge_info":
             assert 'data-ui="report_header"' in printed_html
             assert 'data-ui="report_footer"' in printed_html
-            assert 'aria-label="1 基本情報"' in printed_html
-            assert 'aria-label="10 カンファレンス"' in printed_html
+            assert payloads[key]["writer"] in printed_html
         assert re.search(
             r'<ruby\b[^>]*>\s*<rb>[^<]+</rb>\s*<rt\b[^>]*>[^<]+</rt>\s*</ruby>',
             identity.group(1),

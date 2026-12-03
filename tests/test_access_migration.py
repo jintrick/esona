@@ -16,72 +16,80 @@ from app.forms.definition import FormDefinition
 from app.forms.form_schema import FormSchema
 
 
-# Access に帳票記録がある表を列挙する。テストはこの表名と帳票題名だけを比較し、MDB の行は開かない。
-ACCESS_REPORT_INVENTORY = (
-    ("受診予定", "visit", ()),
-    ("入所", "admission", ()),
-    ("送迎", "admission", ()),
-    ("看護サマリー", "kango", ()),
-    ("介護サマリー", "kaigo", ()),
-    ("退所時情報提供書", "discharge_info", ()),
-    ("退所時指導書", None, ()),
-    ("看護師情報提供書", None, ()),
-    ("看護処置状況", None, ()),
-    ("看護処置状況_月", None, ("看護処置状況",)),
-    ("看護処置状況_火", None, ("看護処置状況",)),
-    ("看護処置状況_水", None, ("看護処置状況",)),
-    ("看護処置状況_木", None, ("看護処置状況",)),
-    ("看護処置状況_金", None, ("看護処置状況",)),
-    ("看護処置状況_土", None, ("看護処置状況",)),
-    ("看護処置状況_日", None, ("看護処置状況",)),
-    ("日次レポート", None, ("施設業務日誌",)),
-    ("採血表", None, ()),
-    ("受診予定DC", None, ()),
-    ("通所", None, ()),
-    ("LIFE_利用者情報", None, ("LIFE利用者情報",)),
+# One entry is required for every registered form. A tuple declares the Access
+# tables with records; None explicitly declares that no Access records exist.
+ACCESS_FORM_INVENTORY = {
+    "visit": ("受診予定",),
+    "admission": ("入所", "送迎"),
+    "kango": ("看護サマリー",),
+    "kaigo": ("介護サマリー",),
+    "specified_disease": None,
+    "waiting_list": None,
+    "discharge_info": ("退所時情報提供書",),
+}
+
+# Access tables known to contain records whose esona forms have not been added.
+UNIMPLEMENTED_ACCESS_REPORTS = (
+    "退所時指導書",
+    "看護師情報提供書",
+    "看護処置状況",
+    "看護処置状況_月",
+    "看護処置状況_火",
+    "看護処置状況_水",
+    "看護処置状況_木",
+    "看護処置状況_金",
+    "看護処置状況_土",
+    "看護処置状況_日",
+    "日次レポート",
+    "採血表",
+    "受診予定DC",
+    "通所",
+    "LIFE_利用者情報",
 )
 
 
-def _access_inventory_issues(forms):
-    titles = {form.schema.title: key for key, form in forms.items()}
-    mapped_tables = {
-        table.name: key
-        for key, form in forms.items()
-        if form.access_migration is not None
-        for table in form.access_migration.tables
-    }
+def _access_inventory_issues(forms, inventory=ACCESS_FORM_INVENTORY):
     problems = []
-    for table, target, aliases in ACCESS_REPORT_INVENTORY:
-        if target is None:
-            unexpected_title = next((name for name in (table, *aliases) if name in titles), None)
-            if unexpected_title:
-                problems.append(f"{table} は帳票未作成のまま {unexpected_title} が登録されています")
-            if table in mapped_tables:
-                problems.append(f"{table} は帳票未作成のまま移行対応表があります")
+    form_keys = set(forms)
+    inventory_keys = set(inventory)
+    for form_key in sorted(form_keys - inventory_keys):
+        problems.append(f"{form_key} は Access 記録の有無が一覧にありません")
+    for form_key in sorted(inventory_keys - form_keys):
+        problems.append(f"一覧の {form_key} は帳票として登録されていません")
+
+    for form_key in sorted(form_keys & inventory_keys):
+        form = forms[form_key]
+        expected_tables = inventory[form_key]
+        migration = form.access_migration
+        actual_tables = tuple(table.name for table in migration.tables) if migration else ()
+        if expected_tables is None:
+            if migration is not None:
+                problems.append(f"{form_key} は Access 記録なしの宣言ですが、移行対応表があります")
             continue
-        form = forms.get(target)
-        if form is None:
-            problems.append(f"{table} の移行先 {target} が登録されていません")
-        elif form.access_migration is None or table not in {item.name for item in form.access_migration.tables}:
-            problems.append(f"{table} の移行先 {target} に対応表がありません")
+        if migration is None:
+            problems.append(f"{form_key} は Access 記録ありの宣言ですが、対応表がありません")
+        elif set(actual_tables) != set(expected_tables):
+            problems.append(f"{form_key} の対応表が一覧の Access 表と一致しません")
     return problems
 
 
-def test_access_report_inventory_catches_missing_or_stale_mappings():
+def test_access_form_inventory_requires_record_status_and_exact_mapping():
     assert _access_inventory_issues(FORM_DEFINITIONS) == []
 
     without_discharge_mapping = dict(FORM_DEFINITIONS)
     without_discharge_mapping["discharge_info"] = replace(
         without_discharge_mapping["discharge_info"], access_migration=None,
     )
-    assert any("退所時情報提供書" in issue for issue in _access_inventory_issues(without_discharge_mapping))
+    assert any("discharge_info" in issue for issue in _access_inventory_issues(without_discharge_mapping))
 
-    future_report = FormDefinition(schema=FormSchema("daily_report", "施設業務日誌", "", ()))
-    with_future_report = {**FORM_DEFINITIONS, "daily_report": future_report}
-    assert any("日次レポート" in issue for issue in _access_inventory_issues(with_future_report))
+    unclassified_report = FormDefinition(schema=FormSchema("new_report", "別名の帳票", "", ()))
+    with_unclassified_report = {**FORM_DEFINITIONS, "new_report": unclassified_report}
+    assert any("new_report" in issue for issue in _access_inventory_issues(with_unclassified_report))
 
     no_access_record_report = FormDefinition(schema=FormSchema("new_form", "Access 記録なし帳票", "", ()))
-    assert _access_inventory_issues({**FORM_DEFINITIONS, "new_form": no_access_record_report}) == []
+    with_declared_no_access_record = {**FORM_DEFINITIONS, "new_form": no_access_record_report}
+    declared_inventory = {**ACCESS_FORM_INVENTORY, "new_form": None}
+    assert _access_inventory_issues(with_declared_no_access_record, declared_inventory) == []
 
 
 def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monkeypatch, capsys):
