@@ -95,7 +95,7 @@ def test_reader_child_uses_utf8_for_japanese_request_and_response(monkeypatch):
     response = json.loads(output_buffer.read().decode("utf-8"))
 
     assert result == 0
-    assert response == {"tables": [[{"表示": "合成データ"}]]}
+    assert response == {"tables": [[{"表示": "合成データ"}]], "replacements": []}
 
 
 def test_odbc_failure_keeps_only_structured_diagnostics_in_batch_log(
@@ -129,6 +129,9 @@ def test_odbc_failure_keeps_only_structured_diagnostics_in_batch_log(
         def setdecoding(self, *_args, **_kwargs):
             pass
 
+        def add_output_converter(self, *_args):
+            pass
+
         def cursor(self):
             return Cursor()
 
@@ -138,6 +141,11 @@ def test_odbc_failure_keeps_only_structured_diagnostics_in_batch_log(
     pyodbc = SimpleNamespace(
         Error=FakeOdbcError,
         SQL_CHAR=1,
+        SQL_VARCHAR=12,
+        SQL_LONGVARCHAR=-1,
+        SQL_WCHAR=-8,
+        SQL_WVARCHAR=-9,
+        SQL_WLONGVARCHAR=-10,
         drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
         connect=lambda *_args, **_kwargs: Connection(),
     )
@@ -210,6 +218,9 @@ def test_child_reports_missing_access_columns(monkeypatch):
         def setdecoding(self, *_args, **_kwargs):
             pass
 
+        def add_output_converter(self, *_args):
+            pass
+
         def cursor(self):
             return Cursor()
 
@@ -219,6 +230,11 @@ def test_child_reports_missing_access_columns(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
         Error=FakeOdbcError,
         SQL_CHAR=1,
+        SQL_VARCHAR=12,
+        SQL_LONGVARCHAR=-1,
+        SQL_WCHAR=-8,
+        SQL_WVARCHAR=-9,
+        SQL_WLONGVARCHAR=-10,
         drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
         connect=lambda *_args, **_kwargs: Connection(),
     ))
@@ -269,6 +285,11 @@ def test_access_open_failures_reach_the_log_without_driver_messages_or_private_v
     monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
         Error=FakeOdbcError,
         SQL_CHAR=1,
+        SQL_VARCHAR=12,
+        SQL_LONGVARCHAR=-1,
+        SQL_WCHAR=-8,
+        SQL_WVARCHAR=-9,
+        SQL_WLONGVARCHAR=-10,
         drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
         connect=connect,
     ))
@@ -340,9 +361,13 @@ def test_child_opens_access_readonly_and_reads_the_selected_columns(monkeypatch)
 
         def __init__(self):
             self.decodings = []
+            self.converters = {}
 
         def setdecoding(self, sqltype, *, encoding):
             self.decodings.append((sqltype, encoding))
+
+        def add_output_converter(self, sqltype, converter):
+            self.converters[sqltype] = converter
 
         def cursor(self):
             return Cursor()
@@ -362,6 +387,11 @@ def test_child_opens_access_readonly_and_reads_the_selected_columns(monkeypatch)
     pyodbc = SimpleNamespace(
         Error=OdbcError,
         SQL_CHAR=1,
+        SQL_VARCHAR=12,
+        SQL_LONGVARCHAR=-1,
+        SQL_WCHAR=-8,
+        SQL_WVARCHAR=-9,
+        SQL_WLONGVARCHAR=-10,
         drivers=lambda: ["Microsoft Access Driver (*.mdb, *.accdb)"],
         connect=connect,
     )
@@ -469,3 +499,90 @@ def test_missing_runtime_stops_admission_import_before_database_writes(monkeypat
         access_admission_import.run(Path("fictional.mdb"))
 
     assert writes == []
+
+
+def test_child_replaces_undecodable_access_text_and_counts_it_per_column(monkeypatch):
+    spec = {
+        "table": "架空帳票",
+        "schema_columns": ["ID", "備考", "メモ"],
+        "select_columns": ["ID", "備考", "メモ"],
+    }
+    connection_holder = {}
+
+    class Cursor:
+        description = [("ID",), ("備考",), ("メモ",)]
+
+        def columns(self, *, table):
+            return [SimpleNamespace(column_name=name) for name in spec["schema_columns"]]
+
+        def execute(self, _statement):
+            pass
+
+        def fetchall(self):
+            converters = connection_holder["connection"].converters
+            narrow = converters[12]
+            wide = converters[-10]
+            return [
+                (1, narrow("架空".encode("cp932") + b"\x81"), wide("正常".encode("utf-16-le"))),
+                (2, narrow(None), wide(b"\x00\xd8")),
+                (3, narrow("架空".encode("cp932")), wide("架空".encode("utf-16-le"))),
+            ]
+
+    class Connection:
+        def __init__(self):
+            self.converters = {}
+
+        def setdecoding(self, *_args, **_kwargs):
+            pass
+
+        def add_output_converter(self, sqltype, converter):
+            self.converters[sqltype] = converter
+
+        def cursor(self):
+            return Cursor()
+
+        def close(self):
+            pass
+
+    def connect(*_args, **_kwargs):
+        connection_holder["connection"] = Connection()
+        return connection_holder["connection"]
+
+    class OdbcError(Exception):
+        pass
+
+    monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
+        Error=OdbcError,
+        SQL_CHAR=1,
+        SQL_VARCHAR=12,
+        SQL_LONGVARCHAR=-1,
+        SQL_WCHAR=-8,
+        SQL_WVARCHAR=-9,
+        SQL_WLONGVARCHAR=-10,
+        drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
+        connect=connect,
+    ))
+
+    tables = access_reader._read_tables("fictional.mdb", [spec])
+
+    assert tables[0][0]["備考"] == "架空\ufffd"
+    assert tables[0][1]["備考"] is None
+    assert tables[0][1]["メモ"] == "\ufffd"
+    assert tables[0][2] == {"ID": 3, "備考": "架空", "メモ": "架空"}
+    assert access_reader._count_replacements([spec], tables) == [
+        {"table": "架空帳票", "column": "備考", "count": 1},
+        {"table": "架空帳票", "column": "メモ", "count": 1},
+    ]
+
+
+def test_parent_reports_replacements_and_rejects_unknown_columns():
+    spec = {"table": "架空帳票", "schema_columns": ["備考"], "select_columns": ["備考"]}
+
+    assert access_reader._validated_replacements(
+        [{"table": "架空帳票", "column": "備考", "count": 2}], [spec],
+    ) == [("架空帳票", "備考", 2)]
+    assert access_reader._validated_replacements(None, [spec]) == []
+    with pytest.raises(access_reader.AccessReadError):
+        access_reader._validated_replacements(
+            [{"table": "架空帳票", "column": "無い列", "count": 2}], [spec],
+        )

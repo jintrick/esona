@@ -160,7 +160,7 @@ def test_preview_rejects_missing_and_ambiguous_imedic_patient_numbers(capsys):
 
 
 def test_unreadable_patient_number_table_stops_visit_import_before_app_database_write(monkeypatch):
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[_access_row()]])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[_access_row()]])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: (_ for _ in ()).throw(PermissionError("permission denied")),
@@ -224,7 +224,7 @@ def test_source_duplicates_are_counted_once_when_the_source_id_was_already_impor
         _access_row(ID="DUPLICATE"),
         _access_row(ID="VISIT-OK"),
     ]
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [rows])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [rows])
     monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {"visit": FORM})
     monkeypatch.setattr(db, "init_app_db", lambda: None)
     monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
@@ -256,7 +256,7 @@ def test_visit_import_runs_without_confirmation_initializes_db_and_skips_duplica
     monkeypatch, capsys,
 ):
     test_ptid = 9_000_000_421
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[_access_row()]])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[_access_row()]])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: {421: [test_ptid]},
@@ -327,7 +327,7 @@ def test_visit_import_main_logs_results_errors_and_never_writes_pii_or_passwords
             VisitImportKey.RESIDENT_FLOOR: ImportedValue("秘匿iMedicフロア", "2026-11-22", "病床配置", status="present"),
         },
     )
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[bad_row, valid_row], [], []])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[bad_row, valid_row], [], []])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: {8803: [test_ptid]},
@@ -408,7 +408,7 @@ def test_access_import_imports_out_of_hours_official_car_without_date_rejection(
             出発時間=dt.datetime(2026, 12, 4, 17, 30),
         ),
     ]
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [rows])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [rows])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: {100: [test_ptid]},
@@ -454,7 +454,7 @@ def test_access_import_rejects_invalid_date_rows_without_saving(monkeypatch, cap
             出発時間=dt.datetime(2026, 12, 6, 9, 0),
         ),
     ]
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [rows])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [rows])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: {101: [test_ptid]},

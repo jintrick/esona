@@ -826,7 +826,17 @@ def run(
     stage("Accessファイルの読み取り")
     read_specs = _read_specs(definitions)
     table_names = [spec["table"] for spec in read_specs]
-    table_rows = access_reader.read_tables(path, read_specs)
+    def report_replaced(table: str, column: str, count: int) -> None:
+        message = (
+            f"      読み解けない文字を「�」に置き換えました: "
+            f"表「{table}」列「{column}」 {count}件"
+        )
+        if log is not None:
+            log.say(message)
+        else:
+            print(message)
+
+    table_rows = access_reader.read_tables(path, read_specs, on_replaced=report_replaced)
     tables = dict(zip(table_names, table_rows, strict=True))
 
     source_ids = sorted({

@@ -141,7 +141,7 @@ def test_mapped_duplicate_keeps_existing_winner_in_the_group_on_rerun(monkeypatc
         ),
     )
 
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [rows, rides])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [rows, rides])
     monkeypatch.setattr(db, "init_app_db", lambda: None)
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
@@ -278,7 +278,7 @@ def test_plan_counts_unmatched_and_ambiguous_patient_numbers_separately():
 
 
 def test_unreadable_patient_number_table_stops_admission_import_before_app_database_write(monkeypatch):
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[_row()], []])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[_row()], []])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: (_ for _ in ()).throw(PermissionError("permission denied")),
@@ -300,7 +300,7 @@ def test_admission_import_runs_without_confirmation_initializes_db_and_skips_dup
 ):
     test_ptid = 9_000_000_705
     row = _row(ID=705, 利用者ID=705)
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[row], []])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[row], []])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: {705: [test_ptid]},
@@ -346,7 +346,7 @@ def test_admission_import_runs_without_confirmation_initializes_db_and_skips_dup
 
 def test_run_resolves_access_number_to_imedic_ptid_before_saving(monkeypatch, capsys):
     row = _row(ID=706)
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[row], []])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[row], []])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: PATIENT_MATCHES,
@@ -405,7 +405,7 @@ def test_admission_import_main_logs_results_errors_and_never_writes_pii_or_passw
         同乗者_迎="個人情報を含む秘匿同乗者",
         備考_迎="個人情報を含む秘匿送迎備考",
     )
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[], [row], [ride]])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[], [row], [ride]])
     monkeypatch.setattr(
         importer, "fetch_access_patient_matches",
         lambda _ids: {8802: [9_000_008_802]},
@@ -419,7 +419,7 @@ def test_admission_import_main_logs_results_errors_and_never_writes_pii_or_passw
     monkeypatch.setattr(store, "existing_external_record_keys", lambda *_args: set())
 
     monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda *_args: None)
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[], [row], [ride]])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[], [row], [ride]])
     ok_code = access_migration.main(["--path", str(mdb_path)], log_path=log_path)
 
     monkeypatch.setattr(

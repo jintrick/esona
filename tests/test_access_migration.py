@@ -65,7 +65,7 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
     rows_by_table = {"受診予定": [visit], "入所": [admission], "送迎": [ride]}
     read_calls = []
 
-    def read_tables(_path, specs):
+    def read_tables(_path, specs, **_kwargs):
         read_calls.append([spec["table"] for spec in specs])
         return [rows_by_table[spec["table"]] for spec in specs]
 
@@ -166,7 +166,7 @@ def test_mapping_added_to_a_form_definition_is_discovered_without_migration_regi
         "create_date": dt.datetime(2026, 10, 9, 8, 15),
     }
     monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {"future_form": future})
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[row]])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[row]])
     monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
     monkeypatch.setattr(
         importer, "fetch_visit_residents",
@@ -191,7 +191,7 @@ def test_existing_access_source_is_counted_before_patient_matching_or_row_conver
 
     row = {"ID": "IMPORTED-01", "利用者ID": "invalid patient number"}
     source_id = "legacy:受診予定:IMPORTED-01"
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[row]])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[row]])
     source_checks = []
     monkeypatch.setattr(
         store, "access_source_ids",
@@ -226,7 +226,7 @@ def test_all_forms_are_prepared_before_the_first_form_is_written(monkeypatch):
         "送迎方法": "家族送迎",
         "create_date": dt.datetime(2026, 10, 9, 8, 15),
     }
-    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs: [[visit], [], []])
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[visit], [], []])
     monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
     monkeypatch.setattr(
         importer, "fetch_visit_residents",
