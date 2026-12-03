@@ -20,6 +20,12 @@ MEAL_FORM = {
     "50": "常食", "40": "嚥下調整食4", "30": "嚥下調整食3", "22": "嚥下調整食2-2",
     "21": "嚥下調整食2-1", "10": "嚥下調整食1j", "02": "嚥下訓練食品0t", "01": "嚥下訓練食品0j",
 }
+DISCHARGE_THICKEN = {0: "なし", 1: "薄い", 2: "中間", 3: "濃い"}
+DISCHARGE_COGNITION = {5: "0", 4: "1", 3: "2", 2: "3", 1: "4"}
+DISCHARGE_COMMUNICATION = {
+    5: "支障なし", 4: "普通に会話はできる", 3: "欲求を伝えることはできる",
+    2: "発語はある", 1: "無言である",
+}
 DIAPER = {0: "なし", 1: "夜間のみ", 2: "日中のみ", 3: "終日"}
 BEDSORE_OTHER_PARTS = (
     ("bedsore_ischium", "坐骨部"), ("bedsore_coccyx", "尾骨部"),
@@ -72,6 +78,33 @@ class ImportKey:
     TOROMI = "toromi"
     SHUSHOKU = "shushoku"
     IROU = "irou"
+    DISCHARGE_THICKEN = "discharge_thicken"
+    DISCHARGE_COMMUNICATION = "discharge_communication"
+    DISCHARGE_COGNITION_ORIENTATION = "discharge_cognition_orientation"
+    DISCHARGE_COGNITION_MEMORY = "discharge_cognition_memory"
+    DISCHARGE_COGNITION_EXECUTION = "discharge_cognition_execution"
+
+
+class DischargeImportKey:
+    """退所時情報提供書が追加問い合わせから受け取る項目。"""
+
+    FAMILY_NAME = "discharge_family_name"
+    FAMILY_RELATIONSHIP = "discharge_family_relationship"
+    FAMILY_AGE = "discharge_family_age"
+    FAMILY_LIVING_TOGETHER = "discharge_family_living_together"
+    FAMILY_PHONE = "discharge_family_phone"
+    HOSPITALIZED = "discharge_hospitalized"
+    HOSPITAL_FREQUENCY = "discharge_hospital_frequency"
+    HOSPITAL_FROM = "discharge_hospital_from"
+    HOSPITAL_UNTIL = "discharge_hospital_until"
+    CARE_LEVEL_FROM = "care_level_from"
+    CARE_LEVEL_UNTIL = "care_level_until"
+    CARE_APPLICATION_DATE = "care_application_date"
+
+
+DISCHARGE_IMPORT_KEYS = frozenset(
+    value for name, value in vars(DischargeImportKey).items() if name.isupper()
+)
 
 
 class VisitImportKey:
@@ -126,7 +159,7 @@ PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMP
     VisitImportKey.RESIDENT_ID,
     VisitImportKey.RESIDENT_NAME,
     VisitImportKey.RESIDENT_FLOOR,
-))
+)) | DISCHARGE_IMPORT_KEYS
 
 # 取り込み元単位で記録日と行の有無を読む。帳票項目側には日付列を持たせない。
 class SourceUnit(NamedTuple):
@@ -162,6 +195,10 @@ SOURCE_UNITS = (
     SourceUnit((ImportKey.MAHI, ImportKey.MAHI_NOTE, ImportKey.KOSHUKU, ImportKey.KOSHUKU_NOTE, ImportKey.GENGO),
      "reha_record_date", "reha_present", "LIFE リハビリ", "評価日", None, show_source_text=True),
     SourceUnit((ImportKey.GISHI, ImportKey.TOROMI, ImportKey.SHUSHOKU), "kagaku_record_date", "kagaku_present", "LIFE 科学的介護", "評価日", None, show_source_text=True),
+    SourceUnit((ImportKey.DISCHARGE_THICKEN, ImportKey.DISCHARGE_COMMUNICATION,
+                ImportKey.DISCHARGE_COGNITION_ORIENTATION, ImportKey.DISCHARGE_COGNITION_MEMORY,
+                ImportKey.DISCHARGE_COGNITION_EXECUTION),
+               "kagaku_record_date", "kagaku_present", "LIFE 科学的介護", "評価日", None, show_source_text=True),
     SourceUnit((ImportKey.IROU,), "eiyo_record_date", "eiyo_present", "LIFE 栄養・摂食嚥下", "実施日", None, show_source_text=True),
 )
 
@@ -250,6 +287,15 @@ VALUE_RULES = (
     {"key": ImportKey.GISHI, "column": "denture", "kind": "coded", "mapping": {0: "なし"},
      "reference_mapping": {1: "あり"}, "valid_codes": frozenset((0, 1))},
     {"key": ImportKey.TOROMI, "column": "thicken", "kind": "choice", "mapping": TOROMI},
+    {"key": ImportKey.DISCHARGE_THICKEN, "column": "thicken", "kind": "choice", "mapping": DISCHARGE_THICKEN},
+    {"key": ImportKey.DISCHARGE_COMMUNICATION, "column": "communication_ability", "kind": "coded",
+     "mapping": DISCHARGE_COMMUNICATION, "valid_codes": frozenset(DISCHARGE_COMMUNICATION)},
+    {"key": ImportKey.DISCHARGE_COGNITION_ORIENTATION, "column": "cognitive_orientation", "kind": "coded",
+     "mapping": DISCHARGE_COGNITION, "valid_codes": frozenset(DISCHARGE_COGNITION)},
+    {"key": ImportKey.DISCHARGE_COGNITION_MEMORY, "column": "cognitive_recent_memory", "kind": "coded",
+     "mapping": DISCHARGE_COGNITION, "valid_codes": frozenset(DISCHARGE_COGNITION)},
+    {"key": ImportKey.DISCHARGE_COGNITION_EXECUTION, "column": "cognitive_execution", "kind": "coded",
+     "mapping": DISCHARGE_COGNITION, "valid_codes": frozenset(DISCHARGE_COGNITION)},
     {"key": ImportKey.SHUSHOKU, "column": "meal_form_cd", "kind": "text_code", "mapping": MEAL_FORM,
      "reference_all": True},
     {"key": ImportKey.IROU, "column": "enteral_nutrition", "kind": "coded", "mapping": {0: "なし"},
@@ -417,11 +463,13 @@ def _basic_from_row(row: dict[str, Any], warnings: dict[str, str]) -> dict[str, 
         "care_level_rank": _care_level_rank(row.get("kaigodo_cd")),
         "care_level_from": _date_str(row.get("kaigodo_from", row.get("nintei_from"))),
         "care_level_until": _date_str(row.get("kaigodo_until", row.get("nintei_to"))),
+        "care_application_date": _date_str(row.get("care_application_date")),
         "care_level_in_effect": bool(row.get("kaigodo_in_effect")),
         "key_person_name": _jsonable(row.get("keyperson_name")),
         "key_person_relationship": _jsonable(row.get("keyperson_relationship")),
         "key_person_phone_1": _jsonable(row.get("keyperson_tel1")),
         "key_person_phone_2": _jsonable(row.get("keyperson_tel2")),
+        "keyperson_primary_caregiver": bool(row.get("keyperson_primary_caregiver")),
         "admission_date": _date_str(row.get("admission_date")),
         "discharge_date": _date_str(row.get("discharge_date")),
     }
@@ -490,17 +538,32 @@ def fetch_resident_directory() -> list[dict[str, Any]]:
     } for row in rows]
 
 
-def _fetch_basic_row(ptid: int, *, as_of_date: dt.date | None = None) -> dict[str, Any]:
-    rows = db.imedic_query("summary_basic.sql", ptid=ptid, as_of_date=as_of_date)
+def _fetch_basic_row(
+    ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
+    age_as_of_date: dt.date | None = None,
+) -> dict[str, Any]:
+    rows = db.imedic_query(
+        "summary_basic.sql", ptid=ptid, as_of_date=as_of_date, as_of_strict=strict_as_of,
+        age_as_of_date=age_as_of_date,
+    )
     if not rows:
         raise LookupError(f"利用者ID {ptid} は i-MEDIC に見つかりません。")
     return rows[0]
 
 
-def fetch_basic(ptid: int, *, as_of_date: dt.date | None = None) -> dict[str, Any]:
-    """利用者の基本情報だけを取り込む。as_of_date があればその日の認定を優先する。"""
+def fetch_basic(
+    ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
+    age_as_of_date: dt.date | None = None,
+) -> dict[str, Any]:
+    """基本情報を読む。認定日と年齢日を独立して指定でき、通常の年齢日は現在日。"""
     warnings: dict[str, str] = {}
-    return _basic_from_row(_fetch_basic_row(ptid, as_of_date=as_of_date), warnings)
+    return _basic_from_row(
+        _fetch_basic_row(
+            ptid, as_of_date=as_of_date, strict_as_of=strict_as_of,
+            age_as_of_date=age_as_of_date,
+        ),
+        warnings,
+    )
 
 
 def _visit_resident_from_row(row: dict[str, Any]) -> Imported:
@@ -632,7 +695,9 @@ def _admission_record_rows(keys: list[tuple[int, str]]) -> dict[tuple[int, str],
     return {(int(row["ptid"]), str(row["record_id"])): row for row in rows}
 
 
-def _basic_rows_as_of(pairs: list[tuple[int, dt.date | None]]) -> dict[tuple[int, dt.date | None], dict[str, Any]]:
+def _basic_rows_as_of(
+    pairs: list[tuple[int, dt.date | None]], *, strict_as_of: bool = False,
+) -> dict[tuple[int, dt.date | None], dict[str, Any]]:
     """利用者IDと基準日の組ごとの基本情報を、1本の問い合わせで読む。読み方は summary_basic.sql と同じ。"""
     unique = list(dict.fromkeys(pairs))
     if not unique:
@@ -641,6 +706,8 @@ def _basic_rows_as_of(pairs: list[tuple[int, dt.date | None]]) -> dict[tuple[int
         "summary_basic_batch.sql",
         ptids=[ptid for ptid, _ in unique],
         as_of_dates=[as_of for _, as_of in unique],
+        as_of_stricts=[strict_as_of for _ in unique],
+        age_as_of_dates=[None for _ in unique],
     )
     return {(int(row["key_ptid"]), row["key_as_of_date"]): row for row in rows}
 
@@ -1078,9 +1145,104 @@ def normalize_import(
     )
 
 
-def fetch(ptid: int) -> Imported:
-    basic_row = _fetch_basic_row(ptid)
+def fetch(
+    ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
+    age_as_of_date: dt.date | None = None,
+) -> Imported:
+    basic_row = _fetch_basic_row(
+        ptid, as_of_date=as_of_date, strict_as_of=strict_as_of,
+        age_as_of_date=age_as_of_date,
+    )
     with db.imedic_cursor() as cur:
-        import_rows = db.run_sql(cur, "summary_import.sql", ptid=ptid)
-        disease_rows = db.run_sql(cur, "summary_diseases.sql", ptid=ptid)
+        import_rows = db.run_sql(
+            cur, "summary_import.sql", ptid=ptid, as_of_date=as_of_date,
+            as_of_strict=strict_as_of,
+        )
+        disease_rows = db.run_sql(cur, "summary_diseases.sql", ptid=ptid, as_of_date=as_of_date)
     return normalize_import(basic_row, import_rows[0] if import_rows else {}, disease_rows)
+
+
+def fetch_discharge_info_event_date(ptid: int) -> dt.date | None:
+    """退所という出来事の最新日を返す。在所中・日付未定なら None。"""
+    rows = db.imedic_query("discharge_info_event.sql", ptid=ptid)
+    value = _date_str(rows[0].get("event_date")) if rows else None
+    return dt.date.fromisoformat(value) if value else None
+
+
+def fetch_discharge_info_import(
+    ptid: int, event_date: dt.date | None, as_of_date: dt.date,
+) -> Imported:
+    """退所情報提供書の新規作成時に、出来事の基準日で有効な記録を読む。"""
+    imported = fetch(
+        ptid, as_of_date=as_of_date, strict_as_of=True, age_as_of_date=as_of_date,
+    )
+    imported.basic["discharge_date"] = _date_str(event_date)
+    if not imported.basic.get("care_level_in_effect"):
+        imported.basic.update({
+            "care_level": None, "care_level_code": None, "care_level_rank": None,
+            "care_level_from": None, "care_level_until": None,
+        })
+    imported.items[ImportKey.DISCHARGE_DATE] = ImportedValue(
+        value=_date_str(event_date), recorded_on=_date_str(event_date),
+        source_label="入退所記録", date_kind="退所日",
+        status="present" if event_date else "empty",
+    )
+    care_is_current = bool(imported.basic.get("care_level_in_effect"))
+    for key, basic_key in (
+        (DischargeImportKey.CARE_LEVEL_FROM, "care_level_from"),
+        (DischargeImportKey.CARE_LEVEL_UNTIL, "care_level_until"),
+        (DischargeImportKey.CARE_APPLICATION_DATE, "care_application_date"),
+    ):
+        value = imported.basic.get(basic_key) if care_is_current else None
+        imported.items[key] = ImportedValue(
+            value=value, recorded_on=as_of_date.isoformat(),
+            source_label="介護保険認定", date_kind="基準日を含む有効期間",
+            status="present" if value else "empty",
+        )
+
+    contexts = db.imedic_query(
+        "discharge_info_context.sql", ptid=ptid, as_of_date=as_of_date,
+    )
+    context = contexts[0] if contexts else {}
+    family_date = _date_str(context.get("make_ymd"))
+    is_primary_caregiver = imported.basic.get("keyperson_primary_caregiver") is True
+    family_living_together = (
+        True if str(context.get("dokyo_kbn")) == "1"
+        else False if str(context.get("dokyo_kbn")) == "2" else None
+    )
+    profile_values = {
+        DischargeImportKey.FAMILY_NAME: imported.basic.get("key_person_name") if is_primary_caregiver else None,
+        DischargeImportKey.FAMILY_RELATIONSHIP: imported.basic.get("key_person_relationship") if is_primary_caregiver else None,
+        DischargeImportKey.FAMILY_AGE: context.get("kazoku_age") if is_primary_caregiver else None,
+        DischargeImportKey.FAMILY_LIVING_TOGETHER: family_living_together if is_primary_caregiver else None,
+        DischargeImportKey.FAMILY_PHONE: imported.basic.get("key_person_phone_1") if is_primary_caregiver else None,
+    }
+    for key, value in profile_values.items():
+        source_label = "家族構成" if key in (
+            DischargeImportKey.FAMILY_AGE, DischargeImportKey.FAMILY_LIVING_TOGETHER,
+        ) else "利用者基本情報"
+        recorded_on = family_date if source_label == "家族構成" else None
+        imported.items[key] = ImportedValue(
+            value=_jsonable(value), recorded_on=recorded_on,
+            source_label=source_label, date_kind="登録日" if recorded_on else "現在値",
+            status="present" if not _is_missing(value) else "missing",
+        )
+    hospitalization = db.imedic_query(
+        "discharge_info_hospitalizations.sql", ptid=ptid, as_of_date=as_of_date,
+    )
+    hospital = hospitalization[0] if hospitalization else {}
+    count = _int(hospital.get("hospitalization_count")) or 0
+    hospital_values = {
+        DischargeImportKey.HOSPITALIZED: "あり" if count else None,
+        DischargeImportKey.HOSPITAL_FREQUENCY: "１回" if count == 1 else "２回以上" if count > 1 else None,
+        DischargeImportKey.HOSPITAL_FROM: _date_str(hospital.get("hospitalization_from")),
+        DischargeImportKey.HOSPITAL_UNTIL: _date_str(hospital.get("hospitalization_until")),
+    }
+    for key, value in hospital_values.items():
+        imported.items[key] = ImportedValue(
+            value=value,
+            recorded_on=_date_str(hospital.get("hospitalization_until")),
+            source_label="LIFE 科学的介護", date_kind="過去半年の記録",
+            status="present" if not _is_missing(value) else "missing",
+        )
+    return imported

@@ -103,7 +103,10 @@ def load_sql(name: str) -> str:
         # 1組分の読み方は summary_basic.sql の1か所だけに置き、組ごとの値を差し込む。
         basic = (config.SQL_DIR / "summary_basic.sql").read_text(encoding="utf-8")
         basic = "\n".join(ln for ln in basic.splitlines() if not ln.lstrip().startswith("--"))
-        basic = basic.strip().rstrip(";").replace(":ptid", "k.key_ptid").replace(":as_of_date", "k.key_as_of_date")
+        basic = (basic.strip().rstrip(";").replace(":ptid", "k.key_ptid")
+                 .replace(":as_of_date", "k.key_as_of_date")
+                 .replace(":as_of_strict", "k.key_as_of_strict")
+                 .replace(":age_as_of_date", "k.key_age_as_of_date"))
         text = text.replace("__SUMMARY_BASIC__", basic)
     if name in ("calendar_admissions.sql", "admission_record.sql"):
         # 両方の SELECT で同じ入所記録を使う。i-MEDIC 側への定義追加は不要。

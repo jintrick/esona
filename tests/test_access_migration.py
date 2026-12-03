@@ -12,6 +12,84 @@ import pytest
 
 from app import access_admission_import, access_migration, access_reader, db, importer, store
 from app.doctype import FORM_DEFINITIONS
+from app.forms.definition import FormDefinition
+from app.forms.form_schema import FormSchema
+
+
+# One entry is required for every registered form. A tuple declares the Access
+# tables with records; None explicitly declares that no Access records exist.
+ACCESS_FORM_INVENTORY = {
+    "visit": ("受診予定",),
+    "admission": ("入所", "送迎"),
+    "kango": ("看護サマリー",),
+    "kaigo": ("介護サマリー",),
+    "specified_disease": None,
+    "waiting_list": None,
+    "discharge_info": ("退所時情報提供書",),
+}
+
+# Access tables known to contain records whose esona forms have not been added.
+UNIMPLEMENTED_ACCESS_REPORTS = (
+    "退所時指導書",
+    "看護師情報提供書",
+    "看護処置状況",
+    "看護処置状況_月",
+    "看護処置状況_火",
+    "看護処置状況_水",
+    "看護処置状況_木",
+    "看護処置状況_金",
+    "看護処置状況_土",
+    "看護処置状況_日",
+    "日次レポート",
+    "採血表",
+    "受診予定DC",
+    "通所",
+    "LIFE_利用者情報",
+)
+
+
+def _access_inventory_issues(forms, inventory=ACCESS_FORM_INVENTORY):
+    problems = []
+    form_keys = set(forms)
+    inventory_keys = set(inventory)
+    for form_key in sorted(form_keys - inventory_keys):
+        problems.append(f"{form_key} は Access 記録の有無が一覧にありません")
+    for form_key in sorted(inventory_keys - form_keys):
+        problems.append(f"一覧の {form_key} は帳票として登録されていません")
+
+    for form_key in sorted(form_keys & inventory_keys):
+        form = forms[form_key]
+        expected_tables = inventory[form_key]
+        migration = form.access_migration
+        actual_tables = tuple(table.name for table in migration.tables) if migration else ()
+        if expected_tables is None:
+            if migration is not None:
+                problems.append(f"{form_key} は Access 記録なしの宣言ですが、移行対応表があります")
+            continue
+        if migration is None:
+            problems.append(f"{form_key} は Access 記録ありの宣言ですが、対応表がありません")
+        elif set(actual_tables) != set(expected_tables):
+            problems.append(f"{form_key} の対応表が一覧の Access 表と一致しません")
+    return problems
+
+
+def test_access_form_inventory_requires_record_status_and_exact_mapping():
+    assert _access_inventory_issues(FORM_DEFINITIONS) == []
+
+    without_discharge_mapping = dict(FORM_DEFINITIONS)
+    without_discharge_mapping["discharge_info"] = replace(
+        without_discharge_mapping["discharge_info"], access_migration=None,
+    )
+    assert any("discharge_info" in issue for issue in _access_inventory_issues(without_discharge_mapping))
+
+    unclassified_report = FormDefinition(schema=FormSchema("new_report", "別名の帳票", "", ()))
+    with_unclassified_report = {**FORM_DEFINITIONS, "new_report": unclassified_report}
+    assert any("new_report" in issue for issue in _access_inventory_issues(with_unclassified_report))
+
+    no_access_record_report = FormDefinition(schema=FormSchema("new_form", "Access 記録なし帳票", "", ()))
+    with_declared_no_access_record = {**FORM_DEFINITIONS, "new_form": no_access_record_report}
+    declared_inventory = {**ACCESS_FORM_INVENTORY, "new_form": None}
+    assert _access_inventory_issues(with_declared_no_access_record, declared_inventory) == []
 
 
 def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monkeypatch, capsys):

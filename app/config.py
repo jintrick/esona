@@ -65,6 +65,16 @@ def facility_name() -> str:
     return os.environ.get("FACILITY_NAME", "").strip()
 
 
+def facility_tel() -> str:
+    """帳票に表示する施設の電話番号。未設定なら表示しない。"""
+    return os.environ.get("FACILITY_TEL", "").strip()
+
+
+def facility_fax() -> str:
+    """帳票に表示する施設の FAX 番号。未設定なら表示しない。"""
+    return os.environ.get("FACILITY_FAX", "").strip()
+
+
 def access_database_name() -> str:
     """旧 Access データベースのファイル名。"""
     return os.environ.get("ACCESS_DATABASE_NAME", "").strip()

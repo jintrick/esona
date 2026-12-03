@@ -1377,6 +1377,15 @@ def test_summary_basic_uses_care_certification_effective_on_admission_date():
             FROM ktbl_riyorireki r
             WHERE r.syurui_cd IN ('52', '22', '25')
               AND r.del_flg = 0
+              AND r.date_s < CURRENT_DATE
+              AND EXISTS (
+                  SELECT 1
+                  FROM tbl_ptinf person
+                  WHERE person.ptid = r.ptid
+                    AND person.pt_birthday IS NOT NULL
+                    AND date_part('year', age(CURRENT_DATE, person.pt_birthday))
+                        IS DISTINCT FROM date_part('year', age(r.date_s, person.pt_birthday))
+              )
               AND EXISTS (
                   SELECT 1
                   FROM ktbl_pthkninf h
@@ -1428,6 +1437,12 @@ def test_summary_basic_uses_care_certification_effective_on_admission_date():
             LIMIT 1
         """, (target["ptid"],))
         latest = cur.fetchone()
+        cur.execute("""
+            SELECT date_part('year', age(CURRENT_DATE, pt_birthday))::int AS age
+            FROM tbl_ptinf
+            WHERE ptid = %s
+        """, (target["ptid"],))
+        expected_current_age = cur.fetchone()["age"]
     actual = importer.fetch_basic(target["ptid"], as_of_date=target["admission_date"])
 
     assert actual["care_level_in_effect"] is True
@@ -1435,6 +1450,7 @@ def test_summary_basic_uses_care_certification_effective_on_admission_date():
     assert actual["care_level_code"] != str(latest["kaigodo"])
     assert actual["care_level_from"] == expected["st_date"].isoformat()
     assert actual["care_level_until"] == (expected["end_date"].isoformat() if expected["end_date"] else None)
+    assert actual["age"] == expected_current_age
 
 
 def test_summary_basic_falls_back_to_latest_care_certification_with_period():
@@ -1476,12 +1492,424 @@ def test_summary_basic_falls_back_to_latest_care_certification_with_period():
     assert actual["care_level_until"] == (expected["end_date"].isoformat() if expected["end_date"] else None)
 
 
+def test_discharge_info_as_of_import_excludes_later_assessments_and_calculates_age():
+    assert db.config.imedic_db().name == "imedic_dev"
+    as_of = dt.date(2026, 8, 1)
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT j.ptid
+            FROM ktbl_ptjiritu j
+            JOIN tbl_ptinf p ON p.ptid = j.ptid AND p.pt_birthday IS NOT NULL
+            WHERE j.jiritu_kbn = 35 AND j.st_ymd IS NOT NULL
+            GROUP BY j.ptid
+            HAVING count(*) FILTER (WHERE j.st_ymd <= %s) > 0
+               AND count(*) FILTER (WHERE j.st_ymd > %s) > 0
+            ORDER BY j.ptid
+            LIMIT 1
+        """, (as_of, as_of))
+        target = cur.fetchone()
+        if target is None:
+            pytest.skip("基準日の前後に寝たきり度評価がある匿名化テストデータがありません")
+        ptid = int(target["ptid"])
+        cur.execute("""
+            SELECT j.st_ymd
+            FROM ktbl_ptjiritu j
+            WHERE j.ptid = %s AND j.jiritu_kbn = 35 AND j.st_ymd <= %s
+            ORDER BY j.st_ymd DESC, j.seq DESC
+            LIMIT 1
+        """, (ptid, as_of))
+        expected_assessment = cur.fetchone()
+        cur.execute("""
+            SELECT date_part('year', age(%s, pt_birthday))::int AS age
+            FROM tbl_ptinf WHERE ptid = %s
+        """, (as_of, ptid))
+        expected_age = cur.fetchone()["age"]
+
+    actual = importer.fetch_discharge_info_import(ptid, None, as_of)
+    item = actual.items[importer.ImportKey.NETAKIRI]
+    assert item.recorded_on == expected_assessment["st_ymd"].isoformat()
+    assert item.value in importer.NETAKIRI_CHOICES
+    assert actual.basic["age"] == expected_age
+
+
+def test_discharge_info_event_date_uses_latest_completed_long_stay():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            WITH latest_long_stay AS (
+                SELECT r.ptid, r.date_s, r.date_e,
+                       row_number() OVER (
+                           PARTITION BY r.ptid
+                           ORDER BY r.date_s DESC, r.rireki_id DESC
+                       ) AS row_rank
+                FROM ktbl_riyorireki r
+                WHERE r.syurui_cd = '52'
+                  AND r.del_flg = 0
+            )
+            SELECT latest.ptid, latest.date_s, latest.date_e, inout.io_ymd2
+            FROM latest_long_stay latest
+            JOIN tbl_inout inout
+              ON inout.ptid = latest.ptid
+             AND inout.io_nyuin_ymd = latest.date_s
+             AND inout.rec_sts = '0'
+             AND inout.io_kbn = '0'
+            WHERE latest.row_rank = 1
+              AND latest.date_e < DATE '3000-01-01'
+              AND EXISTS (
+                  SELECT 1
+                  FROM ktbl_riyorireki short_stay
+                  WHERE short_stay.ptid = latest.ptid
+                    AND short_stay.syurui_cd IN ('22', '25')
+                    AND short_stay.del_flg = 0
+                    AND short_stay.date_s > latest.date_e
+              )
+            ORDER BY latest.ptid
+            LIMIT 1
+        """)
+        expected = cur.fetchone()
+        if expected is None:
+            pytest.skip("短期入所後に退所済みの長期入所履歴を持つ匿名化データがありません")
+
+    assert expected["io_ymd2"] == expected["date_e"]
+    assert importer.fetch_discharge_info_event_date(int(expected["ptid"])) == expected["io_ymd2"]
+
+
+def test_discharge_info_as_of_import_selects_life_assessment_on_or_before_date():
+    assert db.config.imedic_db().name == "imedic_dev"
+    as_of = dt.date(2026, 6, 1)
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid
+            FROM ktbl_life_kagaku_2024
+            WHERE evaluate_date IS NOT NULL
+            GROUP BY ptid
+            HAVING count(*) FILTER (
+                WHERE regexp_replace(evaluate_date::text, '[^0-9]', '', 'g') <= to_char(%s, 'YYYYMMDD')
+                  AND thicken::text IN ('0', '1', '2', '3')
+            ) > 0
+               AND count(*) FILTER (
+                WHERE regexp_replace(evaluate_date::text, '[^0-9]', '', 'g') > to_char(%s, 'YYYYMMDD')
+            ) > 0
+            ORDER BY ptid
+            LIMIT 1
+        """, (as_of, as_of))
+        target = cur.fetchone()
+        if target is None:
+            pytest.skip("基準日の前後に LIFE 科学的介護評価がある匿名化テストデータがありません")
+        ptid = int(target["ptid"])
+        cur.execute("""
+            SELECT to_date(regexp_replace(evaluate_date::text, '[^0-9]', '', 'g'), 'YYYYMMDD') AS record_date,
+                   thicken
+            FROM ktbl_life_kagaku_2024
+            WHERE ptid = %s
+              AND regexp_replace(evaluate_date::text, '[^0-9]', '', 'g') <= to_char(%s, 'YYYYMMDD')
+            ORDER BY regexp_replace(evaluate_date::text, '[^0-9]', '', 'g') DESC,
+                     make_ymd DESC, make_time DESC
+            LIMIT 1
+        """, (ptid, as_of))
+        expected = cur.fetchone()
+
+    actual = importer.fetch_discharge_info_import(ptid, None, as_of)
+    item = actual.items[importer.ImportKey.DISCHARGE_THICKEN]
+    assert item.recorded_on == expected["record_date"].isoformat()
+    assert item.value == importer.DISCHARGE_THICKEN[int(expected["thicken"])]
+
+
+def test_discharge_info_as_of_import_uses_certification_covering_the_date():
+    assert db.config.imedic_db().name == "imedic_dev"
+    as_of = dt.date(2026, 9, 10)
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid, kaigodo, st_date, end_date
+            FROM ktbl_pthkninf
+            WHERE kaigodo IS NOT NULL
+              AND sakjokbn::text IS DISTINCT FROM '1'
+              AND st_date <= %s
+              AND COALESCE(end_date, DATE '3000-01-01') >= %s
+            ORDER BY ptid, st_date DESC NULLS LAST, nintei_date DESC NULLS LAST
+            LIMIT 1
+        """, (as_of, as_of))
+        expected = cur.fetchone()
+        if expected is None:
+            pytest.skip("基準日を含む認定期間がある匿名化テストデータがありません")
+
+    actual = importer.fetch_discharge_info_import(int(expected["ptid"]), None, as_of)
+    assert actual.basic["care_level_in_effect"] is True
+    assert actual.basic["care_level_code"] == str(expected["kaigodo"])
+    assert actual.basic["care_level_from"] == expected["st_date"].isoformat()
+    assert actual.basic["care_level_until"] == (expected["end_date"].isoformat() if expected["end_date"] else None)
+
+
+def test_discharge_info_as_of_import_leaves_care_level_empty_without_effective_certification():
+    assert db.config.imedic_db().name == "imedic_dev"
+    as_of = dt.date(2026, 9, 10)
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid
+            FROM ktbl_pthkninf
+            WHERE kaigodo IS NOT NULL
+            GROUP BY ptid
+            HAVING count(*) FILTER (
+                WHERE sakjokbn::text IS DISTINCT FROM '1'
+                  AND st_date <= %s
+                  AND COALESCE(end_date, DATE '3000-01-01') >= %s
+            ) = 0
+            ORDER BY ptid
+            LIMIT 1
+        """, (as_of, as_of))
+        target = cur.fetchone()
+        if target is None:
+            pytest.skip("基準日に有効な非取消認定がない利用者が匿名化テストデータにありません")
+
+    basic = importer.fetch_basic(int(target["ptid"]), as_of_date=as_of, strict_as_of=True)
+    assert basic["care_level_code"] is None
+    assert basic["care_level_in_effect"] is False
+    actual = importer.fetch_discharge_info_import(int(target["ptid"]), None, as_of)
+    assert actual.basic["care_level_in_effect"] is False
+    assert actual.basic["care_level_code"] is None
+    assert actual.basic["care_level_from"] is None
+    assert actual.basic["care_level_until"] is None
+
+
+def test_discharge_info_as_of_import_skips_cancelled_certification():
+    assert db.config.imedic_db().name == "imedic_dev"
+    as_of = dt.date(2026, 9, 10)
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            WITH effective AS (
+                SELECT ptid, kaigodo, st_date, end_date, nintei_date,
+                       sakjokbn::text AS cancellation_status
+                FROM ktbl_pthkninf
+                WHERE kaigodo IS NOT NULL
+                  AND st_date <= %s
+                  AND COALESCE(end_date, DATE '3000-01-01') >= %s
+            ), all_ranked AS (
+                SELECT effective.*,
+                       row_number() OVER (
+                           PARTITION BY ptid
+                           ORDER BY st_date DESC NULLS LAST, nintei_date DESC NULLS LAST
+                       ) AS row_rank
+                FROM effective
+            ), valid_ranked AS (
+                SELECT effective.*,
+                       row_number() OVER (
+                           PARTITION BY ptid
+                           ORDER BY st_date DESC NULLS LAST, nintei_date DESC NULLS LAST
+                       ) AS row_rank
+                FROM effective
+                WHERE cancellation_status IS DISTINCT FROM '1'
+            )
+            SELECT valid.ptid, valid.kaigodo, valid.st_date, valid.end_date
+            FROM all_ranked cancelled
+            JOIN valid_ranked valid ON valid.ptid = cancelled.ptid AND valid.row_rank = 1
+            WHERE cancelled.row_rank = 1
+              AND cancelled.cancellation_status = '1'
+              AND (cancelled.st_date, cancelled.nintei_date)
+                    > (valid.st_date, valid.nintei_date)
+            ORDER BY valid.ptid
+            LIMIT 1
+        """, (as_of, as_of))
+        expected = cur.fetchone()
+        if expected is None:
+            pytest.skip("基準日を含む取消認定と非取消認定があり、取消認定の方が新しい匿名化データがありません")
+
+    actual = importer.fetch_discharge_info_import(int(expected["ptid"]), None, as_of)
+    assert actual.basic["care_level_in_effect"] is True
+    assert actual.basic["care_level_code"] == str(expected["kaigodo"])
+    assert actual.basic["care_level_from"] == expected["st_date"].isoformat()
+    assert actual.basic["care_level_until"] == (expected["end_date"].isoformat() if expected["end_date"] else None)
+
+
+def test_discharge_info_uses_latest_matching_primary_caregiver_family_row():
+    assert db.config.imedic_db().name == "imedic_dev"
+    as_of = dt.date(2026, 6, 1)
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT p.ptid, family.kazoku_age, family.dokyo_kbn, family.make_ymd
+            FROM ktbl_ptprofile p
+            JOIN LATERAL (
+                SELECT k.kazoku_age, k.dokyo_kbn, k.make_ymd
+                FROM ktbl_r4_needs_kazoku k
+                JOIN tbl_kikan_m facility ON facility.kikan_cd = k.kikan_cd
+                WHERE k.ptid = p.ptid
+                  AND k.kazoku_name = p.kg1_name
+                  AND k.make_ymd <= %s
+                ORDER BY k.make_ymd DESC, k.needs_seq DESC, k.rireki_id DESC
+                LIMIT 1
+            ) family ON TRUE
+            WHERE p.kg1_flg::text = '1'
+              AND EXISTS (
+                  SELECT 1
+                  FROM ktbl_r4_needs_kazoku later
+                  JOIN tbl_kikan_m facility ON facility.kikan_cd = later.kikan_cd
+                  WHERE later.ptid = p.ptid
+                    AND later.kazoku_name = p.kg1_name
+                    AND later.make_ymd > %s
+              )
+            ORDER BY p.ptid
+            LIMIT 1
+        """, (as_of, as_of))
+        expected = cur.fetchone()
+        if expected is None:
+            pytest.skip("基準日前後にキーパーソンと一致する家族行がある匿名化テストデータがありません")
+
+    actual = importer.fetch_discharge_info_import(int(expected["ptid"]), None, as_of)
+    age = actual.items[importer.DischargeImportKey.FAMILY_AGE]
+    living = actual.items[importer.DischargeImportKey.FAMILY_LIVING_TOGETHER]
+    assert age.value == expected["kazoku_age"]
+    assert age.recorded_on == expected["make_ymd"].isoformat()
+    if str(expected["dokyo_kbn"]) in {"1", "2"}:
+        assert living.value is (str(expected["dokyo_kbn"]) == "1")
+    else:
+        assert living.value is None
+
+
+def test_discharge_info_hospitalizations_use_the_six_month_window():
+    assert db.config.imedic_db().name == "imedic_dev"
+    as_of = dt.date(2026, 9, 10)
+    window_start = dt.date(2026, 3, 10)
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            WITH event_dates AS (
+                SELECT life.ptid,
+                       regexp_replace(COALESCE(hospital.event_date, '')::text, '[^0-9]', '', 'g') AS date_text
+                FROM ktbl_life_kagaku_2024 life
+                CROSS JOIN LATERAL (VALUES
+                    (life.emrgcy_hosptl_dt_01), (life.emrgcy_hosptl_dt_02),
+                    (life.emrgcy_hosptl_dt_03), (life.emrgcy_hosptl_dt_04),
+                    (life.emrgcy_hosptl_dt_05)
+                ) AS hospital(event_date)
+            )
+            SELECT ptid
+            FROM event_dates
+            WHERE date_text ~ '^[0-9]{8}$'
+            GROUP BY ptid
+            HAVING count(*) FILTER (
+                WHERE date_text BETWEEN to_char(%s::date - INTERVAL '6 months', 'YYYYMMDD')
+                                    AND to_char(%s::date, 'YYYYMMDD')
+            ) > 0
+            ORDER BY ptid
+            LIMIT 1
+        """, (as_of, as_of))
+        target = cur.fetchone()
+        if target is None:
+            pytest.skip("基準日前後に LIFE 救急搬送日がある匿名化テストデータがありません")
+        ptid = int(target["ptid"])
+        cur.execute("""
+            SELECT emrgcy_hosptl_dt_01, emrgcy_hosptl_dt_02,
+                   emrgcy_hosptl_dt_03, emrgcy_hosptl_dt_04, emrgcy_hosptl_dt_05
+            FROM ktbl_life_kagaku_2024
+            WHERE ptid = %s
+        """, (ptid,))
+        source_rows = cur.fetchall()
+
+    event_dates = set()
+    for row in source_rows:
+        for column in (
+            "emrgcy_hosptl_dt_01", "emrgcy_hosptl_dt_02", "emrgcy_hosptl_dt_03",
+            "emrgcy_hosptl_dt_04", "emrgcy_hosptl_dt_05",
+        ):
+            raw = row[column]
+            digits = re.sub(r"[^0-9]", "", str(raw or ""))
+            if len(digits) == 8:
+                try:
+                    event_dates.add(dt.date.fromisoformat(
+                        f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+                    ))
+                except ValueError:
+                    continue
+    expected_dates = sorted(date for date in event_dates if window_start <= date <= as_of)
+    assert expected_dates
+
+    actual = importer.fetch_discharge_info_import(ptid, None, as_of)
+    hospitalized = actual.items[importer.DischargeImportKey.HOSPITALIZED]
+    frequency = actual.items[importer.DischargeImportKey.HOSPITAL_FREQUENCY]
+    start = actual.items[importer.DischargeImportKey.HOSPITAL_FROM]
+    until = actual.items[importer.DischargeImportKey.HOSPITAL_UNTIL]
+    assert hospitalized.value == "あり"
+    assert frequency.value == ("１回" if len(expected_dates) == 1 else "２回以上")
+    assert start.value == expected_dates[0].isoformat()
+    assert until.value is None
+
+
+def test_discharge_info_hospitalizations_exclude_later_life_assessments():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            WITH assessment_events AS (
+                SELECT life.ptid,
+                       CASE WHEN assessment.date_text ~ '^[0-9]{8}$'
+                            THEN to_date(assessment.date_text, 'YYYYMMDD') END AS evaluated_on,
+                       CASE WHEN event.date_text ~ '^[0-9]{8}$'
+                            THEN to_date(event.date_text, 'YYYYMMDD') END AS event_on
+                FROM ktbl_life_kagaku_2024 life
+                CROSS JOIN LATERAL (
+                    SELECT regexp_replace(COALESCE(life.evaluate_date, life.make_ymd)::text,
+                                          '[^0-9]', '', 'g') AS date_text
+                ) assessment
+                CROSS JOIN LATERAL (VALUES
+                    (life.emrgcy_hosptl_dt_01), (life.emrgcy_hosptl_dt_02),
+                    (life.emrgcy_hosptl_dt_03), (life.emrgcy_hosptl_dt_04),
+                    (life.emrgcy_hosptl_dt_05)
+                ) hospital(event_date)
+                CROSS JOIN LATERAL (
+                    SELECT regexp_replace(COALESCE(hospital.event_date, '')::text,
+                                          '[^0-9]', '', 'g') AS date_text
+                ) event
+            ),
+            candidate_dates AS (
+                SELECT DISTINCT evaluated_on AS as_of_date
+                FROM assessment_events
+                WHERE evaluated_on BETWEEN DATE '2025-01-01' AND DATE '2026-09-10'
+            ),
+            window_events AS (
+                SELECT dates.as_of_date, events.ptid, events.event_on,
+                       bool_or(events.evaluated_on <= dates.as_of_date) AS available_by_as_of,
+                       bool_or(events.evaluated_on > dates.as_of_date) AS available_after
+                FROM candidate_dates dates
+                JOIN assessment_events events
+                  ON events.evaluated_on IS NOT NULL
+                 AND events.event_on BETWEEN dates.as_of_date - INTERVAL '6 months'
+                                          AND dates.as_of_date
+                GROUP BY dates.as_of_date, events.ptid, events.event_on
+            ),
+            candidate_cases AS (
+                SELECT as_of_date, ptid,
+                       count(*) FILTER (WHERE available_by_as_of)::int AS expected_count,
+                       min(event_on) FILTER (WHERE available_by_as_of) AS expected_from,
+                       count(*) FILTER (
+                           WHERE available_after AND NOT available_by_as_of
+                       ) AS future_only_count
+                FROM window_events
+                GROUP BY as_of_date, ptid
+            )
+            SELECT as_of_date, ptid, expected_count, expected_from
+            FROM candidate_cases
+            WHERE expected_count > 0 AND future_only_count > 0
+            ORDER BY as_of_date DESC, ptid
+            LIMIT 1
+        """)
+        expected = cur.fetchone()
+        if expected is None:
+            pytest.skip("基準日前の救急搬送と、それを増やす基準日後の LIFE 評価がある匿名化テストデータがありません")
+
+    as_of = expected["as_of_date"]
+    actual_rows = db.imedic_query(
+        "discharge_info_hospitalizations.sql",
+        ptid=int(expected["ptid"]),
+        as_of_date=as_of,
+    )
+    actual = actual_rows[0]
+    assert actual["hospitalization_count"] == expected["expected_count"]
+    assert actual["hospitalization_from"] == expected["expected_from"]
+
+
 def test_admission_import_uses_the_selected_record_and_its_event_care_level():
     assert db.config.imedic_db().name == "imedic_dev"
     with db.imedic_cursor() as cur:
         cur.execute("""
             WITH admission_rows AS (
-                SELECT r.ptid, r.rireki_id, r.date_s,
+                SELECT r.ptid, r.rireki_id, r.date_s, p.pt_birthday AS birth_date,
                        to_char(r.time_s, 'HH24:MI') AS admission_time,
                        CASE WHEN r.syurui_cd IN ('22', '25') AND r.date_e < DATE '3000-01-01'
                             THEN r.date_e END AS discharge_date,
@@ -1556,6 +1984,9 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
             JOIN dated_admissions newest ON newest.ptid = target.ptid AND newest.recency = 1
             WHERE target.recency > 1
               AND target.admission_count = 2
+              AND target.birth_date IS NOT NULL
+              AND date_part('year', age(CURRENT_DATE, target.birth_date))
+                    IS DISTINCT FROM date_part('year', age(target.date_s, target.birth_date))
               AND target.admission_time IS DISTINCT FROM newest.admission_time
               AND target.room_name IS NOT NULL
               AND target.room_name IS DISTINCT FROM newest.room_name
@@ -1568,7 +1999,13 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
             LIMIT 1
         """)
         expected = cur.fetchone()
-    assert expected is not None, "複数の入所履歴で時刻・居室・認定が異なる imedic_dev のテストデータが必要です"
+        assert expected is not None, "複数の入所履歴で時刻・居室・認定が異なる imedic_dev のテストデータが必要です"
+        cur.execute("""
+            SELECT date_part('year', age(CURRENT_DATE, pt_birthday))::int AS age
+            FROM tbl_ptinf
+            WHERE ptid = %s
+        """, (expected["ptid"],))
+        expected_current_age = cur.fetchone()["age"]
     assert expected["admission_time"] != expected["newest_admission_time"]
     assert expected["room_name"] != expected["newest_room_name"]
     assert expected["kaigodo_code"] != expected["newest_kaigodo_code"]
@@ -1589,6 +2026,7 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
     assert values[importer.AdmissionImportKey.CARE_LEVEL] == expected["care_level"]
     assert values[importer.AdmissionImportKey.CARE_LEVEL_RANK] == rank_by_code[expected["kaigodo_code"]]
     assert values[importer.AdmissionImportKey.BEFORE_FACILITY] == expected["before_facility"]
+    assert actual.basic["age"] == expected_current_age
 
 
 def test_admission_calendar_includes_canceled_and_excludes_other_service_records(client):
