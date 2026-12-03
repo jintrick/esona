@@ -2,7 +2,7 @@
 -- 看護サマリー・介護サマリー 取り込み用SQL（利用者1名分・1行）
 -- ファイル名: summary_import.sql
 --
--- 使い方: psql では  -v ptid=10000004  を渡す。アプリからは :ptid をプレースホルダに置き換える。
+-- 使い方: アプリから ptid、as_of_date、as_of_strict を渡す。通常帳票では基準日を NULL にする。
 -- 読み取り専用（SELECTのみ）。項目の根拠は docs/summary_field_mapping.md を参照。
 --
 -- 注意:
@@ -11,7 +11,8 @@
 -- ==============================================================================
 
 WITH p AS (
-    SELECT :ptid::numeric AS ptid
+    SELECT :ptid::numeric AS ptid, :as_of_date::date AS as_of_date,
+           :as_of_strict::boolean AS as_of_strict
 ),
 -- 寝たきり度（区分35）・認知度（区分36）: 開始日の新しいもの
 jiritu AS (
@@ -29,6 +30,7 @@ jiritu AS (
             LEFT JOIN ktbl_name_m n
                    ON n.name_kbn::text = j.jiritu_kbn::text AND n.name_cd::text = j.jiritu_cd::text
             WHERE j.jiritu_kbn IN (35, 36)
+              AND (p.as_of_date IS NULL OR j.st_ymd <= p.as_of_date)
         ) candidate
     ) ranked
     WHERE record_rank = 1
@@ -38,6 +40,11 @@ nintei AS (
     SELECT h.kaigodo, h.nintei_date, h.st_date, h.end_date
     FROM ktbl_pthkninf h
     JOIN p ON p.ptid = h.ptid
+    WHERE p.as_of_date IS NULL OR NOT p.as_of_strict OR (
+        h.sakjokbn::text IS DISTINCT FROM '1'
+        AND h.st_date <= p.as_of_date
+        AND COALESCE(h.end_date, DATE '3000-01-01') >= p.as_of_date
+    )
     ORDER BY h.st_date DESC NULLS LAST, h.nintei_date DESC NULLS LAST
     LIMIT 1
 ),
@@ -63,6 +70,7 @@ vital AS (
         FROM tbl_result r
         WHERE r.ptid = p.ptid
           AND r.kensaid::text = k.kensaid
+          AND (p.as_of_date IS NULL OR r.jissiymd <= p.as_of_date)
         ORDER BY record_date DESC, r.jissitime DESC NULLS LAST, r.seq DESC
         LIMIT 1
     ) v
@@ -76,6 +84,7 @@ body AS (
     FROM etbl3_eiyo_ass_d b
     JOIN kikan ON kikan.kikan_cd = b.kikan_cd
     JOIN p ON p.ptid = b.ptid
+    WHERE p.as_of_date IS NULL OR b.jishi_date <= p.as_of_date
     ORDER BY record_date DESC NULLS LAST, b.cre_date DESC, b.rireki_id DESC
     LIMIT 1
 ),
@@ -85,6 +94,7 @@ body_weight AS (
     FROM etbl3_eiyo_ass_d b
     JOIN kikan ON kikan.kikan_cd = b.kikan_cd
     JOIN p ON p.ptid = b.ptid
+    WHERE p.as_of_date IS NULL OR b.jishi_date <= p.as_of_date
     ORDER BY record_date DESC NULLS LAST, b.cre_date DESC, b.rireki_id DESC
     LIMIT 1
 ),
@@ -95,6 +105,7 @@ vital_height AS (
     JOIN p ON p.ptid = r.ptid
     WHERE r.kensaid::text = '900000007'
       AND r.jissiymd > COALESCE((SELECT record_date FROM body), DATE '1900-01-01')
+      AND (p.as_of_date IS NULL OR r.jissiymd <= p.as_of_date)
     ORDER BY record_date DESC, r.seq DESC
     LIMIT 1
 ),
@@ -103,6 +114,7 @@ spo2 AS (
     FROM btbl_spo2 s
     JOIN p ON p.ptid = s.ptid
     WHERE s.torikesi_flg::text IS DISTINCT FROM '1'
+      AND (p.as_of_date IS NULL OR s.me_date <= p.as_of_date)
     ORDER BY record_date DESC, s.me_time DESC NULLS LAST
     LIMIT 1
 ),
@@ -113,6 +125,7 @@ nyuyoku AS (
     FROM btbl_nyuyoku n
     JOIN p ON p.ptid = n.ptid
     WHERE n.jissi = '○' AND n.torikesi_flg::text IS DISTINCT FROM '1'
+      AND (p.as_of_date IS NULL OR n.nydt <= p.as_of_date)
 ),
 -- 最終排便
 --   btbl_haisetu2 は数GBあり、インデックスは (kikan_cd, ptid, kudt, sid)。
@@ -125,6 +138,7 @@ haiben AS (
         SELECT h.kudt AS record_date
         FROM btbl_haisetu2 h
         WHERE h.kikan_cd = kikan.kikan_cd AND h.ptid = p.ptid AND h.ben_kaisu > 0
+          AND (p.as_of_date IS NULL OR h.kudt <= p.as_of_date)
         ORDER BY record_date DESC
         LIMIT 1
     ) d
@@ -144,65 +158,102 @@ haiben AS (
 --   omutu/portable_toilet: 1なし 2夜間のみ 3日中のみ 4終日
 --   catheter, 部位: 0なし 1あり
 jokuso AS (
-    SELECT COALESCE(j.hyouka_ymd, j.make_ymd) AS record_date, true AS record_present, j.jokuso_umu,
+    SELECT CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END AS record_date,
+           true AS record_present, j.jokuso_umu,
            j.senkotu, j.zakotu, j.bikotu, j.chokotu, j.daitensi, j.choubu, j.sonota, j.sonota_naiyo,
            j.syokuji, j.nyuyoku, j.koui, j.negaeri, j.zai, j.standup, j.ritsui,
            j.omutu, j.portable_toilet, j.catheter
     FROM ktbl_jokuso_care_r6 j
     JOIN kikan ON kikan.kikan_cd = j.kikan_cd
     JOIN p ON p.ptid = j.ptid
+    CROSS JOIN LATERAL (SELECT regexp_replace(COALESCE(j.hyouka_ymd, j.make_ymd)::text, '[^0-9]', '', 'g') AS date_text) dates
     WHERE j.del_flg::text IS DISTINCT FROM '1'
+      AND (p.as_of_date IS NULL OR (
+          CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END <= p.as_of_date
+      ))
     ORDER BY record_date DESC NULLS LAST, j.make_ymd DESC, j.rireki_id DESC
     LIMIT 1
 ),
 -- 排せつ支援計画（最新の評価）
 --   adl_ben/adl_nyou: 2自立 1一部介助 0全介助 / omutsu/portable_toilet: 0なし 1夜間のみ 2日中のみ 3終日
 haisetu_sien AS (
-    SELECT COALESCE(h.hyouka_yma, h.make_ymd) AS record_date, true AS record_present, h.adl_ben, h.adl_nyou, h.adl_mimamori,
+    SELECT CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END AS record_date,
+           true AS record_present, h.adl_ben, h.adl_nyou, h.adl_mimamori,
            h.omutsu, h.portable_toilet, h.catheter, h.koumon, h.toilet_yudo
     FROM ktbl_haisetu_sien_r6 h
     JOIN kikan ON kikan.kikan_cd = h.kikan_cd
     JOIN p ON p.ptid = h.ptid
+    CROSS JOIN LATERAL (SELECT regexp_replace(COALESCE(h.hyouka_yma, h.make_ymd)::text, '[^0-9]', '', 'g') AS date_text) dates
     WHERE h.del_flg::text IS DISTINCT FROM '1'
+      AND (p.as_of_date IS NULL OR (
+          CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END <= p.as_of_date
+      ))
     ORDER BY record_date DESC NULLS LAST, h.make_ymd DESC, h.rireki_id DESC
     LIMIT 1
 ),
 -- LIFE: リハビリテーション計画書（長谷川式・麻痺・拘縮・言語障害）
 life_reha AS (
-    SELECT COALESCE(l.evaluate_date, l.make_ymd) AS record_date, true AS record_present,
+    SELECT CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END AS record_date,
+           true AS record_present,
            l.mmse_or_hdsr_flag, l.mmse_or_hdsr_status,
            l.paralysis_status, l.paralysis_notices,
            l.limit_joint_range_status, l.limit_joint_range_notices,
            l.alogia_dysarthria_status
     FROM ktbl_life_reha_plan_2024 l
     JOIN p ON p.ptid = l.ptid
+    CROSS JOIN LATERAL (SELECT regexp_replace(COALESCE(l.evaluate_date, l.make_ymd)::text, '[^0-9]', '', 'g') AS date_text) dates
+    WHERE p.as_of_date IS NULL OR (
+        CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END <= p.as_of_date
+    )
     ORDER BY record_date DESC NULLS LAST, l.make_ymd DESC, l.make_time DESC
     LIMIT 1
 ),
 -- LIFE: 長谷川式は HDS-R を選択した評価のうち最新のもの
 life_hdsr AS (
-    SELECT COALESCE(l.evaluate_date, l.make_ymd) AS record_date, true AS record_present, l.mmse_or_hdsr_status
+    SELECT CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END AS record_date,
+           true AS record_present, l.mmse_or_hdsr_status
     FROM ktbl_life_reha_plan_2024 l
     JOIN p ON p.ptid = l.ptid
+    CROSS JOIN LATERAL (SELECT regexp_replace(COALESCE(l.evaluate_date, l.make_ymd)::text, '[^0-9]', '', 'g') AS date_text) dates
     WHERE l.mmse_or_hdsr_flag::text = '3'
+      AND (p.as_of_date IS NULL OR (
+          CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END <= p.as_of_date
+      ))
     ORDER BY record_date DESC NULLS LAST, l.make_ymd DESC, l.make_time DESC
     LIMIT 1
 ),
 -- LIFE: 科学的介護推進（義歯・とろみ・食事の形態）
 life_kagaku AS (
-    SELECT COALESCE(l.evaluate_date, l.make_ymd) AS record_date, true AS record_present,
-           l.denture, l.thicken, l.meal_form
+    SELECT CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END AS record_date,
+           true AS record_present,
+           l.denture, l.thicken, l.meal_form,
+           l.diagnosis_of_dmnt_eval_1_1, l.diagnosis_of_dmnt_eval_2,
+           l.diagnosis_of_dmnt_eval_3, l.diagnosis_of_dmnt_eval_6,
+           l.emrgcy_hosptl_dt_01, l.emrgcy_hosptl_fv_01,
+           l.emrgcy_hosptl_dt_02, l.emrgcy_hosptl_fv_02,
+           l.emrgcy_hosptl_dt_03, l.emrgcy_hosptl_fv_03,
+           l.emrgcy_hosptl_dt_04, l.emrgcy_hosptl_fv_04,
+           l.emrgcy_hosptl_dt_05, l.emrgcy_hosptl_fv_05
     FROM ktbl_life_kagaku_2024 l
     JOIN p ON p.ptid = l.ptid
+    CROSS JOIN LATERAL (SELECT regexp_replace(COALESCE(l.evaluate_date, l.make_ymd)::text, '[^0-9]', '', 'g') AS date_text) dates
+    WHERE p.as_of_date IS NULL OR (
+        CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END <= p.as_of_date
+    )
     ORDER BY record_date DESC NULLS LAST, l.make_ymd DESC, l.make_time DESC
     LIMIT 1
 ),
 -- LIFE: 栄養・摂食嚥下（経腸栄養の有無）
 life_eiyo AS (
-    SELECT COALESCE(l.implementation_date, l.make_ymd) AS record_date, true AS record_present,
+    SELECT CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END AS record_date,
+           true AS record_present,
            l.is_nutrit_sply_mthd_enteral
     FROM ktbl_life_eiyo_enge_info_2024 l
     JOIN p ON p.ptid = l.ptid
+    CROSS JOIN LATERAL (SELECT regexp_replace(COALESCE(l.implementation_date, l.make_ymd)::text, '[^0-9]', '', 'g') AS date_text) dates
+    WHERE p.as_of_date IS NULL OR (
+        CASE WHEN dates.date_text ~ '^[0-9]{8}$' THEN to_date(dates.date_text, 'YYYYMMDD') END <= p.as_of_date
+    )
     ORDER BY record_date DESC NULLS LAST, l.make_ymd DESC, l.make_time DESC
     LIMIT 1
 )
@@ -302,6 +353,20 @@ SELECT
     life_kagaku.denture                AS denture,
     life_kagaku.thicken                 AS thicken,
     life_kagaku.meal_form               AS meal_form_cd,
+    life_kagaku.diagnosis_of_dmnt_eval_1_1 AS cognitive_recent_memory,
+    life_kagaku.diagnosis_of_dmnt_eval_2 AS cognitive_orientation,
+    life_kagaku.diagnosis_of_dmnt_eval_3 AS communication_ability,
+    life_kagaku.diagnosis_of_dmnt_eval_6 AS cognitive_execution,
+    life_kagaku.emrgcy_hosptl_dt_01 AS emergency_hospital_date_1,
+    life_kagaku.emrgcy_hosptl_fv_01 AS emergency_hospital_reason_1,
+    life_kagaku.emrgcy_hosptl_dt_02 AS emergency_hospital_date_2,
+    life_kagaku.emrgcy_hosptl_fv_02 AS emergency_hospital_reason_2,
+    life_kagaku.emrgcy_hosptl_dt_03 AS emergency_hospital_date_3,
+    life_kagaku.emrgcy_hosptl_fv_03 AS emergency_hospital_reason_3,
+    life_kagaku.emrgcy_hosptl_dt_04 AS emergency_hospital_date_4,
+    life_kagaku.emrgcy_hosptl_fv_04 AS emergency_hospital_reason_4,
+    life_kagaku.emrgcy_hosptl_dt_05 AS emergency_hospital_date_5,
+    life_kagaku.emrgcy_hosptl_fv_05 AS emergency_hospital_reason_5,
     life_eiyo.is_nutrit_sply_mthd_enteral AS enteral_nutrition,
     life_eiyo.record_date               AS eiyo_record_date,
     life_eiyo.record_present           AS eiyo_present

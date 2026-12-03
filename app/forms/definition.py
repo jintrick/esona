@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
@@ -83,6 +84,9 @@ class FormDefinition:
     input_scripts: tuple[str, ...] = ()
     current_basic_fields: tuple[str, ...] = ()
     fetch_import: Callable[[int], Any] | None = None
+    # Date-backed event forms resolve their event date, then fetch values valid on that date.
+    fetch_import_event_date: Callable[[int], dt.date | None] | None = None
+    fetch_import_at_date: Callable[[int, dt.date | None, dt.date], Any] | None = None
     # 予定など、利用者以外の識別子で外部データを読み込む帳票用。
     fetch_external_import: Callable[[int, str], Any] | None = None
     # 移行で多くの予定をまとめて読むときに使う。キーは (利用者ID, 外部の記録ID)。

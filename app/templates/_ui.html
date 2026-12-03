@@ -142,20 +142,21 @@
 
 {# 印刷の構造は PrintNode の意味的な並びだけで表し、配置と寸法は print.css に置く。 #}
 {% macro print_node(node, values) -%}
+{% set extra_class = "" if node.role in ("section", "value", "choices") else " print-node--" ~ node.role %}
 {% if node.children %}
-<section class="print-node print-node--{{ node.role }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label }}"{% endif %}>
+<section class="print-node{{ extra_class }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label }}"{% endif %}>
   {% if node.label %}<h2 class="print-label">{{ node.label }}</h2>{% endif %}
   {% for child in node.children %}{{ print_node(child, values) }}{% endfor %}
 </section>
 {% elif node.choices %}
-<div class="print-node print-node--{{ node.role }}" data-ui="print_node">
+<div class="print-node{{ extra_class }}" data-ui="print_node">
   {% if node.label %}<span class="print-label">{{ node.label }}</span>{% endif %}
   {% for choice in node.choices %}
-  <span class="print-option"><span class="print-choice-mark" aria-hidden="true">{{ "■" if node.value_key and values.get(node.value_key) == choice.value else "□" }}</span><span class="print-choice-label">{{ choice.label }}</span></span>
+  <span class="print-option"><span class="print-choice-mark" aria-hidden="true">{{ "■" if node.value_key and node.selects(values, choice) else "□" }}</span><span class="print-choice-label">{{ choice.label }}</span></span>
   {% endfor %}
 </div>
 {% else %}
-<div class="print-node print-node--{{ node.role }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node">
+<div class="print-node{{ extra_class }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node">
   {% if node.label %}<span class="print-label">{{ node.label }}</span>{% endif %}
   <span class="print-value">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</span>
 </div>
@@ -163,9 +164,9 @@
 {%- endmacro %}
 
 {# 印刷帳票のフッター。改定日・施設名と、宣言された場合に記載者情報を出す。 #}
-{% macro report_footer(revised, facility_name="", writer_floor="", writer="", show_writer=true) -%}
+{% macro report_footer(revised, facility_name="", writer_floor="", writer="", show_writer=true, facility_tel="", facility_fax="") -%}
 <footer class="report-footer" data-ui="report_footer">
-  <span>{{ revised }}改定{% if facility_name %}　{{ facility_name }}{% endif %}</span>
+  <span>{{ revised }}改定{% if facility_name %}　{{ facility_name }}{% endif %}{% if facility_tel %}　TEL {{ facility_tel }}{% endif %}{% if facility_fax %}　FAX {{ facility_fax }}{% endif %}</span>
   {% if show_writer %}<span>記載者: {% if writer_floor %}{{ writer_floor }}　{% endif %}{{ writer or "" }}</span>{% endif %}
 </footer>
 {%- endmacro %}

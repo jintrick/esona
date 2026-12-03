@@ -41,6 +41,7 @@
 理由と経緯: docs/adr/0009-imported-value-foundation.md
 7. **帳票ごとに作り・振る舞いを変えない（重要要件）**:
    - 作成・保存・書き足し・履歴・印刷・記載者の扱い、Access からの移行は、すべての帳票で同じ方式にする。Access からの移行は1つの仕組みで行い、帳票ごとの違いは対応表（Access の表・列 → 帳票の項目）だけにする。帳票の業務が段階的に進むように見えても、その帳票だけの方式を作らない。
+   - Access に記録がある帳票を作るときは、同じ Issue で、その帳票の定義に Access からの対応表を足し、1本の移行バッチで移す。対応表の付け忘れはテストで見つかる。
 理由と経緯: docs/adr/0003-same-behavior-across-forms.md
 理由と経緯: docs/adr/0010-calendar-lists-forms.md
 理由と経緯: docs/adr/0012-calendar-lists-imedic-records.md

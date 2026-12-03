@@ -3,7 +3,7 @@
 -- ファイル名: summary_basic.sql
 --
 -- 従来はi-MEDICが出力した療養録シートから参照していた項目。読み取り専用（SELECTのみ）。
--- アプリから ptid と as_of_date（認定を選ぶ基準日。NULL なら直近認定）を渡す。
+-- アプリから ptid、as_of_date、as_of_strict を渡す。厳密指定時は基準日を含む非取消認定だけを返す。
 -- ==============================================================================
 
 WITH latest_inout AS (
@@ -19,6 +19,7 @@ nintei AS (
         h.kaigodo,
         h.st_date,
         h.end_date,
+        h.todoke,
         CASE
             WHEN :as_of_date IS NULL THEN false
             ELSE h.st_date <= :as_of_date
@@ -26,6 +27,12 @@ nintei AS (
         END AS kaigodo_in_effect
     FROM ktbl_pthkninf h
     WHERE h.ptid = :ptid
+      AND (NOT :as_of_strict OR (
+          :as_of_date IS NOT NULL
+          AND h.sakjokbn::text IS DISTINCT FROM '1'
+          AND h.st_date <= :as_of_date
+          AND COALESCE(h.end_date, DATE '3000-01-01') >= :as_of_date
+      ))
     ORDER BY
         CASE
             WHEN :as_of_date IS NOT NULL
@@ -42,7 +49,7 @@ SELECT
     p.pt_name,
     p.pt_kana,
     p.pt_birthday,
-    date_part('year', age(CURRENT_DATE, p.pt_birthday))::int AS age,
+    date_part('year', age(COALESCE(:as_of_date, CURRENT_DATE), p.pt_birthday))::int AS age,
     p.pt_sex AS sex_code,
     p.pt_adrs1                    AS address,
     (SELECT k.kaigodo_name FROM ktbl_kbngendo_m k
@@ -50,11 +57,13 @@ SELECT
     nintei.kaigodo::text          AS kaigodo_cd,
     nintei.st_date                AS kaigodo_from,
     nintei.end_date               AS kaigodo_until,
+    nintei.todoke                 AS care_application_date,
     nintei.kaigodo_in_effect,
     prof.kg1_name                 AS keyperson_name,
     z1.zokugara_nm                AS keyperson_relationship,
     prof.kg1_tel1                 AS keyperson_tel1,
     prof.kg1_tel2                 AS keyperson_tel2,
+    (prof.kg1_flg::text = '1')    AS keyperson_primary_caregiver,
     io.io_nyuin_ymd               AS admission_date,
     CASE WHEN io.io_ymd2 < DATE '3000-01-01' THEN io.io_ymd2 END AS discharge_date,
     io.record_date                AS admission_record_date,

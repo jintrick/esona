@@ -65,7 +65,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     get_page("disease-picker", "/specified_disease/")
     get_page("styleguide", "/styleguide")
 
-    for key in ("kango", "kaigo", "specified_disease"):
+    for key in ("kango", "kaigo", "specified_disease", "discharge_info"):
         get_page(f"{key}-blank-input", summary_url(key, ptid) + "?blank=1")
 
     payloads = {
@@ -77,6 +77,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
             "disease_name": "肺炎",
             "urine_test": "1",
         },
+        "discharge_info": {"written_on": "2026-12-03", "writer": "架空職員"},
     }
     for key, payload in payloads.items():
         response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
@@ -95,6 +96,11 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         assert identity, f"{key} の印刷 HTML が共通基本情報部品を使っていません"
         labels = re.findall(r'<dt class="field-label">([^<]+)</dt>', identity.group(1))
         assert labels == ["氏名", "生年月日", "性別", "要介護度"], f"{key} の基本情報順が揃っていません"
+        if key == "discharge_info":
+            assert 'data-ui="report_header"' in printed_html
+            assert 'data-ui="report_footer"' in printed_html
+            assert 'aria-label="1 基本情報"' in printed_html
+            assert 'aria-label="10 カンファレンス"' in printed_html
         assert re.search(
             r'<ruby\b[^>]*>\s*<rb>[^<]+</rb>\s*<rt\b[^>]*>[^<]+</rt>\s*</ruby>',
             identity.group(1),

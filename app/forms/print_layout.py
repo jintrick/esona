@@ -62,6 +62,13 @@ class PrintNode:
     children: tuple[PrintNode, ...] = ()
     when: Callable[[Mapping[str, Any]], bool] | None = None
 
+    def selects(self, values: Mapping[str, Any], choice: PrintChoice) -> bool:
+        """Check a scalar or multi-select value using the same shared renderer path."""
+        selected = values.get(self.value_key)
+        if isinstance(selected, (list, tuple, set)):
+            return choice.value in selected
+        return selected == choice.value
+
 
 def date_print_nodes(
     value_prefix: str,

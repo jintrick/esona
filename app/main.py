@@ -152,6 +152,13 @@ def _fetch_for_form(
         if form.fetch_external_import is None:
             raise LookupError("この帳票は外部予定から開けません。")
         return form.fetch_external_import(ptid, external_record_id)
+    if (form.fetch_import_event_date is None) != (form.fetch_import_at_date is None):
+        raise RuntimeError(f"{form.key}: 出来事日と基準日付き取り込み関数は両方指定してください。")
+    if form.fetch_import_event_date is not None and form.fetch_import_at_date is not None:
+        event_date = form.fetch_import_event_date(ptid)
+        import_date = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
+        as_of_date = event_date if event_date is not None and event_date <= import_date else import_date
+        return form.fetch_import_at_date(ptid, event_date, as_of_date)
     return form.fetch_import(ptid) if form.fetch_import is not None else importer.fetch(ptid)
 
 
@@ -1117,6 +1124,8 @@ for _slug, _form_key in FORM_SLUGS.items():
 templates.env.globals["display"] = display
 templates.env.globals["all_day_time_slots"] = ALL_DAY_TIME_SLOTS
 templates.env.globals["facility_name"] = config.facility_name
+templates.env.globals["facility_tel"] = config.facility_tel
+templates.env.globals["facility_fax"] = config.facility_fax
 
 
 # ---------------------------------------------------------------------------

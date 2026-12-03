@@ -21,7 +21,8 @@ FROM mtbl_byoreki b
 LEFT JOIN mtbl_byomei_all m ON b.byomei_cd1 = m.byomei_cd
 WHERE b.ptid = :ptid
   AND (b.del_flg = 0 OR b.del_flg IS NULL)
-  AND (b.tenki_ymd >= CURRENT_DATE OR b.tenki_ymd IS NULL)
+  AND (b.kaisi_ymd IS NULL OR b.kaisi_ymd <= COALESCE(:as_of_date, CURRENT_DATE))
+  AND (b.tenki_ymd >= COALESCE(:as_of_date, CURRENT_DATE) OR b.tenki_ymd IS NULL)
 
 UNION ALL
 

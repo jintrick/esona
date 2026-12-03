@@ -136,7 +136,7 @@ i-MEDICはLIFE提出用のデータを `ktbl_life_*_2024` に保持している�
 | 項目 | テーブル | 最新を決める列（降順） | 同順のときの決め方 | 対象から外す行 |
 |---|---|---|---|---|
 | 寝たきり度・認知度 | `ktbl_ptjiritu` | `st_ymd`（開始日） | `seq` の大きい方 | なし。区分35・36それぞれで1件 |
-| 要介護認定 | `ktbl_pthkninf` | `st_date`（有効期間の開始日） | `nintei_date`（認定日）の新しい方 | なし |
+| 要介護認定 | `ktbl_pthkninf` | `st_date`（有効期間の開始日） | `nintei_date`（認定日）の新しい方 | 基準日ありの場合 `sakjokbn='1'`（取消）を除く |
 | 体温・血圧・脈拍 | `tbl_result` | `jissiymd`（測定日）、`jissitime`（測定時刻） | `seq` の大きい方 | 数値でない値、妥当な範囲の外の値（入力ミス対策） |
 | SpO2 | `btbl_spo2` | `me_date`、`me_time` | なし | 取消（`torikesi_flg=1`）、50〜100の範囲外 |
 | 身長 | `etbl3_eiyo_ass_d` と `tbl_result`（900000007） | 両者のうち測定日（`jishi_date` / `jissiymd`）が新しい方 | 栄養アセスメント内は `cre_date`、`rireki_id` | 0以下、100〜200cmの範囲外（バイタル入力分） |
@@ -169,3 +169,13 @@ i-MEDICはLIFE提出用のデータを `ktbl_life_*_2024` に保持している�
 - バイタル（`tbl_result`）はインデックス `(ptid, jissiymd)` を新しい順にたどり、項目ごとに最初の1件で打ち切る。
 - 最終バイタルは項目ごとの最新値。在所者193名中109名で、血圧か脈拍の測定日が体温の測定日と違う。画面では、測定日が体温と違う項目にその日付を示す。
 - `btbl_spo2` と `btbl_nyuyoku` は主キー `(sid)` しかなく、`ptid` で引けるインデックスが無い。全件走査（合わせて約55MB）が残る。本番DBにはインデックスを追加できないため、現状はこのままとしている。
+
+## 9. 退所時情報提供書の基準日取り込み
+
+新規作成時に退所日が過去または当日なら退所日、退所日が未定または未来なら取り込み日を基準日にする。出来事日の選択は `sql/discharge_info_event.sql`、共通の基本情報・認定・評価・病名は `sql/summary_basic.sql`、`sql/summary_import.sql`、`sql/summary_diseases.sql` から読む。帳票定義が `strict_as_of` を指定する共通契約で、認定を基準日を含む非取消行に絞る。入所予定の `fetch_admission_imports` は厳密指定をせず、`summary_basic_batch.sql` で従来の「有効期間内を優先し、なければ最新認定を使う」動作を保つ。基準日なしの帳票は `CURRENT_DATE` と従来の最新値選択を保つ。
+
+退所日以前の寝たきり度・認知度、褥瘡・ADL、排泄支援、LIFE 評価を選ぶ。認定は基準日を含む有効期間の行から `sakjokbn='1'`（取消）を除いて選び、該当がない場合は空欄とする。`imedic_dev` の `public.ktbl_pthkninf` には取消状態の列があり、列定義と基準日の候補行を確認した。年齢は `summary_basic.sql` の `age(COALESCE(:as_of_date, CURRENT_DATE), pt_birthday)` で算出する。過去半年間の入院は `sql/discharge_info_hospitalizations.sql` で基準日から6か月以内の日付だけを数える。既存の保存済み帳票は保存時の基本情報・項目値を表示し、再表示時に i-MEDIC から取り直さない。
+
+`ktbl_r4_needs_kazoku` は基準日以前の `make_ymd`、`needs_seq`、`rireki_id` で最新行を選び、キーパーソンと家族行の氏名一致を確認する。`ktbl_ptprofile.kg1_flg='1'` の場合だけ、キーパーソンを主介護者として氏名・続柄・電話を初期表示し、その一致行から年齢と同居を取り込む。意思決定支援者の役割を判定できる列は確認できないため、その欄は職員入力とする。退所日・年齢・認定・評価・家族行の日付境界は `tests/test_app.py` で `imedic_dev` に対して検証する。
+
+Access 表 `退所時情報提供書` の列と帳票項目の対応は `app/doctype/discharge_info/access_mapping.py` に宣言する。移行時は共通バッチを使い、行データを開発者向けに出力しない。

@@ -23,6 +23,7 @@
 - 利用者基本情報: `tbl_ptinf`
 - 身長・体重: `etbl3_eiyo_ass_d`（栄養アセスメント）とバイタル入力。`mtbl_ptinf_sub` は全件0で使えない。
 - 家族・キーパーソン: `ktbl_ptprofile` と続柄マスタ `ktbl_zokugara_m`
+- 要介護認定: `ktbl_pthkninf` の `st_date`・`end_date` が有効期間、`sakjokbn='1'` が取消。開発用 `imedic_dev` の `public.ktbl_pthkninf` 列定義で確認した（2026-12-03）。
 - 病棟・居室・ベッド: `tbl_bedj` と `tbl_byoutou_m`・`tbl_room_m`・`tbl_bed_m`。在所中は番兵の未来日付で表される。
 - 入退所: `tbl_inout`。`btbl_jnyutai` は0件で使えない。入所・SS の予定と、入所前の状態・退所後の状況は `ktbl_riyorireki`（下の「入所・SS の予定」）。
 - 現病名: `mtbl_byoreki` と病名マスタ `mtbl_byomei_all`。既往歴（テキスト）: `ktbl_ptbyoreki`
