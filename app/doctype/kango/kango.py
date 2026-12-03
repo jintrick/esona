@@ -8,6 +8,7 @@ import math
 import re
 from typing import Any
 
+from app.doctype.kango.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
@@ -97,7 +98,7 @@ KANGO = FormSchema(
         FieldDefinition(key="vac_note", label="ワクチン 備考", maxlen=255),
         FieldDefinition(key="kiou_note", label="既往歴の備考", maxlen=255),
         FieldDefinition(
-            key="keika", label="入所中の経過", kind="textarea", maxlen=1200
+            key="keika", label="入所中の経過", kind="textarea", maxlen=1300
         ),
         FieldDefinition(key="jushin_1_date", label="次回受診① 日付", maxlen=40),
         FieldDefinition(key="jushin_1_hospital", label="次回受診① 病院名", maxlen=60),
@@ -142,6 +143,7 @@ KANGO = FormSchema(
             key="chiryoshoku1",
             label="治療食① 種類",
             kind="choice",
+            allow_custom_choice=True,
             options=(
                 "胃潰瘍食",
                 "貧血食",
@@ -186,6 +188,7 @@ KANGO = FormSchema(
             label="とろみ",
             kind="choice",
             options=("なし", "弱(0.5%)", "中(1.0%)", "強(3.0%)"),
+            allow_custom_choice=True,
         ),
         FieldDefinition(key="hoshoku", label="補食・禁食 補食", maxlen=255),
         FieldDefinition(key="kinshoku", label="補食・禁食 禁食", maxlen=255),
@@ -223,6 +226,7 @@ KANGO = FormSchema(
             key="irou_asa_name",
             label="朝 栄養剤",
             kind="choice",
+            allow_custom_choice=True,
             options=("メイフロー", "メイグッド", "インスロー", "ラクフィール"),
         ),
         FieldDefinition(key="irou_asa_kcal", label="朝 量", kind="number", unit="kcal"),
@@ -236,6 +240,7 @@ KANGO = FormSchema(
             key="irou_hiru_name",
             label="昼 栄養剤",
             kind="choice",
+            allow_custom_choice=True,
             options=("メイフロー", "メイグッド", "インスロー", "ラクフィール"),
         ),
         FieldDefinition(
@@ -251,6 +256,7 @@ KANGO = FormSchema(
             key="irou_yu_name",
             label="夕 栄養剤",
             kind="choice",
+            allow_custom_choice=True,
             options=("メイフロー", "メイグッド", "インスロー", "ラクフィール"),
         ),
         FieldDefinition(key="irou_yu_kcal", label="夕 量", kind="number", unit="kcal"),
@@ -262,6 +268,7 @@ KANGO = FormSchema(
             key="irou_min_name",
             label="眠前 栄養剤",
             kind="choice",
+            allow_custom_choice=True,
             options=("メイフロー", "メイグッド", "インスロー", "ラクフィール"),
         ),
         FieldDefinition(
@@ -1402,4 +1409,5 @@ FORM = FormDefinition(
     show_diseases=True,
     show_keyperson=True,
     show_writer=True,
+    access_migration=ACCESS_MIGRATION,
 )

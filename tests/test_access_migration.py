@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -106,13 +107,15 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
     imported = SimpleNamespace(
         basic={"ptid": 9001}, diseases=[], items={}, external_state={"cancelled": True},
     )
-    definitions = dict(FORM_DEFINITIONS)
+    definitions = {
+        key: FORM_DEFINITIONS[key]
+        for key in ("visit", "admission")
+    }
     definitions["admission"] = replace(
         definitions["admission"], fetch_external_imports=lambda keys: {(int(p), str(r)): imported for p, r in keys},
     )
     monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", definitions)
 
-    assert FORM_DEFINITIONS["kango"].access_migration is None
     assert access_migration.run(Path("fictional.mdb")) == 0
 
     assert read_calls == [["受診予定", "入所", "送迎"]]
@@ -181,6 +184,241 @@ def test_mapping_added_to_a_form_definition_is_discovered_without_migration_regi
     assert [(form_type, len(rows)) for form_type, rows in written] == [("future_form", 1)]
 
 
+def test_nursing_summary_keeps_access_diseases_vitals_and_measurements():
+    form = FORM_DEFINITIONS["kango"]
+    migration = form.access_migration
+    source_row = {
+        "ID": 71,
+        "last_update": dt.datetime(2025, 7, 12, 8, 30),
+        "利用者ID": 421,
+        "記載日": "2025/7/12",
+        "記載者": "架空職員",
+        "次回受診予定_1_日付": "2025/7/12",
+        "次回受診予定_2_日付": "未定",
+        "次回受診予定_3_日付": "7/12",
+        "感染症_HBs抗原_陽性": True,
+        "身長": Decimal("158.5"),
+        "体重": 52.4,
+        "最終バイタル_測定日": dt.datetime(2025, 7, 11),
+        "最終バイタル_測定時": 7,
+        "最終バイタル_測定分": 5,
+        "最終バイタル_BT": Decimal("36.4"),
+        "最終バイタル_BP": "128/76",
+        "最終バイタル_P": 68,
+        "最終バイタル_SPO2": 97,
+        "現病名1": "架空の現病名",
+        "現病名1_発症日": dt.date(2019, 6, 1),
+        "既往歴1": "架空の既往歴",
+        "既往歴1_発症日": "2017/8",
+    }
+
+    normalized = access_migration.normalize_row(form, migration, source_row)
+    normalized["ptid"] = 9001
+    imported = SimpleNamespace(
+        basic={"ptid": 9001, "name": "架空利用者"},
+        diseases=[{"kind": "current", "name": "別の現在病名"}],
+        items={},
+    )
+    normalized["imported"] = imported
+    saved = access_migration._build_saved_rows(
+        form, migration, {"rows": [normalized]},
+    )[0]
+
+    assert saved["values"]["height"] == 158.5
+    assert saved["values"]["weight"] == 52.4
+    assert saved["values"]["written_on"] == "2025-07-12"
+    assert saved["values"]["jushin_1_date"] == "2025/7/12"
+    assert saved["values"]["jushin_2_date"] == "未定"
+    assert saved["values"]["jushin_3_date"] == "7/12"
+    assert saved["values"]["inf_hbs"] == "＋"
+    assert saved["values"]["vital_time"] == "07:05"
+    assert saved["values"]["vital_bp_systolic"] == 128
+    assert saved["values"]["vital_bp_diastolic"] == 76
+    assert saved["values"]["vital_bt"] == 36.4
+    assert saved["values"]["vital_p"] == 68
+    assert saved["values"]["vital_spo2"] == 97
+    assert saved["snapshot"]["diseases"] == [
+        {
+            "kind": "current", "sequence": 1, "primary": False,
+            "name": "架空の現病名", "onset_date": "2019-06-01",
+            "onset_unknown": False, "onset_text": None,
+        },
+        {
+            "kind": "past", "sequence": 1, "primary": False,
+            "name": "架空の既往歴", "onset_date": None,
+            "onset_unknown": False, "onset_text": "2017/8",
+        },
+    ]
+
+
+def test_care_summary_checkbox_groups_restore_single_and_multiple_choices():
+    form = FORM_DEFINITIONS["kaigo"]
+    normalized = access_migration.normalize_row(
+        form,
+        form.access_migration,
+        {
+            "ID": 82,
+            "last_update": dt.datetime(2025, 7, 12, 8, 30),
+            "利用者ID": 421,
+            "記載日": dt.datetime(2025, 7, 12),
+            "記載者": "架空職員",
+            "食事_介助_自立": False,
+            "食事_介助_一部介助": True,
+            "口腔ケア_義歯_総義歯": True,
+            "口腔ケア_義歯_上": True,
+            "口腔ケア_義歯_下": True,
+            "排せつ_有無_尿意": True,
+            "排せつ_日中_着用_オムツ": True,
+            "排せつ_日中_着用_パッド": True,
+            "排せつ_日中_手段_トイレ": True,
+            "排せつ_夜間_手段_オムツ交換": True,
+            "移動_方法_歩行": True,
+            "移動_方法_車いす": True,
+            "起居移乗_寝返り_自立": " FALSE ",
+            "起居移乗_起き上がり_一部介助": " tRuE ",
+        },
+    )
+
+    assert normalized["values"]["shokuji_kaijo"] == "一部介助"
+    assert normalized["values"]["gishi"] == "総義歯"
+    assert normalized["values"]["gishi_pos"] == ["上", "下"]
+    assert normalized["values"]["nyoi"] is True
+    assert normalized["values"]["hai_day_wear"] == ["オムツ", "パッド"]
+    assert normalized["values"]["hai_day_how"] == ["トイレ"]
+    assert normalized["values"]["hai_night_how"] == ["オムツ交換"]
+    assert normalized["values"]["ido_how"] == ["歩行", "車いす"]
+    assert normalized["values"]["okiagari"] == "一部介助"
+
+
+def test_single_choice_group_with_several_checks_takes_first_and_warns():
+    form = FORM_DEFINITIONS["kaigo"]
+    normalized = access_migration.normalize_row(
+        form,
+        form.access_migration,
+        {
+            "ID": 87,
+            "last_update": dt.datetime(2025, 7, 12, 8, 30),
+            "利用者ID": 421,
+            "記載日": dt.datetime(2025, 7, 12),
+            "食事_介助_自立": True,
+            "食事_介助_全介助": True,
+        },
+    )
+
+    assert normalized["values"]["shokuji_kaijo"] == "自立"
+    assert normalized["warnings"] == {"shokuji_kaijoの複数チェックのため先頭を採用": 1}
+
+
+def test_nursing_summary_clears_unrecognized_optional_summary_choice():
+    form = FORM_DEFINITIONS["kango"]
+
+    normalized = access_migration.normalize_row(
+        form,
+        form.access_migration,
+        {
+            "ID": 83,
+            "last_update": dt.datetime(2025, 7, 12, 8, 30),
+            "利用者ID": 421,
+            "記載日": "2025/7/12",
+            "寝たきり度": "架空の未対応値",
+        },
+    )
+
+    assert normalized["values"]["netakiri"] is None
+    assert normalized["warnings"] == {"寝たきり度を読めず空にした": 1}
+
+
+def test_nursing_summary_still_rejects_missing_required_written_date():
+    form = FORM_DEFINITIONS["kango"]
+
+    with pytest.raises(access_migration.RowRejected, match="なし"):
+        access_migration.normalize_row(
+            form,
+            form.access_migration,
+            {
+                "ID": 86,
+                "last_update": dt.datetime(2025, 7, 12, 8, 30),
+                "利用者ID": 421,
+                "記載日": "",
+            },
+        )
+
+
+def test_nursing_summary_clears_unreadable_optional_values_and_reports_counts(capsys):
+    form = FORM_DEFINITIONS["kango"]
+    migration = form.access_migration
+    plan = access_migration.plan_migration(
+        form,
+        migration,
+        [
+            {
+                "ID": 85,
+                "last_update": dt.datetime(2025, 7, 12, 8, 30),
+                "利用者ID": 421,
+                "記載日": "2025/7/12",
+                "身長": "架空の読めない値",
+                "最終バイタル_BP": "架空の読めない値",
+                "最終バイタル_測定時": 25,
+                "最終バイタル_測定分": None,
+            },
+        ],
+        {},
+        {421: [9001]},
+    )
+
+    assert len(plan["records"]) == 1
+    assert plan["records"][0]["values"]["height"] is None
+    assert plan["records"][0]["values"]["vital_bp_systolic"] is None
+    assert plan["records"][0]["values"]["vital_bp_diastolic"] is None
+    assert plan["records"][0]["values"]["vital_time"] is None
+    assert plan["warnings"] == {
+        "身長を読めず空にした": 1,
+        "血圧を読めず空にした": 1,
+        "測定時刻を読めず空にした": 1,
+    }
+
+    preview = access_migration._prepare_preview(
+        migration,
+        plan,
+        {"residents": {9001: SimpleNamespace()}},
+        set(),
+        set(),
+    )
+    assert preview["warnings"] == {
+        "身長を読めず空にした": 1,
+        "血圧を読めず空にした": 1,
+        "測定時刻を読めず空にした": 1,
+    }
+
+
+def test_care_summary_clears_unrecognized_optional_string_checkbox_value():
+    form = FORM_DEFINITIONS["kaigo"]
+
+    normalized = access_migration.normalize_row(
+        form,
+        form.access_migration,
+        {
+            "ID": 84,
+            "last_update": dt.datetime(2025, 7, 12, 8, 30),
+            "利用者ID": 421,
+            "記載日": dt.datetime(2025, 7, 12),
+            "起居移乗_起き上がり_一部介助": "架空の未対応値",
+        },
+    )
+
+    assert normalized["values"]["okiagari"] is None
+    assert normalized["warnings"] == {
+        "起居移乗_起き上がり_一部介助を読めず空にした": 1,
+    }
+
+
+def test_boolean_converter_normalizes_text_values():
+    assert access_migration._boolean_value(" True ", "check") is True
+    assert access_migration._boolean_value("fAlSe", "check") is False
+    assert access_migration._boolean_value("", "check") is None
+    assert access_migration._boolean_value("  ", "check") is None
+
+
 def test_existing_access_source_is_counted_before_patient_matching_or_row_conversion(
     monkeypatch, capsys,
 ):
@@ -210,6 +448,11 @@ def test_existing_access_source_is_counted_before_patient_matching_or_row_conver
 
 
 def test_all_forms_are_prepared_before_the_first_form_is_written(monkeypatch):
+    monkeypatch.setattr(
+        access_migration,
+        "FORM_DEFINITIONS",
+        {key: FORM_DEFINITIONS[key] for key in ("visit", "admission")},
+    )
     visit = {
         "ID": "PREP-FAIL-VISIT",
         "last_update": dt.datetime(2026, 11, 24, 16, 30),

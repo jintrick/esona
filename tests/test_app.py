@@ -791,7 +791,7 @@ def test_validation_rejects_too_long_text_and_renders_linked_error_summary(clien
     assert clean_page.status_code == 200
     assert not clean_rendered.error_summaries
 
-    r = client.post(summary_url("kango", ptid), data={"keika": "あ" * 1201}, follow_redirects=False)
+    r = client.post(summary_url("kango", ptid), data={"keika": "あ" * 1301}, follow_redirects=False)
     assert r.status_code == 422
     rendered = _RenderedForm()
     rendered.feed(r.text)

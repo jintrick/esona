@@ -102,7 +102,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
 
     invalid = client.post(
         summary_url("kango", ptid),
-        data={"keika": "あ" * 1201},
+        data={"keika": "あ" * 1301},
         follow_redirects=False,
     )
     assert invalid.status_code == 422, "看護サマリーの検証エラー画面が返りません"
