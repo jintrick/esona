@@ -127,6 +127,18 @@ def test_latest_access_row_wins_duplicate_resident_and_admission_day():
     assert plan["rejects"]["重複で古い方"] == 1
 
 
+def _result_lines(out: str) -> list[str]:
+    """Keep only the migration result, without the stage and progress lines around it."""
+    lines = out.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.startswith("入所:"))
+    result = []
+    for line in lines[start:]:
+        if line.startswith("[") or line.strip() == "移行が完了しました":
+            break
+        result.append(line)
+    return result
+
+
 def test_mapped_duplicate_keeps_existing_winner_in_the_group_on_rerun(monkeypatch, capsys):
     older = _row(ID=701, last_update=dt.datetime(2026, 11, 24, 10))
     latest = _row(ID=702, last_update=dt.datetime(2026, 11, 24, 16))
@@ -176,13 +188,13 @@ def test_mapped_duplicate_keeps_existing_winner_in_the_group_on_rerun(monkeypatc
     monkeypatch.setattr(store, "import_access_rows", save_rows)
 
     assert access_migration.run(Path("fictional.mdb"), forms=(test_form,)) == 0
-    first_lines = capsys.readouterr().out.splitlines()
+    first_lines = _result_lines(capsys.readouterr().out)
     assert len(saved_rows) == 1
     assert saved_rows[0]["source_id"] == "legacy:入所:702"
     assert existing_source_ids == {"legacy:入所:702"}
 
     assert access_migration.run(Path("fictional.mdb"), forms=(test_form,)) == 0
-    second_lines = capsys.readouterr().out.splitlines()
+    second_lines = _result_lines(capsys.readouterr().out)
 
     assert len(saved_rows) == 1
     assert "入所: 対象 2件 / 移した 1件 / 移行済みで飛ばした 0件 / 移さない 1件" == first_lines[0]

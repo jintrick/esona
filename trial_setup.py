@@ -74,9 +74,9 @@ def say(msg: str = "") -> None:
         print(msg, flush=True)
 
 
-def set_stage(stage: str) -> None:
+def set_stage(stage: str, *, heartbeat: bool = True) -> None:
     if _logger is not None:
-        _logger.set_stage(stage)
+        _logger.set_stage(stage, heartbeat=heartbeat)
 
 
 def fail(msg: str) -> None:
@@ -767,7 +767,7 @@ def start(*, run_setup: bool = True) -> None:
     app_port = settings["APP_PORT"]
     bind_host = settings["TRIAL_APP_BIND_HOST"]
     url = _display_url(settings)
-    set_stage("アプリの起動")
+    set_stage("アプリの起動", heartbeat=False)
     say(f"アプリを起動します。職員端末から {url} を開いてください。")
     say(f"記録ファイル: {LOG}")
     python_path = os.pathsep.join(

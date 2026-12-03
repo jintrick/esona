@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from typing import Any, Callable, TextIO
@@ -249,6 +250,10 @@ def collect_safe_settings(
     return items
 
 
+# 長い段階の途中で、経過を画面と記録に出す間隔（秒）。
+HEARTBEAT_SECONDS = 10
+
+
 class BatchLogger:
     """Append-only UTF-8 logger that mirrors user output and captures failure diagnostics."""
 
@@ -267,6 +272,11 @@ class BatchLogger:
         self._file: TextIO | None = None
         self._lock = threading.Lock()
         self.stage = "開始"
+        self._stage_started: float | None = None
+        self._stage_heartbeat = False
+        self._progress: tuple[int, int, str] | None = None
+        self._stop_heartbeat = threading.Event()
+        self._heartbeat_thread: threading.Thread | None = None
         self.access_file: Path | None = None
         self.extra_context: dict[str, Any] = {}
 
@@ -286,9 +296,24 @@ class BatchLogger:
             stamp = self._now_fn().strftime("%Y-%m-%d %H:%M:%S")
             self._file.write(f"=== {stamp} {self.batch_label} ===\n")
             self._file.flush()
+        self._heartbeat_thread = threading.Thread(target=self._heartbeat_loop, daemon=True)
+        self._heartbeat_thread.start()
         return self
 
+    def _heartbeat_loop(self) -> None:
+        while not self._stop_heartbeat.wait(HEARTBEAT_SECONDS):
+            started = self._stage_started
+            if started is None or not self._stage_heartbeat:
+                continue
+            elapsed = int(time.monotonic() - started)
+            progress = self._progress
+            done = f" {progress[0]:,}/{progress[1]:,}{progress[2]}" if progress else ""
+            self.say(f"      {self.stage}の途中です…{done} {elapsed}秒")
+
     def __exit__(self, *_exc_info: Any) -> None:
+        self._stop_heartbeat.set()
+        if self._heartbeat_thread is not None:
+            self._heartbeat_thread.join(timeout=HEARTBEAT_SECONDS)
         with self._lock:
             if self._file is not None:
                 self._file.close()
@@ -297,8 +322,20 @@ class BatchLogger:
     def _secrets(self) -> list[str]:
         return _collect_secrets(self.app_root / ".env")
 
-    def set_stage(self, stage: str) -> None:
+    def set_stage(self, stage: str, *, heartbeat: bool = True) -> None:
+        """Show the stage with the time, and keep showing progress while it lasts.
+
+        heartbeat=False は、アプリの待ち受けのように終わらないのが正常な段階に使う。
+        """
         self.stage = stage
+        self._progress = None
+        self._stage_heartbeat = heartbeat
+        self._stage_started = time.monotonic()
+        self.say(f"[{self._now_fn().strftime('%H:%M:%S')}] {stage}")
+
+    def set_progress(self, done: int, total: int, unit: str = "件") -> None:
+        """Remember how far the current stage has gone; the heartbeat shows it."""
+        self._progress = (done, total, unit)
 
     def set_access_file(self, path: Path | None) -> None:
         self.access_file = path
