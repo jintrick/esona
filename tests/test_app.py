@@ -1918,12 +1918,12 @@ def _mock_admission_import_queries(
     }
 
     def query(sql_file, **params):
-        if sql_file == "summary_basic.sql":
-            assert params["as_of_date"] == record["date_s"]
-            return [dict(basic)]
+        if sql_file == "summary_basic_batch.sql":
+            assert params["as_of_dates"] == [record["date_s"]]
+            return [{**basic, "key_ptid": params["ptids"][0], "key_as_of_date": params["as_of_dates"][0]}]
         if sql_file == "admission_record.sql":
-            if params["ptid"] == ptid and params["record_id"] == record["rireki_id"]:
-                return [dict(record)]
+            if (str(ptid), str(record["rireki_id"])) in zip(params["ptids"], params["record_ids"]):
+                return [{**record, "record_id": str(record["rireki_id"])}]
             return []
         if sql_file == "current_operator.sql":
             return []
@@ -2033,7 +2033,7 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     basic["kaigodo_name"] = "要介護3"
     def fetch_current_status_only(sql_file, **params):
         if sql_file == "admission_record.sql":
-            return [dict(record)]
+            return [{**record, "record_id": str(record["rireki_id"])}]
         raise AssertionError("保存済みの i-MEDIC 取り込み値を再取得しない")
 
     monkeypatch.setattr(db, "imedic_query", fetch_current_status_only)
@@ -2565,7 +2565,7 @@ def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client
     monkeypatch.setattr(
         db,
         "imedic_query",
-        lambda sql_file, **_: [{"is_cancelled": False}]
+        lambda sql_file, **_: [{"is_cancelled": False, "ptid": ptid, "record_id": str(record_id)}]
         if sql_file == "admission_record.sql" else [],
     )
 

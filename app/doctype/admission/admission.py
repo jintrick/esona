@@ -11,7 +11,9 @@ from app.forms.access_migration import (
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
 from app.forms.printing import format_print_date, format_print_time_parts, format_short_time
-from app.importer import AdmissionImportKey, fetch_admission_external_state, fetch_admission_import
+from app.importer import (
+    AdmissionImportKey, fetch_admission_external_state, fetch_admission_import, fetch_admission_imports,
+)
 
 
 def _arrival_suggestion(values: dict[str, object]) -> str:
@@ -660,6 +662,7 @@ FORM = FormDefinition(
     ),
     show_resident_basic=False,
     fetch_external_import=fetch_admission_import,
+    fetch_external_imports=fetch_admission_imports,
     fetch_external_state=fetch_admission_external_state,
     access_migration=ACCESS_MIGRATION,
     external_record_guidance=(

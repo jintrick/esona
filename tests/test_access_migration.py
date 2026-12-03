@@ -108,7 +108,7 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
     )
     definitions = dict(FORM_DEFINITIONS)
     definitions["admission"] = replace(
-        definitions["admission"], fetch_external_import=lambda *_args: imported,
+        definitions["admission"], fetch_external_imports=lambda keys: {(int(p), str(r)): imported for p, r in keys},
     )
     monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", definitions)
 

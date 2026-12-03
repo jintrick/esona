@@ -85,6 +85,8 @@ class FormDefinition:
     fetch_import: Callable[[int], Any] | None = None
     # 予定など、利用者以外の識別子で外部データを読み込む帳票用。
     fetch_external_import: Callable[[int, str], Any] | None = None
+    # 移行で多くの予定をまとめて読むときに使う。キーは (利用者ID, 外部の記録ID)。
+    fetch_external_imports: Callable[[list[tuple[int, str]]], dict[tuple[int, str], Any]] | None = None
     fetch_external_state: Callable[[int, str], dict[str, Any]] | None = None
     external_record_guidance: tuple[ExternalRecordGuidance, ...] = ()
     access_migration: AccessMigration | None = None

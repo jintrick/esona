@@ -734,14 +734,19 @@ def _build_saved_rows(
 ) -> list[dict[str, Any]]:
     saved_rows = []
     total = len(preview["rows"])
+    external_imports = {}
+    if migration.lookup.kind == "admission_history":
+        if form.fetch_external_imports is None:
+            raise RuntimeError(f"{migration.primary_table}の外部予定取込関数が帳票定義にありません。")
+        external_imports = form.fetch_external_imports(
+            [(row["ptid"], row["external_record_id"]) for row in preview["rows"]]
+        )
     for index, row in enumerate(preview["rows"]):
         if progress is not None:
             progress(index, total)
         imported = row["imported"]
         if migration.lookup.kind == "admission_history":
-            if form.fetch_external_import is None:
-                raise RuntimeError(f"{migration.primary_table}の外部予定取込関数が帳票定義にありません。")
-            imported = form.fetch_external_import(row["ptid"], row["external_record_id"])
+            imported = external_imports[(int(row["ptid"]), str(row["external_record_id"]))]
             if bool(imported.external_state.get("cancelled")) is not row["cancelled"]:
                 raise RuntimeError("移行中にi-MEDICの予定状態が変わりました。最初から再実行してください。")
 
@@ -829,6 +834,13 @@ def run(
 
     def done(message: str) -> None:
         (log.say if log is not None else print)(f"      {message}")
+
+    imedic_before = dict(db.imedic_stats)
+
+    def imedic_load() -> str:
+        queries = db.imedic_stats["queries"] - imedic_before["queries"]
+        seconds = db.imedic_stats["seconds"] - imedic_before["seconds"]
+        return f"i-MEDICへの問い合わせ: {queries:,}本、計{seconds:.1f}秒"
 
     stage("Accessファイルの読み取り")
     read_specs = _read_specs(definitions)
@@ -989,6 +1001,7 @@ def run(
         saved_counts.append((migration.primary_table, imported_count))
         _format_result(migration, item["preview"], imported_count, skipped_on_insert, log)
     stage("完了")
+    done(imedic_load())
     done("移行が完了しました")
     return 0
 

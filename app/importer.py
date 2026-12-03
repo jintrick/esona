@@ -622,20 +622,64 @@ _BEFORE_ADMISSION_STATUS = {
 }
 
 
+def _admission_record_rows(keys: list[tuple[int, str]]) -> dict[tuple[int, str], dict[str, Any]]:
+    """入所・SS の予定を、利用者IDと利用履歴IDの組ごとに1本の問い合わせで読む。"""
+    rows = db.imedic_query(
+        "admission_record.sql",
+        ptids=[str(ptid) for ptid, _ in keys],
+        record_ids=[str(record_id) for _, record_id in keys],
+    )
+    return {(int(row["ptid"]), str(row["record_id"])): row for row in rows}
+
+
+def _basic_rows_as_of(pairs: list[tuple[int, dt.date | None]]) -> dict[tuple[int, dt.date | None], dict[str, Any]]:
+    """利用者IDと基準日の組ごとの基本情報を、1本の問い合わせで読む。読み方は summary_basic.sql と同じ。"""
+    unique = list(dict.fromkeys(pairs))
+    if not unique:
+        return {}
+    rows = db.imedic_query(
+        "summary_basic_batch.sql",
+        ptids=[ptid for ptid, _ in unique],
+        as_of_dates=[as_of for _, as_of in unique],
+    )
+    return {(int(row["key_ptid"]), row["key_as_of_date"]): row for row in rows}
+
+
+def fetch_admission_imports(keys: list[tuple[int, str]]) -> dict[tuple[int, str], Imported]:
+    """入所・SS の予定と、それぞれの入所日時点で有効な基本情報を、まとめて読み直す。
+
+    予定1件ずつ問い合わせず、予定と基本情報をそれぞれ1本で読む。見つからない予定があれば LookupError。
+    """
+    keys = [(int(ptid), str(record_id)) for ptid, record_id in dict.fromkeys(keys)]
+    if not keys:
+        return {}
+    records = _admission_record_rows(keys)
+    missing = [key for key in keys if key not in records]
+    if missing:
+        raise LookupError(f"入所・SS の予定が i-MEDIC に見つかりません（{len(missing)}件）。")
+
+    def as_of(row: dict[str, Any]) -> dt.date | None:
+        admission_date = _date_str(row.get("date_s"))
+        return dt.date.fromisoformat(admission_date) if admission_date else None
+
+    basics = _basic_rows_as_of([(ptid, as_of(records[(ptid, rid)])) for ptid, rid in keys])
+    imported = {}
+    for key in keys:
+        row = records[key]
+        basic_row = basics.get((key[0], as_of(row)))
+        if basic_row is None:
+            raise LookupError(f"利用者ID {key[0]} は i-MEDIC に見つかりません。")
+        imported[key] = _admission_imported(row, _basic_from_row(basic_row, {}))
+    return imported
+
+
 def fetch_admission_import(ptid: int, record_id: str) -> Imported:
     """入所・SS の1件と、その入所日時点で有効な基本情報を読み直す。"""
-    rows = db.imedic_query(
-        "admission_record.sql", ptid=ptid, record_id=record_id,
-    )
-    if not rows:
-        raise LookupError("入所・SS の予定が i-MEDIC に見つかりません。")
+    return fetch_admission_imports([(ptid, record_id)])[(int(ptid), str(record_id))]
 
-    row = rows[0]
+
+def _admission_imported(row: dict[str, Any], basic: dict[str, Any]) -> Imported:
     admission_date = _date_str(row.get("date_s"))
-    basic = fetch_basic(
-        ptid,
-        as_of_date=dt.date.fromisoformat(admission_date) if admission_date else None,
-    )
     before_code = str(row.get("before_kbn") or "0")
     if before_code == "0":
         before_status = None
@@ -684,12 +728,10 @@ def fetch_admission_import(ptid: int, record_id: str) -> Imported:
 
 def fetch_admission_external_state(ptid: int, record_id: str) -> dict[str, bool]:
     """予定の現在の取消状態を、i-MEDIC の利用履歴IDから読む。"""
-    rows = db.imedic_query(
-        "admission_record.sql", ptid=ptid, record_id=record_id,
-    )
-    if not rows:
+    row = _admission_record_rows([(int(ptid), str(record_id))]).get((int(ptid), str(record_id)))
+    if row is None:
         raise LookupError("入所・SS の予定が i-MEDIC に見つかりません。")
-    return {"cancelled": bool(rows[0].get("is_cancelled"))}
+    return {"cancelled": bool(row.get("is_cancelled"))}
 
 
 def fetch_visit_resident(ptid: int) -> Imported:

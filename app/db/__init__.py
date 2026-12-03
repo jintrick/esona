@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -98,6 +99,12 @@ def app_cursor() -> Iterator[Any]:
 def load_sql(name: str) -> str:
     """sql/ の検証済みSQLを読み、psqlの :name 形式を psycopg2 の %(name)s 形式に直す。"""
     text = (config.SQL_DIR / name).read_text(encoding="utf-8")
+    if name == "summary_basic_batch.sql":
+        # 1組分の読み方は summary_basic.sql の1か所だけに置き、組ごとの値を差し込む。
+        basic = (config.SQL_DIR / "summary_basic.sql").read_text(encoding="utf-8")
+        basic = "\n".join(ln for ln in basic.splitlines() if not ln.lstrip().startswith("--"))
+        basic = basic.strip().rstrip(";").replace(":ptid", "k.key_ptid").replace(":as_of_date", "k.key_as_of_date")
+        text = text.replace("__SUMMARY_BASIC__", basic)
     if name in ("calendar_admissions.sql", "admission_record.sql"):
         # 両方の SELECT で同じ入所記録を使う。i-MEDIC 側への定義追加は不要。
         admission_records = (config.SQL_DIR / "admission_records.cte.sql").read_text(encoding="utf-8")
@@ -115,16 +122,25 @@ def run_sql(cur: Any, sql_file: str, **params: Any) -> list[dict[str, Any]]:
     return [dict(r) for r in cur.fetchall()]
 
 
+# i-MEDIC に投げた問い合わせの本数とかかった秒数。移行などのバッチが、負荷を記録に残すのに使う。
+imedic_stats = {"queries": 0, "seconds": 0.0}
+
+
 def imedic_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
     """i-MEDIC に対してSQLを1本実行する。切断されていたら1回だけつなぎ直す。"""
-    for attempt in (1, 2):
-        try:
-            with imedic_cursor() as cur:
-                return run_sql(cur, sql_file, **params)
-        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
-            if attempt == 2 or isinstance(e, psycopg2.extensions.QueryCanceledError):
-                raise
-    raise AssertionError("unreachable")
+    started = time.perf_counter()
+    try:
+        for attempt in (1, 2):
+            try:
+                with imedic_cursor() as cur:
+                    return run_sql(cur, sql_file, **params)
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+                if attempt == 2 or isinstance(e, psycopg2.extensions.QueryCanceledError):
+                    raise
+        raise AssertionError("unreachable")
+    finally:
+        imedic_stats["queries"] += 1
+        imedic_stats["seconds"] += time.perf_counter() - started
 
 
 def init_app_db() -> None:
