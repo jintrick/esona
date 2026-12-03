@@ -11,7 +11,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SYSTEM_DIR_NAME = "system"
-FACILITY_BATCHES = ("trial_start.bat", "access_import.bat")
+FACILITY_BATCHES = ("trial_start.bat", "access_import.bat", "access_probe.bat")
 SYSTEM_FILES = ("trial_setup.py", "requirements.txt", ".env.example")
 SYSTEM_DIRS = ("app", "sql")
 README_SOURCE = REPO_ROOT / "docs" / "bundle_readme.md"

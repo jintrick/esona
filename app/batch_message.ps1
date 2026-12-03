@@ -4,7 +4,7 @@
     [string]$Action,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("trial_start", "access_import")]
+    [ValidateSet("trial_start", "access_import", "access_probe")]
     [string]$Batch,
 
     [Parameter(Mandatory = $true)]
@@ -19,10 +19,12 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $labels = @{
     "trial_start"      = "アプリの起動準備・起動 (trial_start)"
     "access_import"    = "Access帳票移行"
+    "access_probe"     = "Access読み取りの調査"
 }
 $failMessages = @{
     "trial_start"      = "アプリを起動できませんでした。記録ファイルを開発担当に渡してください。"
     "access_import"    = "移行を完了できませんでした。記録ファイルを開発担当に渡してください。"
+    "access_probe"     = "読めなかった表があります。記録ファイルを開発担当に渡してください。"
 }
 
 if ($Action -eq "missing_python") {
