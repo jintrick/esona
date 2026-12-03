@@ -89,7 +89,10 @@ def test_trial_start_uses_saved_listener_settings(monkeypatch, tmp_path):
     messages = []
 
     class FakeProc:
-        stdout = io.StringIO("INFO:     Application startup complete.\n")
+        stdout = io.StringIO(
+            "INFO:     Application startup complete.\n"
+            "INFO:     Uvicorn running on http://127.0.0.1:9123 (Press CTRL+C to quit)\n"
+        )
         stderr = io.StringIO("")
 
         def wait(self):
@@ -110,7 +113,8 @@ def test_trial_start_uses_saved_listener_settings(monkeypatch, tmp_path):
     assert result.value.code == 0
     assert started["command"][-4:] == ["--host", "127.0.0.1", "--port", "9123"]
     assert started["cwd"] == trial_setup.HERE
-    assert settings["TRIAL_APP_URL"] in messages[0]
+    assert any(settings["TRIAL_APP_URL"] in message for message in messages)
+    assert messages[-1] == "この窓は閉じないでください。"
 
 
 def _access_runtime_fixture(tmp_path, monkeypatch):
@@ -289,7 +293,7 @@ def test_prepare_and_check_skips_completed_setup_and_updates_app_db_schema(monke
     assert events == ["init_app_db"]
 
 
-def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(monkeypatch, tmp_path):
+def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(monkeypatch, tmp_path, capsys):
     app_home = tmp_path / "esona"
     system_dir = app_home / "system"
     system_dir.mkdir(parents=True)
@@ -314,6 +318,9 @@ def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(mo
     with trial_setup.BatchLogger("起動", log_path, app_root=system_dir) as logger:
         monkeypatch.setattr(trial_setup, "_logger", logger)
         trial_setup.migrate_legacy_layout()
+
+    screen = capsys.readouterr().out
+    assert "旧版の起動・移行用バッチを整理しました（trial_setup.bat、admission_import.bat、app_start.bat）。" in screen
 
     assert (system_dir / ".env").read_text(encoding="utf-8") == "APP_DB_PASSWORD=keep-secret\nAPP_PORT=8001\n"
     assert not (app_home / "app").exists()
@@ -341,7 +348,7 @@ def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(mo
     assert "前のログ記録" in log_text
 
 
-def test_trial_setup_failure_logs_stage_settings_and_traceback_without_password(monkeypatch, tmp_path):
+def test_trial_setup_failure_logs_stage_settings_and_traceback_without_password(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(trial_setup, "HERE", tmp_path)
     monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
     (tmp_path / ".env").write_text("APP_DB_PASSWORD=TopSecretTrialPw\nAPP_PORT=8001\n", encoding="utf-8")
@@ -363,6 +370,10 @@ def test_trial_setup_failure_logs_stage_settings_and_traceback_without_password(
     assert "スタックトレース:" in log_text
     assert "APP_PORT: 8001" in log_text
     assert "TopSecretTrialPw" not in log_text
+    screen = capsys.readouterr().out
+    assert "esona.log を担当者にお渡しください" in screen
+    assert "10.0.0.99" not in screen
+    assert "5432" not in screen
 
 
 def test_connect_failure_chains_original_exception_into_failure_log(monkeypatch, tmp_path):
@@ -415,7 +426,9 @@ def test_connect_failure_chains_original_exception_into_failure_log(monkeypatch,
     assert "SecretAppConnPw" not in log_text
 
 
-def test_start_uvicorn_startup_failure_logs_output_exit_code_stage_and_redacts_secrets(monkeypatch, tmp_path):
+def test_start_uvicorn_startup_failure_logs_output_exit_code_stage_and_redacts_secrets(
+    monkeypatch, tmp_path, capsys,
+):
     settings = {
         "TRIAL_APP_BIND_HOST": "0.0.0.0",
         "APP_PORT": "8001",
@@ -425,6 +438,7 @@ def test_start_uvicorn_startup_failure_logs_output_exit_code_stage_and_redacts_s
     secret_name = "秘匿患者" + "氏名"
     secret_pw = "SecretStartup" + "Pw"
     startup_stderr = "\n".join([
+        "INFO:     Application startup complete.",
         "Traceback (most recent call last):",
         "  File \"app/main.py\", line 1, in <module>",
         "ModuleNotFoundError: No module named 'missing_dep'",
@@ -457,23 +471,30 @@ def test_start_uvicorn_startup_failure_logs_output_exit_code_stage_and_redacts_s
     assert code == 1
     log_text = log_path.read_text(encoding="utf-8")
     assert "失敗段階: アプリの起動" in log_text
-    assert "終了コード: 3" in log_text
+    assert "exit code 3" in log_text
     assert "ModuleNotFoundError: No module named 'missing_dep'" in log_text
     assert "APP_PORT: 8001" in log_text
     assert secret_pw not in log_text
     assert secret_name not in log_text
+    screen = capsys.readouterr().out
+    assert "アプリを起動できませんでした。" in screen
+    assert "アプリを利用できます。" not in screen
+    assert "職員端末で次のURLを開いてください" not in screen
+    assert "ModuleNotFoundError" not in screen
+    assert "uvicorn" not in screen.lower()
 
 
-def test_start_uvicorn_does_not_write_normal_access_logs_after_startup(monkeypatch, tmp_path):
+def test_start_uvicorn_logs_info_without_showing_it_or_patient_urls(monkeypatch, tmp_path, capsys):
     settings = {
         "TRIAL_APP_BIND_HOST": "0.0.0.0",
+        "TRIAL_APP_URL": "http://facility-host:8001/",
         "APP_PORT": "8001",
     }
     normal_stream = "\n".join([
         "INFO:     Started server process [1234]",
         "INFO:     Application startup complete.",
         "INFO:     Uvicorn running on http://0.0.0.0:8001 (Press CTRL+C to quit)",
-        'INFO:     127.0.0.1:50000 - "GET /residents/999 HTTP/1.1" 200 OK',
+        'INFO:     127.0.0.1:50000 - "GET /residents/患者999?name=花子 HTTP/1.1" 200 OK',
     ]) + "\n"
 
     class FakeOkProc:
@@ -501,13 +522,22 @@ def test_start_uvicorn_does_not_write_normal_access_logs_after_startup(monkeypat
         trial_setup.run_cli(["--start"], log_path=log_path)
 
     assert exit_info.value.code == 0
+    screen = capsys.readouterr().out
     log_text = log_path.read_text(encoding="utf-8")
-    assert "アプリを起動します。" in log_text
-    assert "GET /residents/999" not in log_text
+    assert "アプリを利用できます。" in screen
+    assert "職員端末で次のURLを開いてください: http://facility-host:8001/" in screen
+    assert screen.rstrip().endswith("この窓は閉じないでください。")
+    assert "INFO:" not in screen
+    assert "患者999" not in screen
+    assert "花子" not in screen
+    assert "INFO:     Application startup complete." in log_text
+    assert 'GET [URLを省略] HTTP/1.1" 200 OK' in log_text
+    assert "患者999" not in log_text
+    assert "花子" not in log_text
 
 
 def test_start_uvicorn_runtime_crash_after_startup_logs_stderr_without_secrets_or_access_logs(
-    monkeypatch, tmp_path,
+    monkeypatch, tmp_path, capsys,
 ):
     settings = {
         "TRIAL_APP_BIND_HOST": "0.0.0.0",
@@ -519,7 +549,8 @@ def test_start_uvicorn_runtime_crash_after_startup_logs_stderr_without_secrets_o
     secret_pw = "SecretRuntime" + "Pw"
     stdout_stream = "\n".join([
         "INFO:     Application startup complete.",
-        'INFO:     127.0.0.1:50001 - "GET /residents/888 HTTP/1.1" 200 OK',
+        "INFO:     Uvicorn running on http://0.0.0.0:8001 (Press CTRL+C to quit)",
+        'INFO:     127.0.0.1:50001 - "GET /residents/利用者888 HTTP/1.1" 200 OK',
     ]) + "\n"
     stderr_stream = "\n".join([
         "INFO:     Started server process [2222]",
@@ -554,11 +585,16 @@ def test_start_uvicorn_runtime_crash_after_startup_logs_stderr_without_secrets_o
     code = trial_setup.run_cli(["--start"], log_path=log_path)
 
     assert code == 1
+    screen = capsys.readouterr().out
     log_text = log_path.read_text(encoding="utf-8")
     assert "失敗段階: アプリの起動" in log_text
-    assert "アプリが異常終了しました（終了コード: 1）。" in log_text
+    assert "[エラー] アプリでエラーが発生しました。" in screen
+    assert "アプリが停止しました。もう一度起動してください。" in screen
+    assert "ERROR:" not in screen
+    assert "RuntimeError: unexpected server failure" not in screen
     assert "ERROR:    Exception in ASGI application" in log_text
     assert "RuntimeError: unexpected server failure" in log_text
-    assert "GET /residents/888" not in log_text
+    assert 'GET [URLを省略] HTTP/1.1" 200 OK' in log_text
+    assert "利用者888" not in log_text
     assert secret_pw not in log_text
     assert secret_name not in log_text
