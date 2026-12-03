@@ -5,7 +5,7 @@ from app.doctype.discharge_info.access_mapping import ACCESS_MIGRATION
 from app.doctype.discharge_info.schema import FIELDS, SCHEMA, SECTIONS
 from app.forms.definition import FormDefinition
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintChoice, PrintNode
+from app.forms.print_layout import PrintNode, print_structure_from_fields
 from app import importer
 from app.importer import ImportKey
 
@@ -20,31 +20,15 @@ INPUT_LAYOUT = tuple(
 )
 
 
-def _print_field(key: str) -> PrintNode:
-    field = FIELDS_BY_KEY[key]
-    if field.kind in {"choice", "multi"}:
-        return PrintNode(
-            "choices", label=field.label, value_key=field.key,
-            choices=tuple(PrintChoice(value, value) for value in field.options),
-        )
-    if field.kind == "check":
-        return PrintNode(
-            "choices", label=field.label, value_key=field.key,
-            choices=(PrintChoice(True, field.label),),
-        )
-    return PrintNode("value", label=field.label, value_key=field.key)
-
-
-PRINT_STRUCTURE = tuple(
-    PrintNode(
-        "section", label=title,
-        children=tuple(_print_field(key) for key in keys) + (
-            (PrintNode("value", label="認定有効期間 開始", value_key="care_level_from"),
-             PrintNode("value", label="認定有効期間 終了", value_key="care_level_until"))
-            if title.startswith("1 ") else ()
+PRINT_STRUCTURE = print_structure_from_fields(
+    SCHEMA,
+    SECTIONS,
+    additional_nodes_by_section={
+        "1 基本情報": (
+            PrintNode("value", label="認定有効期間 開始", value_key="care_level_from"),
+            PrintNode("value", label="認定有効期間 終了", value_key="care_level_until"),
         ),
-    )
-    for title, keys in SECTIONS
+    },
 )
 
 SOURCE_KEYS = {

@@ -540,9 +540,11 @@ def fetch_resident_directory() -> list[dict[str, Any]]:
 
 def _fetch_basic_row(
     ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
+    age_as_of_date: dt.date | None = None,
 ) -> dict[str, Any]:
     rows = db.imedic_query(
         "summary_basic.sql", ptid=ptid, as_of_date=as_of_date, as_of_strict=strict_as_of,
+        age_as_of_date=age_as_of_date,
     )
     if not rows:
         raise LookupError(f"利用者ID {ptid} は i-MEDIC に見つかりません。")
@@ -551,11 +553,16 @@ def _fetch_basic_row(
 
 def fetch_basic(
     ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
+    age_as_of_date: dt.date | None = None,
 ) -> dict[str, Any]:
-    """利用者の基本情報だけを取り込む。as_of_date があればその日の認定を優先する。"""
+    """基本情報を読む。認定日と年齢日を独立して指定でき、通常の年齢日は現在日。"""
     warnings: dict[str, str] = {}
     return _basic_from_row(
-        _fetch_basic_row(ptid, as_of_date=as_of_date, strict_as_of=strict_as_of), warnings,
+        _fetch_basic_row(
+            ptid, as_of_date=as_of_date, strict_as_of=strict_as_of,
+            age_as_of_date=age_as_of_date,
+        ),
+        warnings,
     )
 
 
@@ -700,6 +707,7 @@ def _basic_rows_as_of(
         ptids=[ptid for ptid, _ in unique],
         as_of_dates=[as_of for _, as_of in unique],
         as_of_stricts=[strict_as_of for _ in unique],
+        age_as_of_dates=[None for _ in unique],
     )
     return {(int(row["key_ptid"]), row["key_as_of_date"]): row for row in rows}
 
@@ -1139,8 +1147,12 @@ def normalize_import(
 
 def fetch(
     ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
+    age_as_of_date: dt.date | None = None,
 ) -> Imported:
-    basic_row = _fetch_basic_row(ptid, as_of_date=as_of_date, strict_as_of=strict_as_of)
+    basic_row = _fetch_basic_row(
+        ptid, as_of_date=as_of_date, strict_as_of=strict_as_of,
+        age_as_of_date=age_as_of_date,
+    )
     with db.imedic_cursor() as cur:
         import_rows = db.run_sql(
             cur, "summary_import.sql", ptid=ptid, as_of_date=as_of_date,
@@ -1161,7 +1173,9 @@ def fetch_discharge_info_import(
     ptid: int, event_date: dt.date | None, as_of_date: dt.date,
 ) -> Imported:
     """退所情報提供書の新規作成時に、出来事の基準日で有効な記録を読む。"""
-    imported = fetch(ptid, as_of_date=as_of_date, strict_as_of=True)
+    imported = fetch(
+        ptid, as_of_date=as_of_date, strict_as_of=True, age_as_of_date=as_of_date,
+    )
     imported.basic["discharge_date"] = _date_str(event_date)
     if not imported.basic.get("care_level_in_effect"):
         imported.basic.update({

@@ -5,7 +5,7 @@ SELECT CASE
        END AS event_date
 FROM ktbl_riyorireki r
 WHERE r.ptid = :ptid
-  AND r.syurui_cd IN ('52', '22', '25')
+  AND r.syurui_cd = '52'
   AND r.del_flg = 0
 ORDER BY r.date_s DESC, r.rireki_id DESC
 LIMIT 1;

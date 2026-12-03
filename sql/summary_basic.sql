@@ -3,7 +3,9 @@
 -- ファイル名: summary_basic.sql
 --
 -- 従来はi-MEDICが出力した療養録シートから参照していた項目。読み取り専用（SELECTのみ）。
--- アプリから ptid、as_of_date、as_of_strict を渡す。厳密指定時は基準日を含む非取消認定だけを返す。
+-- アプリから ptid、as_of_date、as_of_strict、age_as_of_date を渡す。
+-- 年齢基準日は通常 NULL（CURRENT_DATE）。基準日指定は退所時情報提供書だけが行う。
+-- 厳密指定時は as_of_date を含む非取消認定だけを返す。
 -- ==============================================================================
 
 WITH latest_inout AS (
@@ -49,7 +51,7 @@ SELECT
     p.pt_name,
     p.pt_kana,
     p.pt_birthday,
-    date_part('year', age(COALESCE(:as_of_date, CURRENT_DATE), p.pt_birthday))::int AS age,
+    date_part('year', age(COALESCE(:age_as_of_date, CURRENT_DATE), p.pt_birthday))::int AS age,
     p.pt_sex AS sex_code,
     p.pt_adrs1                    AS address,
     (SELECT k.kaigodo_name FROM ktbl_kbngendo_m k

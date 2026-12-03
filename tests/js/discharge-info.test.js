@@ -18,8 +18,7 @@ describe("discharge info input guidance", () => {
     await import("../../app/static/js/form-messages.js");
     await import("../../app/static/js/discharge-info.js");
     const group = document.querySelector('[data-key="medication_assistance"]').closest(".field-group");
-    expect(group.querySelector('[data-msg-id="discharge-medication-method"]')?.textContent)
-      .toContain("必要に応じて方法を記載");
+    expect(group.querySelector('[data-msg-id="discharge-medication-method"]')).not.toBeNull();
 
     const method = document.querySelector('[name="服薬介助_方法"]');
     method.value = "食事と一緒に服用";

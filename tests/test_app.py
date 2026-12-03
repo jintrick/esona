@@ -1377,6 +1377,15 @@ def test_summary_basic_uses_care_certification_effective_on_admission_date():
             FROM ktbl_riyorireki r
             WHERE r.syurui_cd IN ('52', '22', '25')
               AND r.del_flg = 0
+              AND r.date_s < CURRENT_DATE
+              AND EXISTS (
+                  SELECT 1
+                  FROM tbl_ptinf person
+                  WHERE person.ptid = r.ptid
+                    AND person.pt_birthday IS NOT NULL
+                    AND date_part('year', age(CURRENT_DATE, person.pt_birthday))
+                        IS DISTINCT FROM date_part('year', age(r.date_s, person.pt_birthday))
+              )
               AND EXISTS (
                   SELECT 1
                   FROM ktbl_pthkninf h
@@ -1428,6 +1437,12 @@ def test_summary_basic_uses_care_certification_effective_on_admission_date():
             LIMIT 1
         """, (target["ptid"],))
         latest = cur.fetchone()
+        cur.execute("""
+            SELECT date_part('year', age(CURRENT_DATE, pt_birthday))::int AS age
+            FROM tbl_ptinf
+            WHERE ptid = %s
+        """, (target["ptid"],))
+        expected_current_age = cur.fetchone()["age"]
     actual = importer.fetch_basic(target["ptid"], as_of_date=target["admission_date"])
 
     assert actual["care_level_in_effect"] is True
@@ -1435,6 +1450,7 @@ def test_summary_basic_uses_care_certification_effective_on_admission_date():
     assert actual["care_level_code"] != str(latest["kaigodo"])
     assert actual["care_level_from"] == expected["st_date"].isoformat()
     assert actual["care_level_until"] == (expected["end_date"].isoformat() if expected["end_date"] else None)
+    assert actual["age"] == expected_current_age
 
 
 def test_summary_basic_falls_back_to_latest_care_certification_with_period():
@@ -1520,32 +1536,39 @@ def test_discharge_info_event_date_uses_latest_completed_long_stay():
     assert db.config.imedic_db().name == "imedic_dev"
     with db.imedic_cursor() as cur:
         cur.execute("""
-            WITH ranked AS (
-                SELECT r.ptid, r.syurui_cd, r.date_s, r.date_e,
+            WITH latest_long_stay AS (
+                SELECT r.ptid, r.date_s, r.date_e,
                        row_number() OVER (
                            PARTITION BY r.ptid
                            ORDER BY r.date_s DESC, r.rireki_id DESC
                        ) AS row_rank
                 FROM ktbl_riyorireki r
-                WHERE r.syurui_cd IN ('52', '22', '25')
+                WHERE r.syurui_cd = '52'
                   AND r.del_flg = 0
             )
             SELECT latest.ptid, latest.date_s, latest.date_e, inout.io_ymd2
-            FROM ranked latest
+            FROM latest_long_stay latest
             JOIN tbl_inout inout
               ON inout.ptid = latest.ptid
              AND inout.io_nyuin_ymd = latest.date_s
              AND inout.rec_sts = '0'
              AND inout.io_kbn = '0'
             WHERE latest.row_rank = 1
-              AND latest.syurui_cd = '52'
               AND latest.date_e < DATE '3000-01-01'
+              AND EXISTS (
+                  SELECT 1
+                  FROM ktbl_riyorireki short_stay
+                  WHERE short_stay.ptid = latest.ptid
+                    AND short_stay.syurui_cd IN ('22', '25')
+                    AND short_stay.del_flg = 0
+                    AND short_stay.date_s > latest.date_e
+              )
             ORDER BY latest.ptid
             LIMIT 1
         """)
         expected = cur.fetchone()
         if expected is None:
-            pytest.skip("最新の長期入所履歴が退所済みの匿名化データがありません")
+            pytest.skip("短期入所後に退所済みの長期入所履歴を持つ匿名化データがありません")
 
     assert expected["io_ymd2"] == expected["date_e"]
     assert importer.fetch_discharge_info_event_date(int(expected["ptid"])) == expected["io_ymd2"]
@@ -1765,13 +1788,9 @@ def test_discharge_info_hospitalizations_use_the_six_month_window():
                 WHERE date_text BETWEEN to_char(%s::date - INTERVAL '6 months', 'YYYYMMDD')
                                     AND to_char(%s::date, 'YYYYMMDD')
             ) > 0
-               AND count(*) FILTER (
-                WHERE date_text < to_char(%s::date - INTERVAL '6 months', 'YYYYMMDD')
-                   OR date_text > to_char(%s::date, 'YYYYMMDD')
-            ) > 0
             ORDER BY ptid
             LIMIT 1
-        """, (as_of, as_of, as_of, as_of))
+        """, (as_of, as_of))
         target = cur.fetchone()
         if target is None:
             pytest.skip("基準日前後に LIFE 救急搬送日がある匿名化テストデータがありません")
@@ -1810,7 +1829,7 @@ def test_discharge_info_hospitalizations_use_the_six_month_window():
     assert hospitalized.value == "あり"
     assert frequency.value == ("１回" if len(expected_dates) == 1 else "２回以上")
     assert start.value == expected_dates[0].isoformat()
-    assert until.value == expected_dates[-1].isoformat()
+    assert until.value is None
 
 
 def test_admission_import_uses_the_selected_record_and_its_event_care_level():
@@ -1818,7 +1837,7 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
     with db.imedic_cursor() as cur:
         cur.execute("""
             WITH admission_rows AS (
-                SELECT r.ptid, r.rireki_id, r.date_s,
+                SELECT r.ptid, r.rireki_id, r.date_s, p.pt_birthday AS birth_date,
                        to_char(r.time_s, 'HH24:MI') AS admission_time,
                        CASE WHEN r.syurui_cd IN ('22', '25') AND r.date_e < DATE '3000-01-01'
                             THEN r.date_e END AS discharge_date,
@@ -1893,6 +1912,9 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
             JOIN dated_admissions newest ON newest.ptid = target.ptid AND newest.recency = 1
             WHERE target.recency > 1
               AND target.admission_count = 2
+              AND target.birth_date IS NOT NULL
+              AND date_part('year', age(CURRENT_DATE, target.birth_date))
+                    IS DISTINCT FROM date_part('year', age(target.date_s, target.birth_date))
               AND target.admission_time IS DISTINCT FROM newest.admission_time
               AND target.room_name IS NOT NULL
               AND target.room_name IS DISTINCT FROM newest.room_name
@@ -1905,7 +1927,13 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
             LIMIT 1
         """)
         expected = cur.fetchone()
-    assert expected is not None, "複数の入所履歴で時刻・居室・認定が異なる imedic_dev のテストデータが必要です"
+        assert expected is not None, "複数の入所履歴で時刻・居室・認定が異なる imedic_dev のテストデータが必要です"
+        cur.execute("""
+            SELECT date_part('year', age(CURRENT_DATE, pt_birthday))::int AS age
+            FROM tbl_ptinf
+            WHERE ptid = %s
+        """, (expected["ptid"],))
+        expected_current_age = cur.fetchone()["age"]
     assert expected["admission_time"] != expected["newest_admission_time"]
     assert expected["room_name"] != expected["newest_room_name"]
     assert expected["kaigodo_code"] != expected["newest_kaigodo_code"]
@@ -1926,6 +1954,7 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
     assert values[importer.AdmissionImportKey.CARE_LEVEL] == expected["care_level"]
     assert values[importer.AdmissionImportKey.CARE_LEVEL_RANK] == rank_by_code[expected["kaigodo_code"]]
     assert values[importer.AdmissionImportKey.BEFORE_FACILITY] == expected["before_facility"]
+    assert actual.basic["age"] == expected_current_age
 
 
 def test_admission_calendar_includes_canceled_and_excludes_other_service_records(client):

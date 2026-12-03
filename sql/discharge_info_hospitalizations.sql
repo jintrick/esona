@@ -16,5 +16,5 @@ events AS (
 )
 SELECT count(*)::int AS hospitalization_count,
        min(to_date(date_text, 'YYYYMMDD')) AS hospitalization_from,
-       max(to_date(date_text, 'YYYYMMDD')) AS hospitalization_until
+       NULL::date AS hospitalization_until
 FROM events;

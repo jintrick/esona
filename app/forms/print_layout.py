@@ -70,6 +70,41 @@ class PrintNode:
         return selected == choice.value
 
 
+def print_structure_from_fields(
+    schema: FormSchema,
+    sections: Sequence[tuple[str, Sequence[str]]],
+    *,
+    additional_nodes_by_section: Mapping[str, Sequence[PrintNode]] | None = None,
+) -> tuple[PrintNode, ...]:
+    """Build the shared field-and-section print structure from a form's declarations."""
+    additional = additional_nodes_by_section or {}
+    section_titles = {title for title, _field_keys in sections}
+    unknown_sections = set(additional) - section_titles
+    if unknown_sections:
+        raise ValueError(f"印刷項目の追加先区分がありません: {', '.join(sorted(unknown_sections))}")
+
+    result = []
+    for title, field_keys in sections:
+        children = []
+        for key in field_keys:
+            if key not in schema.all_fields:
+                raise ValueError(f"印刷配置が存在しない項目を参照しています: {schema.key}.{key}")
+            definition = schema.all_fields[key]
+            if definition.kind in ("choice", "multi"):
+                choices = tuple(PrintChoice(value, value) for value in definition.options)
+                children.append(PrintNode("choices", label=definition.label, value_key=key, choices=choices))
+            elif definition.kind == "check":
+                children.append(PrintNode(
+                    "choices", label=definition.label, value_key=key,
+                    choices=(PrintChoice(True, definition.label),),
+                ))
+            else:
+                children.append(PrintNode("value", label=definition.label, value_key=key))
+        children.extend(additional.get(title, ()))
+        result.append(PrintNode("section", label=title, children=tuple(children)))
+    return tuple(result)
+
+
 def date_print_nodes(
     value_prefix: str,
     label: str = "",

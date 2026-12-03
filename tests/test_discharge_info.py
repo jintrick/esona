@@ -7,6 +7,7 @@ from unittest.mock import patch
 from app import access_migration
 from app.doctype import FORM_DEFINITIONS
 from app.doctype.discharge_info.discharge_info import FORM
+from app.doctype.discharge_info.schema import SECTIONS
 from app.forms.print_layout import PrintChoice, PrintNode
 from app.main import _fetch_for_form
 
@@ -18,6 +19,17 @@ def test_discharge_info_has_ten_complete_structural_sections_and_shared_mapping(
     assert set(section_keys) == {
         key for key, field in FORM.schema.all_fields.items() if field.input_visible
     }
+    assert tuple(node.label for node in FORM.print_structure) == tuple(title for title, _keys in SECTIONS)
+    printed_fields = {
+        node.value_key: node
+        for section in FORM.print_structure
+        for node in section.children
+        if node.value_key
+    }
+    assert tuple(choice.value for choice in printed_fields["disability_pension"].choices) == (
+        "身体", "精神", "知的", "なし",
+    )
+    assert tuple(choice.value for choice in printed_fields["主介護者_同居"].choices) == (True,)
     migration = FORM.access_migration
     assert migration is not None
     assert migration.primary_table == "退所時情報提供書"
