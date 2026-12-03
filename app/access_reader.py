@@ -229,6 +229,8 @@ def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, 
             "Accessを読み取り専用で開けませんでした。ファイル形式と32ビット ODBC ドライバーを確認してください。",
             diagnostic=_odbc_diagnostic(error, "Accessファイルを開く"),
         ) from error
+    # 日本語版 Access のドライバーは、狭い文字（SQL_CHAR）を cp932 で返す。
+    connection.setdecoding(pyodbc.SQL_CHAR, encoding="cp932")
     try:
         tables = [_read_table(connection, spec, pyodbc.Error) for spec in specs]
     except BaseException:
