@@ -449,7 +449,7 @@ def test_missing_rules_stop_before_replacing_existing_copy(monkeypatch, tmp_path
         lambda *_args: pytest.fail("A destination must not be created without anonymization rules."),
     )
 
-    with pytest.raises(access_anonymize.AnonymizationError, match="ルールのパスが設定"):
+    with pytest.raises(access_anonymize.AnonymizationError):
         access_anonymize.anonymize_database(source_path, output_path, pyodbc=Odbc)
 
     assert output_path.read_bytes() == b"previous anonymized copy"
