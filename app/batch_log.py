@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import errno
+import faulthandler
 import os
 import platform
 import re
@@ -252,6 +253,10 @@ def collect_safe_settings(
 
 # 長い段階の途中で、経過を画面と記録に出す間隔（秒）。
 HEARTBEAT_SECONDS = 10
+# 段階がこの秒数を超えて続いたら、プログラムが今いるコードの位置を記録に書き出す。
+# Python 全体が固まって経過表示すら止まったときも、faulthandler は別の仕組みで書き出せる。
+# 書き出すのはファイル名・行番号・関数名だけで、データの中身は出ない。
+HANG_DUMP_SECONDS = 30
 
 
 class BatchLogger:
@@ -310,7 +315,20 @@ class BatchLogger:
             done = f" {progress[0]:,}/{progress[1]:,}{progress[2]}" if progress else ""
             self.say(f"      {self.stage}の途中です…{done} {elapsed}秒")
 
+    def _arm_hang_dump(self, enabled: bool) -> None:
+        faulthandler.cancel_dump_traceback_later()
+        if not enabled or self._file is None:
+            return
+        try:
+            faulthandler.dump_traceback_later(
+                HANG_DUMP_SECONDS, repeat=True, file=self._file,
+            )
+        except (OSError, ValueError, AttributeError):
+            # 記録先が通常のファイルでなければ書き出しを諦め、本来の処理は続ける。
+            pass
+
     def __exit__(self, *_exc_info: Any) -> None:
+        faulthandler.cancel_dump_traceback_later()
         self._stop_heartbeat.set()
         if self._heartbeat_thread is not None:
             self._heartbeat_thread.join(timeout=HEARTBEAT_SECONDS)
@@ -332,6 +350,7 @@ class BatchLogger:
         self._stage_heartbeat = heartbeat
         self._stage_started = time.monotonic()
         self.say(f"[{self._now_fn().strftime('%H:%M:%S')}] {stage}")
+        self._arm_hang_dump(heartbeat)
 
     def set_progress(self, done: int, total: int, unit: str = "件") -> None:
         """Remember how far the current stage has gone; the heartbeat shows it."""
