@@ -128,6 +128,7 @@ npm test                                             # JavaScript の DOM テス
 - 接続先は `.env`（`.env.example` を複写）で指定する。独自データ用の開発DBは `resona_app_dev`。
 - 主なファイル: `app/forms/form_schema.py`（帳票項目の共通型）、`app/forms/input_layout.py`・`app/forms/print_layout.py`（配置の共通型と既定処理）、`app/forms/population.py`（i-MEDIC取り込み値と前回値からの初期値組み立て）、`app/forms/copy_policy.py`（共通の前回値引き継ぎ規則）、`app/doctype/<帳票キー>/<帳票キー>.py`（帳票ごとの項目・配置・取り込み元・引き継ぎ方針と固有業務ルール）、`app/importer.py`（i-MEDICからの取得と値の変換）、`app/store.py`（履歴つき保存）、`app/db/schema.sql`（独自DBのテーブル定義）、`sql/summary_*.sql`（取り込み用SQL）。帳票の登録は `app/doctype/__init__.py` で行う。
 - 開発機のPostgreSQLには匿名化前の `imedic` データベースも存在する。**接続しないこと。**
+- 試験のために作るファイル・フォルダ（架空の Access ファイル、試験用の一式など）は、OS の一時フォルダ（Python なら `tempfile`、pytest なら `tmp_path`）に作る。作業用フォルダ（worktree）の中にも、`C:Usersmgwork` の直下など作業用フォルダの外にも作らない。後片付けはしない。
 
 ---
 
