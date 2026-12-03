@@ -293,6 +293,49 @@ def test_prepare_and_check_skips_completed_setup_and_updates_app_db_schema(monke
     assert events == ["init_app_db"]
 
 
+def test_missing_env_notice_names_restore_file_and_path_before_input(monkeypatch, tmp_path, capsys):
+    app_home = tmp_path / "esona"
+    system_dir = app_home / "system"
+    system_dir.mkdir(parents=True)
+    env_path = system_dir / ".env"
+    log_path = app_home / "esona.log"
+
+    monkeypatch.setattr(trial_setup, "HERE", system_dir)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", app_home)
+    monkeypatch.setattr(trial_setup, "ENV", env_path)
+    monkeypatch.setattr(trial_setup.sys, "version_info", (3, 12, 0))
+    monkeypatch.setattr(trial_setup, "prepare_python_packages", lambda: None)
+    monkeypatch.setattr(trial_setup, "prepare_access_runtime", lambda: None)
+    monkeypatch.setattr(trial_setup, "_ensure_import_paths", lambda: None)
+    monkeypatch.setattr(trial_setup.ask, "n", 0, raising=False)
+    for key in list(os.environ):
+        if key.startswith("ESONA_ANSWER_"):
+            monkeypatch.delenv(key, raising=False)
+
+    observed = {}
+
+    def stop_at_input(prompt):
+        observed["prompt"] = prompt
+        observed["screen"] = capsys.readouterr().out
+        observed["log"] = log_path.read_text(encoding="utf-8")
+        raise EOFError()
+
+    monkeypatch.setattr(builtins, "input", stop_at_input)
+    result = trial_setup.run_cli(["--start"], log_path=log_path)
+
+    missing_notice = "保存済みの .env が見つかりません。初回設定の入力をお願いします。"
+    restore_notice = (
+        f"以前の .env が残っている場合は、{env_path.parent} に戻すと入力は不要です。"
+        "この窓を閉じてもう一度起動してください。新しく設定する場合は、続けて表示される項目を入力してください。"
+    )
+    assert result == 1
+    assert "入力:" in observed["prompt"]
+    assert missing_notice in observed["screen"]
+    assert restore_notice in observed["screen"]
+    assert missing_notice in observed["log"]
+    assert restore_notice in observed["log"]
+
+
 def test_migrate_legacy_layout_preserves_env_and_logs_and_keeps_unknown_files(monkeypatch, tmp_path, capsys):
     app_home = tmp_path / "esona"
     system_dir = app_home / "system"

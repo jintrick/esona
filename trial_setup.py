@@ -716,10 +716,10 @@ def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
     v = read_env()
     before = dict(v)
     if not ENV.exists():
-        say("      保存済みの設定が見つかりません。初回設定の入力をお願いします。")
+        say("      保存済みの .env が見つかりません。初回設定の入力をお願いします。")
         say(
-            "      以前の設定が残っている場合は、D:\\esona\\system に戻してからこの窓を閉じ、"
-            "もう一度起動してください。新しく設定する場合は、続けて表示される項目を入力してください。"
+            f"      以前の .env が残っている場合は、{ENV.parent} に戻すと入力は不要です。"
+            "この窓を閉じてもう一度起動してください。新しく設定する場合は、続けて表示される項目を入力してください。"
         )
         if _logger is not None:
             _logger.record(f"設定ファイルが見つかりません: {ENV}")

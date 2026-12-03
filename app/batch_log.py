@@ -373,6 +373,7 @@ class BatchLogger:
         started = self._stage_started
         elapsed = int(time.monotonic() - started) if started is not None else 0
         stamp = self._now_fn().strftime('%H:%M:%S')
+        faulthandler.cancel_dump_traceback_later()
         self._stage_started = None
         self._stage_heartbeat = False
         self.say(f"[{stamp}] {result}（経過 {elapsed} 秒）")

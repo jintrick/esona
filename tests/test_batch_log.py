@@ -30,6 +30,23 @@ def test_batch_logger_appends_timestamped_runs_and_mirrors_output(tmp_path, caps
     assert "新規取込候補: 2件" in content
 
 
+def test_finish_stage_cancels_hang_diagnostic_timer(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(batch_log.faulthandler, "cancel_dump_traceback_later", lambda: calls.append("cancel"))
+    monkeypatch.setattr(
+        batch_log.faulthandler,
+        "dump_traceback_later",
+        lambda *_args, **_kwargs: calls.append("dump"),
+    )
+
+    with batch_log.BatchLogger("起動", tmp_path / "esona.log", app_root=tmp_path) as log:
+        log.set_stage("アプリの起動", heartbeat=True)
+        log.finish_stage("アプリを起動できました")
+        assert calls == ["cancel", "dump", "cancel"]
+
+    assert calls == ["cancel", "dump", "cancel", "cancel"]
+
+
 def test_failure_log_captures_stage_settings_traceback_without_secrets_or_row_values(tmp_path, monkeypatch):
     monkeypatch.setenv("IMEDIC_DB_HOST", "imedic.example.invalid")
     monkeypatch.setenv("IMEDIC_DB_PORT", "5432")
