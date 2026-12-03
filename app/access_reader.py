@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 HERE = Path(__file__).resolve().parent.parent
@@ -210,6 +211,61 @@ def _validate_specs(specs: Any) -> list[dict[str, Any]]:
     return validated
 
 
+REPLACEMENT_CHARACTER = "�"
+NARROW_TEXT_TYPES = ("SQL_CHAR", "SQL_VARCHAR", "SQL_LONGVARCHAR")
+WIDE_TEXT_TYPES = ("SQL_WCHAR", "SQL_WVARCHAR", "SQL_WLONGVARCHAR")
+
+
+def _text_converter(encoding: str):
+    def convert(raw: bytes | None) -> str | None:
+        if raw is None:
+            return None
+        return raw.decode(encoding, errors="replace")
+    return convert
+
+
+def _read_text_tolerantly(connection: Any, pyodbc: Any) -> None:
+    """Decode Access text without stopping on characters that cannot be decoded.
+
+    日本語版 Access のドライバーは、狭い文字（SQL_CHAR）を cp932、広い文字を UTF-16 で返す。
+    施設のデータには読み解けない文字が混じることがあるため、置換文字に置き換えて読み進める。
+    """
+    connection.setdecoding(pyodbc.SQL_CHAR, encoding="cp932")
+    for name in NARROW_TEXT_TYPES:
+        connection.add_output_converter(getattr(pyodbc, name), _text_converter("cp932"))
+    for name in WIDE_TEXT_TYPES:
+        connection.add_output_converter(getattr(pyodbc, name), _text_converter("utf-16-le"))
+
+
+def _count_replacements(
+    specs: list[dict[str, Any]], tables: list[list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    counts = []
+    for spec, rows in zip(specs, tables, strict=True):
+        for column in spec["select_columns"]:
+            count = sum(
+                1 for row in rows
+                if isinstance(row.get(column), str) and REPLACEMENT_CHARACTER in row[column]
+            )
+            if count:
+                counts.append({"table": spec["table"], "column": column, "count": count})
+    return counts
+
+
+def _read_table_reporting_decode_errors(
+    connection: Any, spec: dict[str, Any], odbc_error: Any,
+) -> list[dict[str, Any]]:
+    try:
+        return _read_table(connection, spec, odbc_error)
+    except UnicodeDecodeError as error:
+        raise AccessReadError(
+            "Accessの文字を読み解けませんでした。",
+            diagnostic=_diagnostic(
+                type(error).__name__, "Access表の文字の読み取り", table=spec["table"],
+            ),
+        ) from error
+
+
 def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     try:
         import pyodbc
@@ -229,10 +285,12 @@ def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, 
             "Accessを読み取り専用で開けませんでした。ファイル形式と32ビット ODBC ドライバーを確認してください。",
             diagnostic=_odbc_diagnostic(error, "Accessファイルを開く"),
         ) from error
-    # 日本語版 Access のドライバーは、狭い文字（SQL_CHAR）を cp932 で返す。
-    connection.setdecoding(pyodbc.SQL_CHAR, encoding="cp932")
     try:
-        tables = [_read_table(connection, spec, pyodbc.Error) for spec in specs]
+        _read_text_tolerantly(connection, pyodbc)
+        tables = [
+            _read_table_reporting_decode_errors(connection, spec, pyodbc.Error)
+            for spec in specs
+        ]
     except BaseException:
         try:
             connection.close()
@@ -250,7 +308,11 @@ def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, 
     return tables
 
 
-def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+def read_tables(
+    path: Path,
+    specs: list[dict[str, Any]],
+    on_replaced: Callable[[str, str, int], None] | None = None,
+) -> list[list[dict[str, Any]]]:
     """Run table reads in the bundled runtime and restore ODBC value types."""
     if not ACCESS_PYTHON.is_file():
         raise AccessReadError(
@@ -312,7 +374,31 @@ def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, 
             for row in rows
         ):
             raise AccessReadError("32ビット Python から正しい読み取り結果を受け取れませんでした。")
+    for table, column, count in _validated_replacements(response.get("replacements"), specs):
+        if on_replaced is not None:
+            on_replaced(table, column, count)
     return decoded
+
+
+def _validated_replacements(
+    value: Any, specs: list[dict[str, Any]],
+) -> list[tuple[str, str, int]]:
+    if value is None:
+        return []
+    columns_by_table = {spec["table"]: set(spec["select_columns"]) for spec in specs}
+    if not isinstance(value, list):
+        raise AccessReadError("32ビット Python から正しい読み取り結果を受け取れませんでした。")
+    validated = []
+    for item in value:
+        if (not isinstance(item, dict)
+                or item.get("table") not in columns_by_table
+                or item.get("column") not in columns_by_table[item["table"]]
+                or not isinstance(item.get("count"), int)
+                or isinstance(item.get("count"), bool)
+                or item["count"] <= 0):
+            raise AccessReadError("32ビット Python から正しい読み取り結果を受け取れませんでした。")
+        validated.append((item["table"], item["column"], item["count"]))
+    return validated
 
 
 def _validated_diagnostic(value: Any) -> dict[str, Any] | None:
@@ -359,7 +445,11 @@ def main() -> int:
         if not isinstance(request, dict) or not isinstance(request.get("path"), str):
             raise AccessReadError("Accessの読み取り指定が正しくありません。")
         specs = _validate_specs(request.get("tables"))
-        result = {"tables": _encode_value(_read_tables(request["path"], specs))}
+        tables = _read_tables(request["path"], specs)
+        result = {
+            "tables": _encode_value(tables),
+            "replacements": _count_replacements(specs, tables),
+        }
         response = json.dumps(result, ensure_ascii=False)
         status = 0
     except AccessReadError as error:
