@@ -476,7 +476,7 @@ def _choice_group_value(
     form: FormDefinition,
     group: AccessChoiceGroup,
     source_row: dict[str, Any],
-) -> tuple[Any, tuple[str, Any] | None, tuple[str, ...]]:
+) -> tuple[Any, tuple[str, Any] | None, tuple[str, ...], bool]:
     field = form.schema.all_fields[group.field]
     selected_values = set()
     invalid_columns = []
@@ -489,32 +489,33 @@ def _choice_group_value(
         if checked:
             selected_values.add(value)
     if invalid_columns:
-        return None, None, tuple(invalid_columns)
+        return None, None, tuple(invalid_columns), False
     selected = [value for _column, value in group.checks if value in selected_values]
     if selected:
-        return (selected if group.multiple else selected[0]), None, ()
+        multi_checked = not group.multiple and len(selected) > 1
+        return (selected if group.multiple else selected[0]), None, (), multi_checked
 
     raw = source_row.get(group.summary_column) if group.summary_column else None
     if raw is None:
-        return group.default_value, None, ()
+        return group.default_value, None, (), False
     label = group.summary_column or field.label or group.field
     try:
         value = _clean_text(raw, label, field.maxlen)
     except RowRejected:
-        return None, None, (label,)
+        return None, None, (label,), False
     if value is None:
-        return group.default_value, None, ()
+        return group.default_value, None, (), False
     value = dict(group.summary_aliases).get(value, value)
     allowed = set(field.options)
     if value in allowed:
-        return ([value] if group.multiple else value), None, ()
+        return ([value] if group.multiple else value), None, (), False
     if group.unknown_choice == "allow" and field.allow_custom_choice:
-        return ([value] if group.multiple else value), None, ()
+        return ([value] if group.multiple else value), None, (), False
     if group.unknown_choice == "other":
-        return "その他", (group.unknown_field, value), ()
+        return "その他", (group.unknown_field, value), (), False
     if group.unknown_choice == "clear":
-        return None, None, (label,)
-    return None, None, (label,)
+        return None, None, (label,), False
+    return None, None, (label,), False
 
 
 def _split_number_pair(raw: Any, column: str, separator: str) -> tuple[int | float, int | float]:
@@ -624,7 +625,9 @@ def normalize_row(
             values[extra_field] = extra_value
 
     for group in migration.choice_groups:
-        value, additional, invalid_columns = _choice_group_value(form, group, source_row)
+        value, additional, invalid_columns, multi_checked = _choice_group_value(
+            form, group, source_row,
+        )
         if invalid_columns:
             if not migration.clear_unreadable_optional:
                 raise RowRejected(f"{invalid_columns[0]}の形式不正")
@@ -635,6 +638,8 @@ def normalize_row(
                 warnings[f"{column}を読めず空にした"] += 1
             continue
         values[group.field] = value
+        if multi_checked:
+            warnings[f"{group.summary_column or group.field}の複数チェックのため先頭を採用"] += 1
         if additional is not None:
             extra_field, extra_value = additional
             values[extra_field] = extra_value

@@ -234,6 +234,9 @@ def test_nursing_summary_keeps_access_diseases_vitals_and_measurements():
     assert saved["values"]["vital_time"] == "07:05"
     assert saved["values"]["vital_bp_systolic"] == 128
     assert saved["values"]["vital_bp_diastolic"] == 76
+    assert saved["values"]["vital_bt"] == 36.4
+    assert saved["values"]["vital_p"] == 68
+    assert saved["values"]["vital_spo2"] == 97
     assert saved["snapshot"]["diseases"] == [
         {
             "kind": "current", "sequence": 1, "primary": False,
@@ -285,6 +288,25 @@ def test_care_summary_checkbox_groups_restore_single_and_multiple_choices():
     assert normalized["values"]["hai_night_how"] == ["オムツ交換"]
     assert normalized["values"]["ido_how"] == ["歩行", "車いす"]
     assert normalized["values"]["okiagari"] == "一部介助"
+
+
+def test_single_choice_group_with_several_checks_takes_first_and_warns():
+    form = FORM_DEFINITIONS["kaigo"]
+    normalized = access_migration.normalize_row(
+        form,
+        form.access_migration,
+        {
+            "ID": 87,
+            "last_update": dt.datetime(2025, 7, 12, 8, 30),
+            "利用者ID": 421,
+            "記載日": dt.datetime(2025, 7, 12),
+            "食事_介助_自立": True,
+            "食事_介助_全介助": True,
+        },
+    )
+
+    assert normalized["values"]["shokuji_kaijo"] == "自立"
+    assert normalized["warnings"] == {"shokuji_kaijoの複数チェックのため先頭を採用": 1}
 
 
 def test_nursing_summary_clears_unrecognized_optional_summary_choice():
@@ -362,12 +384,11 @@ def test_nursing_summary_clears_unreadable_optional_values_and_reports_counts(ca
         set(),
         set(),
     )
-    access_migration._format_result(migration, preview, 1, 0, None)
-
-    output = capsys.readouterr().out
-    assert "身長を読めず空にした: 1件" in output
-    assert "血圧を読めず空にした: 1件" in output
-    assert "測定時刻を読めず空にした: 1件" in output
+    assert preview["warnings"] == {
+        "身長を読めず空にした": 1,
+        "血圧を読めず空にした": 1,
+        "測定時刻を読めず空にした": 1,
+    }
 
 
 def test_care_summary_clears_unrecognized_optional_string_checkbox_value():
