@@ -69,6 +69,8 @@ class FormDefinition:
     input_sections: tuple[Section, ...] | None = None
     print_sections: tuple[PrintSection, ...] | None = None
     print_structure: tuple[PrintNode, ...] = ()
+    print_document_identifier: str = ""
+    print_complete_structure: bool = False
     print_choice_groups: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = field(default_factory=dict)
     source_keys: dict[str, str] = field(default_factory=dict)
     # 以前の保存形式で項目がなければ、保存時の基本情報にある同じ値を使う。
@@ -158,9 +160,11 @@ class FormDefinition:
         }
 
     def build_print_document(self, form: PrintForm, values: dict[str, Any],
-                             provenance: dict[str, dict[str, Any]] | None = None) -> PrintDocument:
+                             provenance: dict[str, dict[str, Any]] | None = None,
+                             print_context: dict[str, Any] | None = None) -> PrintDocument:
         provenance = self.apply_source_display_policy(provenance)
         print_values = dict(values)
+        print_values.update(print_context or {})
         if self.hooks.print_extras is not None:
             print_values.update(self.hooks.print_extras(values))
 
@@ -179,6 +183,8 @@ class FormDefinition:
             sections=build_print_sections(form, values, provenance),
             structure=visible_nodes(self.print_structure),
             values=print_values,
+            identifier=self.print_document_identifier,
+            complete_structure=self.print_complete_structure,
             past_history_note=past_history_note,
             header_value=header_value,
             callout_value=callout_value,

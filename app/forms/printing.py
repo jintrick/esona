@@ -111,6 +111,36 @@ def display(f: Field, value: Any) -> str:
     return f"{text} {f.unit}".strip() if f.unit and f.kind == "number" else text
 
 
+def format_print_choices(
+    options: tuple[str, ...] | list[str],
+    selected: Any,
+    *,
+    other_text: str = "",
+    other_option: str = "その他",
+    details: Mapping[str, str] | None = None,
+) -> str:
+    """様式の選択肢を、選択状態と並びを保った印刷用文字列にする。"""
+    if isinstance(selected, (list, tuple, set)):
+        selected_values = set(selected)
+    elif selected in (None, ""):
+        selected_values = set()
+    else:
+        selected_values = {selected}
+
+    details = details or {}
+    if not other_text:
+        other_text = " "
+    rendered = []
+    for option in options:
+        if option == other_option:
+            label = f"{option}（{other_text}）"
+        else:
+            label = f"{option}{details.get(option, '')}"
+        mark = "■" if option in selected_values else "□"
+        rendered.append(f"{mark} {label}")
+    return "　".join(rendered)
+
+
 def format_short_time(value: Any) -> str:
     """時刻文字列を先頭ゼロなしの h:mm 形式にする。解析できない場合はそのまま返す。"""
     if value in (None, "", [], False):

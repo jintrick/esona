@@ -88,22 +88,25 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         cleanup.append(summary_id)
         get_page(f"{key}-edit", summary_url(key, ptid, summary_id))
         printed_html = get_page(f"{key}-print", summary_url(key, ptid, summary_id, "print"))
-        identity = re.search(
-            r'<dl class="resident-identity"[^>]*data-ui="resident_identity"[^>]*>(.*?)</dl>',
-            printed_html,
-            re.DOTALL,
-        )
-        assert identity, f"{key} の印刷 HTML が共通基本情報部品を使っていません"
-        labels = re.findall(r'<dt class="field-label">([^<]+)</dt>', identity.group(1))
-        assert labels == ["氏名", "生年月日", "性別", "要介護度"], f"{key} の基本情報順が揃っていません"
         if key == "discharge_info":
-            assert 'data-ui="report_header"' in printed_html
-            assert 'data-ui="report_footer"' in printed_html
+            assert 'data-print-form="discharge-info"' in printed_html
+            assert 'data-print-id="section-1-resident-name"' in printed_html
+            assert 'data-print-id="section-1-birth-date"' in printed_html
+            assert 'data-print-id="section-1-resident-kana"' in printed_html
             assert payloads[key]["writer"] in printed_html
-        assert re.search(
-            r'<ruby\b[^>]*>\s*<rb>[^<]+</rb>\s*<rt\b[^>]*>[^<]+</rt>\s*</ruby>',
-            identity.group(1),
-        ), f"{key} の印刷 HTML にフリガナのルビがありません"
+        else:
+            identity = re.search(
+                r'<dl class="resident-identity"[^>]*data-ui="resident_identity"[^>]*>(.*?)</dl>',
+                printed_html,
+                re.DOTALL,
+            )
+            assert identity, f"{key} の印刷 HTML が共通基本情報部品を使っていません"
+            labels = re.findall(r'<dt class="field-label">([^<]+)</dt>', identity.group(1))
+            assert labels == ["氏名", "生年月日", "性別", "要介護度"], f"{key} の基本情報順が揃っていません"
+            assert re.search(
+                r'<ruby\b[^>]*>\s*<rb>[^<]+</rb>\s*<rt\b[^>]*>[^<]+</rt>\s*</ruby>',
+                identity.group(1),
+            ), f"{key} の印刷 HTML にフリガナのルビがありません"
 
     invalid = client.post(
         summary_url("kango", ptid),

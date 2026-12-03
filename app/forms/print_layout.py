@@ -61,6 +61,7 @@ class PrintNode:
     choices: tuple[PrintChoice, ...] = ()
     children: tuple[PrintNode, ...] = ()
     when: Callable[[Mapping[str, Any]], bool] | None = None
+    identifier: str = ""
 
     def selects(self, values: Mapping[str, Any], choice: PrintChoice) -> bool:
         """Check a scalar or multi-select value using the same shared renderer path."""
@@ -266,6 +267,8 @@ class PrintDocument:
     sections: tuple[RenderedPrintSection, ...]
     structure: tuple[PrintNode, ...] = ()
     values: Mapping[str, Any] = field(default_factory=dict)
+    identifier: str = ""
+    complete_structure: bool = False
     past_history_note: str = ""
     header_value: str = ""
     callout_value: str = ""

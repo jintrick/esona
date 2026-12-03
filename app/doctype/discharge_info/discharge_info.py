@@ -1,12 +1,15 @@
-"""退所時情報提供書の項目・入力順・印刷順。"""
+"""退所時情報提供書の項目・印刷順・保存済み値の表示整形。"""
 from __future__ import annotations
 
-from app.doctype.discharge_info.access_mapping import ACCESS_MIGRATION
-from app.doctype.discharge_info.schema import FIELDS, SCHEMA, SECTIONS
-from app.forms.definition import FormDefinition
-from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintNode, print_structure_from_fields
+from typing import Any, Mapping
+
 from app import importer
+from app.doctype.discharge_info.access_mapping import ACCESS_MIGRATION
+from app.doctype.discharge_info.schema import FIELDS, FIELD_BY_KEY, SCHEMA, SECTIONS
+from app.forms.definition import FormDefinition, FormHooks
+from app.forms.input_layout import Control, Group, Section
+from app.forms.print_layout import PrintNode
+from app.forms.printing import format_print_choices, format_print_date
 from app.importer import ImportKey
 
 
@@ -20,16 +23,406 @@ INPUT_LAYOUT = tuple(
 )
 
 
-PRINT_STRUCTURE = print_structure_from_fields(
-    SCHEMA,
-    SECTIONS,
-    additional_nodes_by_section={
-        "1 基本情報": (
-            PrintNode("value", label="認定有効期間 開始", value_key="care_level_from"),
-            PrintNode("value", label="認定有効期間 終了", value_key="care_level_until"),
+def _cell(identifier: str, label: str = "", value_key: str = "", text: str = "") -> PrintNode:
+    return PrintNode(
+        "cell", label=label, value_key=value_key, text=text, identifier=identifier,
+    )
+
+
+def _row(identifier: str, *cells: PrintNode) -> PrintNode:
+    return PrintNode("row", children=tuple(cells), identifier=identifier)
+
+
+def _section(number: int, title: str, *rows: PrintNode) -> PrintNode:
+    return PrintNode(
+        "section", label=f"{number}．{title}", children=tuple(rows),
+        identifier=f"section-{number}",
+    )
+
+
+def _choice_value(
+    values: dict[str, Any], key: str, *, other_key: str = "",
+    details: Mapping[str, str] | None = None,
+) -> str:
+    field = FIELD_BY_KEY[key]
+    return format_print_choices(
+        field.options,
+        values.get(key),
+        other_text=str(values.get(other_key) or "") if other_key else "",
+        details=details,
+    )
+
+
+def _family_details(values: dict[str, Any], prefix: str) -> str:
+    parts = []
+    relationship = values.get(f"{prefix}_続柄")
+    age = values.get(f"{prefix}_年齢")
+    living_together = values.get(f"{prefix}_同居")
+    if relationship:
+        parts.append(f"続柄：{relationship}")
+    if age not in (None, ""):
+        parts.append(f"{age}歳")
+    if living_together is not None:
+        parts.append("同居" if living_together else "別居")
+    return "　".join(parts)
+
+
+def _parenthesized(value: Any) -> str:
+    return f"（{value if value not in (None, '') else ' '}）"
+
+
+def _has_writer(values: dict[str, Any]) -> bool:
+    return bool(values.get("writer_floor") or values.get("writer"))
+
+
+def _print_extras(values: dict[str, Any]) -> dict[str, str]:
+    choice_keys = (
+        "care_application", "copay", "disability_pension", "pensions",
+        "vision", "hearing", "glasses", "hearing_aid", "communication",
+        "intake_method", "swallowing", "food_allergy_none", "main_food", "side_food",
+        "water_thickening", "dentures", "dental_dirt", "gum_swelling", "chewing",
+        "medication", "home_medical_guidance", "drug_allergy", "drug_management",
+        "medication_assistance", "terminal_talk", "talk_reason", "terminal_appendix",
+        "terminal_attendees", "paralysis", "bedsore", "bedsore_response", "transfer",
+        "mobility", "outdoor_aids", "indoor_aids", "meal_assistance", "toileting",
+        "cognition_supervision", "cognition_orientation", "cognition_memory",
+        "cognition_execution", "past_admissions", "admission_frequency", "conference",
+    )
+    extras = {
+        f"{key}__print": _choice_value(values, key)
+        for key in choice_keys
+    }
+    extras.update({
+        "written_on__print": format_print_date(values.get("written_on")),
+        "退所日__print": format_print_date(values.get("退所日")),
+        "情報提供日__print": format_print_date(values.get("情報提供日")),
+        "要介護認定申請日__print": format_print_date(values.get("要介護認定申請日")),
+        "care_level_from__print": format_print_date(values.get("care_level_from")),
+        "care_level_until__print": format_print_date(values.get("care_level_until")),
+        "care-period__print": " ～ ".join(
+            date for date in (
+                format_print_date(values.get("care_level_from")),
+                format_print_date(values.get("care_level_until")),
+            ) if date
         ),
-    },
+        "terminal_talk_date__print": format_print_date(
+            values.get("ターミナルケア_意向の話し合い_実施日")
+        ),
+        "care-documents__print": "同封の書類をご確認ください。　" + format_print_choices(
+            ("施設サービス計画（1）～（3）", "アセスメントシート", "その他"),
+            None,
+        ),
+        "adl-documents__print": "同封の書類をご確認ください。　" + format_print_choices(
+            ("アセスメントシート", "その他"),
+            None,
+        ),
+        "入院期間__print": " ～ ".join(
+            date for date in (
+                format_print_date(values.get("過去半年間の入院_期間開始")),
+                format_print_date(values.get("過去半年間の入院_期間終了")),
+            ) if date
+        ),
+        "年金などの種類__print": _choice_value(
+            values, "pensions", other_key="年金などの種類_その他詳細",
+        ),
+        "主食形態__print": _choice_value(
+            values, "main_food", other_key="主食形態_その他詳細",
+        ),
+        "副食形態__print": _choice_value(
+            values, "side_food", other_key="副食形態_その他詳細",
+        ),
+        "bedsore_response__print": _choice_value(
+            values, "bedsore_response", other_key="褥瘡等への対応_その他詳細",
+        ),
+        "outdoor_aids__print": _choice_value(
+            values, "outdoor_aids", other_key="移動_屋外_その他詳細",
+        ),
+        "indoor_aids__print": _choice_value(
+            values, "indoor_aids", other_key="移動_屋内_その他詳細",
+        ),
+        "food_allergy__print": _choice_value(
+            values,
+            "food_allergy_none",
+            details={"あり": f"：{values.get('食物アレルギー') or ''}"},
+        ),
+        "gum_swelling__print": _choice_value(
+            values,
+            "gum_swelling",
+            details={"あり": _parenthesized(values.get("歯肉の腫れ出血_詳細"))},
+        ),
+        "drug_allergy__print": _choice_value(
+            values,
+            "drug_allergy",
+            details={"あり": _parenthesized(values.get("薬剤アレルギー_詳細"))},
+        ),
+        "home_medical_guidance__print": _choice_value(
+            values,
+            "home_medical_guidance",
+            details={"あり": _parenthesized(values.get("居宅療養管理指導_職種"))},
+        ),
+        "drug_management__print": _choice_value(
+            values,
+            "drug_management",
+            details={"自己管理": _parenthesized(values.get("薬剤アレルギー_自己管理方法"))},
+        ),
+        "medication_assistance__print": _choice_value(
+            values,
+            "medication_assistance",
+            details={"自立": _parenthesized(values.get("服薬介助_方法"))},
+        ),
+        "主介護者_details__print": _family_details(values, "主介護者"),
+        "意思決定支援者_details__print": _family_details(values, "意思決定支援者"),
+        "terminal_family_1__print": "　".join(
+            part for part in (
+                str(values.get("ターミナルケア_意向の話し合い_参加者_家族_1_氏名") or ""),
+                str(values.get("ターミナルケア_意向の話し合い_参加者_家族_1_続柄") or ""),
+            ) if part
+        ),
+        "terminal_family_2__print": "　".join(
+            part for part in (
+                str(values.get("ターミナルケア_意向の話し合い_参加者_家族_2_氏名") or ""),
+                str(values.get("ターミナルケア_意向の話し合い_参加者_家族_2_続柄") or ""),
+            ) if part
+        ),
+        "writer__print": "　".join(
+            value for value in (
+                str(values.get("writer_floor") or ""),
+                str(values.get("writer") or ""),
+            ) if value
+        ),
+        "consent_sentence__print": (
+            "利用者（患者）／家族の同意に基づき、"
+            f"{format_print_date(values.get('情報提供日'))}時点の"
+            if values.get("情報提供日") else "利用者（患者）／家族の同意に基づき、"
+        ) + (
+            "施設生活における利用者情報（身体・生活機能など）を送付します。是非ご活用下さい。"
+        ),
+    })
+    return extras
+
+
+PRINT_STRUCTURE = (
+    PrintNode("document", identifier="discharge-info-content", children=(
+        PrintNode("header", identifier="document-heading", children=(
+            _row("document-title-and-dates",
+                 _cell("document-form-reference", text="別紙様式13準拠"),
+                 PrintNode("heading", text="退所時情報提供書", identifier="document-title"),
+                 PrintNode("group", identifier="document-dates", children=(
+                     _cell("document-date-written", "記入日", "written_on__print"),
+                     _cell("document-date-discharge", "退所日", "退所日__print"),
+                     _cell("document-date-provided", "情報提供日", "情報提供日__print"),
+                 )),
+            ),
+            _row("document-addresses",
+                 PrintNode("group", identifier="document-recipient", children=(
+                     _cell("document-recipient-facility", "医療機関名", "情報提供先_医療機関名"),
+                     _cell("document-recipient-contact", "ご担当者名", "情報提供先_ご担当者名"),
+                 )),
+                 _cell("document-direction", text="⬅"),
+                 PrintNode("group", identifier="document-sender", children=(
+                     _cell("document-sender-facility", "施設名", "facility.name"),
+                     _cell("document-sender-contact", "担当者名", "担当者名"),
+                     _cell("document-sender-telephone", "TEL", "facility.tel"),
+                     _cell("document-sender-fax", "FAX", "facility.fax"),
+                     PrintNode(
+                         "cell", label="記載者", value_key="writer__print",
+                         identifier="document-sender-writer", when=_has_writer,
+                     ),
+                 )),
+            ),
+            _row("document-consent",
+                 _cell("document-consent-sentence", value_key="consent_sentence__print"),
+            ),
+        )),
+        _section(1, "利用者（患者）基本情報について",
+            _row("section-1-resident-and-birth",
+                 PrintNode("cell", label="氏名", identifier="section-1-resident-name", children=(
+                     PrintNode("value", value_key="basic.kana", identifier="section-1-resident-kana"),
+                     PrintNode("value", value_key="basic.ptid", identifier="section-1-resident-id"),
+                     PrintNode("value", value_key="basic.name", identifier="section-1-resident-name-value"),
+                 )),
+                 _cell("section-1-birth-date", "生年月日", "basic.birth_date"),
+            ),
+            _row("section-1-care-status",
+                 _cell("section-1-care-level", "退所時の要介護度", "basic.care_level"),
+                 _cell("section-1-care-application", "要介護度区分", "care_application__print"),
+                 _cell("section-1-care-application-date", "申請日", "要介護認定申請日__print"),
+                 _cell("section-1-care-validity", "有効期間", "care-period__print"),
+            ),
+            _row("section-1-independence-and-copay",
+                 _cell("section-1-senior-independence", "障害高齢者の日常生活自立度"),
+                 _cell("section-1-dementia-independence", "認知症高齢者の日常生活自立度"),
+                 _cell("section-1-copay", "介護保険の自己負担割合", "copay__print"),
+                 _cell("section-1-disability-handbook", "障害手帳の有無", "disability_pension__print"),
+            ),
+            _row("section-1-pensions",
+                 _cell("section-1-pension-types", "年金などの種類", "年金などの種類__print"),
+            ),
+        ),
+        _section(2, "家族連絡先について",
+            _row("section-2-primary-caregiver",
+                 _cell("section-2-primary-name", "主介護者氏名", "主介護者_氏名"),
+                 _cell("section-2-primary-relationship", value_key="主介護者_details__print"),
+                 _cell("section-2-primary-phone", "電話番号", "主介護者_電話番号"),
+            ),
+            _row("section-2-decision-supporter",
+                 _cell("section-2-supporter-name", "意思決定支援者（代弁者）", "意思決定支援者_氏名"),
+                 _cell("section-2-supporter-relationship", value_key="意思決定支援者_details__print"),
+                 _cell("section-2-supporter-phone", "電話番号", "意思決定支援者_電話番号"),
+            ),
+        ),
+        _section(3, "意思疎通について",
+            _row("section-3-communication-equipment",
+                 _cell("section-3-vision", "視力", "vision__print"),
+                 _cell("section-3-hearing", "聴力", "hearing__print"),
+                 _cell("section-3-glasses", "眼鏡", "glasses__print"),
+                 _cell("section-3-hearing-aid", "補聴器", "hearing_aid__print"),
+            ),
+            _row("section-3-communication",
+                 _cell("section-3-communication-method", "意思疎通", "communication__print"),
+            ),
+        ),
+        _section(4, "口腔・栄養について",
+            _row("section-4-intake-and-allergy",
+                 _cell("section-4-intake-method", "摂食方法", "intake_method__print"),
+                 _cell("section-4-swallowing", "摂食嚥下機能障害", "swallowing__print"),
+                 _cell("section-4-food-allergy", "食物アレルギー", "food_allergy__print"),
+            ),
+            _row("section-4-food-texture",
+                 _cell("section-4-main-food", "主食形態", "主食形態__print"),
+                 _cell("section-4-side-food", "副食形態", "副食形態__print"),
+                 _cell("section-4-water-thickening", "水分とろみ", "water_thickening__print"),
+            ),
+            _row("section-4-dental-care",
+                 _cell("section-4-dentures", "義歯使用", "dentures__print"),
+                 _cell("section-4-dental-dirt", "歯の汚れ", "dental_dirt__print"),
+                 _cell("section-4-gum-swelling", "歯肉の腫れ、出血", "gum_swelling__print"),
+            ),
+            _row("section-4-chewing-and-notes",
+                 _cell("section-4-chewing", "左右両方の奥歯でしっかりかみしめられる", "chewing__print"),
+                 _cell("section-4-oral-notes", "特記事項", "口腔栄養特記事項"),
+            ),
+        ),
+        _section(5, "お薬について",
+            _row("section-5-medication-copy-note",
+                 _cell("section-5-medication-copy-note-value", text="※必要に応じて、「お薬手帳（コピー）」を添付"),
+            ),
+            _row("section-5-medications",
+                 _cell("section-5-medication", "内服薬", "medication__print"),
+                 _cell("section-5-home-guidance", "居宅療養管理指導", "home_medical_guidance__print"),
+                 _cell("section-5-drug-allergy", "薬剤アレルギー", "drug_allergy__print"),
+            ),
+            _row("section-5-drug-management",
+                 _cell("section-5-management", "薬剤管理", "drug_management__print"),
+            ),
+            _row("section-5-medication-assistance",
+                 _cell("section-5-assistance", "服薬介助", "medication_assistance__print"),
+            ),
+            _row("section-5-medication-notes",
+                 _cell("section-5-notes", "特記事項", "お薬について特記事項"),
+            ),
+        ),
+        _section(6, "人生の最終段階における医療・ケアに関する情報",
+            _row("section-6-discussion-date",
+                 _cell("section-6-discussion-status", "意向の話し合い", "terminal_talk__print"),
+                 _cell("section-6-discussion-date-value", "最終実施日", "terminal_talk_date__print"),
+            ),
+            _row("section-6-discussion-guidance",
+                 _cell("section-6-discussion-guidance-note", text="※本人・家族等との話し合いを実施している場合のみ記載"),
+            ),
+            _row("section-6-intention",
+                 _cell("section-6-intention-label", "本人・家族の意向", "terminal_appendix__print"),
+                 _cell("section-6-intention-document", "別紙", "ターミナルケア_意向_別紙参照_書類名"),
+                 _cell("section-6-reasons", "話し合い未実施理由", "talk_reason__print"),
+            ),
+            _row("section-6-attendees",
+                 _cell("section-6-attendees-selection", "話し合いへの参加者", "terminal_attendees__print"),
+                 _cell("section-6-family-1", "家族（氏名・続柄）", "terminal_family_1__print"),
+                 _cell("section-6-family-2", "家族（氏名・続柄）", "terminal_family_2__print"),
+                 _cell("section-6-other-attendees", "その他", "ターミナルケア_意向の話し合い_参加者_その他参加者"),
+            ),
+            _row("section-6-discussion-content",
+                 _cell("section-6-discussion-content-value", "医療・ケアについて話し合った内容", "ターミナルケア_意向の話し合い_内容"),
+            ),
+            _row("section-6-other-shared-content",
+                 _cell("section-6-other-content-value", "その他、医療機関と共有したい内容", "ターミナルケア_意向の話し合い_他共有したい内容"),
+            ),
+        ),
+        _section(7, "退所前の身体・生活機能の状況／療養生活上の課題について",
+            _row("section-7-paralysis",
+                 _cell("section-7-paralysis-value", "麻痺の状況", "paralysis__print"),
+            ),
+            _row("section-7-bedsore",
+                 _cell("section-7-bedsore-presence", "褥瘡等の有無", "bedsore__print"),
+                 _cell("section-7-bedsore-details", "褥瘡等の部位・深度・大きさ等", "褥瘡等の部位深度大きさ等"),
+            ),
+            _row("section-7-bedsore-response",
+                 _cell("section-7-bedsore-care", "褥瘡等への対応", "bedsore_response__print"),
+                 _cell("section-7-position-change-interval", "体位変換", "褥瘡等への対応_体位変換_間隔"),
+            ),
+            _row("section-7-transfer-and-mobility",
+                 _cell("section-7-transfer", "移乗", "transfer__print"),
+                 _cell("section-7-mobility", "移動", "mobility__print"),
+                 _cell("section-7-outdoor-aids", "移動（屋外）", "outdoor_aids__print"),
+                 _cell("section-7-indoor-aids", "移動（屋内）", "indoor_aids__print"),
+            ),
+            _row("section-7-meal-and-toileting",
+                 _cell("section-7-meal-assistance", "食事", "meal_assistance__print"),
+                 _cell("section-7-toileting", "排泄", "toileting__print"),
+            ),
+            _row("section-7-adl-documents",
+                 _cell("section-7-adl-document-options", value_key="adl-documents__print"),
+            ),
+            _row("section-7-adl-changes",
+                 _cell("section-7-adl-change", "ADL・IADLに関する直近2週間以内の変化", "ADL２週間以内の変化"),
+            ),
+            _row("section-7-cognition",
+                 _cell("section-7-cognition-supervision", "見守りの必要性", "cognition_supervision__print"),
+                 _cell("section-7-cognition-orientation", "見当識", "cognition_orientation__print"),
+                 _cell("section-7-cognition-memory", "近時記憶", "cognition_memory__print"),
+                 _cell("section-7-cognition-execution", "遂行能力", "cognition_execution__print"),
+            ),
+            _row("section-7-past-admissions",
+                 _cell("section-7-admission-history", "過去半年間における入院", "past_admissions__print"),
+                 _cell("section-7-admission-frequency", "入院頻度", "admission_frequency__print"),
+                 _cell("section-7-admission-reason", "入院理由", "過去半年間の入院_理由"),
+                 _cell("section-7-admission-period", "入院期間", "入院期間__print"),
+            ),
+        ),
+        _section(8, "退所前の生活における介護／医療の状況、本人の関心等",
+            _row("section-8-reference-documents",
+                 _cell("section-8-care-and-interest-label", "介護／医療の状況・本人の関心等"),
+                 _cell("section-8-reference-document-options", value_key="care-documents__print"),
+            ),
+            _row("section-8-person-interest",
+                 _cell("section-8-person-interest-value", "特記事項", "特記事項や本人の関心"),
+            ),
+        ),
+        _section(9, "かかりつけ医について",
+            _row("section-9-medical-providers",
+                 _cell("section-9-hospital-1", "かかりつけ医療機関1", "かかりつけ病院1"),
+                 _cell("section-9-doctor-1", "医師名", "かかりつけ病院1_医師名"),
+                 _cell("section-9-hospital-2", "かかりつけ医療機関2", "かかりつけ病院2"),
+                 _cell("section-9-doctor-2", "医師名", "かかりつけ病院2_医師名"),
+            ),
+            _row("section-9-dentist-and-pharmacy",
+                 _cell("section-9-dental-clinic", "かかりつけ歯科医療機関", "かかりつけ歯科"),
+                 _cell("section-9-dentist", "歯科医師名", "かかりつけ歯科_医師名"),
+                 _cell("section-9-pharmacy", "かかりつけ薬局", "かかりつけ薬局"),
+            ),
+        ),
+        _section(10, "カンファレンス等について（ケアマネジャー、支援相談員等からの希望）",
+            _row("section-10-hospitalization-note",
+                 _cell("section-10-hospitalization-note-value", text="※医療機関への入院時のみ記入"),
+            ),
+            _row("section-10-conference",
+                 _cell("section-10-conference-choice", "退院前カンファレンスへの参加", "conference__print"),
+                 _cell("section-10-conference-request", "具体的な要望", "退院前カンファレンス_具体的な要望"),
+            ),
+        ),
+    )),
 )
+
 
 SOURCE_KEYS = {
     "退所日": ImportKey.DISCHARGE_DATE,
@@ -58,6 +451,9 @@ FORM = FormDefinition(
     input_sections=INPUT_LAYOUT,
     print_sections=(),
     print_structure=PRINT_STRUCTURE,
+    print_document_identifier="discharge-info",
+    print_complete_structure=True,
+    hooks=FormHooks(print_extras=_print_extras),
     source_keys=SOURCE_KEYS,
     show_keyperson=True,
     show_writer=True,
