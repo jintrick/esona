@@ -47,6 +47,22 @@ if ($Action -eq "missing_python") {
 }
 
 if ($ExitCode -ne 0) {
+    if ($Batch -eq "access_import") {
+        $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+        $lines = @(
+            "=== $stamp Access帳票移行プロセス ==="
+            "[エラー] Access帳票移行を完了できませんでした。"
+            "失敗段階: Python 3.12 の起動または実行"
+            "エラー種別: AccessImportProcessExit"
+            "エラー詳細: py -3.12 -u -m app.access_migration の終了コード=$ExitCode。Python側の記録に詳細が無い場合は、配布一式と依存関係を確認してください。"
+        )
+        $prefix = ""
+        if ((Test-Path -LiteralPath $LogPath) -and ((Get-Item -LiteralPath $LogPath).Length -gt 0)) {
+            $prefix = [Environment]::NewLine
+        }
+        $text = $prefix + ($lines -join [Environment]::NewLine) + [Environment]::NewLine
+        [System.IO.File]::AppendAllText($LogPath, $text, $utf8NoBom)
+    }
     [Console]::WriteLine("")
     [Console]::WriteLine("[エラー] $($failMessages[$Batch])")
 }

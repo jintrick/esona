@@ -112,10 +112,52 @@ def _is_safe_exception(exc: BaseException) -> bool:
     return isinstance(exc, _SAFE_EXCEPTION_TYPES)
 
 
+def _access_read_diagnostic(exc: BaseException) -> dict[str, Any] | None:
+    value = getattr(exc, "diagnostic", None)
+    return value if isinstance(value, dict) else None
+
+
+def _safe_diagnostic_label(value: Any, fallback: str) -> str:
+    if not isinstance(value, str) or not value:
+        return fallback
+    return re.sub(r"[\x00-\x1f\x7f]", " ", value)[:200]
+
+
 def safe_exception_summary(exc: BaseException, secrets: list[str] | None = None) -> str:
     """Return a user- and log-safe message without row payloads or passwords."""
     exc_type = type(exc)
     module = exc_type.__module__
+    if exc_type.__name__ == "AccessReadError":
+        diagnostic = _access_read_diagnostic(exc)
+        if diagnostic is not None:
+            parts = []
+            error_type = diagnostic.get("error_type")
+            is_error_type = isinstance(error_type, str) and re.fullmatch(
+                r"[A-Za-z_][A-Za-z0-9_.]{0,119}", error_type,
+            )
+            if is_error_type:
+                parts.append(f"元エラー種別={error_type}")
+            sqlstate = diagnostic.get("sqlstate")
+            if isinstance(sqlstate, str) and _PYODBC_SQLSTATE.fullmatch(sqlstate):
+                parts.append(f"SQLSTATE={sqlstate}")
+            native_error = diagnostic.get("native_error")
+            if isinstance(native_error, int) and not isinstance(native_error, bool):
+                parts.append(f"ODBC番号={native_error}")
+            table = diagnostic.get("table")
+            if isinstance(table, str) and table:
+                parts.append(f"表={_safe_diagnostic_label(table, '(不明)')}")
+            columns = diagnostic.get("columns")
+            if isinstance(columns, list):
+                safe_columns = [
+                    _safe_diagnostic_label(column, "")
+                    for column in columns
+                    if isinstance(column, str) and column
+                ]
+                if safe_columns:
+                    parts.append(f"列={', '.join(safe_columns)}")
+            if parts:
+                return "Access読み取りエラー（" + "、".join(parts) + "）"
+        return "Accessの読み取り中にエラーが発生しました。"
     if _is_safe_exception(exc):
         if isinstance(exc, OSError):
             detail = exc.strerror or str(exc)
@@ -284,8 +326,15 @@ class BatchLogger:
         summary = display_message if display_message is not None else safe_exception_summary(error, secrets)
         summary = mask_secrets(summary, secrets)
         self.say(f"[エラー] {summary}")
-        self.record(f"失敗段階: {self.stage}")
-        self.record(f"エラー種別: {type(error).__name__}")
+        diagnostic = _access_read_diagnostic(error)
+        stage = _safe_diagnostic_label(
+            diagnostic.get("stage") if diagnostic else None, self.stage,
+        )
+        error_type = _safe_diagnostic_label(
+            diagnostic.get("error_type") if diagnostic else None, type(error).__name__,
+        )
+        self.record(f"失敗段階: {stage}")
+        self.record(f"エラー種別: {error_type}")
         self.record(f"エラー詳細: {safe_exception_summary(error, secrets)}")
         self.record("設定と環境:")
         for key, value in collect_safe_settings(

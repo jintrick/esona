@@ -1013,6 +1013,7 @@ def _choose_access_file() -> Path | None:
 
 def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
     def run_with_runtime(path: Path, log: batch_log.BatchLogger) -> int:
+        log.set_stage("Access読み取り用Python環境の確認")
         _prepare_access_runtime(log)
         return run(path, log)
 

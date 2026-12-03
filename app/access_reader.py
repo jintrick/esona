@@ -6,6 +6,7 @@ import binascii
 import datetime as dt
 import decimal
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,7 +22,57 @@ REQUEST_TIMEOUT_SECONDS = 300
 
 
 class AccessReadError(RuntimeError):
-    """A safe, user-readable error from the isolated Access reader."""
+    """A read failure with optional structured diagnostics for the batch logger."""
+
+    def __init__(self, message: str, *, diagnostic: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.diagnostic = diagnostic
+
+
+def _diagnostic(
+    error_type: str,
+    stage: str,
+    *,
+    table: str | None = None,
+    columns: list[str] | None = None,
+    sqlstate: str | None = None,
+    native_error: int | None = None,
+) -> dict[str, Any]:
+    return {
+        "error_type": error_type,
+        "sqlstate": sqlstate,
+        "native_error": native_error,
+        "stage": stage,
+        "table": table,
+        "columns": columns or [],
+    }
+
+
+def _odbc_diagnostic(
+    error: BaseException,
+    stage: str,
+    *,
+    table: str | None = None,
+    columns: list[str] | None = None,
+) -> dict[str, Any]:
+    arguments = getattr(error, "args", ())
+    first = arguments[0] if arguments else None
+    sqlstate = None
+    if isinstance(first, str):
+        candidate = first.strip()
+        if len(candidate) == 5 and candidate.isalnum():
+            sqlstate = candidate
+    message_arguments = arguments[1:] if sqlstate is not None else arguments
+    odbc_text = " ".join(str(argument) for argument in message_arguments)
+    native_error = None
+    if odbc_text:
+        match = re.search(r"\((-?\d+)\)(?:\s*\([^)]*\))?\s*$", odbc_text)
+        if match:
+            native_error = int(match.group(1))
+    return _diagnostic(
+        type(error).__name__, stage, table=table, columns=columns,
+        sqlstate=sqlstate, native_error=native_error,
+    )
 
 
 def _encode_value(value: Any) -> Any:
@@ -63,41 +114,81 @@ def _decode_value(value: Any) -> Any:
 
 
 def _driver_name(pyodbc: Any) -> str:
-    installed = set(pyodbc.drivers())
+    try:
+        installed = set(pyodbc.drivers())
+    except pyodbc.Error as error:
+        raise AccessReadError(
+            "Access ODBC ドライバーを確認できませんでした。",
+            diagnostic=_odbc_diagnostic(error, "ODBCドライバーの確認"),
+        ) from error
     for name in ACCESS_DRIVERS:
         if name in installed:
             return name
     raise AccessReadError(
         "32ビットの Microsoft Access ODBC ドライバーがありません。"
-        "*.mdb に対応するドライバーを確認してください。"
+        "*.mdb に対応するドライバーを確認してください。",
+        diagnostic=_diagnostic("AccessDriverNotFound", "ODBCドライバーの確認"),
     )
 
 
-def _read_table(connection: Any, spec: dict[str, Any]) -> list[dict[str, Any]]:
+def _read_table(
+    connection: Any, spec: dict[str, Any], odbc_error: type[BaseException] | None = None,
+) -> list[dict[str, Any]]:
     table = spec["table"]
     schema_columns = spec["schema_columns"]
     select_columns = spec["select_columns"]
-    cursor = connection.cursor()
-    columns = {row.column_name for row in cursor.columns(table=table)}
+    try:
+        cursor = connection.cursor()
+        columns = {row.column_name for row in cursor.columns(table=table)}
+    except Exception as error:
+        if odbc_error is None or not isinstance(error, odbc_error):
+            raise
+        raise AccessReadError(
+            "Accessの表・列定義を読み取れませんでした。",
+            diagnostic=_odbc_diagnostic(
+                error, "Access表の列定義確認", table=table, columns=schema_columns,
+            ),
+        ) from error
     missing = set(schema_columns) - columns
     if missing:
-        names = "、".join(sorted(missing))
-        raise AccessReadError(f"Accessの{table}テーブルに必要な列がありません: {names}")
+        raise AccessReadError(
+            "Access表に必要な列がありません。",
+            diagnostic=_diagnostic(
+                "AccessColumnMissing", "Access表の列定義確認",
+                table=table, columns=sorted(missing),
+            ),
+        )
     quoted_columns = ['"' + column.replace('"', '""') + '"' for column in select_columns]
     selected = ", ".join(quoted_columns)
     quoted_table = table.replace('"', '""')
-    cursor.execute(f'SELECT {selected} FROM "{quoted_table}"')
-    names = [column[0] for column in cursor.description]
-    return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+    try:
+        cursor.execute(f'SELECT {selected} FROM "{quoted_table}"')
+        names = [column[0] for column in cursor.description]
+        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+    except Exception as error:
+        if odbc_error is None or not isinstance(error, odbc_error):
+            raise
+        raise AccessReadError(
+            "Accessの表データを読み取れませんでした。",
+            diagnostic=_odbc_diagnostic(
+                error, "Access表データの読み取り", table=table, columns=select_columns,
+            ),
+        ) from error
 
 
 def _validate_specs(specs: Any) -> list[dict[str, Any]]:
     if not isinstance(specs, list) or not specs:
-        raise AccessReadError("Accessの読み取り指定が正しくありません。")
+        raise AccessReadError(
+            "Accessの読み取り指定が正しくありません。",
+            diagnostic=_diagnostic("InvalidReadSpecification", "Access読み取り指定の確認"),
+        )
     validated = []
     for spec in specs:
         if not isinstance(spec, dict):
-            raise AccessReadError("Accessの読み取り指定が正しくありません。")
+            raise AccessReadError(
+                "Accessの読み取り指定が正しくありません。",
+                diagnostic=_diagnostic("InvalidReadSpecification", "Access読み取り指定の確認"),
+            )
         table = spec.get("table")
         schema_columns = spec.get("schema_columns")
         select_columns = spec.get("select_columns")
@@ -107,7 +198,10 @@ def _validate_specs(specs: Any) -> list[dict[str, Any]]:
                 or any(not isinstance(column, str) or not column
                        for column in schema_columns + select_columns)
                 or not set(select_columns).issubset(schema_columns)):
-            raise AccessReadError("Accessの読み取り指定が正しくありません。")
+            raise AccessReadError(
+                "Accessの読み取り指定が正しくありません。",
+                diagnostic=_diagnostic("InvalidReadSpecification", "Access読み取り指定の確認"),
+            )
         validated.append({
             "table": table,
             "schema_columns": schema_columns,
@@ -116,19 +210,13 @@ def _validate_specs(specs: Any) -> list[dict[str, Any]]:
     return validated
 
 
-def _pyodbc_sqlstate(error: BaseException) -> str | None:
-    first = error.args[0] if getattr(error, "args", ()) else None
-    if isinstance(first, str) and len(first.strip()) == 5 and first.strip().isalnum():
-        return first.strip()
-    return None
-
-
 def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     try:
         import pyodbc
     except ImportError as error:
         raise AccessReadError(
-            "32ビットの Access 読み取り部品がありません。先に trial_start.bat を実行してください。"
+            "32ビットの Access 読み取り部品がありません。先に trial_start.bat を実行してください。",
+            diagnostic=_diagnostic(type(error).__name__, "ODBC部品の読み込み"),
         ) from error
 
     driver = _driver_name(pyodbc)
@@ -137,29 +225,35 @@ def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, 
             f"DRIVER={{{driver}}};DBQ={path};", readonly=True, timeout=10,
         )
     except pyodbc.Error as error:
-        state = _pyodbc_sqlstate(error)
-        suffix = f"（SQLSTATE={state}）" if state else ""
         raise AccessReadError(
-            f"Accessを読み取り専用で開けませんでした{suffix}。ファイル形式と32ビット ODBC ドライバーを確認してください。"
+            "Accessを読み取り専用で開けませんでした。ファイル形式と32ビット ODBC ドライバーを確認してください。",
+            diagnostic=_odbc_diagnostic(error, "Accessファイルを開く"),
         ) from error
     try:
+        tables = [_read_table(connection, spec, pyodbc.Error) for spec in specs]
+    except BaseException:
         try:
-            return [_read_table(connection, spec) for spec in specs]
-        except AccessReadError:
-            raise
-        except pyodbc.Error as error:
-            state = _pyodbc_sqlstate(error)
-            suffix = f"（SQLSTATE={state}）" if state else ""
-            raise AccessReadError(f"Accessのテーブルを読み取れませんでした{suffix}。") from error
-    finally:
+            connection.close()
+        except Exception:
+            # Keep the read failure as the primary error if cleanup also fails.
+            pass
+        raise
+    try:
         connection.close()
+    except pyodbc.Error as error:
+        raise AccessReadError(
+            "Access接続を終了できませんでした。",
+            diagnostic=_odbc_diagnostic(error, "Access接続を閉じる"),
+        ) from error
+    return tables
 
 
 def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """Run table reads in the bundled runtime and restore ODBC value types."""
     if not ACCESS_PYTHON.is_file():
         raise AccessReadError(
-            "32ビット Python がありません。持ち込んだ一式から trial_start.bat を実行してください。"
+            "32ビット Python がありません。持ち込んだ一式から trial_start.bat を実行してください。",
+            diagnostic=_diagnostic("AccessPythonNotFound", "32ビットPythonの確認"),
         )
 
     request = {"path": str(path.resolve()), "tables": specs}
@@ -173,9 +267,15 @@ def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, 
             check=False,
         )
     except subprocess.TimeoutExpired as error:
-        raise AccessReadError("Accessの読み取りに時間がかかりすぎたため中断しました。") from error
+        raise AccessReadError(
+            "Accessの読み取りに時間がかかりすぎたため中断しました。",
+            diagnostic=_diagnostic(type(error).__name__, "32ビットPythonの実行"),
+        ) from error
     except OSError as error:
-        raise AccessReadError("32ビット Python を起動できませんでした。trial_start.bat を確認してください。") from error
+        raise AccessReadError(
+            "32ビット Python を起動できませんでした。trial_start.bat を確認してください。",
+            diagnostic=_diagnostic(type(error).__name__, "32ビットPythonの起動"),
+        ) from error
 
     try:
         output = completed.stdout
@@ -183,12 +283,19 @@ def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, 
             output = output.decode("utf-8")
         response = json.loads(output)
     except (UnicodeDecodeError, json.JSONDecodeError, TypeError, AttributeError) as error:
-        raise AccessReadError("32ビット Python から正しい読み取り結果を受け取れませんでした。") from error
+        raise AccessReadError(
+            "32ビット Python から正しい読み取り結果を受け取れませんでした。",
+            diagnostic=_diagnostic(type(error).__name__, "32ビットPythonの応答確認"),
+        ) from error
     if completed.returncode != 0:
-        message = response.get("error") if isinstance(response, dict) else None
-        if not isinstance(message, str):
-            message = "32ビット Python で Access を読み取れませんでした。"
-        raise AccessReadError(message)
+        error_response = response.get("error") if isinstance(response, dict) else None
+        diagnostic = None
+        if isinstance(error_response, dict):
+            diagnostic = _validated_diagnostic(error_response.get("diagnostic"))
+        raise AccessReadError(
+            "32ビット Python で Access を読み取れませんでした。",
+            diagnostic=diagnostic,
+        )
 
     tables = response.get("tables") if isinstance(response, dict) else None
     if not isinstance(tables, list) or len(tables) != len(specs):
@@ -206,6 +313,42 @@ def read_tables(path: Path, specs: list[dict[str, Any]]) -> list[list[dict[str, 
     return decoded
 
 
+def _validated_diagnostic(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+
+    def bounded_text(key: str, limit: int) -> str | None:
+        raw = value.get(key)
+        if isinstance(raw, str) and len(raw) <= limit:
+            return raw
+        return None
+
+    error_type = bounded_text("error_type", 120)
+    stage = bounded_text("stage", 120)
+    columns = value.get("columns")
+    if not isinstance(columns, list) or len(columns) > 100:
+        columns = []
+    else:
+        columns = [
+            column for column in columns
+            if isinstance(column, str) and len(column) <= 128
+        ]
+    sqlstate = bounded_text("sqlstate", 5)
+    if sqlstate is not None and not (len(sqlstate) == 5 and sqlstate.isalnum()):
+        sqlstate = None
+    native_error = value.get("native_error")
+    if isinstance(native_error, bool) or not isinstance(native_error, int):
+        native_error = None
+    return {
+        "error_type": error_type,
+        "sqlstate": sqlstate,
+        "native_error": native_error,
+        "stage": stage,
+        "table": bounded_text("table", 128),
+        "columns": columns,
+    }
+
+
 def main() -> int:
     sys.stdin.reconfigure(encoding="utf-8", errors="strict")
     sys.stdout.reconfigure(encoding="utf-8", errors="strict")
@@ -218,10 +361,18 @@ def main() -> int:
         response = json.dumps(result, ensure_ascii=False)
         status = 0
     except AccessReadError as error:
-        response = json.dumps({"error": str(error)}, ensure_ascii=False)
+        diagnostic = error.diagnostic or _diagnostic(type(error).__name__, "Access読み取り")
+        response = json.dumps({
+            "error": {"message": str(error), "diagnostic": diagnostic},
+        }, ensure_ascii=False)
         status = 1
-    except Exception:
-        response = json.dumps({"error": "Accessの読み取り中にエラーが発生しました。"}, ensure_ascii=False)
+    except Exception as error:
+        response = json.dumps({
+            "error": {
+                "message": "Accessの読み取り中にエラーが発生しました。",
+                "diagnostic": _diagnostic(type(error).__name__, "Access読み取り"),
+            },
+        }, ensure_ascii=False)
         status = 1
     sys.stdout.write(response)
     return status
