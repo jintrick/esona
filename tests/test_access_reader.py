@@ -126,6 +126,9 @@ def test_odbc_failure_keeps_only_structured_diagnostics_in_batch_log(
             )
 
     class Connection:
+        def setdecoding(self, *_args, **_kwargs):
+            pass
+
         def cursor(self):
             return Cursor()
 
@@ -134,6 +137,7 @@ def test_odbc_failure_keeps_only_structured_diagnostics_in_batch_log(
 
     pyodbc = SimpleNamespace(
         Error=FakeOdbcError,
+        SQL_CHAR=1,
         drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
         connect=lambda *_args, **_kwargs: Connection(),
     )
@@ -203,6 +207,9 @@ def test_child_reports_missing_access_columns(monkeypatch):
             return [SimpleNamespace(column_name="ID")]
 
     class Connection:
+        def setdecoding(self, *_args, **_kwargs):
+            pass
+
         def cursor(self):
             return Cursor()
 
@@ -211,6 +218,7 @@ def test_child_reports_missing_access_columns(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
         Error=FakeOdbcError,
+        SQL_CHAR=1,
         drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
         connect=lambda *_args, **_kwargs: Connection(),
     ))
@@ -260,6 +268,7 @@ def test_access_open_failures_reach_the_log_without_driver_messages_or_private_v
 
     monkeypatch.setitem(sys.modules, "pyodbc", SimpleNamespace(
         Error=FakeOdbcError,
+        SQL_CHAR=1,
         drivers=lambda: ["Microsoft Access Driver (*.mdb)"],
         connect=connect,
     ))
@@ -329,6 +338,12 @@ def test_child_opens_access_readonly_and_reads_the_selected_columns(monkeypatch)
     class Connection:
         closed = False
 
+        def __init__(self):
+            self.decodings = []
+
+        def setdecoding(self, sqltype, *, encoding):
+            self.decodings.append((sqltype, encoding))
+
         def cursor(self):
             return Cursor()
 
@@ -346,12 +361,15 @@ def test_child_opens_access_readonly_and_reads_the_selected_columns(monkeypatch)
 
     pyodbc = SimpleNamespace(
         Error=OdbcError,
+        SQL_CHAR=1,
         drivers=lambda: ["Microsoft Access Driver (*.mdb, *.accdb)"],
         connect=connect,
     )
     monkeypatch.setitem(sys.modules, "pyodbc", pyodbc)
 
     rows = access_reader._read_tables("fictional.mdb", [spec])
+
+    assert connection.decodings == [(1, "cp932")]
 
     assert connect_options == [(
         "DRIVER={Microsoft Access Driver (*.mdb, *.accdb)};DBQ=fictional.mdb;",
