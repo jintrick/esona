@@ -61,7 +61,7 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
-def test_batches_log_timestamped_error_and_print_log_path_when_python_is_missing(tmp_path):
+def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly(tmp_path):
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
     output = tmp_path / "bundle_out"
@@ -91,12 +91,19 @@ def test_batches_log_timestamped_error_and_print_log_path_when_python_is_missing
             check=False,
         )
         assert result.returncode == 1
-        assert f"記録ファイル: {output}\\esona.log" in result.stdout
+        assert "esona.log" in result.stdout
+        if bat_name == "trial_start.bat":
+            assert str(output / "esona.log") not in result.stdout
+            assert "Python 3.12" not in result.stdout
+        else:
+            assert str(output / "esona.log") in result.stdout
 
     log_text = (output / "esona.log").read_text(encoding="utf-8")
     assert len(re.findall(r"=== \S+ \d{2}:\d{2}:\d{2} ", log_text)) == 3
-    assert log_text.count("[エラー] Python 3.12 が見つかりません。") == 3
-    assert log_text.count("失敗段階: Python 3.12 の確認") == 3
+    assert log_text.count("[エラー] Python 3.12 が見つかりません。") == 2
+    assert log_text.count("[エラー] アプリの起動に必要な環境が見つかりません。") == 1
+    assert log_text.count("失敗段階: Python 3.12 の確認") == 2
+    assert log_text.count("失敗段階: Python runtime discovery") == 1
     assert log_text.count("エラー種別: PythonNotFound") == 3
-    assert "アプリの起動準備・起動 (trial_start)" in log_text
+    assert "アプリ起動" in log_text
     assert "Access帳票移行" in log_text

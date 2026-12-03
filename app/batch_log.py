@@ -277,6 +277,8 @@ class BatchLogger:
         self._file: TextIO | None = None
         self._lock = threading.Lock()
         self.stage = "開始"
+        self.stage_display = "開始"
+        self._custom_stage_display = False
         self._stage_started: float | None = None
         self._stage_heartbeat = False
         self._progress: tuple[int, int, str] | None = None
@@ -313,7 +315,10 @@ class BatchLogger:
             elapsed = int(time.monotonic() - started)
             progress = self._progress
             done = f" {progress[0]:,}/{progress[1]:,}{progress[2]}" if progress else ""
-            self.say(f"      {self.stage}の途中です…{done} {elapsed}秒")
+            if self._custom_stage_display:
+                self.say(f"      {self.stage_display}。経過 {elapsed} 秒{done}")
+            else:
+                self.say(f"      {self.stage}の途中です…{done} {elapsed}秒")
 
     def _arm_hang_dump(self, enabled: bool) -> None:
         faulthandler.cancel_dump_traceback_later()
@@ -340,17 +345,42 @@ class BatchLogger:
     def _secrets(self) -> list[str]:
         return _collect_secrets(self.app_root / ".env")
 
-    def set_stage(self, stage: str, *, heartbeat: bool = True) -> None:
+    def set_stage(
+        self,
+        stage: str,
+        *,
+        heartbeat: bool = True,
+        display_stage: str | None = None,
+    ) -> None:
         """Show the stage with the time, and keep showing progress while it lasts.
 
         heartbeat=False は、アプリの待ち受けのように終わらないのが正常な段階に使う。
         """
         self.stage = stage
+        self.stage_display = display_stage or stage
+        self._custom_stage_display = display_stage is not None
         self._progress = None
         self._stage_heartbeat = heartbeat
         self._stage_started = time.monotonic()
-        self.say(f"[{self._now_fn().strftime('%H:%M:%S')}] {stage}")
+        stamp = self._now_fn().strftime('%H:%M:%S')
+        self.say(f"[{stamp}] {self.stage_display}")
+        if self.stage_display != stage:
+            self.record(f"段階の詳細: {stage}")
         self._arm_hang_dump(heartbeat)
+
+    def finish_stage(self, result: str) -> None:
+        """Mark a completed stage in the console and log with its elapsed time."""
+        started = self._stage_started
+        elapsed = int(time.monotonic() - started) if started is not None else 0
+        stamp = self._now_fn().strftime('%H:%M:%S')
+        faulthandler.cancel_dump_traceback_later()
+        self._stage_started = None
+        self._stage_heartbeat = False
+        self.say(f"[{stamp}] {result}（経過 {elapsed} 秒）")
+
+    def set_stage_heartbeat(self, enabled: bool) -> None:
+        """Pause or resume progress messages while the current stage is active."""
+        self._stage_heartbeat = enabled
 
     def set_progress(self, done: int, total: int, unit: str = "件") -> None:
         """Remember how far the current stage has gone; the heartbeat shows it."""
