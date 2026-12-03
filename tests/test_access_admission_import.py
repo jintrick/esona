@@ -133,7 +133,7 @@ def _result_lines(out: str) -> list[str]:
     start = next(index for index, line in enumerate(lines) if line.startswith("入所:"))
     result = []
     for line in lines[start:]:
-        if line.startswith("[") or line.strip() == "移行が完了しました":
+        if line.startswith("[") or line.startswith("      "):
             break
         result.append(line)
     return result
@@ -148,9 +148,12 @@ def test_mapped_duplicate_keeps_existing_winner_in_the_group_on_rerun(monkeypatc
     saved_rows = []
     test_form = replace(
         admission_import.FORM,
-        fetch_external_import=lambda *_args: SimpleNamespace(
-            basic={"ptid": INTERNAL_PTID}, diseases=[], items={}, external_state={"cancelled": True},
-        ),
+        fetch_external_imports=lambda keys: {
+            (int(ptid), str(record_id)): SimpleNamespace(
+                basic={"ptid": INTERNAL_PTID}, diseases=[], items={}, external_state={"cancelled": True},
+            )
+            for ptid, record_id in keys
+        },
     )
 
     monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [rows, rides])
@@ -330,7 +333,7 @@ def test_admission_import_runs_without_confirmation_initializes_db_and_skips_dup
     monkeypatch.setattr(
         admission_import,
         "FORM",
-        replace(admission_import.FORM, fetch_external_import=lambda *_args: imported),
+        replace(admission_import.FORM, fetch_external_imports=lambda keys: {(int(p), str(r)): imported for p, r in keys}),
     )
     monkeypatch.setattr(builtins, "input", lambda *_args: pytest.fail("confirmation must not be requested"))
     init_calls = []
@@ -376,7 +379,7 @@ def test_run_resolves_access_number_to_imedic_ptid_before_saving(monkeypatch, ca
     monkeypatch.setattr(
         admission_import,
         "FORM",
-        replace(admission_import.FORM, fetch_external_import=lambda *_args: imported),
+        replace(admission_import.FORM, fetch_external_imports=lambda keys: {(int(p), str(r)): imported for p, r in keys}),
     )
     monkeypatch.setattr(db, "init_app_db", lambda: None)
     writes = []
