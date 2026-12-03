@@ -823,6 +823,9 @@ def run(
         if log is not None:
             log.set_stage(name)
 
+    def done(message: str) -> None:
+        (log.say if log is not None else print)(f"      {message}")
+
     stage("Accessファイルの読み取り")
     read_specs = _read_specs(definitions)
     table_names = [spec["table"] for spec in read_specs]
@@ -838,6 +841,9 @@ def run(
 
     table_rows = access_reader.read_tables(path, read_specs, on_replaced=report_replaced)
     tables = dict(zip(table_names, table_rows, strict=True))
+    done("Accessを読み終えました: " + "、".join(
+        f"{name} {len(rows):,}件" for name, rows in tables.items()
+    ))
 
     source_ids = sorted({
         _source_id(access_id, migration.primary_table)
@@ -853,6 +859,7 @@ def run(
         raise RuntimeError(
             "独自データ用DBで移行履歴を確認できませんでした。接続設定と権限を確認してください。"
         ) from error
+    done(f"移行済みの行: {len(existing_source_ids):,}件（{len(source_ids):,}件中）")
 
     stage("i-MEDICの照合（利用者番号変換表）")
     patient_numbers = _patient_numbers(definitions, tables, existing_source_ids)
@@ -866,6 +873,7 @@ def run(
             ) from error
     else:
         patient_matches = {}
+    done(f"i-MEDICの照合が終わりました: 利用者番号 {len(patient_numbers):,}件を照合")
 
     prepared = []
     for form, migration in definitions:
@@ -887,8 +895,11 @@ def run(
             "preview": None,
             "rows_to_save": None,
         })
+        done(f"{migration.primary_table}: {len(plan['records']):,}件を整理しました")
 
+    stage("i-MEDICの照合（利用者情報・入所の予定）")
     _resolve_lookups(prepared)
+    done("i-MEDICの照合が終わりました")
 
     stage("独自データ用DBの表の更新")
     try:
@@ -897,6 +908,7 @@ def run(
         raise RuntimeError(
             "独自データ用DBの準備または表の更新に失敗しました。接続設定と権限を確認してください。"
         ) from error
+    done("表の更新が終わりました")
 
     external_keys_by_form: dict[str, list[tuple[int, str]]] = {}
     for item in prepared:
@@ -920,6 +932,7 @@ def run(
         }
     except Exception as error:
         raise RuntimeError("独自データ用DBで移行履歴を確認できませんでした。接続設定と権限を確認してください。") from error
+    done("移行履歴の確認が終わりました")
 
     # Build every form's final row before the first write. Preparation failure therefore cannot
     # leave a preceding form saved while the log still claims that saving has not started.
@@ -942,6 +955,7 @@ def run(
             raise RuntimeError(
                 f"{migration.primary_table}を移行するデータの準備に失敗しました。保存は開始していません。"
             ) from error
+        done(f"{migration.primary_table}: 保存する行 {len(item['rows_to_save'] or []):,}件")
 
     saved_counts: list[tuple[str, int]] = []
     for item in prepared:
@@ -969,6 +983,8 @@ def run(
         skipped_on_insert = len(rows_to_save) - imported_count
         saved_counts.append((migration.primary_table, imported_count))
         _format_result(migration, item["preview"], imported_count, skipped_on_insert, log)
+    stage("完了")
+    done("移行が完了しました")
     return 0
 
 
