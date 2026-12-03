@@ -8,7 +8,7 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from dotenv import load_dotenv
 
@@ -730,9 +730,13 @@ def _build_saved_rows(
     form: FormDefinition,
     migration: AccessMigration,
     preview: dict[str, Any],
+    progress: Callable[[int, int], None] | None = None,
 ) -> list[dict[str, Any]]:
     saved_rows = []
-    for row in preview["rows"]:
+    total = len(preview["rows"])
+    for index, row in enumerate(preview["rows"]):
+        if progress is not None:
+            progress(index, total)
         imported = row["imported"]
         if migration.lookup.kind == "admission_history":
             if form.fetch_external_import is None:
@@ -950,6 +954,7 @@ def run(
         try:
             item["rows_to_save"] = _build_saved_rows(
                 form, migration, item["preview"],
+                progress=log.set_progress if log is not None else None,
             )
         except Exception as error:
             raise RuntimeError(
