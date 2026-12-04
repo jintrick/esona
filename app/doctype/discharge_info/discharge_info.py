@@ -37,10 +37,15 @@ def _row(identifier: str, *cells: PrintNode) -> PrintNode:
     return PrintNode("row", children=tuple(cells), identifier=identifier)
 
 
+def _fixed_cell(identifier: str, role: str, text: str) -> PrintNode:
+    return PrintNode("cell", identifier=identifier, children=(PrintNode(role, text=text),))
+
+
 def _section(number: int, title: str, *rows: PrintNode, note: str = "") -> PrintNode:
     heading_number = str(number).translate(str.maketrans("0123456789", "０１２３４５６７８９"))
+    children = ((PrintNode("section-note", text=note),) if note else ()) + tuple(rows)
     return PrintNode(
-        "section", label=f"{heading_number}．{title}", children=tuple(rows), label_suffix=note,
+        "section", label=f"{heading_number}．{title}", children=children,
         identifier=f"section-{number}",
     )
 
@@ -52,6 +57,7 @@ def _choice_node(
     details: Mapping[str, PrintChoiceDetail] | None = None,
     labels: Mapping[str, str] | None = None,
     choice_display: Literal["all", "selected"] = "all",
+    value_prefix: str = "",
 ) -> PrintNode:
     details = details or {}
     labels = labels or {}
@@ -59,6 +65,7 @@ def _choice_node(
         "choices",
         value_key=value_key,
         choice_display=choice_display,
+        value_prefix=value_prefix,
         choices=tuple(
             PrintChoice(value, labels.get(str(value), str(value)), details.get(str(value)))
             for value in options
@@ -79,12 +86,16 @@ def _choice_cell(
 ) -> PrintNode:
     if options is None:
         options = FIELD_BY_KEY[key].options
-    children = ([PrintNode("value", text=intro_text)] if intro_text else [])
-    children.append(_choice_node(
-        key, options, details=details, labels=labels, choice_display=choice_display,
-    ))
     return PrintNode(
-        "cell", label=label, children=tuple(children), identifier=identifier,
+        "cell",
+        label=label,
+        children=(
+            _choice_node(
+                key, options, details=details, labels=labels,
+                choice_display=choice_display, value_prefix=intro_text,
+            ),
+        ),
+        identifier=identifier,
     )
 
 
@@ -124,88 +135,120 @@ def _cognition_print_text(values: Mapping[str, Any], key: str) -> str:
     return COGNITION_PRINT_TEXT[key].get(str(values.get(key, "")), "")
 
 
-def _family_details(values: dict[str, Any], prefix: str) -> str:
-    parts = []
-    relationship = values.get(f"{prefix}_続柄")
-    age = values.get(f"{prefix}_年齢")
-    living_together = values.get(f"{prefix}_同居")
-    if relationship:
-        parts.append(str(relationship))
-    if age not in (None, ""):
-        parts.append(f"{age}才")
-    residence = ""
-    if living_together not in (None, ""):
-        residence = "（同居）" if living_together else "（別居）"
-    return "・".join(parts) + residence
-
-
 def _one_line(value: Any) -> str:
     return " ".join(str(value or "").splitlines())
 
 
-def _discussion_status(values: Mapping[str, Any]) -> str:
-    status = values.get("terminal_talk")
-    if status == "実施":
-        date = format_print_date(values.get("ターミナルケア_意向の話し合い_実施日"))
-        return f"本人・家族等との話し合いを実施している（最終実施日：{date}）"
-    reasons = values.get("talk_reason") or ()
-    detail = "、".join(
-        label for option, label in (
-            ("本人希望なし", "本人からの話し合いの希望がない"),
-            ("本人以外の理由", "本人以外の理由"),
-        ) if option in reasons
+def _has_provided_date(values: Mapping[str, Any]) -> bool:
+    return bool(values.get("情報提供日"))
+
+
+def _has_care_from(values: Mapping[str, Any]) -> bool:
+    return bool(format_print_date(values.get("care_level_from")))
+
+
+def _has_care_until(values: Mapping[str, Any]) -> bool:
+    return bool(format_print_date(values.get("care_level_until")))
+
+
+def _family_detail_cell(identifier: str, prefix: str) -> PrintNode:
+    def has_rel(v: Mapping[str, Any]) -> bool:
+        return bool(v.get(f"{prefix}_続柄"))
+
+    def has_age(v: Mapping[str, Any]) -> bool:
+        return v.get(f"{prefix}_年齢") not in (None, "")
+
+    def has_residence(v: Mapping[str, Any]) -> bool:
+        return v.get(f"{prefix}_同居") not in (None, "")
+
+    return PrintNode("cell", label="続柄", label_suffix="：", identifier=identifier, children=(
+        PrintNode("value", value_key=f"{prefix}_続柄", when=has_rel),
+        PrintNode("separator", text="・", when=lambda v: has_rel(v) and has_age(v)),
+        PrintNode("value", value_key=f"{prefix}_年齢__print", when=has_age),
+        PrintNode("unit", text="才", when=has_age),
+        PrintNode("prefix", text="（", when=has_residence),
+        PrintNode("value", value_key=f"{prefix}_同居区分__print", when=has_residence),
+        PrintNode("suffix", text="）", when=has_residence),
+    ))
+
+
+def _discussion_conducted(values: Mapping[str, Any]) -> bool:
+    return values.get("terminal_talk") == "実施"
+
+
+def _discussion_has_reason(values: Mapping[str, Any], option: str) -> bool:
+    return not _discussion_conducted(values) and option in (values.get("talk_reason") or ())
+
+
+def _discussion_has_any_reason(values: Mapping[str, Any]) -> bool:
+    return _discussion_has_reason(values, "本人希望なし") or _discussion_has_reason(values, "本人以外の理由")
+
+
+def _discussion_not_conducted(values: Mapping[str, Any]) -> bool:
+    return not _discussion_conducted(values) and (
+        values.get("terminal_talk") == "未実施" or _discussion_has_any_reason(values)
     )
-    if detail:
-        return f"話し合いを実施していない（{detail}）"
-    return "話し合いを実施していない" if status == "未実施" else ""
 
 
-def _terminal_intention(values: Mapping[str, Any]) -> str:
-    if values.get("terminal_appendix") == "別紙参照":
-        document = _one_line(values.get("ターミナルケア_意向_別紙参照_書類名"))
-        return f"別紙参照（{document}）"
-    return "下記をご参照ください"
+def _intention_is_appendix(values: Mapping[str, Any]) -> bool:
+    return values.get("terminal_appendix") == "別紙参照"
 
 
-def _terminal_attendees(values: Mapping[str, Any]) -> str:
-    selected = values.get("terminal_attendees") or ()
-    attendees = []
-    if "本人" in selected:
-        attendees.append("本人")
-    if "医療ケアチーム" in selected:
-        attendees.append("医療・ケアチーム")
-    if "家族" in selected:
-        family = "家族"
-        for number in (1, 2):
-            prefix = f"ターミナルケア_意向の話し合い_参加者_家族_{number}"
-            name = _one_line(values.get(f"{prefix}_氏名"))
-            relationship = _one_line(values.get(f"{prefix}_続柄"))
-            if number == 1 or name or relationship:
-                family += f"（氏名：{name}　続柄：{relationship}）"
-        attendees.append(family)
-    other = _one_line(values.get("ターミナルケア_意向の話し合い_参加者_その他参加者"))
+def _attendee_self(v: Mapping[str, Any]) -> bool:
+    return "本人" in (v.get("terminal_attendees") or ())
+
+
+def _attendee_team(v: Mapping[str, Any]) -> bool:
+    return "医療ケアチーム" in (v.get("terminal_attendees") or ())
+
+
+def _attendee_family(v: Mapping[str, Any]) -> bool:
+    return "家族" in (v.get("terminal_attendees") or ())
+
+
+def _attendee_family_2(v: Mapping[str, Any]) -> bool:
+    if not _attendee_family(v):
+        return False
+    return bool(
+        _one_line(v.get("ターミナルケア_意向の話し合い_参加者_家族_2_氏名"))
+        or _one_line(v.get("ターミナルケア_意向の話し合い_参加者_家族_2_続柄"))
+    )
+
+
+def _attendee_other(v: Mapping[str, Any]) -> bool:
     # 入力画面では、その他の参加者は選択肢ではなく自由記入欄で指定する。
-    if other or "その他" in selected:
-        attendees.append(f"その他（{other}）")
-    return "　".join(attendees)
-
-
-def _admission_history(values: Mapping[str, Any]) -> str:
-    status = values.get("past_admissions") or ""
-    if status != "あり":
-        return status
-    frequency = values.get("admission_frequency")
-    reason = _one_line(values.get("過去半年間の入院_理由"))
-    period = " ～ ".join(
-        date for date in (
-            format_print_date(values.get("過去半年間の入院_期間開始")),
-            format_print_date(values.get("過去半年間の入院_期間終了")),
-        ) if date
+    return bool(
+        _one_line(v.get("ターミナルケア_意向の話し合い_参加者_その他参加者"))
+        or "その他" in (v.get("terminal_attendees") or ())
     )
-    detail = "　".join(part for part in (
-        frequency, f"理由：{reason}" if reason else "", f"期間：{period}" if period else "",
-    ) if part)
-    return f"あり（{detail}）" if detail else status
+
+
+def _adm_is_yes(v: Mapping[str, Any]) -> bool:
+    return v.get("past_admissions") == "あり"
+
+
+def _adm_has_freq(v: Mapping[str, Any]) -> bool:
+    return _adm_is_yes(v) and bool(v.get("admission_frequency"))
+
+
+def _adm_has_reason(v: Mapping[str, Any]) -> bool:
+    return _adm_is_yes(v) and bool(_one_line(v.get("過去半年間の入院_理由")))
+
+
+def _adm_has_start(v: Mapping[str, Any]) -> bool:
+    return _adm_is_yes(v) and bool(format_print_date(v.get("過去半年間の入院_期間開始")))
+
+
+def _adm_has_end(v: Mapping[str, Any]) -> bool:
+    return _adm_is_yes(v) and bool(format_print_date(v.get("過去半年間の入院_期間終了")))
+
+
+def _adm_has_period(v: Mapping[str, Any]) -> bool:
+    return _adm_has_start(v) or _adm_has_end(v)
+
+
+def _adm_has_detail(v: Mapping[str, Any]) -> bool:
+    return _adm_has_freq(v) or _adm_has_reason(v) or _adm_has_period(v)
 
 
 def _has_writer(values: dict[str, Any]) -> bool:
@@ -220,36 +263,48 @@ def _print_extras(values: dict[str, Any]) -> dict[str, str]:
         "要介護認定申請日__print": format_print_date(values.get("要介護認定申請日")),
         "care_level_from__print": format_print_date(values.get("care_level_from")),
         "care_level_until__print": format_print_date(values.get("care_level_until")),
-        "care-period__print": " ～ ".join(
-            date for date in (
-                format_print_date(values.get("care_level_from")),
-                format_print_date(values.get("care_level_until")),
-            ) if date
+        "ターミナルケア_意向の話し合い_実施日__print": format_print_date(
+            values.get("ターミナルケア_意向の話し合い_実施日"),
         ),
-        "terminal_talk__print": _discussion_status(values),
-        "terminal_intention__print": _terminal_intention(values),
-        "terminal_attendees__print": _terminal_attendees(values),
-        "past_admissions__print": _admission_history(values),
+        "ターミナルケア_意向_別紙参照_書類名__print": _one_line(
+            values.get("ターミナルケア_意向_別紙参照_書類名"),
+        ),
+        "ターミナルケア_意向の話し合い_参加者_家族_1_氏名__print": _one_line(
+            values.get("ターミナルケア_意向の話し合い_参加者_家族_1_氏名"),
+        ),
+        "ターミナルケア_意向の話し合い_参加者_家族_1_続柄__print": _one_line(
+            values.get("ターミナルケア_意向の話し合い_参加者_家族_1_続柄"),
+        ),
+        "ターミナルケア_意向の話し合い_参加者_家族_2_氏名__print": _one_line(
+            values.get("ターミナルケア_意向の話し合い_参加者_家族_2_氏名"),
+        ),
+        "ターミナルケア_意向の話し合い_参加者_家族_2_続柄__print": _one_line(
+            values.get("ターミナルケア_意向の話し合い_参加者_家族_2_続柄"),
+        ),
+        "ターミナルケア_意向の話し合い_参加者_その他参加者__print": _one_line(
+            values.get("ターミナルケア_意向の話し合い_参加者_その他参加者"),
+        ),
+        "過去半年間の入院_理由__print": _one_line(values.get("過去半年間の入院_理由")),
+        "過去半年間の入院_期間開始__print": format_print_date(values.get("過去半年間の入院_期間開始")),
+        "過去半年間の入院_期間終了__print": format_print_date(values.get("過去半年間の入院_期間終了")),
         "cognition_supervision__print": _cognition_print_text(values, "cognition_supervision"),
         "cognition_orientation__print": _cognition_print_text(values, "cognition_orientation"),
         "cognition_memory__print": _cognition_print_text(values, "cognition_memory"),
         "cognition_execution__print": _cognition_print_text(values, "cognition_execution"),
-        "主介護者_details__print": _family_details(values, "主介護者"),
-        "意思決定支援者_details__print": _family_details(values, "意思決定支援者"),
         "writer__print": "　".join(
             value for value in (
                 str(values.get("writer_floor") or ""),
                 str(values.get("writer") or ""),
             ) if value
         ),
-        "consent_sentence__print": (
-            "利用者(患者)／家族の同意に基づき、"
-            f"{format_print_date(values.get('情報提供日'))}時点の"
-            if values.get("情報提供日") else "利用者(患者)／家族の同意に基づき、"
-        ) + (
-            "施設生活における利用者情報（身体・生活機能など）を送付します。是非ご活用下さい。"
-        ),
     }
+    for prefix in ("主介護者", "意思決定支援者"):
+        age = values.get(f"{prefix}_年齢")
+        extras[f"{prefix}_年齢__print"] = "" if age in (None, "") else str(age)
+        living = values.get(f"{prefix}_同居")
+        extras[f"{prefix}_同居区分__print"] = (
+            "" if living in (None, "") else ("同居" if living else "別居")
+        )
     return extras
 
 
@@ -257,7 +312,7 @@ PRINT_STRUCTURE = (
     PrintNode("document", identifier="discharge-info-content", children=(
         PrintNode("header", identifier="document-heading", children=(
             _row("document-title-and-dates",
-                 _cell("document-form-reference", text="別紙様式13準拠"),
+                 _fixed_cell("document-form-reference", "caption", "別紙様式13準拠"),
                  PrintNode("heading", text="退所時情報提供書", identifier="document-title"),
                  PrintNode("group", identifier="document-dates", children=(
                      _cell("document-date-written", "記入日", "written_on__print", label_suffix="："),
@@ -270,7 +325,7 @@ PRINT_STRUCTURE = (
                      _cell("document-recipient-facility", "医療機関名", "情報提供先_医療機関名", label_suffix="："),
                      _cell("document-recipient-contact", "ご担当者名", "情報提供先_ご担当者名", label_suffix="：", value_suffix=" 様"),
                  )),
-                 _cell("document-direction", text="⬅"),
+                 _fixed_cell("document-direction", "text", "⬅"),
                  PrintNode("group", identifier="document-sender", children=(
                      _cell("document-sender-facility", "施設名", "facility.name", label_suffix="："),
                      _cell("document-sender-contact", "担当者名", "担当者名", label_suffix="："),
@@ -279,7 +334,12 @@ PRINT_STRUCTURE = (
                  )),
             ),
             _row("document-consent",
-                 _cell("document-consent-sentence", value_key="consent_sentence__print"),
+                 PrintNode("cell", identifier="document-consent-sentence", children=(
+                     PrintNode("text", text="利用者(患者)／家族の同意に基づき、"),
+                     PrintNode("value", value_key="情報提供日__print", when=_has_provided_date),
+                     PrintNode("text", text="時点の", when=_has_provided_date),
+                     PrintNode("text", text="施設生活における利用者情報（身体・生活機能など）を送付します。是非ご活用下さい。"),
+                 )),
             ),
         )),
         _section(1, "利用者(患者)基本情報について",
@@ -292,15 +352,19 @@ PRINT_STRUCTURE = (
                  _cell("section-1-birth-date", "生年月日", "basic.birth_date", value_prefix="西暦 "),
             ),
             _row("section-1-care-status",
-                 _cell("section-1-care-level-heading", text="退所時の要介護度"),
+                 _fixed_cell("section-1-care-level-heading", "caption", "退所時の要介護度"),
                  _cell("section-1-care-level", "要介護状態区分", "basic.care_level"),
                  _cell("section-1-care-application-date", "申請日", "要介護認定申請日__print"),
-                 _cell("section-1-care-validity", "有効期間", "care-period__print"),
+                 PrintNode("cell", label="有効期間", identifier="section-1-care-validity", children=(
+                     PrintNode("value", value_key="care_level_from__print", when=_has_care_from),
+                     PrintNode("separator", text=" ～ ", when=lambda v: _has_care_from(v) and _has_care_until(v)),
+                     PrintNode("value", value_key="care_level_until__print", when=_has_care_until),
+                 )),
             ),
             _row("section-1-independence-and-copay",
-                 _cell("section-1-senior-independence", "障害高齢者の日常生活自立度", "netakiri"),
-                 _cell("section-1-dementia-independence", "認知症高齢者の日常生活自立度", "ninchi"),
-                 _choice_cell("section-1-copay", "介護保険の自己負担割合", "copay",
+                 _cell("section-1-senior-independence", "障害高齢者の\n日常生活自立度", "netakiri"),
+                 _cell("section-1-dementia-independence", "認知症高齢者の\n日常生活自立度", "ninchi"),
+                 _choice_cell("section-1-copay", "介護保険の\n自己負担割合", "copay",
                               labels={"１割": "1割", "２割": "2割", "３割": "3割"}),
                  _choice_cell("section-1-disability-handbook", "障害手帳の有無", "disability_pension"),
             ),
@@ -314,13 +378,13 @@ PRINT_STRUCTURE = (
         _section(2, "家族連絡先について",
             _row("section-2-primary-caregiver",
                  _cell("section-2-primary-name", "主介護者氏名", "主介護者_氏名"),
-                 _cell("section-2-primary-relationship", "続柄", "主介護者_details__print", label_suffix="："),
+                 _family_detail_cell("section-2-primary-relationship", "主介護者"),
                  _cell("section-2-primary-phone", "電話番号", "主介護者_電話番号"),
             ),
             _row("section-2-decision-supporter",
                  _cell("section-2-supporter-name", "意思決定支援者", "意思決定支援者_氏名",
                        label_suffix="（代諾者）"),
-                 _cell("section-2-supporter-relationship", "続柄", "意思決定支援者_details__print", label_suffix="："),
+                 _family_detail_cell("section-2-supporter-relationship", "意思決定支援者"),
                  _cell("section-2-supporter-phone", "電話番号", "意思決定支援者_電話番号"),
             ),
         ),
@@ -346,7 +410,7 @@ PRINT_STRUCTURE = (
                  ),
             ),
             _row("section-4-food-texture",
-                 _cell("section-4-food-texture-heading", text="食形態"),
+                 _fixed_cell("section-4-food-texture-heading", "caption", "食形態"),
                  _choice_cell(
                      "section-4-main-food", "（主食）", "main_food",
                      details={"その他": PrintChoiceDetail("主食形態_その他詳細", "（", "）", " ")},
@@ -373,7 +437,7 @@ PRINT_STRUCTURE = (
                  ),
             ),
             _row("section-4-chewing-and-notes",
-                 _choice_cell("section-4-chewing", "左右両方の奥歯でしっかりかみしめられる", "chewing"),
+                 _choice_cell("section-4-chewing", "左右両方の奥歯で\nしっかりかみしめられる", "chewing"),
                  _cell("section-4-oral-notes", "特記事項", "口腔栄養特記事項"),
             ),
         ),
@@ -409,19 +473,57 @@ PRINT_STRUCTURE = (
         ),
         _section(6, "人生の最終段階における医療・ケアに関する情報",
             _row("section-6-discussion-date",
-                 _cell("section-6-discussion-status", "意向の話し合い", "terminal_talk__print"),
+                 PrintNode("cell", label="意向の話し合い", identifier="section-6-discussion-status", children=(
+                     PrintNode("text", text="本人・家族等との話し合いを実施している", when=_discussion_conducted),
+                     PrintNode("prefix", text="（最終実施日：", when=_discussion_conducted),
+                     PrintNode("value", value_key="ターミナルケア_意向の話し合い_実施日__print", when=_discussion_conducted),
+                     PrintNode("suffix", text="）", when=_discussion_conducted),
+                     PrintNode("text", text="話し合いを実施していない", when=_discussion_not_conducted),
+                     PrintNode("prefix", text="（", when=_discussion_has_any_reason),
+                     PrintNode("text", text="本人からの話し合いの希望がない", when=lambda v: _discussion_has_reason(v, "本人希望なし")),
+                     PrintNode("separator", text="、", when=lambda v: _discussion_has_reason(v, "本人希望なし") and _discussion_has_reason(v, "本人以外の理由")),
+                     PrintNode("text", text="本人以外の理由", when=lambda v: _discussion_has_reason(v, "本人以外の理由")),
+                     PrintNode("suffix", text="）", when=_discussion_has_any_reason),
+                 )),
             ),
             _row("section-6-discussion-guidance",
-                 _cell("section-6-discussion-guidance-note", text="※本人・家族等との話し合いを実施している場合のみ記載"),
+                 _fixed_cell("section-6-discussion-guidance-note", "note", "※本人・家族等との話し合いを実施している場合のみ記載"),
             ),
             _row("section-6-intention",
-                 _cell("section-6-intention-label", "本人・家族の意向", "terminal_intention__print"),
+                 PrintNode("cell", label="本人・家族の意向", identifier="section-6-intention-label", children=(
+                     PrintNode("text", text="別紙参照", when=_intention_is_appendix),
+                     PrintNode("prefix", text="（", when=_intention_is_appendix),
+                     PrintNode("value", value_key="ターミナルケア_意向_別紙参照_書類名__print", when=_intention_is_appendix),
+                     PrintNode("suffix", text="）", when=_intention_is_appendix),
+                     PrintNode("text", text="下記をご参照ください", when=lambda v: not _intention_is_appendix(v)),
+                 )),
             ),
             _row("section-6-attendees",
-                 _cell("section-6-attendees-selection", "話し合いへの参加者", "terminal_attendees__print"),
+                 PrintNode("cell", label="話し合いへの参加者", identifier="section-6-attendees-selection", children=(
+                     PrintNode("text", text="本人", when=_attendee_self),
+                     PrintNode("separator", text="　", when=lambda v: _attendee_self(v) and (_attendee_team(v) or _attendee_family(v) or _attendee_other(v))),
+                     PrintNode("text", text="医療・ケアチーム", when=_attendee_team),
+                     PrintNode("separator", text="　", when=lambda v: _attendee_team(v) and (_attendee_family(v) or _attendee_other(v))),
+                     PrintNode("text", text="家族", when=_attendee_family),
+                     PrintNode("prefix", text="（氏名：", when=_attendee_family),
+                     PrintNode("value", value_key="ターミナルケア_意向の話し合い_参加者_家族_1_氏名__print", when=_attendee_family),
+                     PrintNode("prefix", text="　続柄：", when=_attendee_family),
+                     PrintNode("value", value_key="ターミナルケア_意向の話し合い_参加者_家族_1_続柄__print", when=_attendee_family),
+                     PrintNode("suffix", text="）", when=_attendee_family),
+                     PrintNode("prefix", text="（氏名：", when=_attendee_family_2),
+                     PrintNode("value", value_key="ターミナルケア_意向の話し合い_参加者_家族_2_氏名__print", when=_attendee_family_2),
+                     PrintNode("prefix", text="　続柄：", when=_attendee_family_2),
+                     PrintNode("value", value_key="ターミナルケア_意向の話し合い_参加者_家族_2_続柄__print", when=_attendee_family_2),
+                     PrintNode("suffix", text="）", when=_attendee_family_2),
+                     PrintNode("separator", text="　", when=lambda v: _attendee_family(v) and _attendee_other(v)),
+                     PrintNode("text", text="その他", when=_attendee_other),
+                     PrintNode("prefix", text="（", when=_attendee_other),
+                     PrintNode("value", value_key="ターミナルケア_意向の話し合い_参加者_その他参加者__print", when=_attendee_other),
+                     PrintNode("suffix", text="）", when=_attendee_other),
+                 )),
             ),
             _row("section-6-discussion-content",
-                 _cell("section-6-discussion-content-value", "医療・ケアに関して本人または本人・家族等と医療・ケアチームで話し合った内容", "ターミナルケア_意向の話し合い_内容"),
+                 _cell("section-6-discussion-content-value", "医療・ケアに関して本人または\n本人・家族等と医療・ケアチームで\n話し合った内容", "ターミナルケア_意向の話し合い_内容"),
             ),
             _row("section-6-other-shared-content",
                  _cell("section-6-other-content-value", "その他", "ターミナルケア_意向の話し合い_他共有したい内容",
@@ -478,9 +580,9 @@ PRINT_STRUCTURE = (
                  ),
             ),
             _row("section-7-adl-changes",
-                 _cell("section-7-adl-change", "ADL・IADLに関する直近2週間以内の変化", "ADL２週間以内の変化"),
+                 _cell("section-7-adl-change", "ADL・IADLに関する\n直近2週間以内の変化", "ADL２週間以内の変化"),
             ),
-            PrintNode("group", label="認知機能の状況", identifier="section-7-cognition", children=(
+            PrintNode("group", label="認知機能の\n状況", identifier="section-7-cognition", children=(
                 _row("section-7-cognition-supervision-row",
                      _cell("section-7-cognition-supervision", "みまもりの必要性", "cognition_supervision__print"),
                 ),
@@ -495,18 +597,31 @@ PRINT_STRUCTURE = (
                 ),
             )),
             _row("section-7-past-admissions",
-                 _cell("section-7-admission-history", "過去半年間における入院", "past_admissions__print"),
+                 PrintNode("cell", label="過去半年間における入院", identifier="section-7-admission-history", children=(
+                     PrintNode("value", value_key="past_admissions", when=lambda v: bool(v.get("past_admissions"))),
+                     PrintNode("prefix", text="（", when=_adm_has_detail),
+                     PrintNode("value", value_key="admission_frequency", when=_adm_has_freq),
+                     PrintNode("separator", text="　", when=lambda v: _adm_has_freq(v) and _adm_has_reason(v)),
+                     PrintNode("prefix", text="理由：", when=_adm_has_reason),
+                     PrintNode("value", value_key="過去半年間の入院_理由__print", when=_adm_has_reason),
+                     PrintNode("separator", text="　", when=lambda v: (_adm_has_freq(v) or _adm_has_reason(v)) and _adm_has_period(v)),
+                     PrintNode("prefix", text="期間：", when=_adm_has_period),
+                     PrintNode("value", value_key="過去半年間の入院_期間開始__print", when=_adm_has_start),
+                     PrintNode("separator", text=" ～ ", when=lambda v: _adm_has_start(v) and _adm_has_end(v)),
+                     PrintNode("value", value_key="過去半年間の入院_期間終了__print", when=_adm_has_end),
+                     PrintNode("suffix", text="）", when=_adm_has_detail),
+                 )),
             ),
         ),
         _section(8, "退所前の生活における介護/医療の状況、本人の関心等",
             _row("section-8-reference-documents",
-                 _cell("section-8-care-and-interest-label", "介護/医療の状況・本人の関心等"),
+                 _cell("section-8-care-and-interest-label", "介護/医療の状況・\n本人の関心等"),
                  PrintNode("group", identifier="section-8-content", children=(
                      _choice_cell(
                          "section-8-reference-document-options", "", "reference_documents",
                          labels={"施設サービス計画（1）～（3）": "施設サービス計画（１）～（３）"},
                          details={"その他": PrintChoiceDetail("reference_other_document", "（", "）")},
-                         intro_text="同封の書類をご確認ください。　",
+                         intro_text="同封の書類をご確認ください。\n",
                      ),
                      _cell("section-8-person-interest-value", "特記事項", "特記事項や本人の関心", label_suffix="："),
                  )),
@@ -528,7 +643,7 @@ PRINT_STRUCTURE = (
         _section(10, "カンファレンス等について（ケアマネジャー、支援相談員等からの希望）",
             _row("section-10-conference",
                  _choice_cell(
-                     "section-10-conference-choice", "「退院前カンファレンス」への参加", "conference",
+                     "section-10-conference-choice", "「退院前カンファレンス」\nへの参加", "conference",
                  ),
                  _cell("section-10-conference-request", "具体的な要望", "退院前カンファレンス_具体的な要望"),
             ),

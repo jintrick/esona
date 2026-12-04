@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 import psycopg2
 
 from app import (
@@ -67,9 +68,16 @@ def _onset(d: dict[str, Any]) -> str:
     return f"{date.year}/{date.month}"
 
 
+def _nl2br(value: Any) -> Markup:
+    """HTML エスケープを保ったまま、改行文字だけを <br> に置き換える。"""
+    text = "" if value is None else str(value)
+    return escape(text).replace("\r\n", "\n").replace("\n", Markup("<br>"))
+
+
 templates.env.filters["wareki"] = wareki
 templates.env.filters["ymd"] = _ymd
 templates.env.filters["onset"] = _onset
+templates.env.filters["nl2br"] = _nl2br
 
 
 def _form(key: str) -> FormDefinition:
