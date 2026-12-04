@@ -254,7 +254,7 @@
   {% elif f.kind == "multi" %}
     <span class="choices" data-ui="field_control">
     {% for o in f.options %}
-      <label class="pill"><input type="checkbox" name="{{ f.key }}" value="{{ o }}"{% if v and o in v %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
+      <label class="pill"><input type="checkbox" name="{{ f.key }}" value="{{ o }}"{% if v and o in v %} checked{% endif %}{% if f.exclusive_options and o in f.exclusive_options %} data-exclusive-option{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
     {% endfor %}
     </span>
   {% elif f.kind == "check" %}

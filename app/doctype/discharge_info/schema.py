@@ -60,8 +60,20 @@ CHECK_GROUPS = (
 )
 
 
+EXCLUSIVE_OPTIONS: dict[str, tuple[str, ...]] = {
+    "disability_pension": ("なし",),
+    "dentures": ("なし",),
+}
+
+
 GROUP_FIELDS = tuple(
-    FieldDefinition(key=key, label=label, kind=kind, options=options)
+    FieldDefinition(
+        key=key,
+        label=label,
+        kind=kind,
+        options=options,
+        exclusive_options=EXCLUSIVE_OPTIONS.get(key, ()),
+    )
     for key, label, kind, options, _checks, _multiple in CHECK_GROUPS
 )
 

@@ -354,6 +354,7 @@ class _RenderedForm(HTMLParser):
         self.radio_choices: dict[str, list[str]] = {}
         self.grouped_choices: dict[str, dict[str, list[str]]] = {}
         self.input_values: dict[str, str] = {}
+        self.input_elements: dict[tuple[str, str], dict[str, str | None]] = {}
         self.visible_text: list[str] = []
         self.error_summaries: list[tuple[str, str]] = []
         self.links: list[tuple[str, str]] = []
@@ -394,7 +395,9 @@ class _RenderedForm(HTMLParser):
         if tag == "input":
             name = attributes.get("name")
             if name:
-                self.input_values[name] = attributes.get("value", "")
+                value = attributes.get("value", "")
+                self.input_values[name] = value
+                self.input_elements[(name, value)] = attributes
         if tag == "section" and "error-summary" in classes:
             self.error_summaries.append((attributes.get("role", ""), attributes.get("aria-label", "")))
         if tag == "a" and attributes.get("href", "").startswith("#item-"):
@@ -3951,3 +3954,135 @@ def test_directory_and_roster_agree_on_who_is_in_residence():
     roster = {r["ptid"] for r in db.imedic_query("active_residents_roster.sql")}
     directory = {r["ptid"] for r in db.imedic_query("resident_directory.sql") if r["in_residence"]}
     assert roster and directory == roster
+
+
+def _print_texts_by_id(html_text: str) -> dict[str, str]:
+    class _PrintIdParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.texts: dict[str, str] = {}
+            self._stack: list[tuple[str, str | None, list[str]]] = []
+
+        def handle_starttag(self, tag, attrs):
+            void_elements = {
+                "area", "base", "br", "col", "embed", "hr", "img", "input",
+                "link", "meta", "param", "source", "track", "wbr",
+            }
+            if tag in void_elements:
+                return
+            print_id = dict(attrs).get("data-print-id")
+            self._stack.append((tag, print_id, []))
+
+        def handle_endtag(self, tag):
+            while self._stack:
+                open_tag, print_id, chunks = self._stack.pop()
+                text = "".join(chunks)
+                if print_id:
+                    self.texts[print_id] = text
+                if self._stack:
+                    self._stack[-1][2].append(text)
+                if open_tag == tag:
+                    break
+
+        def handle_data(self, data):
+            if self._stack:
+                self._stack[-1][2].append(data)
+
+    parser = _PrintIdParser()
+    parser.feed(html_text)
+    return parser.texts
+
+
+def test_exclusive_multi_option_blocks_create_and_update_while_keeping_input(client, ptid, cleanup):
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'discharge_info'", (ptid,))
+        before = cur.fetchone()["count"]
+
+    rejected = client.post(
+        summary_url("discharge_info", ptid),
+        data={"written_on": "2026-12-03", "disability_pension": ["身体", "なし"]},
+        follow_redirects=False,
+    )
+    assert rejected.status_code == 422
+    assert 'href="#item-disability_pension"' in rejected.text
+    assert 'id="item-disability_pension"' in rejected.text
+    assert "has-error" in rejected.text
+    rejected_form = _RenderedForm()
+    rejected_form.feed(rejected.text)
+    assert "checked" in rejected_form.input_elements[("disability_pension", "身体")]
+    assert "checked" in rejected_form.input_elements[("disability_pension", "なし")]
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'discharge_info'", (ptid,))
+        assert cur.fetchone()["count"] == before
+
+    created = client.post(
+        summary_url("discharge_info", ptid),
+        data={
+            "written_on": "2026-12-03",
+            "disability_pension": ["なし"],
+            "dentures": ["部分義歯", "総義歯"],
+            "pensions": ["国民年金", "厚生年金"],
+        },
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    match = re.search(r"/(\d+)/print$", created.headers["location"])
+    assert match
+    summary_id = int(match.group(1))
+    cleanup.append(summary_id)
+    saved_values = store.get(summary_id)["field_values"]
+    assert saved_values["disability_pension"] == ["なし"]
+    assert saved_values["dentures"] == ["部分義歯", "総義歯"]
+    assert saved_values["pensions"] == ["国民年金", "厚生年金"]
+
+    rejected_update = client.post(
+        summary_url("discharge_info", ptid, summary_id),
+        data={
+            "written_on": "2026-12-03",
+            "disability_pension": ["なし"],
+            "dentures": ["部分義歯", "なし"],
+        },
+        follow_redirects=False,
+    )
+    assert rejected_update.status_code == 422
+    assert 'href="#item-dentures"' in rejected_update.text
+    assert 'id="item-dentures"' in rejected_update.text
+    assert store.get(summary_id)["field_values"]["dentures"] == ["部分義歯", "総義歯"]
+
+
+def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(client, ptid, cleanup):
+    summary_id = store.create(
+        "discharge_info",
+        ptid,
+        {
+            "written_on": "2026-12-03",
+            "disability_pension": ["身体", "なし"],
+            "dentures": ["総義歯", "なし"],
+        },
+        {"basic": {}, "diseases": []},
+        {},
+    )
+    cleanup.append(summary_id)
+
+    edit_page = client.get(summary_url("discharge_info", ptid, summary_id))
+    assert edit_page.status_code == 200
+    edit_form = _RenderedForm()
+    edit_form.feed(edit_page.text)
+    for field_name, option in (
+        ("disability_pension", "身体"),
+        ("disability_pension", "なし"),
+        ("dentures", "総義歯"),
+        ("dentures", "なし"),
+    ):
+        attrs = edit_form.input_elements[(field_name, option)]
+        assert "checked" in attrs
+        if option == "なし":
+            assert "data-exclusive-option" in attrs
+
+    print_page = client.get(summary_url("discharge_info", ptid, summary_id, "print"))
+    assert print_page.status_code == 200
+    print_texts = _print_texts_by_id(print_page.text)
+    assert "身体" in print_texts["section-1-disability-handbook"]
+    assert "なし" in print_texts["section-1-disability-handbook"]
+    assert "総義歯" in print_texts["section-4-dentures"]
+    assert "なし" in print_texts["section-4-dentures"]

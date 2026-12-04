@@ -17,6 +17,37 @@
       });
     }
 
+  // In a multi-choice group, choosing an exclusive option (e.g. "なし") clears other options,
+  // and choosing another option clears the exclusive option. Existing saved values are kept on load.
+    const exclusiveGroups = new Map();
+    for (const box of root.querySelectorAll('input[type="checkbox"][data-exclusive-option]')) {
+      const container = box.closest(".choices") || box.closest("form") || root;
+      let names = exclusiveGroups.get(container);
+      if (!names) {
+        names = new Set();
+        exclusiveGroups.set(container, names);
+      }
+      names.add(box.name);
+    }
+    for (const [container, names] of exclusiveGroups) {
+      for (const name of names) {
+        const boxes = Array.from(container.querySelectorAll('input[type="checkbox"]'))
+          .filter((box) => !name || box.name === name);
+        for (const box of boxes) {
+          box.addEventListener("change", () => {
+            if (!box.checked) return;
+            const isExclusive = box.hasAttribute("data-exclusive-option");
+            for (const other of boxes) {
+              if (other === box) continue;
+              if (isExclusive || other.hasAttribute("data-exclusive-option")) {
+                other.checked = false;
+              }
+            }
+          });
+        }
+      }
+    }
+
     for (const select of root.querySelectorAll("select[data-time-select]")) {
       select.addEventListener("keydown", (event) => {
         if (event.altKey) return;

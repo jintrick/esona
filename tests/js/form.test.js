@@ -453,4 +453,71 @@ describe("form entry interactions", () => {
     submitButton.click();
     expect(onSubmit).toHaveBeenCalledOnce();
   });
+
+  it("unchecks other options when an exclusive option is selected and vice versa, without affecting other multi fields", async () => {
+    document.body.innerHTML = `
+      <form>
+        <span class="choices">
+          <label class="pill"><input type="checkbox" name="field_a" value="選択肢1"><span>選択肢1</span></label>
+          <label class="pill"><input type="checkbox" name="field_a" value="選択肢2"><span>選択肢2</span></label>
+          <label class="pill"><input type="checkbox" name="field_a" value="なし" data-exclusive-option><span>なし</span></label>
+        </span>
+        <span class="choices">
+          <label class="pill"><input type="checkbox" name="field_b" value="項目X"><span>項目X</span></label>
+          <label class="pill"><input type="checkbox" name="field_b" value="項目Y"><span>項目Y</span></label>
+        </span>
+      </form>`;
+
+    await loadFormScript();
+
+    const opt1 = document.querySelector('input[name="field_a"][value="選択肢1"]');
+    const opt2 = document.querySelector('input[name="field_a"][value="選択肢2"]');
+    const none = document.querySelector('input[name="field_a"][value="なし"]');
+    const otherX = document.querySelector('input[name="field_b"][value="項目X"]');
+    const otherY = document.querySelector('input[name="field_b"][value="項目Y"]');
+    const toggle = (box, checked) => {
+      box.checked = checked;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    toggle(opt1, true);
+    toggle(opt2, true);
+    expect([opt1.checked, opt2.checked, none.checked]).toEqual([true, true, false]);
+
+    toggle(otherX, true);
+    toggle(otherY, true);
+    expect([otherX.checked, otherY.checked]).toEqual([true, true]);
+
+    toggle(none, true);
+    expect([opt1.checked, opt2.checked, none.checked]).toEqual([false, false, true]);
+    expect([otherX.checked, otherY.checked]).toEqual([true, true]);
+
+    toggle(opt1, true);
+    expect([opt1.checked, opt2.checked, none.checked]).toEqual([true, false, false]);
+
+    toggle(opt2, true);
+    expect([opt1.checked, opt2.checked, none.checked]).toEqual([true, true, false]);
+  });
+
+  it("keeps pre-existing conflicting multi selections checked on load until changed", async () => {
+    document.body.innerHTML = `
+      <form>
+        <span class="choices">
+          <label class="pill"><input type="checkbox" name="field_a" value="選択肢1" checked><span>選択肢1</span></label>
+          <label class="pill"><input type="checkbox" name="field_a" value="選択肢2"><span>選択肢2</span></label>
+          <label class="pill"><input type="checkbox" name="field_a" value="なし" data-exclusive-option checked><span>なし</span></label>
+        </span>
+      </form>`;
+
+    await loadFormScript();
+
+    const opt1 = document.querySelector('input[name="field_a"][value="選択肢1"]');
+    const opt2 = document.querySelector('input[name="field_a"][value="選択肢2"]');
+    const none = document.querySelector('input[name="field_a"][value="なし"]');
+    expect([opt1.checked, opt2.checked, none.checked]).toEqual([true, false, true]);
+
+    opt2.checked = true;
+    opt2.dispatchEvent(new Event("change", { bubbles: true }));
+    expect([opt1.checked, opt2.checked, none.checked]).toEqual([true, true, false]);
+  });
 });

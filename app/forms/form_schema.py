@@ -57,6 +57,19 @@ class FieldDefinition:
     time_toggle_label: str = ""
     # 選択肢に当てはまらないときも、文字で入力できる選択欄。
     allow_custom_choice: bool = False
+    # ほかの選択肢と同時に選べない選択肢（「なし」など）。kind="multi" でのみ指定する。
+    exclusive_options: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.exclusive_options:
+            return
+        if self.kind != "multi":
+            raise ValueError(f"exclusive_options は kind='multi' でのみ指定できます: {self.key}")
+        missing = [option for option in self.exclusive_options if option not in self.options]
+        if missing:
+            raise ValueError(
+                f"exclusive_options が options にありません: {self.key} ({', '.join(missing)})"
+            )
 
 
 @dataclass(frozen=True)
