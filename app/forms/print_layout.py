@@ -45,9 +45,18 @@ class PrintGroup:
 
 
 @dataclass(frozen=True)
+class PrintChoiceDetail:
+    value_key: str
+    prefix: str = ""
+    suffix: str = ""
+    empty_text: str = ""
+
+
+@dataclass(frozen=True)
 class PrintChoice:
     value: Any
     label: str
+    detail: PrintChoiceDetail | None = None
 
 
 @dataclass(frozen=True)
