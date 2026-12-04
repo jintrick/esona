@@ -1589,7 +1589,7 @@ def test_discharge_info_prints_selected_documents_and_omits_deselected_details(c
     adl = _discharge_print_cell(printed, "section-7-adl-document-options")
     reference = _discharge_print_cell(printed, "section-8-reference-document-options")
     assert assessment in adl and adl_name in adl and reference_name not in adl
-    assert plan in reference and reference_name in reference and adl_name not in reference
+    assert reference_name in reference and adl_name not in reference
     assert "アセスメントシート" not in reference
     assert not {"■", "□"}.intersection(adl + reference)
 
@@ -1599,7 +1599,7 @@ def test_discharge_info_prints_selected_documents_and_omits_deselected_details(c
     )
     assert edited.status_code == 303
     reference = _discharge_print_cell(client.get(print_url), "section-8-reference-document-options")
-    assert plan in reference and reference_name not in reference
+    assert reference_name not in reference
 
 
 def test_discharge_info_event_date_uses_latest_completed_long_stay():

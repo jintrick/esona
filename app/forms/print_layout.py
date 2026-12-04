@@ -72,6 +72,9 @@ class PrintNode:
     children: tuple[PrintNode, ...] = ()
     when: Callable[[Mapping[str, Any]], bool] | None = None
     identifier: str = ""
+    label_suffix: str = ""
+    value_prefix: str = ""
+    value_suffix: str = ""
 
     def selects(self, values: Mapping[str, Any], choice: PrintChoice) -> bool:
         """Check a scalar or multi-select value using the same shared renderer path."""

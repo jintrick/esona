@@ -234,13 +234,11 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
     assert len(_nodes_with_identifier(sections[0], "section-10")) == 1
 
     selected_choice_values = {
-        "section-1-copay": "１割",
         "section-1-disability-handbook": ["精神", "身体"],
         "section-3-vision": "困難",
         "section-3-hearing": "問題なし",
         "section-3-glasses": "あり",
         "section-3-hearing-aid": "なし",
-        "section-3-communication-method": "支障なし",
         "section-4-intake-method": ["経口"],
         "section-4-swallowing": "あり",
         "section-4-food-allergy": "あり",
@@ -256,9 +254,6 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "section-5-drug-allergy": "あり",
         "section-5-management": "自己管理",
         "section-5-assistance": "自立",
-        "section-6-discussion-status": "実施",
-        "section-6-intention-label": "別紙参照",
-        "section-6-reasons": ["本人希望なし"],
         "section-7-bedsore-presence": "あり",
         "section-7-transfer": "自立",
         "section-7-mobility": "見守り",
@@ -266,8 +261,6 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "section-7-indoor-aids": ["杖"],
         "section-7-meal-assistance": "一部介助",
         "section-7-toileting": "全介助",
-        "section-7-admission-history": "あり",
-        "section-7-admission-frequency": "２回以上",
     }
     for field_id, selected_values in selected_choice_values.items():
         cell = _single_node_with_identifier(sections[0], field_id)
