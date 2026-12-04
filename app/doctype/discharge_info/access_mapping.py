@@ -15,9 +15,12 @@ ALIASES = {
     "記載者": ("writer", "text"),
 }
 CHECK_COLUMNS = {column for _key, _label, _kind, _options, checks, _multiple in CHECK_GROUPS for column, _value in checks}
-# These values have no source column in the legacy table. The care period is imported from i-MEDIC;
-# staff floor and responsible-person name are newer application fields.
-NON_ACCESS_FIELDS = frozenset({"care_level_from", "care_level_until", "writer_floor", "担当者名"})
+# The legacy discharge table has no columns for these fields.
+NON_ACCESS_FIELDS = frozenset({
+    "care_level_from", "care_level_until", "writer_floor", "担当者名",
+    "netakiri", "ninchi", "adl_documents", "adl_other_document",
+    "reference_documents", "reference_other_document",
+})
 
 ACCESS_COLUMNS = [
     AccessColumn(column, field, converter=converter)

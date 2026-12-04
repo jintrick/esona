@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.forms.form_schema import FieldDefinition, FormSchema
+from app.importer import NETAKIRI_CHOICES, NINCHI_CHOICES
 
 
 # Access の複数列チェックをひとつの選択肢に束ねる。独立して保存される選択肢は multi。
@@ -128,18 +129,33 @@ TEXT_FIELDS = (
 )
 
 
-FIELDS = TEXT_FIELDS + GROUP_FIELDS
+ADDITIONAL_FIELDS = (
+    FieldDefinition("netakiri", "障害高齢者の日常生活自立度", "choice", tuple(sorted(NETAKIRI_CHOICES))),
+    FieldDefinition("ninchi", "認知症高齢者の日常生活自立度", "choice", tuple(sorted(NINCHI_CHOICES))),
+    FieldDefinition(
+        "adl_documents", "退所前のADL/IADLの同封書類", "multi",
+        ("アセスメントシート（フェイスシート）", "その他"),
+    ),
+    FieldDefinition("adl_other_document", "退所前のADL/IADL その他の書類名", maxlen=255),
+    FieldDefinition(
+        "reference_documents", "介護・医療の状況等の同封書類", "multi",
+        ("施設サービス計画（1）～（3）", "アセスメントシート", "その他"),
+    ),
+    FieldDefinition("reference_other_document", "介護・医療の状況等 その他の書類名", maxlen=255),
+)
+
+FIELDS = TEXT_FIELDS + GROUP_FIELDS + ADDITIONAL_FIELDS
 FIELD_BY_KEY = {field.key: field for field in FIELDS}
 
 SECTIONS = (
-    ("1 基本情報", ("written_on", "writer_floor", "writer", "情報提供日", "担当者名", "care_application", "要介護認定申請日", "copay", "disability_pension", "pensions", "年金などの種類_その他詳細", "退所日", "情報提供先_医療機関名", "情報提供先_ご担当者名")),
+    ("1 基本情報", ("written_on", "writer_floor", "writer", "情報提供日", "担当者名", "care_application", "要介護認定申請日", "netakiri", "ninchi", "copay", "disability_pension", "pensions", "年金などの種類_その他詳細", "退所日", "情報提供先_医療機関名", "情報提供先_ご担当者名")),
     ("2 家族連絡先", ("主介護者_氏名", "主介護者_続柄", "主介護者_年齢", "主介護者_同居", "主介護者_電話番号", "意思決定支援者_氏名", "意思決定支援者_続柄", "意思決定支援者_年齢", "意思決定支援者_同居", "意思決定支援者_電話番号")),
     ("3 意思疎通", ("vision", "hearing", "glasses", "hearing_aid", "communication")),
     ("4 口腔・栄養", ("intake_method", "swallowing", "food_allergy_none", "食物アレルギー", "main_food", "主食形態_その他詳細", "side_food", "副食形態_その他詳細", "water_thickening", "dentures", "dental_dirt", "gum_swelling", "歯肉の腫れ出血_詳細", "chewing", "口腔栄養特記事項")),
     ("5 お薬", ("medication", "home_medical_guidance", "居宅療養管理指導_職種", "drug_allergy", "薬剤アレルギー_詳細", "drug_management", "薬剤アレルギー_自己管理方法", "medication_assistance", "服薬介助_方法", "お薬について特記事項")),
     ("6 人生の最終段階における医療・ケア", ("terminal_talk", "ターミナルケア_意向の話し合い_実施日", "talk_reason", "terminal_appendix", "ターミナルケア_意向_別紙参照_書類名", "terminal_attendees", "ターミナルケア_意向の話し合い_参加者_家族_1_氏名", "ターミナルケア_意向の話し合い_参加者_家族_1_続柄", "ターミナルケア_意向の話し合い_参加者_家族_2_氏名", "ターミナルケア_意向の話し合い_参加者_家族_2_続柄", "ターミナルケア_意向の話し合い_参加者_その他参加者", "ターミナルケア_意向の話し合い_内容", "ターミナルケア_意向の話し合い_他共有したい内容")),
-    ("7 退所前の身体・生活機能", ("paralysis", "bedsore", "褥瘡等の部位深度大きさ等", "bedsore_response", "褥瘡等への対応_体位変換_間隔", "褥瘡等への対応_その他詳細", "transfer", "mobility", "outdoor_aids", "移動_屋外_その他詳細", "indoor_aids", "移動_屋内_その他詳細", "meal_assistance", "toileting", "ADL２週間以内の変化", "cognition_supervision", "cognition_orientation", "cognition_memory", "cognition_execution", "past_admissions", "admission_frequency", "過去半年間の入院_理由", "過去半年間の入院_期間開始", "過去半年間の入院_期間終了")),
-    ("8 生活における介護・医療、本人の関心", ("特記事項や本人の関心",)),
+    ("7 退所前の身体・生活機能", ("paralysis", "bedsore", "褥瘡等の部位深度大きさ等", "bedsore_response", "褥瘡等への対応_体位変換_間隔", "褥瘡等への対応_その他詳細", "transfer", "mobility", "outdoor_aids", "移動_屋外_その他詳細", "indoor_aids", "移動_屋内_その他詳細", "meal_assistance", "toileting", "adl_documents", "adl_other_document", "ADL２週間以内の変化", "cognition_supervision", "cognition_orientation", "cognition_memory", "cognition_execution", "past_admissions", "admission_frequency", "過去半年間の入院_理由", "過去半年間の入院_期間開始", "過去半年間の入院_期間終了")),
+    ("8 生活における介護・医療、本人の関心", ("reference_documents", "reference_other_document", "特記事項や本人の関心")),
     ("9 かかりつけ医", ("かかりつけ病院1", "かかりつけ病院1_医師名", "かかりつけ病院2", "かかりつけ病院2_医師名", "かかりつけ歯科", "かかりつけ歯科_医師名", "かかりつけ薬局")),
     ("10 カンファレンス", ("conference", "退院前カンファレンス_具体的な要望",)),
 )

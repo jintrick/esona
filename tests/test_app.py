@@ -1532,6 +1532,76 @@ def test_discharge_info_as_of_import_excludes_later_assessments_and_calculates_a
     assert actual.basic["age"] == expected_age
 
 
+def _discharge_print_cell(response, identifier: str) -> str:
+    assert response.status_code == 200
+    cell = re.search(
+        rf'data-print-id="{identifier}">(.*?)(?=<[^>]+ data-print-id=)', response.text, re.S,
+    )
+    assert cell is not None
+    return html.unescape(re.sub(r"<[^>]*>", "", cell.group(1)))
+
+
+def test_discharge_info_prints_independence_levels_from_discharge_date(client, cleanup):
+    assert db.config.imedic_db().name == "imedic_dev"
+    # 匿名化済みの2026-07-13退所例。8月28日の再評価で両方の値が変わる。
+    url = summary_url("discharge_info", 10001537)
+    entry = client.get(url, params={"blank": "true"})
+    assert entry.status_code == 200
+    data = {"written_on": "2026-07-13", "writer": "架空職員"}
+    for key in ("netakiri", "ninchi"):
+        checked = re.search(rf'name="{key}" value="([^"]*)" checked', entry.text)
+        assert checked is not None
+        data[key] = html.unescape(checked.group(1))
+
+    saved = client.post(url, data=data, follow_redirects=False)
+    assert saved.status_code == 303
+    print_url = saved.headers["location"]
+    cleanup.append(int(print_url.split("/")[-2]))
+    printed = client.get(print_url)
+    senior = _discharge_print_cell(printed, "section-1-senior-independence")
+    dementia = _discharge_print_cell(printed, "section-1-dementia-independence")
+    assert "A2" in senior and "C2" not in senior
+    assert "Ⅱb" in dementia and "Ⅲb" not in dementia
+
+
+def test_discharge_info_prints_selected_documents_and_omits_deselected_details(client, ptid, cleanup):
+    url = summary_url("discharge_info", ptid)
+    assessment = "アセスメントシート（フェイスシート）"
+    plan = "施設サービス計画（1）～（3）"
+    adl_name, reference_name = "移動支援の記録", "訪問看護への申し送り"
+    data = {
+        "written_on": "2026-07-13", "writer": "架空職員",
+        "adl_documents": [assessment, "その他"], "adl_other_document": adl_name,
+        "reference_documents": [plan, "その他"], "reference_other_document": reference_name,
+    }
+    entry = client.get(url)
+    assert entry.status_code == 200
+    assert f'name="adl_documents" value="{assessment}"' in entry.text
+    assert f'name="reference_documents" value="{plan}"' in entry.text
+    assert 'name="adl_other_document"' in entry.text
+    assert 'name="reference_other_document"' in entry.text
+
+    saved = client.post(url, data=data, follow_redirects=False)
+    assert saved.status_code == 303
+    print_url = saved.headers["location"]
+    cleanup.append(int(print_url.split("/")[-2]))
+    printed = client.get(print_url)
+    adl = _discharge_print_cell(printed, "section-7-adl-document-options")
+    reference = _discharge_print_cell(printed, "section-8-reference-document-options")
+    assert assessment in adl and adl_name in adl and reference_name not in adl
+    assert plan in reference and reference_name in reference and adl_name not in reference
+    assert "アセスメントシート" not in reference
+    assert not {"■", "□"}.intersection(adl + reference)
+
+    edited = client.post(
+        print_url.removesuffix("/print"),
+        data={**data, "reference_documents": [plan]}, follow_redirects=False,
+    )
+    assert edited.status_code == 303
+    reference = _discharge_print_cell(client.get(print_url), "section-8-reference-document-options")
+    assert plan in reference and reference_name not in reference
+
+
 def test_discharge_info_event_date_uses_latest_completed_long_stay():
     assert db.config.imedic_db().name == "imedic_dev"
     with db.imedic_cursor() as cur:

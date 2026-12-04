@@ -240,8 +240,8 @@ PRINT_STRUCTURE = (
                  _cell("section-1-care-validity", "有効期間", "care-period__print"),
             ),
             _row("section-1-independence-and-copay",
-                 _cell("section-1-senior-independence", "障害高齢者の日常生活自立度"),
-                 _cell("section-1-dementia-independence", "認知症高齢者の日常生活自立度"),
+                 _cell("section-1-senior-independence", "障害高齢者の日常生活自立度", "netakiri"),
+                 _cell("section-1-dementia-independence", "認知症高齢者の日常生活自立度", "ninchi"),
                  _choice_cell("section-1-copay", "介護保険の自己負担割合", "copay"),
                  _choice_cell("section-1-disability-handbook", "障害手帳の有無", "disability_pension"),
             ),
@@ -418,8 +418,8 @@ PRINT_STRUCTURE = (
             ),
             _row("section-7-adl-documents",
                  _choice_cell(
-                     "section-7-adl-document-options", "", "",
-                     options=("アセスメントシート", "その他"),
+                     "section-7-adl-document-options", "", "adl_documents",
+                     details={"その他": PrintChoiceDetail("adl_other_document", "（", "）")},
                      intro_text="同封の書類をご確認ください。　",
                  ),
             ),
@@ -452,8 +452,8 @@ PRINT_STRUCTURE = (
                  _cell("section-8-care-and-interest-label", "介護／医療の状況・本人の関心等"),
                  PrintNode("group", identifier="section-8-content", children=(
                      _choice_cell(
-                         "section-8-reference-document-options", "", "",
-                         options=("施設サービス計画（1）～（3）", "アセスメントシート", "その他"),
+                         "section-8-reference-document-options", "", "reference_documents",
+                         details={"その他": PrintChoiceDetail("reference_other_document", "（", "）")},
                          intro_text="同封の書類をご確認ください。　",
                      ),
                      _cell("section-8-person-interest-value", "特記事項", "特記事項や本人の関心"),
@@ -489,6 +489,8 @@ PRINT_STRUCTURE = (
 
 
 SOURCE_KEYS = {
+    "netakiri": ImportKey.NETAKIRI,
+    "ninchi": ImportKey.NINCHI,
     "退所日": ImportKey.DISCHARGE_DATE,
     "要介護認定申請日": importer.DischargeImportKey.CARE_APPLICATION_DATE,
     "care_level_from": importer.DischargeImportKey.CARE_LEVEL_FROM,
