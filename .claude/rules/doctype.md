@@ -14,4 +14,6 @@ paths:
 - A form package may contain business rules that apply only to that form, including default initialization, validation, and calculated display values. The shared form flow calls these optional hooks.
 - Do not put shared creation, saving, revision history, printing workflow, or author handling in a form package. Do not implement i-MEDIC fetching or previous-record carry-over processing there. Use the common paths in `app/forms/` and shared application flow.
 - When a shared path is insufficient, improve the shared implementation and its common hook contract instead of duplicating shared processing in a form package.
+- Forms that must follow a statutory format (e.g. discharge_info = 別紙様式13) follow the format's sections, rows, cells and header exactly; this is the facility owner's ruling that such forms are form-specific. The sample image in `legacy/excel/print-samples/<form key>/` is the source of truth.
+- In such forms' print, show only selected or entered values. Do not print unselected options, ■/□ marks, or procedural states such as 申請中/区変中.
 - Follow `docs/adr/0003-same-behavior-across-forms.md`. Every form uses the same creation, saving, carry-over, history, printing, and author-handling behavior.
