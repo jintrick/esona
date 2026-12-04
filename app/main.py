@@ -38,7 +38,7 @@ from app.forms.records import (
     restore_calculated_fields as _restore_calculated_fields,
     snapshot as _snapshot,
 )
-from app.forms.printing import _ymd, display, format_short_time, wareki
+from app.forms.printing import _ymd, display, format_print_date, format_short_time, wareki
 
 BASE = Path(__file__).parent
 
@@ -452,7 +452,19 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         show_writer=form.show_writer,
         show_resident_basic=form.show_resident_basic,
     )
-    print_doc = form.build_print_document(resolved_form, values, provenance or {})
+    print_context = {}
+    if form.print_document_identifier:
+        print_context = {
+            "basic.name": basic.get("name") or "",
+            "basic.kana": basic.get("kana") or "",
+            "basic.ptid": basic.get("ptid") or summary.get("ptid") or "",
+            "basic.birth_date": format_print_date(basic.get("birth_date")),
+            "basic.care_level": basic.get("care_level") or "",
+            "facility.name": config.facility_name(),
+            "facility.tel": config.facility_tel(),
+            "facility.fax": config.facility_fax(),
+        }
+    print_doc = form.build_print_document(resolved_form, values, provenance or {}, print_context)
     return templates.TemplateResponse(request, "print.html", {
         "form": resolved_form, "summary": summary, "values": values,
         "basic": basic, "diseases": diseases,

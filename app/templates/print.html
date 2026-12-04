@@ -10,12 +10,14 @@
   <a href="/residents/{{ summary.ptid }}">戻る</a>
 {% endcall %}
 {% if print_doc.structure %}
-<article class="print-document" data-print-document>
-  {{ ui.report_callout(print_doc.callout_value) }}
-  {{ ui.report_header(form.print_title or form.title, values.get("written_on"), summary.ptid, value=print_doc.header_value) }}
-  {% if form.show_resident_basic %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endif %}
+<article class="print-document" data-print-document{% if print_doc.identifier %} data-print-form="{{ print_doc.identifier }}"{% endif %}>
+  {% if not print_doc.complete_structure %}
+    {{ ui.report_callout(print_doc.callout_value) }}
+    {{ ui.report_header(form.print_title or form.title, values.get("written_on"), summary.ptid, value=print_doc.header_value) }}
+    {% if form.show_resident_basic %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endif %}
+  {% endif %}
   {% for node in print_doc.structure %}{{ ui.print_node(node, print_doc.values) }}{% endfor %}
-  {{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", ""), show_writer=form.show_writer, facility_tel=facility_tel(), facility_fax=facility_fax()) }}
+  {% if not print_doc.complete_structure %}{{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", ""), show_writer=form.show_writer, facility_tel=facility_tel(), facility_fax=facility_fax()) }}{% endif %}
 </article>
 {% else %}
 <article class="report-sheet" data-print-document>

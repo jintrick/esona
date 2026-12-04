@@ -142,23 +142,30 @@
 
 {# 印刷の構造は PrintNode の意味的な並びだけで表し、配置と寸法は print.css に置く。 #}
 {% macro print_node(node, values) -%}
-{% set extra_class = "" if node.role in ("section", "value", "choices") else " print-node--" ~ node.role %}
+{% set extra_class = "" if node.role in ("section", "value", "choices", "document", "header", "row", "cell", "group", "heading") else " print-node--" ~ node.role %}
 {% if node.children %}
-<section class="print-node{{ extra_class }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label }}"{% endif %}>
-  {% if node.label %}<h2 class="print-label">{{ node.label }}</h2>{% endif %}
+{% set element = "div" if node.role in ("document", "header", "row", "cell", "group") else "section" %}
+<{{ element }} class="print-node{{ extra_class }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label }}"{% endif %}{% if node.identifier %} data-print-role="{{ node.role }}" data-print-id="{{ node.identifier }}"{% endif %}>
+  {% if node.identifier and node.role == "cell" and node.label %}<span class="print-label">{{ node.label }}</span>
+  {% elif node.label %}<h2 class="print-label">{{ node.label }}</h2>{% endif %}
   {% for child in node.children %}{{ print_node(child, values) }}{% endfor %}
-</section>
+</{{ element }}>
 {% elif node.choices %}
-<div class="print-node{{ extra_class }}" data-ui="print_node">
+<div class="print-node{{ extra_class }}" data-ui="print_node"{% if node.identifier %} data-print-role="{{ node.role }}" data-print-id="{{ node.identifier }}"{% endif %}>
   {% if node.label %}<span class="print-label">{{ node.label }}</span>{% endif %}
   {% for choice in node.choices %}
-  <span class="print-option"><span class="print-choice-mark" aria-hidden="true">{{ "■" if node.value_key and node.selects(values, choice) else "□" }}</span><span class="print-choice-label">{{ choice.label }}</span></span>
+  {% if node.choice_display == "all" or (node.value_key and node.selects(values, choice)) %}
+  <span class="print-option">{% if node.choice_display == "all" %}<span class="print-choice-mark" aria-hidden="true">{{ "■" if node.value_key and node.selects(values, choice) else "□" }}</span>{% endif %}<span class="print-choice-label">{{ choice.label }}</span>{% if choice.detail %}{% set detail_value = values.get(choice.detail.value_key) %}<span class="print-value">{{ choice.detail.prefix }}{{ detail_value if detail_value not in (none, "") else choice.detail.empty_text }}{{ choice.detail.suffix }}</span>{% endif %}</span>
+  {% endif %}
   {% endfor %}
 </div>
 {% else %}
-<div class="print-node{{ extra_class }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node">
-  {% if node.label %}<span class="print-label">{{ node.label }}</span>{% endif %}
-  <span class="print-value">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</span>
+<div class="print-node{{ extra_class }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node"{% if node.identifier %} data-print-role="{{ node.role }}" data-print-id="{{ node.identifier }}"{% endif %}>
+  {% if node.identifier and node.role == "heading" %}<h1 class="print-label">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</h1>
+  {% else %}
+    {% if node.label %}<span class="print-label">{{ node.label }}</span>{% endif %}
+    <span class="print-value">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</span>
+  {% endif %}
 </div>
 {% endif %}
 {%- endmacro %}

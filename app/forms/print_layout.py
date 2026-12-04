@@ -6,7 +6,7 @@ appearance.
 
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence
 
 if TYPE_CHECKING:
     from app.forms.form_schema import FormSchema, FieldDefinition
@@ -45,9 +45,18 @@ class PrintGroup:
 
 
 @dataclass(frozen=True)
+class PrintChoiceDetail:
+    value_key: str
+    prefix: str = ""
+    suffix: str = ""
+    empty_text: str = ""
+
+
+@dataclass(frozen=True)
 class PrintChoice:
     value: Any
     label: str
+    detail: PrintChoiceDetail | None = None
 
 
 @dataclass(frozen=True)
@@ -59,8 +68,10 @@ class PrintNode:
     value_key: str = ""
     text: str = ""
     choices: tuple[PrintChoice, ...] = ()
+    choice_display: Literal["all", "selected"] = "all"
     children: tuple[PrintNode, ...] = ()
     when: Callable[[Mapping[str, Any]], bool] | None = None
+    identifier: str = ""
 
     def selects(self, values: Mapping[str, Any], choice: PrintChoice) -> bool:
         """Check a scalar or multi-select value using the same shared renderer path."""
@@ -266,6 +277,8 @@ class PrintDocument:
     sections: tuple[RenderedPrintSection, ...]
     structure: tuple[PrintNode, ...] = ()
     values: Mapping[str, Any] = field(default_factory=dict)
+    identifier: str = ""
+    complete_structure: bool = False
     past_history_note: str = ""
     header_value: str = ""
     callout_value: str = ""
