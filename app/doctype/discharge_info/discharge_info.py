@@ -340,7 +340,7 @@ PRINT_STRUCTURE = (
             _row("section-5-medication-assistance",
                  _choice_cell(
                      "section-5-assistance", "服薬介助", "medication_assistance",
-                     details={"自立": PrintChoiceDetail("服薬介助_方法", "（", "）", " ")},
+                     details={"一部介助": PrintChoiceDetail("服薬介助_方法", "（", "）", " ")},
                  ),
             ),
             _row("section-5-medication-notes",
@@ -450,14 +450,14 @@ PRINT_STRUCTURE = (
         _section(8, "退所前の生活における介護／医療の状況、本人の関心等",
             _row("section-8-reference-documents",
                  _cell("section-8-care-and-interest-label", "介護／医療の状況・本人の関心等"),
-                 _choice_cell(
-                     "section-8-reference-document-options", "", "",
-                     options=("施設サービス計画（1）～（3）", "アセスメントシート", "その他"),
-                     intro_text="同封の書類をご確認ください。　",
-                 ),
-            ),
-            _row("section-8-person-interest",
-                 _cell("section-8-person-interest-value", "特記事項", "特記事項や本人の関心"),
+                 PrintNode("group", identifier="section-8-content", children=(
+                     _choice_cell(
+                         "section-8-reference-document-options", "", "",
+                         options=("施設サービス計画（1）～（3）", "アセスメントシート", "その他"),
+                         intro_text="同封の書類をご確認ください。　",
+                     ),
+                     _cell("section-8-person-interest-value", "特記事項", "特記事項や本人の関心"),
+                 )),
             ),
         ),
         _section(9, "かかりつけ医について",
