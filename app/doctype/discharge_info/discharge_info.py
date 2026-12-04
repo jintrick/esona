@@ -144,7 +144,8 @@ def _one_line(value: Any) -> str:
 
 
 def _discussion_status(values: Mapping[str, Any]) -> str:
-    if values.get("terminal_talk") == "実施":
+    status = values.get("terminal_talk")
+    if status == "実施":
         date = format_print_date(values.get("ターミナルケア_意向の話し合い_実施日"))
         return f"本人・家族等との話し合いを実施している（最終実施日：{date}）"
     reasons = values.get("talk_reason") or ()
@@ -154,7 +155,9 @@ def _discussion_status(values: Mapping[str, Any]) -> str:
             ("本人以外の理由", "本人以外の理由"),
         ) if option in reasons
     )
-    return f"話し合いを実施していない（{detail}）"
+    if detail:
+        return f"話し合いを実施していない（{detail}）"
+    return "話し合いを実施していない" if status == "未実施" else ""
 
 
 def _terminal_intention(values: Mapping[str, Any]) -> str:
@@ -282,7 +285,7 @@ PRINT_STRUCTURE = (
         _section(1, "利用者(患者)基本情報について",
             _row("section-1-resident-and-birth",
                  PrintNode("cell", label="氏名", identifier="section-1-resident-name", children=(
-                     PrintNode("value", value_key="basic.kana", identifier="section-1-resident-kana", value_prefix="(ﾌﾘｶﾞﾅ)"),
+                     PrintNode("value", value_key="basic.kana", identifier="section-1-resident-kana", value_prefix="（ﾌﾘｶﾞﾅ）"),
                      PrintNode("value", value_key="basic.ptid", identifier="section-1-resident-id", value_prefix="ID:"),
                      PrintNode("value", value_key="basic.name", identifier="section-1-resident-name-value"),
                  )),
@@ -485,7 +488,7 @@ PRINT_STRUCTURE = (
                      _cell("section-7-cognition-orientation", "見当識（日付や場所の認識）", "cognition_orientation__print"),
                 ),
                 _row("section-7-cognition-memory-row",
-                     _cell("section-7-cognition-memory", "近似記憶（物を置いた場所を覚えている）", "cognition_memory__print"),
+                     _cell("section-7-cognition-memory", "近似記憶（物を置いた場所を…）", "cognition_memory__print"),
                 ),
                 _row("section-7-cognition-execution-row",
                      _cell("section-7-cognition-execution", "遂行能力（TVリモコン）", "cognition_execution__print"),
