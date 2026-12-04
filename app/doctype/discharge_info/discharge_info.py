@@ -218,10 +218,6 @@ PRINT_STRUCTURE = (
                      _cell("document-sender-contact", "担当者名", "担当者名"),
                      _cell("document-sender-telephone", "TEL", "facility.tel"),
                      _cell("document-sender-fax", "FAX", "facility.fax"),
-                     PrintNode(
-                         "cell", label="記載者", value_key="writer__print",
-                         identifier="document-sender-writer", when=_has_writer,
-                     ),
                  )),
             ),
             _row("document-consent",
@@ -238,8 +234,8 @@ PRINT_STRUCTURE = (
                  _cell("section-1-birth-date", "生年月日", "basic.birth_date"),
             ),
             _row("section-1-care-status",
-                 _cell("section-1-care-level", "退所時の要介護度", "basic.care_level"),
-                 _choice_cell("section-1-care-application", "要介護度区分", "care_application"),
+                 _cell("section-1-care-level-heading", text="退所時の要介護度"),
+                 _cell("section-1-care-level", "要介護状態区分", "basic.care_level"),
                  _cell("section-1-care-application-date", "申請日", "要介護認定申請日__print"),
                  _cell("section-1-care-validity", "有効期間", "care-period__print"),
             ),
@@ -253,7 +249,6 @@ PRINT_STRUCTURE = (
                  _choice_cell(
                      "section-1-pension-types", "年金などの種類", "pensions",
                      details={"その他": PrintChoiceDetail("年金などの種類_その他詳細", "（", "）", " ")},
-                     choice_display="all",
                  ),
             ),
         ),
@@ -368,7 +363,6 @@ PRINT_STRUCTURE = (
             _row("section-6-attendees",
                  _choice_cell(
                      "section-6-attendees-selection", "話し合いへの参加者", "terminal_attendees",
-                     choice_display="all",
                  ),
                  _cell("section-6-family-1", "家族（氏名・続柄）", "terminal_family_1__print"),
                  _cell("section-6-family-2", "家族（氏名・続柄）", "terminal_family_2__print"),
@@ -385,7 +379,6 @@ PRINT_STRUCTURE = (
             _row("section-7-paralysis",
                  _choice_cell(
                      "section-7-paralysis-value", "麻痺の状況", "paralysis",
-                     choice_display="all",
                  ),
             ),
             _row("section-7-bedsore",
@@ -405,7 +398,6 @@ PRINT_STRUCTURE = (
                              "褥瘡等への対応_その他詳細", "（", "）", " ",
                          ),
                      },
-                     choice_display="all",
                  ),
             ),
             _row("section-7-transfer-and-mobility",
@@ -428,7 +420,6 @@ PRINT_STRUCTURE = (
                  _choice_cell(
                      "section-7-adl-document-options", "", "",
                      options=("アセスメントシート", "その他"),
-                     choice_display="all",
                      intro_text="同封の書類をご確認ください。　",
                  ),
             ),
@@ -462,7 +453,6 @@ PRINT_STRUCTURE = (
                  _choice_cell(
                      "section-8-reference-document-options", "", "",
                      options=("施設サービス計画（1）～（3）", "アセスメントシート", "その他"),
-                     choice_display="all",
                      intro_text="同封の書類をご確認ください。　",
                  ),
             ),
@@ -490,7 +480,6 @@ PRINT_STRUCTURE = (
             _row("section-10-conference",
                  _choice_cell(
                      "section-10-conference-choice", "退院前カンファレンスへの参加", "conference",
-                     choice_display="all",
                  ),
                  _cell("section-10-conference-request", "具体的な要望", "退院前カンファレンス_具体的な要望"),
             ),

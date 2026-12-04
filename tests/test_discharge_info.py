@@ -100,23 +100,6 @@ def _node_text(node):
     return node["text"] + "".join(_node_text(child) for child in node["children"])
 
 
-def _assert_all_choices(cell):
-    options = _nodes_with_class(cell, "print-option")
-    marks = [
-        _node_text(mark)
-        for option in options
-        for mark in _nodes_with_class(option, "print-choice-mark")
-    ]
-    assert options
-    assert len(marks) == len(options)
-    assert "■" in marks
-    assert "□" in marks
-    first_option = options[0]
-    mark = _nodes_with_class(first_option, "print-choice-mark")[0]
-    label = _nodes_with_class(first_option, "print-choice-label")[0]
-    assert mark is not label
-
-
 def _assert_selected_choices(cell, selected_values):
     if isinstance(selected_values, (list, tuple, set)):
         expected_values = list(selected_values)
@@ -141,7 +124,6 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "written_on": "2026-12-01",
         "退所日": "2026-12-02",
         "情報提供日": "2026-12-03",
-        "care_application": "申請中",
         "copay": "１割",
         "vision": "困難",
         "hearing": "問題なし",
@@ -260,21 +242,7 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "section-9-hospital-1", "section-9-doctor-1", "section-9-hospital-2", "section-9-doctor-2",
     ]
 
-    all_choice_values = {
-        "section-1-pension-types": ["その他", "国民年金"],
-        "section-6-attendees-selection": ["本人", "家族"],
-        "section-7-paralysis-value": ["右上肢"],
-        "section-7-bedsore-care": ["クッション", "体位変換", "その他"],
-        "section-10-conference-choice": ["希望あり"],
-    }
-    for field_id, selected_values in all_choice_values.items():
-        cell = _single_node_with_identifier(sections[0], field_id)
-        _assert_all_choices(cell)
-        for value in selected_values:
-            assert value in _node_text(cell)
-
     selected_choice_values = {
-        "section-1-care-application": "申請中",
         "section-1-copay": "１割",
         "section-1-disability-handbook": ["精神", "身体"],
         "section-3-vision": "困難",

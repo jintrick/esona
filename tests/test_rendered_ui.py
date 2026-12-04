@@ -77,7 +77,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
             "disease_name": "肺炎",
             "urine_test": "1",
         },
-        "discharge_info": {"written_on": "2026-12-03", "writer": "架空職員"},
+        "discharge_info": {"written_on": "2026-12-03"},
     }
     for key, payload in payloads.items():
         response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
@@ -93,13 +93,6 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
             assert 'data-print-id="section-1-resident-name"' in printed_html
             assert 'data-print-id="section-1-birth-date"' in printed_html
             assert 'data-print-id="section-1-resident-kana"' in printed_html
-            writer_cell = re.search(
-                r'<div\b(?=[^>]*\bdata-print-id="document-sender-writer")[^>]*>(.*?)</div>',
-                printed_html,
-                re.DOTALL,
-            )
-            assert writer_cell
-            assert payloads[key]["writer"] in writer_cell.group(1)
         else:
             identity = re.search(
                 r'<dl class="resident-identity"[^>]*data-ui="resident_identity"[^>]*>(.*?)</dl>',
