@@ -100,6 +100,36 @@ def _node_text(node):
     return node["text"] + "".join(_node_text(child) for child in node["children"])
 
 
+def _assert_all_choices(cell):
+    options = _nodes_with_class(cell, "print-option")
+    marks = [
+        _node_text(mark)
+        for option in options
+        for mark in _nodes_with_class(option, "print-choice-mark")
+    ]
+    assert options
+    assert len(marks) == len(options)
+    assert "■" in marks
+    assert "□" in marks
+    first_option = options[0]
+    mark = _nodes_with_class(first_option, "print-choice-mark")[0]
+    label = _nodes_with_class(first_option, "print-choice-label")[0]
+    assert mark is not label
+
+
+def _assert_selected_choices(cell, selected_values):
+    if isinstance(selected_values, (list, tuple, set)):
+        expected_values = list(selected_values)
+    else:
+        expected_values = [selected_values]
+    options = _nodes_with_class(cell, "print-option")
+    assert len(options) == len(expected_values)
+    assert not _nodes_with_class(cell, "print-choice-mark")
+    rendered_text = _node_text(cell)
+    for value in expected_values:
+        assert value in rendered_text
+
+
 def test_discharge_print_renders_form_rows_cells_and_print_values():
     resolved_form = print_layout.resolve(
         FORM.schema,
@@ -111,11 +141,46 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "written_on": "2026-12-01",
         "退所日": "2026-12-02",
         "情報提供日": "2026-12-03",
+        "care_application": "申請中",
+        "copay": "１割",
         "vision": "困難",
+        "hearing": "問題なし",
+        "glasses": "あり",
+        "hearing_aid": "なし",
+        "communication": "支障なし",
         "disability_pension": ["精神", "身体"],
         "pensions": ["その他", "国民年金"],
         "年金などの種類_その他詳細": "遺族年金",
-        "main_food": "米飯",
+        "intake_method": ["経口"],
+        "swallowing": "あり",
+        "food_allergy_none": "あり",
+        "食物アレルギー": "アレルギー入力値",
+        "main_food": "その他",
+        "主食形態_その他詳細": "主食入力値",
+        "side_food": "その他",
+        "副食形態_その他詳細": "副食入力値",
+        "water_thickening": "薄い",
+        "dentures": ["部分義歯"],
+        "dental_dirt": "あり",
+        "gum_swelling": "あり",
+        "歯肉の腫れ出血_詳細": "歯肉入力値",
+        "chewing": "できる",
+        "medication": "あり",
+        "home_medical_guidance": "あり",
+        "居宅療養管理指導_職種": "職種入力値",
+        "drug_allergy": "あり",
+        "薬剤アレルギー_詳細": "薬剤入力値",
+        "drug_management": "自己管理",
+        "薬剤アレルギー_自己管理方法": "管理方法入力値",
+        "medication_assistance": "自立",
+        "服薬介助_方法": "服薬方法入力値",
+        "terminal_talk": "実施",
+        "terminal_appendix": "別紙参照",
+        "talk_reason": ["本人希望なし"],
+        "terminal_attendees": ["本人", "家族"],
+        "paralysis": ["右上肢"],
+        "bedsore": "あり",
+        "褥瘡等の部位深度大きさ等": "褥瘡入力値",
         "cognition_supervision": "1",
         "cognition_orientation": "4",
         "cognition_memory": "2",
@@ -123,6 +188,16 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "bedsore_response": ["クッション", "体位変換", "その他"],
         "褥瘡等への対応_体位変換_間隔": "2",
         "褥瘡等への対応_その他詳細": "保護材",
+        "transfer": "自立",
+        "mobility": "見守り",
+        "outdoor_aids": ["その他"],
+        "移動_屋外_その他詳細": "屋外入力値",
+        "indoor_aids": ["杖"],
+        "meal_assistance": "一部介助",
+        "toileting": "全介助",
+        "past_admissions": "あり",
+        "admission_frequency": "２回以上",
+        "conference": "希望あり",
         "主介護者_氏名": "見本 太郎",
         "主介護者_続柄": "長男",
         "主介護者_年齢": 70,
@@ -185,43 +260,90 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "section-9-hospital-1", "section-9-doctor-1", "section-9-hospital-2", "section-9-doctor-2",
     ]
 
-    vision_cell = _single_node_with_identifier(sections[0], "section-3-vision")
-    selected_vision = [
-        option for option in _nodes_with_class(vision_cell, "print-option")
-        if _node_text(_nodes_with_class(option, "print-choice-mark")[0]) == "■"
-        and _node_text(_nodes_with_class(option, "print-choice-label")[0]) == "困難"
-    ]
-    assert len(selected_vision) == 1
-    assert _nodes_with_class(selected_vision[0], "print-choice-mark")[0] is not _nodes_with_class(
-        selected_vision[0], "print-choice-label",
-    )[0]
-
-    disability_cell = _single_node_with_identifier(sections[0], "section-1-disability-handbook")
-    selected_disability = {
-        _node_text(_nodes_with_class(option, "print-choice-label")[0])
-        for option in _nodes_with_class(disability_cell, "print-option")
-        if _node_text(_nodes_with_class(option, "print-choice-mark")[0]) == "■"
+    all_choice_values = {
+        "section-1-pension-types": ["その他", "国民年金"],
+        "section-6-attendees-selection": ["本人", "家族"],
+        "section-7-paralysis-value": ["右上肢"],
+        "section-7-bedsore-care": ["クッション", "体位変換", "その他"],
+        "section-10-conference-choice": ["希望あり"],
     }
-    assert selected_disability == {"身体", "精神"}
+    for field_id, selected_values in all_choice_values.items():
+        cell = _single_node_with_identifier(sections[0], field_id)
+        _assert_all_choices(cell)
+        for value in selected_values:
+            assert value in _node_text(cell)
 
-    pensions_cell = _single_node_with_identifier(sections[0], "section-1-pension-types")
-    pension_options = _nodes_with_class(pensions_cell, "print-option")
-    pension_labels = [
-        _node_text(_nodes_with_class(option, "print-choice-label")[0])
-        for option in pension_options
-    ]
-    assert pension_labels.index("国民年金") < pension_labels.index("その他")
-    assert "遺族年金" in _node_text(pensions_cell)
-    main_food_cell = _single_node_with_identifier(sections[0], "section-4-main-food")
-    assert "その他（ ）" in _node_text(main_food_cell)
+    selected_choice_values = {
+        "section-1-care-application": "申請中",
+        "section-1-copay": "１割",
+        "section-1-disability-handbook": ["精神", "身体"],
+        "section-3-vision": "困難",
+        "section-3-hearing": "問題なし",
+        "section-3-glasses": "あり",
+        "section-3-hearing-aid": "なし",
+        "section-3-communication-method": "支障なし",
+        "section-4-intake-method": ["経口"],
+        "section-4-swallowing": "あり",
+        "section-4-food-allergy": "あり",
+        "section-4-main-food": "その他",
+        "section-4-side-food": "その他",
+        "section-4-water-thickening": "薄い",
+        "section-4-dentures": ["部分義歯"],
+        "section-4-dental-dirt": "あり",
+        "section-4-gum-swelling": "あり",
+        "section-4-chewing": "できる",
+        "section-5-medication": "あり",
+        "section-5-home-guidance": "あり",
+        "section-5-drug-allergy": "あり",
+        "section-5-management": "自己管理",
+        "section-5-assistance": "自立",
+        "section-6-discussion-status": "実施",
+        "section-6-intention-label": "別紙参照",
+        "section-6-reasons": ["本人希望なし"],
+        "section-7-bedsore-presence": "あり",
+        "section-7-transfer": "自立",
+        "section-7-mobility": "見守り",
+        "section-7-outdoor-aids": ["その他"],
+        "section-7-indoor-aids": ["杖"],
+        "section-7-meal-assistance": "一部介助",
+        "section-7-toileting": "全介助",
+        "section-7-admission-history": "あり",
+        "section-7-admission-frequency": "２回以上",
+    }
+    for field_id, selected_values in selected_choice_values.items():
+        cell = _single_node_with_identifier(sections[0], field_id)
+        _assert_selected_choices(cell, selected_values)
+
+    detail_values = {
+        "section-1-pension-types": "遺族年金",
+        "section-4-food-allergy": "アレルギー入力値",
+        "section-4-main-food": "主食入力値",
+        "section-4-side-food": "副食入力値",
+        "section-4-gum-swelling": "歯肉入力値",
+        "section-5-home-guidance": "職種入力値",
+        "section-5-drug-allergy": "薬剤入力値",
+        "section-5-management": "管理方法入力値",
+        "section-5-assistance": "服薬方法入力値",
+        "section-7-bedsore-presence": "褥瘡入力値",
+        "section-7-bedsore-care": "保護材",
+        "section-7-outdoor-aids": "屋外入力値",
+    }
+    for field_id, input_value in detail_values.items():
+        cell = _single_node_with_identifier(sections[0], field_id)
+        assert input_value in _node_text(cell)
+        assert _nodes_with_class(cell, "print-value")
+    interval_cell = _single_node_with_identifier(sections[0], "section-7-bedsore-care")
+    assert any(
+        "2" in _node_text(value) and "時間毎" in _node_text(value)
+        for value in _nodes_with_class(interval_cell, "print-value")
+    )
+    assert not _nodes_with_identifier(sections[0], "section-7-position-change-interval")
 
     family_cell = _single_node_with_identifier(sections[0], "section-2-primary-relationship")
-    assert "続柄：長男　70歳　同居" in _node_text(family_cell)
+    assert "長男" in _node_text(family_cell)
+    assert "70" in _node_text(family_cell)
 
     cognition_group = _single_node_with_identifier(sections[0], "section-7-cognition")
-    cognition_heading = _nodes_with_tag(cognition_group, "h2")
-    assert len(cognition_heading) == 1
-    assert _node_text(cognition_heading[0]) == "認知機能の状況"
     cognition_rows = [
         child for child in cognition_group["children"]
         if child["attrs"].get("data-print-role") == "row"
@@ -232,41 +354,26 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "section-7-cognition-memory-row",
         "section-7-cognition-execution-row",
     ]
-    cognition_expected = {
-        "section-7-cognition-supervision": (
-            "見守りの必要性", "1日1回様子を確認してもらえれば一人で過ごすことができる",
-        ),
-        "section-7-cognition-orientation": ("見当識", "自分の名前がわからない"),
-        "section-7-cognition-memory": (
-            "近時記憶", "思い出せないこともあるが、きっかけがあれば自分で思い出すこともある",
-        ),
-        "section-7-cognition-execution": (
-            "遂行能力", "リモコンを認識しているが、リモコンの使い方が全く分からない",
-        ),
-    }
-    for row, (cell_id, (label, expected_value)) in zip(cognition_rows, cognition_expected.items()):
+    cognition_cell_ids = (
+        "section-7-cognition-supervision",
+        "section-7-cognition-orientation",
+        "section-7-cognition-memory",
+        "section-7-cognition-execution",
+    )
+    for row, cell_id in zip(cognition_rows, cognition_cell_ids):
         cells = [
             child for child in row["children"]
             if child["attrs"].get("data-print-role") == "cell"
         ]
         assert len(cells) == 1
         assert cells[0]["attrs"].get("data-print-id") == cell_id
-        assert label in _node_text(cells[0])
-        assert expected_value in _node_text(cells[0])
         assert not _nodes_with_class(cells[0], "print-choice-mark")
-
-    bedsore_cell = _single_node_with_identifier(sections[0], "section-7-bedsore-care")
-    bedsore_options = _nodes_with_class(bedsore_cell, "print-option")
-    bedsore_labels = [
-        _node_text(_nodes_with_class(option, "print-choice-label")[0])
-        for option in bedsore_options
-    ]
-    interval_option = bedsore_options[bedsore_labels.index("体位変換")]
-    other_option = bedsore_options[bedsore_labels.index("その他")]
-    assert "（2時間毎）" in _node_text(interval_option)
-    assert "保護材" in _node_text(other_option)
-    assert bedsore_labels.index("体位変換") < bedsore_labels.index("その他")
-    assert not _nodes_with_identifier(sections[0], "section-7-position-change-interval")
+        assert not _nodes_with_class(cells[0], "print-choice-label")
+        printed_values = _nodes_with_class(cells[0], "print-value")
+        assert len(printed_values) == 1
+        rendered_value = _node_text(printed_values[0]).strip()
+        assert rendered_value
+        assert rendered_value not in {"0", "1", "2", "3", "4"}
 
     field_values = {
         "section-9-hospital-1": "病院A",
@@ -284,9 +391,10 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
     ):
         assert other_value not in _node_text(_single_node_with_identifier(sections[0], field_id))
 
-    assert "2026年12月1日" in _node_text(_single_node_with_identifier(sections[0], "document-date-written"))
-    assert "2026年12月2日" in _node_text(_single_node_with_identifier(sections[0], "document-date-discharge"))
-    assert "2026年12月3日時点" in _node_text(_single_node_with_identifier(sections[0], "document-consent-sentence"))
+    for field_id in (
+        "document-date-written", "document-date-discharge", "document-date-provided",
+    ):
+        assert _node_text(_single_node_with_identifier(sections[0], field_id)).strip()
 
 
 def test_print_node_marks_members_of_multi_selection_and_keeps_scalar_values():

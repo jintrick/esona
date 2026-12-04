@@ -1,7 +1,7 @@
 """退所時情報提供書の項目・印刷順・保存済み値の表示整形。"""
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from app import importer
 from app.doctype.discharge_info.access_mapping import ACCESS_MIGRATION
@@ -45,13 +45,17 @@ def _choice_node(
     options: tuple[Any, ...],
     *,
     details: Mapping[str, PrintChoiceDetail] | None = None,
+    labels: Mapping[str, str] | None = None,
+    choice_display: Literal["all", "selected"] = "all",
 ) -> PrintNode:
     details = details or {}
+    labels = labels or {}
     return PrintNode(
         "choices",
         value_key=value_key,
+        choice_display=choice_display,
         choices=tuple(
-            PrintChoice(value, str(value), details.get(str(value)))
+            PrintChoice(value, labels.get(str(value), str(value)), details.get(str(value)))
             for value in options
         ),
     )
@@ -64,12 +68,16 @@ def _choice_cell(
     *,
     options: tuple[Any, ...] | None = None,
     details: Mapping[str, PrintChoiceDetail] | None = None,
+    labels: Mapping[str, str] | None = None,
+    choice_display: Literal["all", "selected"] = "selected",
     intro_text: str = "",
 ) -> PrintNode:
     if options is None:
         options = FIELD_BY_KEY[key].options
     children = ([PrintNode("value", text=intro_text)] if intro_text else [])
-    children.append(_choice_node(key, options, details=details))
+    children.append(_choice_node(
+        key, options, details=details, labels=labels, choice_display=choice_display,
+    ))
     return PrintNode(
         "cell", label=label, children=tuple(children), identifier=identifier,
     )
@@ -245,6 +253,7 @@ PRINT_STRUCTURE = (
                  _choice_cell(
                      "section-1-pension-types", "年金などの種類", "pensions",
                      details={"その他": PrintChoiceDetail("年金などの種類_その他詳細", "（", "）", " ")},
+                     choice_display="all",
                  ),
             ),
         ),
@@ -289,7 +298,14 @@ PRINT_STRUCTURE = (
                      "section-4-side-food", "副食形態", "side_food",
                      details={"その他": PrintChoiceDetail("副食形態_その他詳細", "（", "）", " ")},
                  ),
-                 _choice_cell("section-4-water-thickening", "水分とろみ", "water_thickening"),
+                 _choice_cell(
+                     "section-4-water-thickening", "水分とろみ", "water_thickening",
+                     details={
+                         value: PrintChoiceDetail("water_thickening", "（", "）")
+                         for value in ("薄い", "中間", "濃い")
+                     },
+                     labels={value: "あり" for value in ("薄い", "中間", "濃い")},
+                 ),
             ),
             _row("section-4-dental-care",
                  _choice_cell("section-4-dentures", "義歯使用", "dentures"),
@@ -323,6 +339,7 @@ PRINT_STRUCTURE = (
                  _choice_cell(
                      "section-5-management", "薬剤管理", "drug_management",
                      details={"自己管理": PrintChoiceDetail("薬剤アレルギー_自己管理方法", "（", "）", " ")},
+                     labels={"自己管理": "自己管理あり"},
                  ),
             ),
             _row("section-5-medication-assistance",
@@ -349,7 +366,10 @@ PRINT_STRUCTURE = (
                  _choice_cell("section-6-reasons", "話し合い未実施理由", "talk_reason"),
             ),
             _row("section-6-attendees",
-                 _choice_cell("section-6-attendees-selection", "話し合いへの参加者", "terminal_attendees"),
+                 _choice_cell(
+                     "section-6-attendees-selection", "話し合いへの参加者", "terminal_attendees",
+                     choice_display="all",
+                 ),
                  _cell("section-6-family-1", "家族（氏名・続柄）", "terminal_family_1__print"),
                  _cell("section-6-family-2", "家族（氏名・続柄）", "terminal_family_2__print"),
                  _cell("section-6-other-attendees", "その他", "ターミナルケア_意向の話し合い_参加者_その他参加者"),
@@ -363,11 +383,16 @@ PRINT_STRUCTURE = (
         ),
         _section(7, "退所前の身体・生活機能の状況／療養生活上の課題について",
             _row("section-7-paralysis",
-                 _choice_cell("section-7-paralysis-value", "麻痺の状況", "paralysis"),
+                 _choice_cell(
+                     "section-7-paralysis-value", "麻痺の状況", "paralysis",
+                     choice_display="all",
+                 ),
             ),
             _row("section-7-bedsore",
-                 _choice_cell("section-7-bedsore-presence", "褥瘡等の有無", "bedsore"),
-                 _cell("section-7-bedsore-details", "褥瘡等の部位・深度・大きさ等", "褥瘡等の部位深度大きさ等"),
+                 _choice_cell(
+                     "section-7-bedsore-presence", "褥瘡等の有無", "bedsore",
+                     details={"あり": PrintChoiceDetail("褥瘡等の部位深度大きさ等", "（", "）", " ")},
+                 ),
             ),
             _row("section-7-bedsore-response",
                  _choice_cell(
@@ -380,6 +405,7 @@ PRINT_STRUCTURE = (
                              "褥瘡等への対応_その他詳細", "（", "）", " ",
                          ),
                      },
+                     choice_display="all",
                  ),
             ),
             _row("section-7-transfer-and-mobility",
@@ -402,6 +428,7 @@ PRINT_STRUCTURE = (
                  _choice_cell(
                      "section-7-adl-document-options", "", "",
                      options=("アセスメントシート", "その他"),
+                     choice_display="all",
                      intro_text="同封の書類をご確認ください。　",
                  ),
             ),
@@ -435,6 +462,7 @@ PRINT_STRUCTURE = (
                  _choice_cell(
                      "section-8-reference-document-options", "", "",
                      options=("施設サービス計画（1）～（3）", "アセスメントシート", "その他"),
+                     choice_display="all",
                      intro_text="同封の書類をご確認ください。　",
                  ),
             ),
@@ -460,7 +488,10 @@ PRINT_STRUCTURE = (
                  _cell("section-10-hospitalization-note-value", text="※医療機関への入院時のみ記入"),
             ),
             _row("section-10-conference",
-                 _choice_cell("section-10-conference-choice", "退院前カンファレンスへの参加", "conference"),
+                 _choice_cell(
+                     "section-10-conference-choice", "退院前カンファレンスへの参加", "conference",
+                     choice_display="all",
+                 ),
                  _cell("section-10-conference-request", "具体的な要望", "退院前カンファレンス_具体的な要望"),
             ),
         ),

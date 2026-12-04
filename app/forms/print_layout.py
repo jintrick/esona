@@ -6,7 +6,7 @@ appearance.
 
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence
 
 if TYPE_CHECKING:
     from app.forms.form_schema import FormSchema, FieldDefinition
@@ -68,6 +68,7 @@ class PrintNode:
     value_key: str = ""
     text: str = ""
     choices: tuple[PrintChoice, ...] = ()
+    choice_display: Literal["all", "selected"] = "all"
     children: tuple[PrintNode, ...] = ()
     when: Callable[[Mapping[str, Any]], bool] | None = None
     identifier: str = ""
