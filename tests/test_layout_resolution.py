@@ -439,8 +439,23 @@ def test_print_callout_field_allows_section_reuse_and_rejects_missing_field():
 
 
 def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkeypatch):
+    from html.parser import HTMLParser
     import re
     from app.main import _render_print
+
+    class _StylesheetLinkParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.hrefs: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag.lower() != "link":
+                return
+            attr_map = {name.lower(): value for name, value in attrs}
+            rel_tokens = (attr_map.get("rel") or "").lower().split()
+            href = attr_map.get("href")
+            if "stylesheet" in rel_tokens and href:
+                self.hrefs.append(href)
 
     schema = FormSchema(
         key="css_probe",
@@ -469,8 +484,10 @@ def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkey
             [],
         )
         assert response.status_code == 200
-        hrefs = re.findall(r'<link rel="stylesheet" href="([^"]+)">', response.body.decode("utf-8"))
-        return [href for href in hrefs if href.startswith("/static/css/pages/")]
+        parser = _StylesheetLinkParser()
+        parser.feed(response.body.decode("utf-8"))
+        parser.close()
+        return [href for href in parser.hrefs if href.startswith("/static/css/pages/")]
 
     plain_links = render_page_stylesheets(())
     assert [href.split("?", 1)[0] for href in plain_links] == ["/static/css/pages/print.css"]
