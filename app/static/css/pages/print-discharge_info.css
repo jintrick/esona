@@ -1027,6 +1027,7 @@
   white-space: nowrap;
 }
 
+[data-print-form="discharge-info"] [data-print-id="section-9-hospital-2"],
 [data-print-form="discharge-info"] [data-print-id="section-9-pharmacy"] {
   border-left: 1px solid var(--color-line);
 }
@@ -1229,7 +1230,7 @@
 }
 
 /* 1行セル内の値ラッパー（.print-node）および選択肢（.print-option）も親側で中央揃え */
-[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] > .print-node {
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"]:not([data-print-id="section-1-resident-name"]) > .print-node {
   display: flex !important;
   align-items: center !important;
   margin-top: 0 !important;
