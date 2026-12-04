@@ -64,6 +64,14 @@
   --font-print-label: 13.5px;
   --font-print-heading: 20px;
   --font-print-title: 26px;
+  --font-print-discharge-7-5: 7.5px;
+  --font-print-discharge-8: 8px;
+  --font-print-discharge-8-5: 8.5px;
+  --font-print-discharge-9: 9px;
+  --font-print-discharge-9-5: 9.5px;
+  --font-print-discharge-10: 10px;
+  --font-print-discharge-10-5: 10.5px;
+  --font-print-discharge-17: 17px;
   --line-height: 1.5;
 
   /* --- 余白（4px刻み） --- */
@@ -87,6 +95,10 @@
   --space-print-page-inset: 10mm;
   --space-print-compact-section: 2mm;
   --space-print-compact-row: 1mm;
+  --space-print-discharge-0-5px: 0.5px;
+  --space-print-discharge-1-5px: 1.5px;
+  --space-print-discharge-page-y: 4.5mm;
+  --space-print-discharge-page-x: 7mm;
 
   /* --- 線の太さ --- */
   --border-width-thin: 1px;

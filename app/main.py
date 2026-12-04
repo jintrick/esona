@@ -459,6 +459,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         show_keyperson=form.show_keyperson,
         show_writer=form.show_writer,
         show_resident_basic=form.show_resident_basic,
+        stylesheets=form.print_stylesheets,
     )
     print_context = {}
     if form.print_document_identifier:
