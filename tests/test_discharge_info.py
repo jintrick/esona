@@ -8,6 +8,8 @@ from unittest.mock import patch
 from app import access_migration
 from app.doctype import FORM_DEFINITIONS
 from app.doctype.discharge_info.discharge_info import FORM
+from app.forms.definition import FormDefinition
+from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.print_layout import PrintChoice, PrintNode
 from app.forms import print_layout
 from app.main import _fetch_for_form, templates
@@ -382,3 +384,38 @@ def test_event_date_callback_uses_past_date_and_clamps_missing_or_future_to_toda
         (None, today),
     ]
     assert event_calls == [today - dt.timedelta(days=5), today + dt.timedelta(days=1), None]
+
+
+def test_shared_form_validation_rejects_exclusive_multi_conflict_on_input_only():
+    shared_form = FormDefinition(
+        schema=FormSchema(
+            key="sample",
+            title="見本",
+            revised="2026年12月4日",
+            fields=(
+                FieldDefinition("items", "項目A", "multi", ("A", "B", "該当なし"), exclusive_options=("該当なし",)),
+                FieldDefinition("plain", "項目B", "multi", ("X", "Y")),
+            ),
+        )
+    )
+
+    errors = shared_form.validate({"items": ["A", "該当なし"], "plain": ["X", "Y"]})
+    assert "items" in errors
+    assert "plain" not in errors
+
+    assert shared_form.validate({"items": ["A", "B"], "plain": ["X", "Y"]}) == {}
+    assert shared_form.validate({"items": ["該当なし"], "plain": ["X", "Y"]}) == {}
+    assert shared_form.validate({"items": ["A", "該当なし"]}, include_input=False) == {}
+
+
+def test_discharge_access_migration_keeps_conflicting_exclusive_multi_values():
+    migration = FORM.access_migration
+    assert migration is not None
+    row = {column: None for column in migration.source_columns}
+    row.update({"ID": 10, "利用者ID": 12345, "last_update": dt.datetime(2026, 12, 1, 9)})
+    row["障碍者手帳の有無_身体"] = True
+    row["障碍者手帳の有無_なし"] = True
+
+    values = access_migration.normalize_row(FORM, migration, row)
+
+    assert values["values"]["disability_pension"] == ["身体", "なし"]

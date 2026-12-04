@@ -3951,3 +3951,92 @@ def test_directory_and_roster_agree_on_who_is_in_residence():
     roster = {r["ptid"] for r in db.imedic_query("active_residents_roster.sql")}
     directory = {r["ptid"] for r in db.imedic_query("resident_directory.sql") if r["in_residence"]}
     assert roster and directory == roster
+
+
+def test_exclusive_multi_option_blocks_create_and_update_while_keeping_input(client, ptid, cleanup):
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'discharge_info'", (ptid,))
+        before = cur.fetchone()["count"]
+
+    rejected = client.post(
+        summary_url("discharge_info", ptid),
+        data={"written_on": "2026-12-03", "disability_pension": ["身体", "なし"]},
+        follow_redirects=False,
+    )
+    assert rejected.status_code == 422
+    assert 'href="#item-disability_pension"' in rejected.text
+    assert 'id="item-disability_pension"' in rejected.text
+    assert "has-error" in rejected.text
+    assert 'name="disability_pension" value="身体" checked' in rejected.text
+    assert 'name="disability_pension" value="なし" checked' in rejected.text
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'discharge_info'", (ptid,))
+        assert cur.fetchone()["count"] == before
+
+    created = client.post(
+        summary_url("discharge_info", ptid),
+        data={
+            "written_on": "2026-12-03",
+            "disability_pension": ["なし"],
+            "dentures": ["部分義歯", "総義歯"],
+            "pensions": ["国民年金", "厚生年金"],
+        },
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    match = re.search(r"/(\d+)/print$", created.headers["location"])
+    assert match
+    summary_id = int(match.group(1))
+    cleanup.append(summary_id)
+    saved_values = store.get(summary_id)["field_values"]
+    assert saved_values["disability_pension"] == ["なし"]
+    assert saved_values["dentures"] == ["部分義歯", "総義歯"]
+    assert saved_values["pensions"] == ["国民年金", "厚生年金"]
+
+    rejected_update = client.post(
+        summary_url("discharge_info", ptid, summary_id),
+        data={
+            "written_on": "2026-12-03",
+            "disability_pension": ["なし"],
+            "dentures": ["部分義歯", "なし"],
+        },
+        follow_redirects=False,
+    )
+    assert rejected_update.status_code == 422
+    assert 'href="#item-dentures"' in rejected_update.text
+    assert 'id="item-dentures"' in rejected_update.text
+    assert store.get(summary_id)["field_values"]["dentures"] == ["部分義歯", "総義歯"]
+
+
+def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(client, ptid, cleanup):
+    summary_id = store.create(
+        "discharge_info",
+        ptid,
+        {
+            "written_on": "2026-12-03",
+            "disability_pension": ["身体", "なし"],
+            "dentures": ["総義歯", "なし"],
+        },
+        {"basic": {}, "diseases": []},
+        {},
+    )
+    cleanup.append(summary_id)
+
+    edit_page = client.get(summary_url("discharge_info", ptid, summary_id))
+    assert edit_page.status_code == 200
+    for field_name, option in (
+        ("disability_pension", "身体"),
+        ("disability_pension", "なし"),
+        ("dentures", "総義歯"),
+        ("dentures", "なし"),
+    ):
+        tag = re.search(rf'<input[^>]*name="{field_name}"[^>]*value="{option}"[^>]*>', edit_page.text)
+        assert tag is not None, (field_name, option)
+        assert "checked" in tag.group(0)
+        if option == "なし":
+            assert "data-exclusive-option" in tag.group(0)
+
+    print_page = client.get(summary_url("discharge_info", ptid, summary_id, "print"))
+    assert print_page.status_code == 200
+    assert "身体" in print_page.text and "なし" in print_page.text
+    assert "総義歯" in print_page.text

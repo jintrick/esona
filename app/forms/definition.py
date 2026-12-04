@@ -108,9 +108,19 @@ class FormDefinition:
         errors: dict[str, str] = {}
         if self.hooks.validate is not None:
             errors.update(self.hooks.validate(values))
-        if include_input and self.hooks.validate_input is not None:
-            for key, message in self.hooks.validate_input(values).items():
-                errors.setdefault(key, message)
+        if include_input:
+            for item in self.schema.fields:
+                if item.kind == "multi" and item.exclusive_options:
+                    picked = list(dict.fromkeys(values.get(item.key) or ()))
+                    conflicting = [option for option in picked if option in item.exclusive_options]
+                    if conflicting and len(picked) > 1:
+                        errors.setdefault(
+                            item.key,
+                            f"「{'」「'.join(conflicting)}」とほかの選択肢は同時に選べません。",
+                        )
+            if self.hooks.validate_input is not None:
+                for key, message in self.hooks.validate_input(values).items():
+                    errors.setdefault(key, message)
         return errors
 
     def prepare_values(self, values: dict[str, Any]) -> dict[str, Any]:
