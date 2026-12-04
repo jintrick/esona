@@ -52,6 +52,7 @@ def _choice_node(
     details: Mapping[str, PrintChoiceDetail] | None = None,
     labels: Mapping[str, str] | None = None,
     choice_display: Literal["all", "selected"] = "all",
+    value_prefix: str = "",
 ) -> PrintNode:
     details = details or {}
     labels = labels or {}
@@ -59,6 +60,7 @@ def _choice_node(
         "choices",
         value_key=value_key,
         choice_display=choice_display,
+        value_prefix=value_prefix,
         choices=tuple(
             PrintChoice(value, labels.get(str(value), str(value)), details.get(str(value)))
             for value in options
@@ -79,12 +81,16 @@ def _choice_cell(
 ) -> PrintNode:
     if options is None:
         options = FIELD_BY_KEY[key].options
-    children = ([PrintNode("value", text=intro_text)] if intro_text else [])
-    children.append(_choice_node(
-        key, options, details=details, labels=labels, choice_display=choice_display,
-    ))
     return PrintNode(
-        "cell", label=label, children=tuple(children), identifier=identifier,
+        "cell",
+        label=label,
+        children=(
+            _choice_node(
+                key, options, details=details, labels=labels,
+                choice_display=choice_display, value_prefix=intro_text,
+            ),
+        ),
+        identifier=identifier,
     )
 
 
@@ -298,9 +304,9 @@ PRINT_STRUCTURE = (
                  _cell("section-1-care-validity", "有効期間", "care-period__print"),
             ),
             _row("section-1-independence-and-copay",
-                 _cell("section-1-senior-independence", "障害高齢者の日常生活自立度", "netakiri"),
-                 _cell("section-1-dementia-independence", "認知症高齢者の日常生活自立度", "ninchi"),
-                 _choice_cell("section-1-copay", "介護保険の自己負担割合", "copay",
+                 _cell("section-1-senior-independence", "障害高齢者の\n日常生活自立度", "netakiri"),
+                 _cell("section-1-dementia-independence", "認知症高齢者の\n日常生活自立度", "ninchi"),
+                 _choice_cell("section-1-copay", "介護保険の\n自己負担割合", "copay",
                               labels={"１割": "1割", "２割": "2割", "３割": "3割"}),
                  _choice_cell("section-1-disability-handbook", "障害手帳の有無", "disability_pension"),
             ),
@@ -373,7 +379,7 @@ PRINT_STRUCTURE = (
                  ),
             ),
             _row("section-4-chewing-and-notes",
-                 _choice_cell("section-4-chewing", "左右両方の奥歯でしっかりかみしめられる", "chewing"),
+                 _choice_cell("section-4-chewing", "左右両方の奥歯で\nしっかりかみしめられる", "chewing"),
                  _cell("section-4-oral-notes", "特記事項", "口腔栄養特記事項"),
             ),
         ),
@@ -421,7 +427,7 @@ PRINT_STRUCTURE = (
                  _cell("section-6-attendees-selection", "話し合いへの参加者", "terminal_attendees__print"),
             ),
             _row("section-6-discussion-content",
-                 _cell("section-6-discussion-content-value", "医療・ケアに関して本人または本人・家族等と医療・ケアチームで話し合った内容", "ターミナルケア_意向の話し合い_内容"),
+                 _cell("section-6-discussion-content-value", "医療・ケアに関して本人または\n本人・家族等と医療・ケアチームで\n話し合った内容", "ターミナルケア_意向の話し合い_内容"),
             ),
             _row("section-6-other-shared-content",
                  _cell("section-6-other-content-value", "その他", "ターミナルケア_意向の話し合い_他共有したい内容",
@@ -478,9 +484,9 @@ PRINT_STRUCTURE = (
                  ),
             ),
             _row("section-7-adl-changes",
-                 _cell("section-7-adl-change", "ADL・IADLに関する直近2週間以内の変化", "ADL２週間以内の変化"),
+                 _cell("section-7-adl-change", "ADL・IADLに関する\n直近2週間以内の変化", "ADL２週間以内の変化"),
             ),
-            PrintNode("group", label="認知機能の状況", identifier="section-7-cognition", children=(
+            PrintNode("group", label="認知機能の\n状況", identifier="section-7-cognition", children=(
                 _row("section-7-cognition-supervision-row",
                      _cell("section-7-cognition-supervision", "みまもりの必要性", "cognition_supervision__print"),
                 ),
@@ -500,13 +506,13 @@ PRINT_STRUCTURE = (
         ),
         _section(8, "退所前の生活における介護/医療の状況、本人の関心等",
             _row("section-8-reference-documents",
-                 _cell("section-8-care-and-interest-label", "介護/医療の状況・本人の関心等"),
+                 _cell("section-8-care-and-interest-label", "介護/医療の状況・\n本人の関心等"),
                  PrintNode("group", identifier="section-8-content", children=(
                      _choice_cell(
                          "section-8-reference-document-options", "", "reference_documents",
                          labels={"施設サービス計画（1）～（3）": "施設サービス計画（１）～（３）"},
                          details={"その他": PrintChoiceDetail("reference_other_document", "（", "）")},
-                         intro_text="同封の書類をご確認ください。　",
+                         intro_text="同封の書類をご確認ください。\n",
                      ),
                      _cell("section-8-person-interest-value", "特記事項", "特記事項や本人の関心", label_suffix="："),
                  )),
@@ -528,7 +534,7 @@ PRINT_STRUCTURE = (
         _section(10, "カンファレンス等について（ケアマネジャー、支援相談員等からの希望）",
             _row("section-10-conference",
                  _choice_cell(
-                     "section-10-conference-choice", "「退院前カンファレンス」への参加", "conference",
+                     "section-10-conference-choice", "「退院前カンファレンス」\nへの参加", "conference",
                  ),
                  _cell("section-10-conference-request", "具体的な要望", "退院前カンファレンス_具体的な要望"),
             ),
