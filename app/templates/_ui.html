@@ -142,6 +142,13 @@
 
 {# 印刷の構造は PrintNode の意味的な並びだけで表し、配置と寸法は print.css に置く。 #}
 {% macro print_node(node, values) -%}
+{%- if not node.identifier and not node.children and not node.choices and node.role in ("text", "note", "caption", "unit", "separator", "prefix", "suffix") -%}
+<span class="print-label" data-print-role="{{ node.role }}">{{ node.text | nl2br }}</span>
+{%- elif not node.identifier and not node.children and not node.choices and node.role == "value" and not node.label and not node.value_prefix and not node.value_suffix -%}
+<span class="print-value" data-print-role="value">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</span>
+{%- elif node.role == "section-note" and not node.children and not node.choices -%}
+<div class="print-node" data-ui="print_node" data-print-role="note"><span class="print-label">{{ node.text | nl2br }}</span></div>
+{%- else -%}
 {% set label %}{{ node.label | nl2br }}{% if node.label_suffix %}<span>{{ node.label_suffix }}</span>{% endif %}{% endset %}
 {% set extra_class = "" if node.role in ("section", "value", "choices", "document", "header", "row", "cell", "group", "heading") else " print-node--" ~ node.role %}
 {% if node.children %}
@@ -154,10 +161,10 @@
 {% elif node.choices %}
 <div class="print-node{{ extra_class }}" data-ui="print_node"{% if node.identifier %} data-print-role="{{ node.role }}" data-print-id="{{ node.identifier }}"{% endif %}>
   {% if node.label %}<span class="print-label">{{ label }}</span>{% endif %}
-  {% if node.value_prefix %}<span class="print-value">{{ node.value_prefix | nl2br }}</span>{% endif %}
+  {% if node.value_prefix %}<span class="print-label" data-print-role="prefix">{{ node.value_prefix | nl2br }}</span>{% endif %}
   {% for choice in node.choices %}
   {% if node.choice_display == "all" or (node.value_key and node.selects(values, choice)) %}
-  <span class="print-option">{% if node.choice_display == "all" %}<span class="print-choice-mark" aria-hidden="true">{{ "■" if node.value_key and node.selects(values, choice) else "□" }}</span>{% endif %}<span class="print-choice-label">{{ choice.label }}</span>{% if choice.detail %}{% set detail_value = values.get(choice.detail.value_key) %}<span class="print-value">{{ choice.detail.prefix }}{{ detail_value if detail_value not in (none, "") else choice.detail.empty_text }}{{ choice.detail.suffix }}</span>{% endif %}</span>
+  <span class="print-option">{% if node.choice_display == "all" %}<span class="print-choice-mark" aria-hidden="true">{{ "■" if node.value_key and node.selects(values, choice) else "□" }}</span>{% endif %}<span class="print-choice-label">{{ choice.label }}</span>{% if choice.detail %}{% set detail_value = values.get(choice.detail.value_key) %}{% if choice.detail.prefix %}<span class="print-label" data-print-role="prefix">{{ choice.detail.prefix }}</span>{% endif %}<span class="print-value">{{ detail_value if detail_value not in (none, "") else choice.detail.empty_text }}</span>{% if choice.detail.suffix %}<span class="print-label" data-print-role="suffix">{{ choice.detail.suffix }}</span>{% endif %}{% endif %}</span>
   {% endif %}
   {% endfor %}
 </div>
@@ -167,10 +174,11 @@
   {% else %}
     {% if node.label %}<span class="print-label">{{ label }}</span>{% endif %}
     {% set value = node.text if node.text else values.get(node.value_key, "") or "" %}
-    <span class="print-value">{% if node.value_prefix %}<span>{{ node.value_prefix | nl2br }}</span>{% endif %}{{ value }}{% if value and node.value_suffix %}<span>{{ node.value_suffix }}</span>{% endif %}</span>
+    {% if node.value_prefix %}<span class="print-label" data-print-role="prefix">{{ node.value_prefix | nl2br }}</span>{% endif %}<span class="print-value">{{ value }}</span>{% if value and node.value_suffix %}<span class="print-label" data-print-role="suffix">{{ node.value_suffix }}</span>{% endif %}
   {% endif %}
 </div>
 {% endif %}
+{%- endif -%}
 {%- endmacro %}
 
 {# 印刷帳票のフッター。改定日・施設名と、宣言された場合に記載者情報を出す。 #}
