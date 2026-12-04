@@ -155,7 +155,7 @@
 }
 
 [data-print-form="discharge-info"] [data-print-id="document-consent-sentence"] {
-  font-size: var(--font-print-discharge-8-5);
+  font-size: var(--font-print-discharge-9-5);
   padding: var(--space-print-discharge-0-5px) 0;
   white-space: nowrap;
   overflow: hidden;
@@ -183,7 +183,7 @@
 }
 
 [data-print-form="discharge-info"] [data-print-role="section"] > [data-print-role="note"] {
-  font-size: var(--font-print-discharge-8);
+  font-size: var(--font-print-discharge-9-5);
   margin: 0 0 var(--space-0-25) var(--space-0-5);
   line-height: 1.1;
 }
