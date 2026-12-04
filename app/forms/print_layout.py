@@ -301,6 +301,7 @@ class PrintForm:
     show_keyperson: bool = False
     show_writer: bool = False
     show_resident_basic: bool = True
+    stylesheets: tuple[str, ...] = ()
 
     def __getattr__(self, name: str):
         return getattr(self.schema, name)
@@ -320,6 +321,7 @@ def resolve(
     show_keyperson: bool = False,
     show_writer: bool = False,
     show_resident_basic: bool = True,
+    stylesheets: tuple[str, ...] = (),
 ) -> PrintForm:
     """印刷配置を項目定義へ解決し、未指定項目を既定の印刷行として補う。"""
     for role, field_key in (
@@ -431,4 +433,5 @@ def resolve(
         show_keyperson,
         show_writer,
         show_resident_basic,
+        stylesheets,
     )

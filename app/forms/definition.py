@@ -84,6 +84,7 @@ class FormDefinition:
     show_resident_basic: bool = True
     input_note: str = ""
     input_scripts: tuple[str, ...] = ()
+    print_stylesheets: tuple[str, ...] = ()
     current_basic_fields: tuple[str, ...] = ()
     fetch_import: Callable[[int], Any] | None = None
     # Date-backed event forms resolve their event date, then fetch values valid on that date.

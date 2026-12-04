@@ -1,0 +1,1274 @@
+/* ===== app/static/css/pages/print-discharge_info.css ===== */
+[data-print-form="discharge-info"] {
+  width: 210mm;
+  height: 297mm;
+  padding: var(--space-print-discharge-page-y) var(--space-print-discharge-page-x);
+  background: var(--color-surface);
+  color: var(--print-ink);
+  font-family: var(--font-family);
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.2;
+  overflow: hidden;
+  box-shadow: var(--shadow-sheet);
+}
+
+@media print {
+  [data-print-form="discharge-info"] {
+    box-shadow: none;
+    margin: 0;
+  }
+}
+
+[data-print-form="discharge-info"] [data-print-id="discharge-info-content"] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: space-between;
+}
+
+/* 値（明朝体・少し大きめ） */
+[data-print-form="discharge-info"] .print-value,
+[data-print-form="discharge-info"] .print-choice-label {
+  font-family: var(--font-family-print-value);
+  font-size: var(--font-print-discharge-10);
+  line-height: 1.15;
+}
+
+/* セクション内の小見出し（太字） */
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] > .print-label:first-child {
+  font-weight: 700;
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.15;
+}
+
+/* --- ヘッダー（日付・施設情報の行間と上下余白を最小化） --- */
+[data-print-form="discharge-info"] [data-print-id="document-heading"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-print-discharge-1-5px);
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-title-and-dates"] {
+  display: grid;
+  grid-template-columns: 42mm 1fr 48mm;
+  align-items: start;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-form-reference"] {
+  font-size: var(--font-print-discharge-9);
+  padding-top: var(--space-0-25);
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-title"] {
+  text-align: center;
+  padding-top: var(--space-0-25);
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-title"] h1 {
+  margin: 0;
+  font-size: var(--font-print-discharge-17);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-dates"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  font-size: var(--font-print-discharge-8-5);
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-dates"] > [data-print-role="cell"] {
+  display: grid;
+  grid-template-columns: 18mm 1fr;
+  align-items: baseline;
+  padding: 0 var(--space-0-5);
+  margin: 0;
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-dates"] > [data-print-role="cell"] > .print-label {
+  text-align: right;
+  white-space: nowrap;
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-dates"] > [data-print-role="cell"] > .print-value {
+  font-size: var(--font-print-discharge-9-5);
+  padding-left: var(--space-0-75);
+  white-space: nowrap;
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-addresses"] {
+  display: grid;
+  grid-template-columns: 1fr 14mm 1fr;
+  align-items: stretch;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-recipient"],
+[data-print-form="discharge-info"] [data-print-id="document-sender"] {
+  border: 1px solid var(--print-ink);
+  padding: var(--space-print-discharge-1-5px) var(--space-1-25);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-recipient"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="document-sender"] > [data-print-role="cell"] {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-recipient"] .print-label:first-child,
+[data-print-form="discharge-info"] [data-print-id="document-sender"] .print-label:first-child {
+  font-weight: 700;
+  min-width: 17mm;
+  flex-shrink: 0;
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-recipient"] .print-value,
+[data-print-form="discharge-info"] [data-print-id="document-sender"] .print-value {
+  font-size: var(--font-print-discharge-10);
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1.05;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-direction"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-print-discharge-17);
+  font-weight: 700;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-consent-sentence"] {
+  font-size: var(--font-print-discharge-8-5);
+  padding: var(--space-print-discharge-0-5px) 0;
+  white-space: nowrap;
+  overflow: hidden;
+  line-height: 1.1;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-consent-sentence"] .print-value {
+  font-size: var(--font-print-discharge-9-5);
+  padding: 0 var(--space-0-75);
+  line-height: 1.1;
+}
+
+/* --- セクション共通（セクション間 5px 隙間・見出し 10.5px） --- */
+[data-print-form="discharge-info"] [data-print-role="section"] {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-1-25);
+}
+
+[data-print-form="discharge-info"] [data-print-role="section"] > h2.print-label {
+  margin: 0 0 var(--space-0-25) 0;
+  font-size: var(--font-print-discharge-10-5);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+[data-print-form="discharge-info"] [data-print-role="section"] > [data-print-role="note"] {
+  font-size: var(--font-print-discharge-8);
+  margin: 0 0 var(--space-0-25) var(--space-0-5);
+  line-height: 1.1;
+}
+
+/* 各行の共通罫線（左右は黒実線、行間は薄い横線） */
+[data-print-form="discharge-info"] [data-print-role="section"] > [data-print-role="row"] {
+  display: grid;
+  border-left: 1px solid var(--print-ink);
+  border-right: 1px solid var(--print-ink);
+  border-top: 1px solid var(--color-line);
+}
+
+/* セクション先頭行の上罫線は黒実線 */
+[data-print-form="discharge-info"] [data-print-role="section"] > h2 + [data-print-role="row"],
+[data-print-form="discharge-info"] [data-print-role="section"] > [data-print-role="note"] + [data-print-role="row"] {
+  border-top: 1px solid var(--print-ink);
+}
+
+/* セクション最終行の下罫線は黒実線 */
+[data-print-form="discharge-info"] [data-print-role="section"] > [data-print-role="row"]:last-child {
+  border-bottom: 1px solid var(--print-ink);
+}
+
+/* セル共通 */
+[data-print-form="discharge-info"] [data-print-role="cell"] {
+  padding: var(--space-0-5) var(--space-1);
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* --- 1行完結項目の親セル（層A）・値コンテナ（層B）の上下中央揃え --- */
+[data-print-form="discharge-info"] [data-print-id="section-1-care-status"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-1-independence-and-copay"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-1-pension-types"],
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-relationship"],
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-relationship"],
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-phone"],
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-phone"],
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-equipment"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-method"],
+[data-print-form="discharge-info"] [data-print-id="section-4-intake-and-allergy"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-4-food-texture"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-4-dental-care"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-4-chewing"],
+[data-print-form="discharge-info"] [data-print-id="section-5-medications"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-5-management"],
+[data-print-form="discharge-info"] [data-print-id="section-5-assistance"],
+[data-print-form="discharge-info"] [data-print-id="section-7-paralysis-value"],
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-presence"],
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-care"],
+[data-print-form="discharge-info"] [data-print-id="section-7-transfer-and-mobility"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-7-meal-and-toileting"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-document-options"],
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="section-7-admission-history"],
+[data-print-form="discharge-info"] [data-print-id="section-9-doctor-1"],
+[data-print-form="discharge-info"] [data-print-id="section-9-hospital-2"],
+[data-print-form="discharge-info"] [data-print-id="section-9-doctor-2"],
+[data-print-form="discharge-info"] [data-print-id="section-9-dentist"],
+[data-print-form="discharge-info"] [data-print-id="section-9-pharmacy"],
+[data-print-form="discharge-info"] [data-print-id="section-10-conference-choice"] {
+  display: flex !important;
+  align-items: center !important;
+  padding-top: var(--space-0-5);
+  padding-bottom: var(--space-0-5);
+  margin: 0;
+}
+
+/* 1行完結セル内の値コンテナ（層B）も親の高さに沿って上下中央配置 */
+[data-print-form="discharge-info"] [data-print-id="section-1-independence-and-copay"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-1-pension-types"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-equipment"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-method"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-4-intake-and-allergy"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-4-food-texture"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-4-dental-care"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-4-chewing"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-5-medications"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-5-management"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-5-assistance"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-7-paralysis-value"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-presence"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-care"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-7-transfer-and-mobility"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-7-meal-and-toileting"] > [data-print-role="cell"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-document-options"] > .print-node,
+[data-print-form="discharge-info"] [data-print-id="section-10-conference-choice"] > .print-node {
+  display: flex !important;
+  align-items: center !important;
+  margin: 0;
+  padding: 0;
+}
+
+[data-print-form="discharge-info"] .print-option {
+  display: flex !important;
+  align-items: center !important;
+  line-height: 1.15;
+  margin: 0;
+  padding: 0;
+}
+
+/* --- 1. 利用者(患者)基本情報について --- */
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-and-birth"] {
+  grid-template-columns: 1fr 78mm;
+  height: 27px;
+}
+
+/* 案B: （ﾌﾘｶﾞﾅ）を氏名の真上に配置し、フリガナと漢字氏名の開始位置を左端で揃える + ID非表示 */
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-name"] {
+  display: grid;
+  grid-template-columns: 28mm 1fr;
+  grid-template-rows: auto auto;
+  align-items: baseline;
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-25) var(--space-1);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-id"] {
+  display: none;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-kana"] {
+  display: contents;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-kana"] > [data-print-role="prefix"] {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: var(--font-print-discharge-7-5);
+  font-weight: 700;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-kana"] > .print-value {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: var(--font-print-discharge-8-5);
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-name"] > .print-label {
+  grid-column: 1;
+  grid-row: 2;
+  font-size: var(--font-print-discharge-9);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-name-value"] {
+  grid-column: 2;
+  grid-row: 2;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-resident-name-value"] > .print-value {
+  font-size: var(--font-sm);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-birth-date"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-birth-date"] > .print-label:first-child {
+  width: 20mm;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-care-status"] {
+  grid-template-columns: 30mm 38mm 46mm 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-care-status"] > [data-print-role="cell"] {
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-independence-and-copay"] {
+  grid-template-columns: 48mm 48mm 52mm 1fr;
+  min-height: 22px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-independence-and-copay"] > [data-print-role="cell"] {
+  gap: var(--space-1-25);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-independence-and-copay"] > [data-print-role="cell"] > .print-label {
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-pensions"] {
+  grid-template-columns: 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-pension-types"] {
+  gap: var(--space-2);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-pension-types"] > .print-label {
+  width: 28mm;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-1-pension-types"] > .print-node {
+  gap: var(--space-3-5);
+}
+
+/* --- 2. 家族連絡先について --- */
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-caregiver"],
+[data-print-form="discharge-info"] [data-print-id="section-2-decision-supporter"] {
+  grid-template-columns: 78mm 1fr 56mm;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-name"],
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-name"] {
+  display: grid;
+  grid-template-columns: 32mm 1fr;
+  align-items: center;
+  padding: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-name"] > .print-label,
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-name"] > .print-label {
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1);
+  height: 100%;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-name"] > .print-value,
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-name"] > .print-value {
+  padding: var(--space-0-5) var(--space-1);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-relationship"],
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-relationship"] {
+  gap: var(--space-0-5);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-phone"],
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-phone"] {
+  gap: var(--space-1);
+  border-left: 1px solid var(--color-line);
+  white-space: nowrap;
+}
+
+/* --- 3. 意思疎通について --- */
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-equipment"] {
+  grid-template-columns: repeat(4, 1fr);
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-equipment"] > [data-print-role="cell"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-equipment"] > [data-print-role="cell"] + [data-print-role="cell"] {
+  border-left: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-3-communication"] {
+  grid-template-columns: 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-method"] {
+  gap: var(--space-2);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-3-communication-method"] > .print-label {
+  width: 24mm;
+  flex-shrink: 0;
+}
+
+/* --- 4. 口腔・栄養について --- */
+[data-print-form="discharge-info"] [data-print-id="section-4-intake-and-allergy"] {
+  grid-template-columns: 52mm 66mm 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-intake-and-allergy"] > [data-print-role="cell"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-intake-and-allergy"] > [data-print-role="cell"] + [data-print-role="cell"] {
+  border-left: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-food-texture"] {
+  grid-template-columns: 24mm 46mm 46mm 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-food-texture"] > [data-print-role="cell"] {
+  gap: var(--space-0-75);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-dental-care"] {
+  grid-template-columns: 64mm 60mm 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-dental-care"] > [data-print-role="cell"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-dental-care"] > [data-print-role="cell"] + [data-print-role="cell"] {
+  border-left: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-chewing-and-notes"] {
+  grid-template-columns: 58mm 1fr;
+  height: auto;
+  min-height: 22px;
+  border-top: 1px solid var(--print-ink);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-chewing"] {
+  gap: var(--space-1-25);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-chewing"] > .print-label {
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-oral-notes"] {
+  display: grid;
+  grid-template-columns: 14mm 1fr;
+  align-items: flex-start;
+  gap: var(--space-1);
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-4-oral-notes"] > .print-value {
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.15;
+}
+
+/* --- 5. お薬について --- */
+[data-print-form="discharge-info"] [data-print-id="section-5-medications"] {
+  grid-template-columns: 56mm 68mm 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-medications"] > [data-print-role="cell"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-medications"] > [data-print-role="cell"] + [data-print-role="cell"] {
+  border-left: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-drug-management"] {
+  grid-template-columns: 1fr;
+  min-height: 17px;
+  border-top: 1px solid var(--print-ink);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-management"],
+[data-print-form="discharge-info"] [data-print-id="section-5-assistance"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-management"] > .print-label,
+[data-print-form="discharge-info"] [data-print-id="section-5-assistance"] > .print-label {
+  width: 24mm;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-medication-assistance"] {
+  grid-template-columns: 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-assistance"] .print-option {
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* セクション5 特記事項（2行確保・上揃え・文字切れなし） */
+[data-print-form="discharge-info"] [data-print-id="section-5-medication-notes"] {
+  grid-template-columns: 1fr;
+  height: auto;
+  min-height: 24px;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-notes"] {
+  display: grid;
+  grid-template-columns: 24mm 1fr;
+  align-items: flex-start;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-5-notes"] > .print-value {
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.15;
+}
+
+/* --- 6. 人生の最終段階における医療・ケアに関する情報 --- */
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-date"] {
+  grid-template-columns: 1fr;
+  min-height: 17px;
+  border-bottom: 1px solid var(--print-ink);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-status"] {
+  display: grid;
+  grid-template-columns: 36mm 1fr;
+  align-items: center;
+  padding: 0;
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-status"] > .print-label:first-child {
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1-5);
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-status"] > :nth-child(2) {
+  padding-left: var(--space-1-5);
+}
+
+/* 注記行：左右・上の罫線なし */
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-guidance"] {
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+  min-height: 13px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-guidance-note"] {
+  padding: var(--space-0-25) var(--space-0-5);
+  font-size: var(--font-print-discharge-8);
+  line-height: 1.1;
+}
+
+/* 本人・家族の意向：上に太めの罫線（1.5px solid #000） */
+[data-print-form="discharge-info"] [data-print-id="section-6-intention"] {
+  grid-template-columns: 1fr;
+  min-height: 17px;
+  border-top: 1.5px solid var(--print-ink) !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-intention-label"] {
+  display: grid;
+  grid-template-columns: 36mm 1fr;
+  align-items: center;
+  padding: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-intention-label"] > .print-label:first-child {
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1-5);
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-intention-label"] > :nth-child(2) {
+  padding-left: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-attendees"] {
+  grid-template-columns: 1fr;
+  min-height: 18px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-attendees-selection"] {
+  display: grid;
+  grid-template-columns: 36mm 1fr;
+  align-items: center;
+  padding: 0;
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-attendees-selection"] > .print-label:first-child {
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1-5);
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-attendees-selection"] > :nth-child(2) {
+  padding-left: var(--space-1-5);
+}
+
+/* 話し合った内容：3行分の高さ確保（line-height: 1.15, padding: 2px）・上揃え・左列36mm＋縦罫線 */
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content"] {
+  grid-template-columns: 1fr;
+  height: auto;
+  min-height: calc(9px * 1.15 * 3 + 5px);
+  border-top: 1px solid var(--print-ink);
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"] {
+  display: grid;
+  grid-template-columns: 36mm 1fr;
+  align-items: flex-start;
+  padding: 0;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"] > .print-label {
+  font-size: var(--font-print-discharge-8);
+  line-height: 1.15;
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1-5);
+  height: 100%;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"] > .print-value {
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.15;
+  padding: var(--space-0-5) var(--space-1-5);
+}
+
+/* その他：3行分の高さ確保・上揃え・左列36mm＋縦罫線 */
+[data-print-form="discharge-info"] [data-print-id="section-6-other-shared-content"] {
+  grid-template-columns: 1fr;
+  height: auto;
+  min-height: 36px;
+  border-top: 1px solid var(--print-ink);
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] {
+  display: grid;
+  grid-template-columns: 36mm 1fr;
+  grid-template-rows: auto 1fr;
+  align-items: flex-start;
+  padding: 0;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] > .print-label:first-child {
+  grid-row: 1 / 3;
+  display: flex;
+  align-items: flex-start;
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1-5);
+  height: 100%;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] > [data-print-role="prefix"] {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: var(--font-print-discharge-7-5);
+  color: var(--color-muted);
+  padding: var(--space-print-discharge-1-5px) var(--space-1-5) 0 var(--space-1-5);
+  line-height: 1.1;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] > .print-value {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.15;
+  padding: var(--space-0-25) var(--space-1-5) var(--space-0-5) var(--space-1-5);
+}
+
+/* --- 7. 退所前の身体・生活機能の状況／療養生活上の課題について --- */
+[data-print-form="discharge-info"] [data-print-id="section-7-paralysis"],
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore"],
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-response"],
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-documents"] {
+  grid-template-columns: 1fr;
+  min-height: 16px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-paralysis-value"],
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-presence"],
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-care"],
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-document-options"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-paralysis-value"] > .print-label,
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-presence"] > .print-label,
+[data-print-form="discharge-info"] [data-print-id="section-7-bedsore-care"] > .print-label,
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-document-options"] > .print-label {
+  width: 28mm;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-transfer-and-mobility"] {
+  grid-template-columns: 44mm 44mm 50mm 1fr;
+  min-height: 16px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-transfer-and-mobility"] > [data-print-role="cell"] {
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-transfer-and-mobility"] > [data-print-role="cell"] + [data-print-role="cell"] {
+  border-left: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-transfer-and-mobility"] .print-node {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-meal-and-toileting"] {
+  grid-template-columns: 64mm 1fr;
+  min-height: 16px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-meal-and-toileting"] > [data-print-role="cell"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-toileting"] {
+  border-left: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-documents"] {
+  border-top: 1px solid var(--print-ink);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-document-options"] > .print-node {
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-changes"] {
+  grid-template-columns: 1fr;
+  height: auto;
+  min-height: 22px;
+  border-top: 1px solid var(--print-ink);
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-change"] {
+  display: grid;
+  grid-template-columns: 32mm 1fr;
+  align-items: flex-start;
+  gap: var(--space-1);
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-change"] > .print-label {
+  line-height: 1.1;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-change"] > .print-value {
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.15;
+}
+
+/* 認知機能の状況グループ */
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] {
+  display: grid;
+  grid-template-columns: 20mm 1fr;
+  grid-template-rows: repeat(4, minmax(15px, auto));
+  border-left: 1px solid var(--print-ink);
+  border-right: 1px solid var(--print-ink);
+  border-top: 1px solid var(--print-ink);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] > h2.print-label {
+  grid-column: 1;
+  grid-row: 1 / 5;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: var(--font-print-discharge-9);
+  font-weight: 700;
+  line-height: 1.15;
+  border-right: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] > [data-print-role="row"] {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: 1fr;
+  border: none;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] > [data-print-role="row"] + [data-print-role="row"] {
+  border-top: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] [data-print-role="cell"] {
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] [data-print-role="cell"] > .print-label {
+  width: 44mm;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] [data-print-role="cell"] > .print-value {
+  font-size: var(--font-print-discharge-9-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-past-admissions"] {
+  grid-template-columns: 1fr;
+  min-height: 17px;
+  border-top: 1px solid var(--print-ink);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-admission-history"] {
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-7-admission-history"] > .print-label:first-child {
+  width: 34mm;
+  flex-shrink: 0;
+}
+
+/* --- 8. 退所前の生活における介護/医療の状況、本人の関心等（文字切れ解除・上揃え） --- */
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-documents"] {
+  grid-template-columns: 28mm 1fr;
+  height: auto;
+  min-height: 36px;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-care-and-interest-label"] {
+  display: flex;
+  align-items: center;
+  border-right: 1px solid var(--color-line);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-care-and-interest-label"] > .print-label {
+  line-height: 1.15;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-content"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  height: auto;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-document-options"] {
+  padding: var(--space-0-5) var(--space-1) var(--space-0-25) var(--space-1);
+  height: auto;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-document-options"] > .print-node {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-0-25) var(--space-2-5);
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-document-options"] [data-print-role="prefix"] {
+  flex-basis: 100%;
+  font-size: var(--font-print-discharge-8-5);
+  line-height: 1.15;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-document-options"] [data-print-role="prefix"] br {
+  display: none;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-person-interest-value"] {
+  display: grid;
+  grid-template-columns: 16mm 1fr;
+  align-items: flex-start;
+  padding: var(--space-0-25) var(--space-1) var(--space-0-5) var(--space-1);
+  height: auto;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-person-interest-value"] > .print-value {
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.15;
+}
+
+/* --- 9. かかりつけ医について --- */
+[data-print-form="discharge-info"] [data-print-id="section-9-medical-providers"] {
+  grid-template-columns: 64mm 34mm 64mm 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-9-dentist-and-pharmacy"] {
+  grid-template-columns: 64mm 34mm 1fr;
+  min-height: 17px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-9-hospital-1"],
+[data-print-form="discharge-info"] [data-print-id="section-9-dental-clinic"] {
+  display: grid;
+  grid-template-columns: 30mm 1fr;
+  align-items: center;
+  padding: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-9-hospital-1"] > .print-label,
+[data-print-form="discharge-info"] [data-print-id="section-9-dental-clinic"] > .print-label {
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1);
+  height: 100%;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-9-hospital-1"] > .print-value,
+[data-print-form="discharge-info"] [data-print-id="section-9-dental-clinic"] > .print-value {
+  padding: var(--space-0-5) var(--space-1);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-9-doctor-1"],
+[data-print-form="discharge-info"] [data-print-id="section-9-hospital-2"],
+[data-print-form="discharge-info"] [data-print-id="section-9-doctor-2"],
+[data-print-form="discharge-info"] [data-print-id="section-9-dentist"],
+[data-print-form="discharge-info"] [data-print-id="section-9-pharmacy"] {
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-9-pharmacy"] {
+  border-left: 1px solid var(--color-line);
+}
+
+/* --- 10. カンファレンス等について --- */
+[data-print-form="discharge-info"] [data-print-id="section-10-conference"] {
+  grid-template-columns: 50mm 1fr;
+  height: auto;
+  min-height: 22px;
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-10-conference-choice"] {
+  gap: var(--space-1-5);
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-10-conference-choice"] > .print-label {
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-10-conference-request"] {
+  display: grid;
+  grid-template-columns: 18mm 1fr;
+  align-items: flex-start;
+  gap: var(--space-1);
+  overflow: visible;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-10-conference-request"] > .print-value {
+  font-size: var(--font-print-discharge-9-5);
+  line-height: 1.15;
+}
+
+/* ==========================================================================
+   確定仕様および1行項目の上下中央揃えオーバーライド
+   ========================================================================== */
+
+/* 1. セクション見出し・サブヘッダ・項目ラベルのフォントサイズ統一 */
+[data-print-form="discharge-info"] [data-print-role="section"] > h2.print-label {
+  font-size: var(--font-print-discharge-10-5);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0 0 var(--space-0-25) 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-care-and-interest-label"] > .print-label,
+[data-print-form="discharge-info"] [data-print-id="section-7-cognition"] > h2.print-label {
+  font-size: var(--font-print-discharge-10);
+  font-weight: 700;
+}
+
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] > .print-label:first-child {
+  font-size: var(--font-print-discharge-9-5);
+  font-weight: 400;
+}
+
+/* 2. ヘッダー日付・施設情報・宛先ブロックの行間・上下余白を極限まで詰める */
+[data-print-form="discharge-info"] [data-print-id="document-dates"],
+[data-print-form="discharge-info"] [data-print-id="document-recipient"],
+[data-print-form="discharge-info"] [data-print-id="document-sender"] {
+  gap: 0 !important;
+  line-height: 1.05 !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-recipient"],
+[data-print-form="discharge-info"] [data-print-id="document-sender"] {
+  padding: var(--space-0-25) var(--space-1-25) !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-dates"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="document-recipient"] > [data-print-role="cell"],
+[data-print-form="discharge-info"] [data-print-id="document-sender"] > [data-print-role="cell"] {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin: 0 !important;
+  line-height: 1.05 !important;
+  min-height: 0 !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="document-dates"] .print-label,
+[data-print-form="discharge-info"] [data-print-id="document-dates"] .print-value,
+[data-print-form="discharge-info"] [data-print-id="document-recipient"] .print-label,
+[data-print-form="discharge-info"] [data-print-id="document-recipient"] .print-value,
+[data-print-form="discharge-info"] [data-print-id="document-sender"] .print-label,
+[data-print-form="discharge-info"] [data-print-id="document-sender"] .print-value {
+  line-height: 1.05 !important;
+  white-space: nowrap;
+}
+
+/* 3. セクション間の隙間（5px） */
+[data-print-form="discharge-info"] [data-print-role="section"] {
+  margin-top: var(--space-1-25);
+}
+
+/* 4. テキスト切れ防止（セクション5・6・8の固定高さ・overflow: hidden解除） */
+[data-print-form="discharge-info"] [data-print-id="section-5-medication-notes"],
+[data-print-form="discharge-info"] [data-print-id="section-5-notes"] {
+  height: auto !important;
+  overflow: visible !important;
+}
+[data-print-form="discharge-info"] [data-print-id="section-5-medication-notes"] {
+  min-height: 28px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content"],
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"] {
+  height: auto !important;
+  overflow: visible !important;
+}
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content"] {
+  min-height: 40px;
+}
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"] > .print-value {
+  line-height: 1.15;
+  padding: var(--space-0-5) 0;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-other-shared-content"],
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] {
+  height: auto !important;
+  overflow: visible !important;
+}
+[data-print-form="discharge-info"] [data-print-id="section-6-other-shared-content"] {
+  min-height: 40px;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-documents"],
+[data-print-form="discharge-info"] [data-print-id="section-8-content"],
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-document-options"],
+[data-print-form="discharge-info"] [data-print-id="section-8-person-interest-value"] {
+  height: auto !important;
+  overflow: visible !important;
+}
+[data-print-form="discharge-info"] [data-print-id="section-8-reference-documents"] {
+  min-height: 40px;
+}
+
+/* 5. セクション6の列幅統一（36mm）・縦罫線・余白・注記行と太線 */
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-guidance"] {
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-intention"] {
+  border-top: 1.5px solid var(--print-ink) !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-status"],
+[data-print-form="discharge-info"] [data-print-id="section-6-intention-label"],
+[data-print-form="discharge-info"] [data-print-id="section-6-attendees-selection"] {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  gap: 0 !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-status"] > .print-label:first-child,
+[data-print-form="discharge-info"] [data-print-id="section-6-intention-label"] > .print-label:first-child,
+[data-print-form="discharge-info"] [data-print-id="section-6-attendees-selection"] > .print-label:first-child {
+  width: 36mm !important;
+  flex-shrink: 0;
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1-5) var(--space-0-5) 0;
+  margin-right: var(--space-1-5);
+  align-self: stretch;
+  display: flex !important;
+  align-items: center !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"],
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] {
+  grid-template-columns: 36mm 1fr !important;
+  column-gap: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"] > .print-label:first-child,
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] > .print-label:first-child {
+  border-right: 1px solid var(--color-line);
+  padding: var(--space-0-5) var(--space-1-5) var(--space-0-5) 0;
+  align-self: stretch;
+  display: flex !important;
+  align-items: center !important;
+}
+
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"] > .print-value,
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] > [data-print-role="prefix"],
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"] > .print-value {
+  padding-left: var(--space-1-5);
+}
+
+/* 6. 1行完結項目の親セル・値ラッパーの上下中央揃え（上寄り解消） */
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"]:not([data-print-id="section-1-resident-name"]):not([data-print-id="section-2-primary-name"]):not([data-print-id="section-2-supporter-name"]):not([data-print-id="section-4-oral-notes"]):not([data-print-id="section-5-notes"]):not([data-print-id="section-6-discussion-content-value"]):not([data-print-id="section-6-other-content-value"]):not([data-print-id="section-7-adl-change"]):not([data-print-id="section-8-person-interest-value"]):not([data-print-id="section-9-hospital-1"]):not([data-print-id="section-9-dental-clinic"]):not([data-print-id="section-10-conference-request"]) {
+  display: flex !important;
+  align-items: center !important;
+  padding-top: var(--space-0-5) !important;
+  padding-bottom: var(--space-0-5) !important;
+}
+
+/* 1行セル内の値ラッパー（.print-node）および選択肢（.print-option）も親側で中央揃え */
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] > .print-node {
+  display: flex !important;
+  align-items: center !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  line-height: 1.15 !important;
+}
+
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] .print-option {
+  display: inline-flex !important;
+  align-items: center !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  line-height: 1.15 !important;
+}
+
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] > .print-label,
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] > .print-value,
+[data-print-form="discharge-info"] [data-print-role="section"] [data-print-role="cell"] .print-choice-label {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  line-height: 1.15 !important;
+}
+
+/* Grid構成の1行セル（氏名・主介護者・かかりつけ医など）の上下中央揃え */
+[data-print-form="discharge-info"] [data-print-id="section-2-primary-name"],
+[data-print-form="discharge-info"] [data-print-id="section-2-supporter-name"],
+[data-print-form="discharge-info"] [data-print-id="section-9-hospital-1"],
+[data-print-form="discharge-info"] [data-print-id="section-9-dental-clinic"] {
+  align-items: center !important;
+  align-content: center !important;
+}
+
+/* 複数行自由記述欄は明示的に上揃えを維持 */
+[data-print-form="discharge-info"] [data-print-id="section-4-oral-notes"],
+[data-print-form="discharge-info"] [data-print-id="section-5-notes"],
+[data-print-form="discharge-info"] [data-print-id="section-6-discussion-content-value"],
+[data-print-form="discharge-info"] [data-print-id="section-6-other-content-value"],
+[data-print-form="discharge-info"] [data-print-id="section-7-adl-change"],
+[data-print-form="discharge-info"] [data-print-id="section-8-person-interest-value"],
+[data-print-form="discharge-info"] [data-print-id="section-10-conference-request"] {
+  align-items: flex-start !important;
+}

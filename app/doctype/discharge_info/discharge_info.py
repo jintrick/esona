@@ -690,6 +690,7 @@ FORM = FormDefinition(
     show_writer=True,
     access_migration=ACCESS_MIGRATION,
     input_scripts=("js/discharge-info.js",),
+    print_stylesheets=("css/pages/print-discharge_info.css",),
     fetch_import_event_date=importer.fetch_discharge_info_event_date,
     fetch_import_at_date=importer.fetch_discharge_info_import,
 )

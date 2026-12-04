@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}{{ form.title }} {{ basic.name or "" }} 様{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/print.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/print.css') }}">{% for stylesheet in form.stylesheets %}<link rel="stylesheet" href="{{ static(stylesheet) }}">{% endfor %}{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(summary.ptid, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, none)]) }}{% endblock %}
 {% block main %}
 {% call ui.toolbar(print=false) %}

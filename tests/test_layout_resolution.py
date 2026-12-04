@@ -436,3 +436,50 @@ def test_print_callout_field_allows_section_reuse_and_rejects_missing_field():
 
     with pytest.raises(ValueError):
         print_layout.resolve(schema, sections, print_callout_field="missing")
+
+
+def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkeypatch):
+    import re
+    from app.main import _render_print
+
+    schema = FormSchema(
+        key="css_probe",
+        title="印刷CSS確認帳票",
+        revised="2026年1月1日",
+        fields=(FieldDefinition("note", "備考"),),
+    )
+    monkeypatch.setitem(SLUG_OF, schema.key, "css_probe")
+
+    def render_page_stylesheets(stylesheets: tuple[str, ...]) -> list[str]:
+        form = FormDefinition(schema=schema, print_stylesheets=stylesheets)
+        response = _render_print(
+            Request(
+                {
+                    "type": "http",
+                    "method": "GET",
+                    "path": "/",
+                    "headers": [],
+                    "query_string": b"",
+                }
+            ),
+            form,
+            {"id": 5, "ptid": 101},
+            {"note": "本文"},
+            {},
+            [],
+        )
+        assert response.status_code == 200
+        hrefs = re.findall(r'<link rel="stylesheet" href="([^"]+)">', response.body.decode("utf-8"))
+        return [href for href in hrefs if href.startswith("/static/css/pages/")]
+
+    plain_links = render_page_stylesheets(())
+    assert [href.split("?", 1)[0] for href in plain_links] == ["/static/css/pages/print.css"]
+
+    extra_stylesheets = ("css/pages/summary-form.css", "css/pages/calendar.css")
+    styled_links = render_page_stylesheets(extra_stylesheets)
+    assert [href.split("?", 1)[0] for href in styled_links] == [
+        "/static/css/pages/print.css",
+        *(f"/static/{path}" for path in extra_stylesheets),
+    ]
+    assert all(re.search(r"\?v=\d+$", href) for href in styled_links)
+
