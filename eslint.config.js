@@ -1,5 +1,6 @@
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
+import resonaPlugin from "./tools/ui-lint/eslint-resona.mjs";
 
 export default defineConfig([
   {
@@ -14,6 +15,13 @@ export default defineConfig([
     plugins: { js },
     extends: ["js/recommended"],
     languageOptions: { sourceType: "module" },
+  },
+  {
+    files: ["app/static/js/**/*.js"],
+    plugins: { resona: resonaPlugin },
+    rules: {
+      "resona/no-ambiguous-copy-wording": "error",
+    },
   },
   {
     files: ["app/static/js/**/*.js", "tests/js/**/*.js"],

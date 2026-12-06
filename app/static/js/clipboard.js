@@ -83,9 +83,9 @@
 
   function reportResult(status, copied) {
     if (copied) {
-      setStatus(status, "コピーしました", "ok");
+      setStatus(status, "クリップボードにコピーしました", "ok");
     } else {
-      setStatus(status, "コピーできませんでした。連絡文を選択してコピーしてください。", "error");
+      setStatus(status, "クリップボードにコピーできませんでした。連絡文を選択してクリップボードにコピーしてください。", "error");
     }
   }
 

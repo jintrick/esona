@@ -103,4 +103,56 @@ describe("rendered UI lint rules", () => {
     expect(rawFindings.some((finding) => finding.message.includes("inside a field pair list"))).toBe(true);
     expect(sharedFindings).toEqual([]);
   });
+
+  it("rejects clipboard copy buttons outside copy_panel and ambiguous copy wording while allowing valid uses", async () => {
+    const sharedScripts = [
+      "js/switcher.js",
+      "js/kana.js",
+      "js/incremental.js",
+      "js/resident-picker.js",
+      "js/form-messages.js",
+    ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
+    const findings = await validatePages([
+      {
+        name: "invalid-copy-ui",
+        html: pageWith(
+          "",
+          [
+            sharedScripts,
+            '<section class="panel copy-panel" data-copy-panel><button type="button" class="btn" data-copy-trigger>連絡文をクリップボードにコピー</button></section>',
+            '<button type="button" class="btn" data-copy-trigger>連絡文をクリップボードにコピー</button>',
+            '<button type="button" class="btn">連絡文をクリップボードにコピー</button>',
+            '<section class="panel copy-panel" data-ui="copy_panel" data-copy-panel><button type="button" class="btn" data-copy-trigger>コピーする</button></section>',
+            '<p>保存すると連絡文をコピーできます。</p>',
+            '<button type="button" class="btn" aria-label="結果をコピー">実行</button>',
+          ].join(""),
+        ),
+      },
+      {
+        name: "valid-copy-ui",
+        html: pageWith(
+          "",
+          [
+            sharedScripts,
+            '<section class="panel copy-panel" data-ui="copy_panel" data-copy-panel>',
+            '<button type="button" class="btn" data-copy-trigger>連絡文をクリップボードにコピー</button>',
+            '<p class="copy-panel__unsaved" hidden>未保存の変更があります。保存すると最新の内容をクリップボードにコピーできます。</p>',
+            '<textarea class="input" data-copy-text>お薬のコピー</textarea>',
+            "</section>",
+            '<p>※必要に応じて、「お薬手帳（コピー）」を添付</p>',
+            '<button type="button" class="btn">前回の文章を写す</button>',
+            '<pre><code><button type="button" data-copy-trigger>コピーする</button></code></pre>',
+          ].join(""),
+        ),
+      },
+    ]);
+
+    const invalidFindings = findings.filter((finding) => finding.page === "invalid-copy-ui");
+    const validFindings = findings.filter((finding) => finding.page === "valid-copy-ui");
+    expect(invalidFindings.some((finding) => finding.message.includes("copy_panel shared component"))).toBe(true);
+    expect(invalidFindings.some((finding) => finding.message.includes('end with "クリップボードにコピー"'))).toBe(true);
+    expect(invalidFindings.some((finding) => finding.message.includes("Ambiguous"))).toBe(true);
+    expect(invalidFindings.length).toBeGreaterThanOrEqual(7);
+    expect(validFindings).toEqual([]);
+  });
 });

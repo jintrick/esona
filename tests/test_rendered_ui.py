@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app import config, db
 from app.main import app, summary_url
+from tests.admission_mock import mock_admission_import_queries
 
 ROOT = Path(__file__).resolve().parent.parent
 HTML_LINTER = ROOT / "tools" / "ui-lint" / "validate-rendered-html.mjs"
@@ -58,6 +59,9 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         return response.text
 
     get_page("dashboard", "/")
+    get_page("calendars-index", "/calendars/")
+    get_page("calendars-admissions", "/calendars/admissions")
+    get_page("calendars-visits", "/calendars/visits")
     get_page("resident-detail", f"/residents/{ptid}")
     get_page("resident-picker", "/residents/")
     get_page("nursing-picker", "/ns_summary/")
@@ -114,6 +118,10 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     )
     assert invalid.status_code == 422, "看護サマリーの検証エラー画面が返りません"
     pages.append({"name": "nursing-validation-error", "html": invalid.text})
+    _validate_rendered_pages(pages)
+
+
+def _validate_rendered_pages(pages: list[dict[str, str]]) -> None:
     helper = subprocess.run(
         ["node", str(HTML_LINTER)],
         cwd=ROOT,
@@ -127,3 +135,68 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     report = json.loads(output)
     assert report["checked"] == len(pages)
     assert report["findings"] == []
+
+
+def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, cleanup):
+    calendar_response = client.get("/calendars/admissions", follow_redirects=False)
+    assert calendar_response.status_code == 200
+    dialog_slot = '<div class="calendar-dialog__content" id="calendar-dialog-content"></div>'
+    assert dialog_slot in calendar_response.text
+
+    def wrap_dialog(name: str, fragment_html: str) -> dict[str, str]:
+        return {
+            "name": name,
+            "html": calendar_response.text.replace(
+                dialog_slot,
+                f'<div class="calendar-dialog__content" id="calendar-dialog-content">{fragment_html}</div>',
+                1,
+            ),
+        }
+
+    ptid, record_id, _, record, _ = mock_admission_import_queries(
+        monkeypatch, admission_category="新",
+    )
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    pages: list[dict[str, str]] = []
+
+    active = client.get(path)
+    assert active.status_code == 200
+    assert 'data-external-guidance="application-cancellation"' in active.text
+    pages.append(wrap_dialog("admission-active-dialog", active.text))
+
+    record["is_cancelled"] = True
+    cancelled_no_reason = client.get(path)
+    assert cancelled_no_reason.status_code == 200
+    assert "data-copy-panel" not in cancelled_no_reason.text
+    pages.append(wrap_dialog("admission-cancelled-no-reason-dialog", cancelled_no_reason.text))
+
+    record["is_cancelled"] = False
+    saved = client.post(path, data={
+        "written_on": "2026-11-27",
+        "admission_transport": "家族",
+        "arrival_time": "09:10",
+        "medication": "保存済みの薬",
+        "notes": "保存済みの備考",
+        "_external_summary_id": "",
+    })
+    assert saved.status_code == 200, saved.text
+    summary_id = saved.json()["summary_id"]
+    cleanup.append(summary_id)
+
+    reopened = client.get(path)
+    assert reopened.status_code == 200
+    assert "data-copy-panel" in reopened.text
+    pages.append(wrap_dialog("admission-saved-dialog", reopened.text))
+
+    invalid_update = client.post(path, data={
+        "_external_summary_id": str(summary_id),
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "pickup_departure_time": "09:00",
+        "notes": "未保存の変更備考",
+    })
+    assert invalid_update.status_code == 422
+    assert "data-copy-unsaved" in invalid_update.text
+    pages.append(wrap_dialog("admission-unsaved-error-dialog", invalid_update.text))
+
+    _validate_rendered_pages(pages)

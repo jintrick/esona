@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint:js": "eslint --format=json app/static/js/form.js app/static/js/styleguide.js app/static/js/form-messages.js app/static/js/specified-disease.js tests/js vitest.config.js",
+    "lint:js": "eslint --format=json app/static/js/**/*.js tests/js vitest.config.js",
     "lint:css": "node tools/ui-lint/lint-css.mjs",
     "lint": "node tools/ui-lint/run-lint.mjs",
     "test": "vitest run"

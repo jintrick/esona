@@ -139,11 +139,7 @@ async function lintStyleguide() {
 
 const eslint = new ESLint();
 const javascriptResults = await eslint.lintFiles([
-  "app/static/js/form.js",
-  "app/static/js/clipboard.js",
-  "app/static/js/styleguide.js",
-  "app/static/js/form-messages.js",
-  "app/static/js/specified-disease.js",
+  "app/static/js/**/*.js",
   "tests/js/**/*.js",
   "vitest.config.js",
 ]);

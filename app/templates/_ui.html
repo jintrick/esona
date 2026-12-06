@@ -421,7 +421,8 @@
 {%- endmacro %}
 
 {# 整形済みの連絡文などを表示し、編集のうえ1回の操作でクリップボードへコピーする共通部品（動きは static/js/clipboard.js） #}
-{% macro copy_panel(title, text, note="", button_label="コピーする", button_attrs="", unsaved=false, byte_limit=none) -%}
+{% macro copy_panel(title, text, note="", target="", button_attrs="", unsaved=false, byte_limit=none) -%}
+{% set button_label = (target ~ "クリップボードにコピー") if target else "クリップボードにコピー" %}
 <section class="panel copy-panel no-print" data-ui="copy_panel" data-copy-panel>
   <div class="copy-panel__header">
     <h2 class="copy-panel__title">{{ title }}</h2>
@@ -431,7 +432,7 @@
     </div>
   </div>
   {% if note %}<p class="text-note copy-panel__note">{{ note }}</p>{% endif %}
-  <p class="copy-panel__unsaved" data-copy-unsaved{% if not unsaved %} hidden{% endif %}>未保存の変更があります。保存すると最新の連絡文をコピーできます。</p>
+  <p class="copy-panel__unsaved" data-copy-unsaved{% if not unsaved %} hidden{% endif %}>未保存の変更があります。保存すると最新の内容をクリップボードにコピーできます。</p>
   <textarea class="input input--paragraph copy-panel__text" data-copy-text rows="10" aria-label="{{ title }}"{% if byte_limit is not none %} data-copy-byte-limit="{{ byte_limit }}"{% endif %}>{{ text }}</textarea>
   {% if byte_limit is not none %}
   <div class="copy-panel__footer">
