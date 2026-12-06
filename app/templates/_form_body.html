@@ -48,7 +48,7 @@
   {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
 {% endif %}
 {% if summary and copy_message is not none %}
-{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, button_label="クリップボードにコピー", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
+{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, target="連絡文を", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
 {% endif %}
 
 <div class="summary-editor">
@@ -67,7 +67,7 @@
   {% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}
   {% if fields %}
   {% set single = fields|length == 1 %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}{% if g.header and calendar_dialog %} field-group--header" data-dialog-header="{% endif %}"{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}

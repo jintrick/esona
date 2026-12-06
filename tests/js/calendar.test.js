@@ -376,8 +376,8 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
       <div class="calendar-dialog__form">
         <section class="panel copy-panel" data-copy-panel>
-          <button type="button" data-copy-trigger>連絡文をコピー</button>
-          <span class="copy-panel__status copy-panel__status--ok" data-copy-status>コピーしました</span>
+          <button type="button" data-copy-trigger>連絡文をクリップボードにコピー</button>
+          <span class="copy-panel__status copy-panel__status--ok" data-copy-status>クリップボードにコピーしました</span>
           <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
         </section>
         <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
@@ -417,7 +417,7 @@ describe("calendar dialog", () => {
     const initialHtml = `
       <div class="calendar-dialog__form">
         <section class="panel copy-panel" data-copy-panel>
-          <button type="button" data-copy-trigger>連絡文をコピー</button>
+          <button type="button" data-copy-trigger>連絡文をクリップボードにコピー</button>
           <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
         </section>
         <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
@@ -429,7 +429,7 @@ describe("calendar dialog", () => {
     const reopenedHtml = `
       <div class="calendar-dialog__form">
         <section class="panel copy-panel" data-copy-panel>
-          <button type="button" data-copy-trigger>連絡文をコピー</button>
+          <button type="button" data-copy-trigger>連絡文をクリップボードにコピー</button>
           <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
         </section>
         <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
@@ -486,7 +486,7 @@ describe("calendar dialog", () => {
     const initialHtml = `
       <div class="calendar-dialog__form">
         <section class="panel copy-panel" data-copy-panel>
-          <button type="button" data-copy-trigger>連絡文をコピー</button>
+          <button type="button" data-copy-trigger>連絡文をクリップボードにコピー</button>
           <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
         </section>
         <form data-calendar-form action="/calendars/admissions/records/421/99001?calendar_dialog=1">
@@ -535,7 +535,7 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
       <div class="calendar-dialog__form">
         <section class="panel copy-panel" data-copy-panel>
-          <button type="button" data-copy-trigger>連絡文をコピー</button>
+          <button type="button" data-copy-trigger>連絡文をクリップボードにコピー</button>
           <span class="copy-panel__status" data-copy-status role="status"></span>
           <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
           <textarea class="input input--paragraph copy-panel__text" data-copy-text rows="10" data-copy-byte-limit="400">元の文</textarea>

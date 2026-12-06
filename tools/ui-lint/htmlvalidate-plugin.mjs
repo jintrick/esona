@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import postcss from "postcss";
 import { Rule } from "html-validate";
+import { findAmbiguousCopyWording } from "./copy-wording.mjs";
 
 const rootDirectory = process.cwd();
 const cssDirectory = join(rootDirectory, "app", "static", "css");
@@ -70,6 +71,43 @@ function nodeTagName(node) {
 
 function isCodeSample(node) {
   return Boolean(node.closest("pre, code"));
+}
+
+const excludedTextContainers = "pre, code, script, style, textarea";
+const inlinePhrasingTags = new Set([
+  "span", "strong", "em", "b", "i", "u", "small", "mark", "abbr",
+  "sub", "sup", "ruby", "rb", "rt", "rp", "br", "wbr", "time", "data",
+  "s", "del", "ins", "kbd", "samp", "var", "q", "cite", "dfn",
+]);
+
+function isExcludedTextContainer(node) {
+  return Boolean(node.closest(excludedTextContainers));
+}
+
+function isBoundaryElement(element) {
+  const tag = nodeTagName(element);
+  if (!tag || ["html", "head", "meta", "link", "title", "pre", "code", "script", "style", "textarea"].includes(tag)) {
+    return false;
+  }
+  if (tag === "button" || tag === "a" || tag === "summary" || attributeValue(element, "role") === "button") {
+    return true;
+  }
+  return !inlinePhrasingTags.has(tag);
+}
+
+function collectBoundaryText(element) {
+  let text = "";
+  for (const child of element.childNodes ?? []) {
+    if (child.nodeType === 3) {
+      text += child.text ?? child.textContent ?? "";
+    } else if (child.nodeType === 1) {
+      const childTag = nodeTagName(child);
+      if (["pre", "code", "script", "style", "textarea"].includes(childTag)) continue;
+      if (isBoundaryElement(child)) continue;
+      text += collectBoundaryText(child);
+    }
+  }
+  return text;
 }
 
 export class ResonaUiRule extends Rule {
@@ -187,6 +225,70 @@ export class ResonaUiRule extends Rule {
 
       for (const font of preloadedFonts) {
         this.localStaticPath(font, "href");
+      }
+
+      for (const panel of document.querySelectorAll("[data-copy-panel]")) {
+        if (isCodeSample(panel)) continue;
+        if (attributeValue(panel, "data-ui") !== "copy_panel") {
+          report(this, panel, "Clipboard copy panel must use the copy_panel shared component");
+        }
+      }
+
+      for (const trigger of document.querySelectorAll("[data-copy-trigger]")) {
+        if (isCodeSample(trigger)) continue;
+        if (!trigger.closest('[data-ui="copy_panel"]')) {
+          report(this, trigger, "Clipboard copy button must use the copy_panel shared component");
+        }
+      }
+
+      for (const panel of document.querySelectorAll('[data-ui="copy_panel"]')) {
+        if (isCodeSample(panel)) continue;
+        const trigger = panel.querySelector("[data-copy-trigger]");
+        const label = trigger ? (trigger.textContent ?? "").trim() : "";
+        if (!trigger || !label.endsWith("クリップボードにコピー")) {
+          report(this, trigger ?? panel, 'copy_panel button must end with "クリップボードにコピー"');
+        }
+      }
+
+      for (const button of document.querySelectorAll(
+        'button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"], .btn',
+      )) {
+        if (isCodeSample(button) || button.closest('[data-ui="copy_panel"]')) continue;
+        const label = nodeTagName(button) === "input"
+          ? attributeValue(button, "value")
+          : `${button.textContent ?? ""} ${attributeValue(button, "aria-label")}`;
+        if (label.includes("クリップボード")) {
+          report(this, button, "Clipboard copy button must use the copy_panel shared component");
+        }
+      }
+
+      for (const element of document.querySelectorAll("*")) {
+        if (isExcludedTextContainer(element)) continue;
+        if (isBoundaryElement(element)) {
+          for (const segment of findAmbiguousCopyWording(collectBoundaryText(element))) {
+            report(
+              this,
+              element,
+              `Ambiguous "コピー" wording "${segment}" must specify clipboard ("クリップボードにコピー") or form copy ("写す")`,
+            );
+          }
+        }
+        const attrsToCheck = ["title", "aria-label", "placeholder"];
+        if (
+          nodeTagName(element) === "input"
+          && ["button", "submit", "reset"].includes((attributeValue(element, "type") || "text").toLowerCase())
+        ) {
+          attrsToCheck.push("value");
+        }
+        for (const attr of attrsToCheck) {
+          for (const segment of findAmbiguousCopyWording(attributeValue(element, attr))) {
+            report(
+              this,
+              element,
+              `Ambiguous "コピー" wording "${segment}" in ${attr} must specify clipboard ("クリップボードにコピー") or form copy ("写す")`,
+            );
+          }
+        }
       }
 
       if (Array.isArray(this.options?.sharedComponents)) {

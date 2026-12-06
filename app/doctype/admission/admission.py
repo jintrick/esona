@@ -237,7 +237,7 @@ def _copy_message_view(
     if not is_cancelled:
         copy_values["cancel_reason"] = None
     if is_cancelled and not str(copy_values.get("cancel_reason") or "").strip():
-        return CopyMessageView(notice="キャンセル理由を入力して保存すると、連絡文をコピーできます。")
+        return CopyMessageView(notice="キャンセル理由を入力して保存すると、連絡文をクリップボードにコピーできます。")
     if not has_saved_record:
         return CopyMessageView()
     return CopyMessageView(message=build_bbs_message(copy_values))
@@ -669,7 +669,7 @@ FORM = FormDefinition(
         ExternalRecordGuidance(
             "application-cancellation",
             "申込キャンセル",
-            "i-MEDIC の「入所サービス実績管理 > 入退所」で予定を取り消してください。取り消すとカレンダーのこの予定が「取消」になり、開いてキャンセル理由を書くとキャンセルの連絡文をコピーできます。",
+            "i-MEDIC の「入所サービス実績管理 > 入退所」で予定を取り消してください。取り消すとカレンダーのこの予定が「取消」になり、開いてキャンセル理由を書くとキャンセルの連絡文をクリップボードにコピーできます。",
         ),
         ExternalRecordGuidance(
             "deletion",
