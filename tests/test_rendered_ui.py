@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -137,19 +138,60 @@ def _validate_rendered_pages(pages: list[dict[str, str]]) -> None:
     assert report["findings"] == []
 
 
+class _ElementContentSpanParser(HTMLParser):
+    def __init__(self, html_text: str, target_id: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self._target_id = target_id
+        self._line_offsets = [0]
+        for line in html_text.splitlines(keepends=True):
+            self._line_offsets.append(self._line_offsets[-1] + len(line))
+        self._target_tag: str | None = None
+        self._depth = 0
+        self._content_start: int | None = None
+        self.content_span: tuple[int, int] | None = None
+
+    def _offset(self) -> int:
+        line, col = self.getpos()
+        return self._line_offsets[line - 1] + col
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._depth > 0:
+            if tag == self._target_tag:
+                self._depth += 1
+            return
+        if dict(attrs).get("id") == self._target_id:
+            self._target_tag = tag
+            self._depth = 1
+            self._content_start = self._offset() + len(self.get_starttag_text() or "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._depth == 0 or tag != self._target_tag:
+            return
+        self._depth -= 1
+        if self._depth == 0 and self._content_start is not None:
+            self.content_span = (self._content_start, self._offset())
+
+
+def _find_element_content_span(html_text: str, element_id: str) -> tuple[int, int]:
+    parser = _ElementContentSpanParser(html_text, element_id)
+    parser.feed(html_text)
+    parser.close()
+    assert parser.content_span is not None, f'id="{element_id}" の要素が見つかりません'
+    return parser.content_span
+
+
 def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, cleanup):
     calendar_response = client.get("/calendars/admissions", follow_redirects=False)
     assert calendar_response.status_code == 200
-    dialog_slot = '<div class="calendar-dialog__content" id="calendar-dialog-content"></div>'
-    assert dialog_slot in calendar_response.text
+    slot_start, slot_end = _find_element_content_span(calendar_response.text, "calendar-dialog-content")
 
     def wrap_dialog(name: str, fragment_html: str) -> dict[str, str]:
         return {
             "name": name,
-            "html": calendar_response.text.replace(
-                dialog_slot,
-                f'<div class="calendar-dialog__content" id="calendar-dialog-content">{fragment_html}</div>',
-                1,
+            "html": (
+                calendar_response.text[:slot_start]
+                + fragment_html
+                + calendar_response.text[slot_end:]
             ),
         }
 
