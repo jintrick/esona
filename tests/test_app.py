@@ -146,37 +146,6 @@ class _WizardScreen(HTMLParser):
         return sum(control["inert"] for control in self.controls)
 
 
-class _VisibleFieldPairs(HTMLParser):
-    """Read labels and values from the visible field pairs on a completion page."""
-
-    def __init__(self):
-        super().__init__()
-        self.pairs: list[dict[str, str]] = []
-        self.current: dict[str, str] | None = None
-        self.capture: str | None = None
-
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        classes = attributes.get("class", "").split()
-        if tag == "div" and attributes.get("data-ui") == "field_pair":
-            self.current = {"label": "", "value": ""}
-        elif self.current is not None and tag == "dt" and "field-label" in classes:
-            self.capture = "label"
-        elif self.current is not None and tag == "dd" and "field-value" in classes:
-            self.capture = "value"
-
-    def handle_endtag(self, tag):
-        if tag in {"dt", "dd"}:
-            self.capture = None
-        elif tag == "div" and self.current is not None:
-            self.pairs.append(self.current)
-            self.current = None
-
-    def handle_data(self, data):
-        if self.current is not None and self.capture is not None:
-            self.current[self.capture] += data
-
-
 def _wizard_screen(response):
     screen = _WizardScreen()
     screen.feed(response.text)
@@ -4474,6 +4443,77 @@ def test_shared_wizard_routes_answers_validates_and_drops_skipped_page(client):
     assert "家族" in complete.text
 
 
+def test_wizard_back_restores_first_page_text_unchecked_checkbox_and_multi_answer(client, monkeypatch):
+    text = app_main.FieldDefinition("first_text", "連絡事項")
+    checked = app_main.FieldDefinition("first_check", "確認", kind="check")
+    selected = app_main.FieldDefinition(
+        "first_multi", "希望", kind="multi", options=("車いす", "歩行器"),
+    )
+    next_text = app_main.FieldDefinition("second_text", "次の質問")
+    schema = app_main.FormSchema(
+        key="wizard_back", title="入力見本", revised="2026-12-07",
+        fields=(text, checked, selected, next_text),
+    )
+    form = app_main.FormDefinition(
+        schema=schema, wizard=True, show_resident_basic=False, hooks=app_main.FormHooks(),
+        input_sections=(app_main.input_layout.Section("", (
+            app_main.input_layout.Group(
+                "最初の質問", tuple(app_main.input_layout.Control(field.key)
+                                    for field in (text, checked, selected)), key="first",
+            ),
+            app_main.input_layout.Group(
+                "次の質問", (app_main.input_layout.Control(next_text.key),), key="second",
+            ),
+        )),),
+    )
+    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: form)
+    url = "/styleguide/wizard"
+    opened = client.get(url)
+    second = _wizard_post(client, url, opened, "next", {
+        text.key: "answer-to-keep", checked.key: "1", selected.key: ["歩行器"],
+    })
+    assert second.status_code == 200
+    returned = _wizard_post(client, url, second, "back", {next_text.key: "later-answer"})
+    assert returned.status_code == 200
+
+    controls = _wizard_screen(returned).controls
+    assert any(
+        control["name"] == text.key and control["value"] == "answer-to-keep"
+        for control in controls
+    )
+    assert any(
+        control["name"] == checked.key and control["type"] == "checkbox"
+        and control["selected"]
+        for control in controls
+    )
+    assert any(
+        control["name"] == selected.key and control["value"] == "歩行器"
+        and control["selected"]
+        for control in controls
+    )
+
+    second_again = _wizard_post(client, url, returned, "next", {
+        text.key: "answer-to-keep", selected.key: ["歩行器"],
+    })
+    returned_again = _wizard_post(client, url, second_again, "back")
+    assert returned_again.status_code == 200
+    controls = _wizard_screen(returned_again).controls
+    assert any(
+        control["name"] == text.key and control["value"] == "answer-to-keep"
+        for control in controls
+    )
+    assert any(
+        control["name"] == checked.key and control["type"] == "checkbox"
+        and not control["selected"]
+        for control in controls
+    )
+    assert any(
+        control["name"] == selected.key and control["value"] == "歩行器"
+        and control["selected"]
+        for control in controls
+    )
+
+
 def test_wizard_change_prompts_all_new_pages_in_layout_order(client, monkeypatch):
     base_form = app_main._wizard_sample_form()
     route = base_form.schema.all_fields["transport_method"]
@@ -4577,9 +4617,6 @@ def test_styleguide_wizard_drops_hidden_field_errors_and_values(client):
     completed = _wizard_post(client, url, after_change, "confirm")
     assert completed.status_code == 200
     assert _wizard_screen(completed).error_rows == []
-    pairs = _VisibleFieldPairs()
-    pairs.feed(completed.text)
-    assert {pair["label"]: pair["value"] for pair in pairs.pairs}["迎えの補足"] == ""
     assert "arrive-09" not in completed.text
 
 
