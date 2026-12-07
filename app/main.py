@@ -533,6 +533,14 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         copy_values, external_state, has_saved_record=summary is not None,
     )
     template_name = "form_fragment.html" if calendar_dialog else "form.html"
+    form_action = ""
+    if calendar_dialog:
+        form_action_path = (
+            summary_url(form.key, ptid)
+            if summary is None and step_key is None and external_calendar_key is None
+            else request.url.path
+        )
+        form_action = form_action_path + (f"?{request.url.query}" if request.url.query else "")
     context = {
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
         "form_printable": form.printable,
@@ -549,10 +557,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "labels": {key: f.label for key, f in form.schema.all_fields.items()},   # 誤りのまとめに出す項目名
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
-        "form_action": (
-            request.url.path + (f"?{request.url.query}" if request.url.query else "")
-            if calendar_dialog else ""
-        ),
+        "form_action": form_action,
         "step_key": step_key or "", "step_label": step_label,
         "is_step_form": step_key is not None,
         "hide_step_groups": hide_step_groups,

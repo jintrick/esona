@@ -11,6 +11,14 @@ async function loadCalendarScript() {
   await import("../../app/static/js/calendar.js");
 }
 
+async function loadFormScript() {
+  vi.resetModules();
+  await import("../../app/static/js/form.js");
+  if (document.readyState === "loading") {
+    document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+  }
+}
+
 function calendarPage() {
   document.body.innerHTML = `
     <main data-calendar data-month-url="/calendars/visits/month" data-new-url="/calendars/visits/new">
@@ -33,6 +41,27 @@ function setFrameBody(frame, html) {
 }
 
 describe("calendar dialog", () => {
+  it("keeps server-approved transport groups and actions visible in a saved step", async () => {
+    document.body.innerHTML = `
+      <form data-calendar-form data-calendar-step>
+        <div class="field-group" data-visible-when='{"admission_transport":["公用車"]}' data-server-visible>
+          <input name="pickup_destination">
+        </div>
+        <div class="field-group" data-visible-when='{"discharge_transport":["公用車"]}' data-server-visible>
+          <input name="dropoff_destination">
+        </div>
+        <button type="button" data-visible-when='{"admission_transport":["公用車"],"discharge_transport":["公用車"]}' data-server-visible>
+          迎えの内容を送りへ写す
+        </button>
+      </form>`;
+
+    await loadFormScript();
+
+    expect(document.querySelector('[name="pickup_destination"]').closest(".field-group").hidden).toBe(false);
+    expect(document.querySelector('[name="dropoff_destination"]').closest(".field-group").hidden).toBe(false);
+    expect(document.querySelector("button[data-visible-when]").hidden).toBe(false);
+  });
+
   it("shows external-record guidance without submitting or changing the form", async () => {
     const dialog = calendarPage();
     const dialogContent = dialog.querySelector("#calendar-dialog-content");

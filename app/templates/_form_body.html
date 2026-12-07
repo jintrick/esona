@@ -1,5 +1,5 @@
 {% set show_diseases = form.show_diseases %}
-{% macro render_action(action, values, ui) -%}
+{% macro render_action(action, values, ui, step_form, rendered_field_keys) -%}
 {% set copied_values = namespace(data={}) %}
 {% for target, source in action.copy_values %}{% set _ = copied_values.data.update({target: values.get(source) or ''}) %}{% endfor %}
 {% set copied_fields = namespace(data=[]) %}
@@ -9,7 +9,11 @@
 {% endfor %}
 {% set action_data = namespace(values={"copy-fields": copied_fields.data, "copy-values": copied_values.data}) %}
 {% if action.visibility_values %}{% set _ = action_data.values.update({"visible-when": action.visibility_values}) %}{% endif %}
-{{ ui.button(action.label, kind="small", attrs='hidden' if action.visible_when and not action.visible_when(values) else '', data_attrs=action_data.values) }}
+{% set visibility = namespace(missing=false) %}
+{% for key in action.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
+{% set action_attrs = namespace(value='hidden' if action.visible_when and not action.visible_when(values) else '') %}
+{% if step_form and visibility.missing and action.visible_when and action.visible_when(values) %}{% set action_attrs.value = action_attrs.value ~ ' data-server-visible' %}{% endif %}
+{{ ui.button(action.label, kind="small", attrs=action_attrs.value, data_attrs=action_data.values) }}
 {%- endmacro %}
 {% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
 {% if not calendar_dialog %}
@@ -72,7 +76,9 @@
   {% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}
   {% if fields %}
   {% set single = fields|length == 1 %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  {% set visibility = namespace(missing=false) %}
+  {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if is_step_form and visibility.missing and g.visible_when and g.visible_when(values) %} data-server-visible{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}
@@ -82,7 +88,7 @@
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
-          {% for action in f.actions %}{{ render_action(action, values, ui) }}{% endfor %}
+          {% for action in f.actions %}{{ render_action(action, values, ui, is_step_form, rendered_field_keys) }}{% endfor %}
           {% if src == 'prev' %}{{ ui.button("確認", kind="small", attrs='data-confirm title="前回の値のままでよければ押してください"') }}{% endif %}
         </div>
         {% if f.key in offers %}
@@ -93,7 +99,7 @@
       </div>
       {% endfor %}
       {% if g.hint %}<span class="field-hint">{{ g.hint }}</span>{% endif %}
-      {% for action in g.actions %}{{ render_action(action, values, ui) }}{% endfor %}
+      {% for action in g.actions %}{{ render_action(action, values, ui, is_step_form, rendered_field_keys) }}{% endfor %}
     </div>
     {% if fields|map(attribute="key")|select("in", errors)|list or fields|map(attribute="key")|select("in", warnings)|list %}
     <div class="field-group__messages">

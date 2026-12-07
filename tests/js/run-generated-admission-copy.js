@@ -172,6 +172,15 @@ for (const { html: stageHtml, copiedValues } of stage_htmls) {
   const stepForm = stepDom.window.document.querySelector("form[data-calendar-form]");
   assert.ok(stepForm, "ステップの入力画面が生成される");
   const target = Object.keys(copiedValues)[0];
+  const targetGroup = stepForm.elements.namedItem(target)?.closest(".field-group");
+  assert.ok(targetGroup, `${target} のグループが生成される`);
+  assert.equal(targetGroup.hidden, false, `${target} のグループはステップ初期化後も表示される`);
+  if (target === "dropoff_destination") {
+    const transportCopy = Array.from(stepForm.querySelectorAll("[data-copy-fields], [data-copy-values]")).find((button) =>
+      button.textContent.includes("迎えの内容を送りへ写す"));
+    assert.ok(transportCopy, "迎えから送りへ写す操作が生成される");
+    assert.equal(transportCopy.hidden, false, "迎えから送りへ写す操作はステップ初期化後も表示される");
+  }
   const copyButton = Array.from(stepForm.querySelectorAll("[data-copy-fields], [data-copy-values]")).find((button) => {
     const values = JSON.parse(button.dataset.copyValues || "{}");
     return Object.hasOwn(values, target) && values[target] === copiedValues[target];

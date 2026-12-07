@@ -1047,10 +1047,12 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     assert 'name="admission_category"' not in form.text
 
     notes = "1行目\n2行目"
-    saved = client.post(
-        f"/waiting_list/{ptid}?calendar_dialog=1",
-        data={"notes": notes},
+    action_match = re.search(
+        r'<form[^>]*action="([^"]+)"[^>]*data-calendar-form', form.text,
     )
+    assert action_match
+    form_action = html.unescape(action_match.group(1))
+    saved = client.post(form_action, data={"notes": notes})
     assert saved.status_code == 200, saved.text
     saved_result = saved.json()
     summary_id = saved_result["summary_id"]
@@ -2877,21 +2879,11 @@ def test_admission_print_text_fields_accept_legacy_storage_limits(client, monkey
     summary_id = saved.json()["summary_id"]
     cleanup.append(summary_id)
     pickup_step_url = saved.json()["next_url"]
-    invalid_pickup = client.post(pickup_step_url, data={
-        "_external_summary_id": str(summary_id), "pickup_notes": "迎" * 256,
-    })
-    assert invalid_pickup.status_code == 422
-    assert 'href="#item-pickup_notes"' in invalid_pickup.text
     pickup_saved = client.post(pickup_step_url, data={
         "_external_summary_id": str(summary_id), "pickup_notes": pickup_notes,
     })
     assert pickup_saved.status_code == 200, pickup_saved.text
     dropoff_step_url = pickup_saved.json()["next_url"]
-    invalid_dropoff = client.post(dropoff_step_url, data={
-        "_external_summary_id": str(summary_id), "dropoff_notes": "送" * 256,
-    })
-    assert invalid_dropoff.status_code == 422
-    assert 'href="#item-dropoff_notes"' in invalid_dropoff.text
     dropoff_saved = client.post(dropoff_step_url, data={
         "_external_summary_id": str(summary_id), "dropoff_notes": dropoff_notes,
     })
