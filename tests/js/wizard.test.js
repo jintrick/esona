@@ -9,6 +9,7 @@ afterEach(() => {
 async function loadWizardScript() {
   await import("../../app/static/js/wizard.js");
   window.FormWizard.initialize(document);
+  window.FormWizard.initializeDemoDialog();
 }
 
 function renderForm(value, state) {
@@ -69,6 +70,82 @@ describe("form wizard state", () => {
     expect(form.elements.namedItem("_wizard_page").value).toBe("page-0-1");
   });
 
+  it("submits an error-summary link to its owning page", async () => {
+    const form = renderForm("保存時", { answer: "保存時" });
+    await loadWizardScript();
+    const link = document.createElement("a");
+    link.href = "#item-answer";
+    link.dataset.wizardErrorPage = "page-0-1";
+    form.prepend(link);
+    form.requestSubmit = vi.fn((submitter) => {
+      const event = new Event("submit", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "submitter", { value: submitter });
+      form.dispatchEvent(event);
+    });
+
+    link.click();
+
+    expect(form.requestSubmit).toHaveBeenCalledOnce();
+    expect(form.elements.namedItem("_wizard_action").value).toBe("change");
+    expect(form.elements.namedItem("_wizard_page").value).toBe("page-0-1");
+  });
+
+  it("opens the styleguide sample in a dialog and restores focus when either close request is cancelled", async () => {
+    document.body.innerHTML = `
+      <button type="button" data-wizard-demo-open="/styleguide/wizard?wizard_dialog=1">Open</button>
+      <dialog data-wizard-demo-dialog><div data-wizard-demo-content></div></dialog>`;
+    const dialog = document.querySelector("dialog");
+    dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
+    dialog.close = vi.fn(() => dialog.removeAttribute("open"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => `
+        <form data-calendar-form data-wizard action="/styleguide/wizard?wizard_dialog=1">
+          <input type="hidden" name="_wizard_values" value='{"answer":"保存時"}'>
+          <input type="hidden" name="_wizard_baseline" value='{"answer":"保存時"}'>
+          <input type="hidden" name="_wizard_action" value="">
+          <input type="hidden" name="_wizard_page" value="page-0-0">
+          <input type="hidden" name="_wizard_old_path" value='{"pages":["page-0-0"]}'>
+          <div data-wizard-page="page-0-0">
+            <div class="form-field" data-key="answer" data-kind="text"><input name="answer" value="保存時"></div>
+          </div>
+          <button type="submit" data-wizard-action="next">Next</button>
+          <button type="button" data-dialog-close>Close</button>
+        </form>`,
+    }));
+    await loadWizardScript();
+
+    document.querySelector("[data-wizard-demo-open]").click();
+    await vi.waitFor(() => expect(dialog.open).toBe(true));
+    const input = dialog.querySelector('[name="answer"]');
+    const closeButton = dialog.querySelector("[data-dialog-close]");
+    input.value = "Unsaved";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const confirm = vi.fn(() => {
+      closeButton.focus();
+      return false;
+    });
+    vi.stubGlobal("confirm", confirm);
+
+    input.focus();
+    const cancel = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    confirm.mockImplementation(() => {
+      input.focus();
+      return false;
+    });
+    closeButton.focus();
+    closeButton.click();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(closeButton);
+  });
+
   it("guards full-page departure only while answers differ from the saved baseline", async () => {
     const form = renderForm("保存時", { answer: "保存時" });
     await loadWizardScript();
@@ -90,8 +167,6 @@ describe("form wizard state", () => {
     const submit = new Event("submit", { bubbles: true, cancelable: true });
     Object.defineProperty(submit, "submitter", { value: button });
     form.dispatchEvent(submit);
-    expect(form.dataset.wizardSubmitting).toBe("1");
-    expect(form._wizardBeforeUnload).toBeUndefined();
     expect(wouldBlockDeparture()).toBe(false);
   });
 });

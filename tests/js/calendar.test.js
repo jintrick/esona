@@ -11,6 +11,12 @@ async function loadCalendarScript() {
   await import("../../app/static/js/calendar.js");
 }
 
+async function loadWizardScript() {
+  vi.resetModules();
+  await import("../../app/static/js/wizard.js");
+  window.FormWizard.initialize(document);
+}
+
 async function loadFormScript() {
   vi.resetModules();
   await import("../../app/static/js/form.js");
@@ -68,6 +74,47 @@ describe("calendar dialog", () => {
     dialogContent.querySelector("[data-dialog-close]").click();
     expect(dialog.close).toHaveBeenCalledTimes(1);
     expect(wizard.discard).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores focus inside the calendar dialog when its unsaved-answer confirmation is cancelled", async () => {
+    const dialog = calendarPage();
+    const dialogContent = dialog.querySelector("#calendar-dialog-content");
+    dialogContent.innerHTML = `
+      <form data-calendar-form data-wizard>
+        <input type="hidden" name="_wizard_values" value='{"answer":"Saved"}'>
+        <input type="hidden" name="_wizard_baseline" value='{"answer":"Saved"}'>
+        <input type="hidden" name="_wizard_action" value="">
+        <input type="hidden" name="_wizard_page" value="page-0-0">
+        <input type="hidden" name="_wizard_old_path" value='{"pages":["page-0-0"]}'>
+        <div data-wizard-page="page-0-0">
+          <div class="form-field" data-key="answer" data-kind="text"><input name="answer" value="Saved"></div>
+        </div>
+        <button type="button" data-dialog-close>Close</button>
+      </form>`;
+    await loadWizardScript();
+    await loadCalendarScript();
+    dialog.showModal();
+
+    const input = dialog.querySelector('[name="answer"]');
+    const close = dialog.querySelector("[data-dialog-close]");
+    input.value = "Edited";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    vi.stubGlobal("confirm", vi.fn(() => {
+      close.focus();
+      return false;
+    }));
+    input.focus();
+    const cancel = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(cancel);
+
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    close.focus();
+    close.click();
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(close);
   });
 
   it("keeps server-approved transport groups and actions visible in a saved step", async () => {
@@ -286,6 +333,47 @@ describe("calendar dialog", () => {
     expect(notes.value).toBe("保存したい入力");
     expect(form.querySelector('button[type="submit"]').disabled).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("re-enables the clicked Next button after its request fails", async () => {
+    const dialog = calendarPage();
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
+        <form data-calendar-form data-wizard action="/styleguide/wizard?wizard_dialog=1">
+          <input type="hidden" name="_wizard_values" value='{"answer":"Saved"}'>
+          <input type="hidden" name="_wizard_baseline" value='{"answer":"Saved"}'>
+          <input type="hidden" name="_wizard_action" value="">
+          <input type="hidden" name="_wizard_page" value="page-0-0">
+          <input type="hidden" name="_wizard_old_path" value='{"pages":["page-0-0"]}'>
+          <div data-wizard-page="page-0-0">
+            <div class="form-field" data-key="answer" data-kind="text"><input name="answer" value="Saved"></div>
+          </div>
+          <button type="submit" data-wizard-action="back">Back</button>
+          <button type="submit" data-wizard-action="next">Next</button>
+          <button type="button" data-copy-trigger disabled>Copy</button>
+        </form>` })
+      .mockRejectedValueOnce(new TypeError("offline")));
+
+    await loadWizardScript();
+    await loadCalendarScript();
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-wizard]")).not.toBeNull());
+    const form = dialog.querySelector("form[data-wizard]");
+    const input = form.querySelector('[name="answer"]');
+    const next = form.querySelector('[data-wizard-action="next"]');
+    const back = form.querySelector('[data-wizard-action="back"]');
+    const copy = form.querySelector("[data-copy-trigger]");
+    next.disabled = true;
+    const submit = new Event("submit", { bubbles: true, cancelable: true });
+    Object.defineProperty(submit, "submitter", { value: next });
+    form.dispatchEvent(submit);
+
+    await vi.waitFor(() => expect(form.querySelector("[data-calendar-error]")?.textContent).toBe("offline"));
+    expect(dialog.open).toBe(true);
+    expect(input.value).toBe("Saved");
+    expect(next.disabled).toBe(false);
+    expect(back.disabled).toBe(false);
+    expect(copy.disabled).toBe(false);
   });
 
   it("enables save only after a change, and print only for a saved clean form", async () => {

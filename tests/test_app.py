@@ -41,6 +41,38 @@ class _HiddenInputs(HTMLParser):
             self.values[attributes.get("name", "")] = attributes.get("value", "")
 
 
+class _WizardErrorItems(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_summary = False
+        self.current: dict[str, Any] | None = None
+        self.items: list[dict[str, Any]] = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "section" and attributes.get("data-ui") == "error_summary":
+            self.in_summary = True
+        elif self.in_summary and tag == "li":
+            self.current = {"pages": [], "plain": False, "text": ""}
+        elif self.current is not None and tag == "a":
+            page = attributes.get("data-wizard-error-page")
+            if page:
+                self.current["pages"].append(page)
+        elif self.current is not None and tag == "span":
+            self.current["plain"] = True
+
+    def handle_endtag(self, tag):
+        if self.in_summary and tag == "li" and self.current is not None:
+            self.items.append(self.current)
+            self.current = None
+        elif self.in_summary and tag == "section":
+            self.in_summary = False
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current["text"] += data
+
+
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
@@ -4350,6 +4382,54 @@ def test_shared_wizard_routes_answers_validates_and_drops_skipped_page(client):
     })
     assert confirmed.status_code == 200
     assert "家族" in confirmed.text
+
+
+def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, monkeypatch):
+    messages = {"destination": "field diagnostic", "_form": "form diagnostic"}
+    form = app_main._wizard_sample_form()
+    hooks = replace(form.hooks, validate_input=lambda values: dict(messages))
+    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: replace(form, hooks=hooks))
+
+    def hidden(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    opened = client.get("/styleguide/wizard")
+    destination = client.post("/styleguide/wizard", data={
+        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
+        "transport_method": "公用車",
+    })
+    review = client.post("/styleguide/wizard", data={
+        **hidden(destination), "_wizard_action": "next", "_wizard_page": "page-0-1",
+        "destination": "玄関前",
+    })
+
+    rejected = client.post("/styleguide/wizard", data={
+        **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
+    })
+    assert rejected.status_code == 422
+    assert "data-wizard-review" in rejected.text
+    parsed = _WizardErrorItems()
+    parsed.feed(rejected.text)
+    assert [item["pages"] for item in parsed.items] == [["page-0-1"], []]
+    assert [item["plain"] for item in parsed.items] == [False, True]
+    assert "field diagnostic" in parsed.items[0]["text"]
+    assert "form diagnostic" in parsed.items[1]["text"]
+
+    messages.clear()
+    messages.update({"transport_method": "cross-page diagnostic", "destination": "cross-page diagnostic"})
+    cross_page = client.post("/styleguide/wizard", data={
+        **hidden(rejected), "_wizard_action": "confirm", "_wizard_page": "review",
+    })
+    assert cross_page.status_code == 422
+    assert "data-wizard-review" in cross_page.text
+    parsed = _WizardErrorItems()
+    parsed.feed(cross_page.text)
+    assert len(parsed.items) == 1
+    assert parsed.items[0]["pages"] == []
+    assert parsed.items[0]["plain"]
+    assert "cross-page diagnostic" in parsed.items[0]["text"]
 
 
 def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monkeypatch):

@@ -9,6 +9,7 @@ import json
 import math
 import unicodedata
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -328,12 +329,6 @@ def _wizard_transition(
             raise HTTPException(409, "この入力ページは現在利用できません。")
         return page_key, active_keys, True
     if action == "confirm":
-        if errors:
-            error_page = next((
-                page.key for page in active
-                if any(field.key in errors for field in page.group.fields)
-            ), active[0].key if active else "review")
-            return error_page, active_keys, False
         return "review", active_keys, False
     if page_key not in active_keys:
         raise HTTPException(409, "この入力ページは現在利用できません。")
@@ -345,6 +340,126 @@ def _wizard_transition(
     excluded = set(old_path) if return_review else set()
     following = wizard.first_page_after(active, page_key, excluded)
     return (following.key if following else "review"), old_path, return_review
+
+
+@dataclass(frozen=True)
+class WizardSubmission:
+    action: str
+    values: dict[str, Any]
+    errors: dict[str, str]
+    page_errors: dict[str, str]
+    provenance: dict[str, dict[str, Any]]
+    raw_values: dict[str, Any]
+    baseline: dict[str, Any]
+    page_key: str
+    old_path: tuple[str, ...]
+    return_review: bool
+
+    @property
+    def confirmed(self) -> bool:
+        return self.action == "confirm"
+
+    def render_args(self) -> dict[str, Any]:
+        return {
+            "wizard_page_key": self.page_key,
+            "wizard_values": self.raw_values,
+            "wizard_baseline": self.baseline,
+            "wizard_old_path": self.old_path,
+            "wizard_return_review": self.return_review,
+        }
+
+
+def _prepare_wizard_submission(
+    form: FormDefinition,
+    layout: input_layout.InputForm,
+    data: FormData,
+    external_state: dict[str, Any],
+    *,
+    imp: importer.Imported | None = None,
+    summary: dict[str, Any] | None = None,
+) -> WizardSubmission:
+    action, raw, baseline, page_key, old_path, return_review = _wizard_post_state(
+        form, layout, data, external_state,
+    )
+    values, errors, provenance, normalized = _prepare_wizard_values(
+        form, layout, raw, data, external_state, imp=imp, summary=summary,
+    )
+    page_errors = errors if action == "confirm" else _wizard_page_errors(
+        layout, page_key, errors,
+    ) if action == "next" else {}
+    target_page, next_old_path, next_return_review = _wizard_transition(
+        layout, values, page_key, action, old_path, return_review, page_errors, external_state,
+    )
+    if action == "change":
+        next_return_review = True
+    return WizardSubmission(
+        action=action,
+        values=values,
+        errors=errors,
+        page_errors=page_errors,
+        provenance=provenance,
+        raw_values=normalized,
+        baseline=baseline,
+        page_key=target_page,
+        old_path=next_old_path,
+        return_review=next_return_review,
+    )
+
+
+def _wizard_review_submission(
+    submission: WizardSubmission,
+    form: FormDefinition,
+    values: dict[str, Any],
+    errors: dict[str, str],
+) -> WizardSubmission:
+    return WizardSubmission(
+        action="confirm",
+        values=values,
+        errors=errors,
+        page_errors=errors,
+        provenance=submission.provenance,
+        raw_values=wizard.raw_values(form, values),
+        baseline=submission.baseline,
+        page_key="review",
+        old_path=submission.old_path,
+        return_review=False,
+    )
+
+
+def _wizard_review_errors(
+    layout: input_layout.InputForm,
+    pages: tuple[wizard.Page, ...],
+    hidden_fields: set[str],
+    errors: dict[str, str],
+) -> list[dict[str, str | None]]:
+    page_by_field = {
+        field.key: page.key
+        for page in pages
+        for field in page.group.fields
+        if field.input_visible and field.key not in hidden_fields
+    }
+    pages_by_message: dict[str, set[str]] = {}
+    global_messages: set[str] = set()
+    for key, message in errors.items():
+        page_key = page_by_field.get(key)
+        if page_key is None:
+            global_messages.add(message)
+        else:
+            pages_by_message.setdefault(message, set()).add(page_key)
+
+    result: list[dict[str, str | None]] = []
+    emitted_global: set[str] = set()
+    for key, message in errors.items():
+        page_key = page_by_field.get(key)
+        spans_pages = len(pages_by_message.get(message, ())) > 1
+        if page_key is None or spans_pages or message in global_messages:
+            if message not in emitted_global:
+                result.append({"key": None, "page": None, "label": None, "message": message})
+                emitted_global.add(message)
+            continue
+        field = layout.schema.all_fields[key]
+        result.append({"key": key, "page": page_key, "label": field.label, "message": message})
+    return result
 
 
 def _prepare_wizard_values(
@@ -697,7 +812,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
             for field_key in LEGACY_BLOOD_PRESSURE_FIELD_KEYS:
                 if field_key in form.schema.all_fields:
                     warnings[field_key] = message
-    calendar_dialog = request.query_params.get("calendar_dialog") == "1"
+    wizard_demo_dialog = request.query_params.get("wizard_dialog") == "1"
+    calendar_dialog = request.query_params.get("calendar_dialog") == "1" or wizard_demo_dialog
     hide_step_groups = calendar_dialog and summary is None and step_key is None
     groups_by_step = _step_groups(resolved_form)
     step_label = next((
@@ -719,6 +835,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     wizard_baseline_state: dict[str, Any] = {}
     wizard_path = tuple(page.key for page in wizard_active_pages)
     wizard_review_groups: list[dict[str, Any]] = []
+    wizard_review_error_items: list[dict[str, str | None]] = []
     if resolved_form.wizard:
         wizard_value_state = wizard_values if wizard_values is not None else wizard.raw_values(resolved_form, values)
         wizard_baseline_state = wizard_baseline if wizard_baseline is not None else dict(wizard_value_state)
@@ -738,6 +855,9 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
             wizard_current_page.group.label if wizard_current_page else "入力"
         )
         if wizard_review:
+            wizard_review_error_items = _wizard_review_errors(
+                resolved_form, wizard_active_pages, hidden_fields, errors,
+            )
             for page in wizard_active_pages:
                 shown_fields = [
                     field for field in page.group.fields
@@ -785,7 +905,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     template_name = "form_fragment.html" if calendar_dialog else "form.html"
     form_action = ""
     if calendar_dialog:
-        form_action_path = (
+        form_action_path = request.url.path if wizard_demo_dialog else (
             summary_url(form.key, ptid)
             if summary is None and step_key is None and external_calendar_key is None
             else request.url.path
@@ -807,6 +927,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "labels": {key: f.label for key, f in form.schema.all_fields.items()},   # 誤りのまとめに出す項目名
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
+        "wizard_demo_dialog": wizard_demo_dialog,
         "form_action": form_action,
         "step_key": step_key or "", "step_label": step_label,
         "is_step_form": step_key is not None,
@@ -817,6 +938,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
             wizard_current_page and wizard_active_pages.index(wizard_current_page) > 0
         ),
         "wizard_review": wizard_review,
+        "wizard_review_errors": wizard_review_error_items,
         "wizard_demo": wizard_demo,
         "wizard_review_groups": wizard_review_groups,
         "wizard_values_json": wizard.json_values(wizard_value_state) if resolved_form.wizard else "",
@@ -1312,43 +1434,21 @@ async def _create_form_record(
         for groups in _step_groups(resolved_form).values()
         for group in groups for field in group.fields
     } if request.query_params.get("calendar_dialog") == "1" else set()
-    values, errors = _parse(
-        form, data, include_validation=False, excluded_keys=excluded_step_fields,
-    )
+    if not resolved_form.wizard:
+        values, errors = _parse(
+            form, data, include_validation=False, excluded_keys=excluded_step_fields,
+        )
     external_state = (
         _external_record_state(form, ptid, external_record_id, imported=imp)
         if external_record_id is not None else {}
     )
-    wizard_page_key: str | None = None
-    wizard_raw_state: dict[str, Any] | None = None
-    wizard_baseline_state: dict[str, Any] | None = None
-    wizard_old_path: tuple[str, ...] | None = None
-    wizard_return_review = False
+    wizard_submission: WizardSubmission | None = None
     if resolved_form.wizard:
-        action, raw_state, baseline_state, page_key, old_path, return_review = _wizard_post_state(
-            form, resolved_form, data, external_state,
+        wizard_submission = _prepare_wizard_submission(
+            form, resolved_form, data, external_state, imp=imp,
         )
-        wizard_values, wizard_errors, wizard_provenance, normalized_raw = _prepare_wizard_values(
-            form, resolved_form, raw_state, data, external_state, imp=imp,
-        )
-        if action != "confirm":
-            page_errors = _wizard_page_errors(resolved_form, page_key, wizard_errors) if action == "next" else {}
-            target_page, next_old_path, next_return_review = _wizard_transition(
-                resolved_form, wizard_values, page_key, action, old_path, return_review, page_errors,
-                external_state,
-            )
-            if action == "change":
-                next_return_review = True
-                next_old_path = tuple(page.key for page in wizard.active_pages(
-                    wizard.pages(resolved_form),
-                    {**wizard_values, "_is_cancelled": bool(external_state.get("cancelled"))},
-                ))
-            wizard_page_key = target_page
-            wizard_raw_state = normalized_raw
-            wizard_baseline_state = baseline_state
-            wizard_old_path = next_old_path
-            wizard_return_review = next_return_review
-            origin = {key: item.get("origin", "") for key, item in wizard_provenance.items()}
+        if not wizard_submission.confirmed:
+            origin = {key: item.get("origin", "") for key, item in wizard_submission.provenance.items()}
             extra_refs = _prefill_writer(request, {}, {}, form=form)
             submitted_state = _decode_provenance_state(data.get("_provenance_state"))
             provenance_baseline = {
@@ -1356,19 +1456,14 @@ async def _create_form_record(
                 if isinstance(item, dict)
             }
             return _render_form(
-                request, form, ptid, wizard_values, page_errors, imp=imp, origin=origin,
-                provenance=wizard_provenance, provenance_baseline=provenance_baseline,
+                request, form, ptid, wizard_submission.values, wizard_submission.page_errors,
+                imp=imp, origin=origin, provenance=wizard_submission.provenance,
+                provenance_baseline=provenance_baseline,
                 extra_refs=extra_refs, external_calendar_key=external_calendar_key,
                 external_record_id=external_record_id, external_state=external_state,
-                wizard_page_key=wizard_page_key, wizard_values=wizard_raw_state,
-                wizard_baseline=wizard_baseline_state, wizard_old_path=wizard_old_path,
-                wizard_return_review=wizard_return_review,
+                **wizard_submission.render_args(),
             )
-        wizard_page_key = "review"
-        wizard_raw_state = normalized_raw
-        wizard_baseline_state = baseline_state
-        wizard_old_path = old_path
-        data = _wizard_form_data(resolved_form, normalized_raw, data)
+        data = _wizard_form_data(resolved_form, wizard_submission.raw_values, data)
         values, errors = _parse(form, data, include_validation=False)
     values = form.prepare_external_input(values, external_state)
     submitted_state = _decode_provenance_state(data.get("_provenance_state"))
@@ -1394,12 +1489,10 @@ async def _create_form_record(
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
     if errors:
         extra_refs = _prefill_writer(request, {}, {}, form=form)
-        if resolved_form.wizard:
-            wizard_page_key, wizard_old_path, _ = _wizard_transition(
-                resolved_form, values, "review", "confirm", wizard_old_path or (),
-                False, errors, external_state,
+        if wizard_submission:
+            wizard_submission = _wizard_review_submission(
+                wizard_submission, resolved_form, values, errors,
             )
-            wizard_raw_state = wizard.raw_values(resolved_form, values)
         return _render_form(
             request, form, ptid, values, errors, imp=imp, origin=origin,
             provenance=provenance, extra_refs=extra_refs,
@@ -1407,11 +1500,7 @@ async def _create_form_record(
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
             external_state=external_state,
-            wizard_page_key=wizard_page_key,
-            wizard_values=wizard_raw_state,
-            wizard_baseline=wizard_baseline_state,
-            wizard_old_path=wizard_old_path,
-            wizard_return_review=wizard_return_review,
+            **(wizard_submission.render_args() if wizard_submission else {}),
         )
 
     try:
@@ -1508,50 +1597,22 @@ async def _update_form_record(
         if external_record_id is not None else {}
     )
     data = await request.form()
-    wizard_page_key: str | None = None
-    wizard_raw_state: dict[str, Any] | None = None
-    wizard_baseline_state: dict[str, Any] | None = None
-    wizard_old_path: tuple[str, ...] | None = None
-    wizard_return_review = False
+    wizard_submission: WizardSubmission | None = None
     if resolved_form.wizard:
-        action, raw_state, baseline_state, page_key, old_path, return_review = _wizard_post_state(
-            form, resolved_form, data, external_state,
+        wizard_submission = _prepare_wizard_submission(
+            form, resolved_form, data, external_state, summary=s,
         )
-        wizard_values, wizard_errors, wizard_provenance, normalized_raw = _prepare_wizard_values(
-            form, resolved_form, raw_state, data, external_state, summary=s,
-        )
-        if action != "confirm":
-            page_errors = _wizard_page_errors(resolved_form, page_key, wizard_errors) if action == "next" else {}
-            target_page, next_old_path, next_return_review = _wizard_transition(
-                resolved_form, wizard_values, page_key, action, old_path, return_review, page_errors,
-                external_state,
-            )
-            if action == "change":
-                next_return_review = True
-                next_old_path = tuple(page.key for page in wizard.active_pages(
-                    wizard.pages(resolved_form),
-                    {**wizard_values, "_is_cancelled": bool(external_state.get("cancelled"))},
-                ))
-            wizard_page_key = target_page
-            wizard_raw_state = normalized_raw
-            wizard_baseline_state = baseline_state
-            wizard_old_path = next_old_path
-            wizard_return_review = next_return_review
-            origin = {key: item.get("origin", "") for key, item in wizard_provenance.items()}
+        if not wizard_submission.confirmed:
+            origin = {key: item.get("origin", "") for key, item in wizard_submission.provenance.items()}
             return _render_form(
-                request, form, ptid, wizard_values, page_errors, summary=s, origin=origin,
-                provenance=wizard_provenance, provenance_baseline=s["field_values"],
+                request, form, ptid, wizard_submission.values, wizard_submission.page_errors,
+                summary=s, origin=origin, provenance=wizard_submission.provenance,
+                provenance_baseline=s["field_values"],
                 external_calendar_key=external_calendar_key,
                 external_record_id=external_record_id, external_state=external_state,
-                wizard_page_key=wizard_page_key, wizard_values=wizard_raw_state,
-                wizard_baseline=wizard_baseline_state, wizard_old_path=wizard_old_path,
-                wizard_return_review=wizard_return_review,
+                **wizard_submission.render_args(),
             )
-        wizard_page_key = "review"
-        wizard_raw_state = normalized_raw
-        wizard_baseline_state = baseline_state
-        wizard_old_path = old_path
-        data = _wizard_form_data(resolved_form, normalized_raw, data)
+        data = _wizard_form_data(resolved_form, wizard_submission.raw_values, data)
         values, errors = _parse(form, data, include_validation=False)
     if step_key is None:
         if not resolved_form.wizard:
@@ -1581,12 +1642,10 @@ async def _update_form_record(
     _preserve_unknown_checks(form, values, provenance, s["field_values"])
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
     if errors:
-        if resolved_form.wizard:
-            wizard_page_key, wizard_old_path, _ = _wizard_transition(
-                resolved_form, values, "review", "confirm", wizard_old_path or (),
-                False, errors, external_state,
+        if wizard_submission:
+            wizard_submission = _wizard_review_submission(
+                wizard_submission, resolved_form, values, errors,
             )
-            wizard_raw_state = wizard.raw_values(resolved_form, values)
         return _render_form(
             request, form, ptid, values, errors, summary=s, origin=origin,
             provenance=provenance, provenance_baseline=s["field_values"],
@@ -1594,11 +1653,7 @@ async def _update_form_record(
             external_record_id=external_record_id,
             external_state=external_state,
             step_key=step_key,
-            wizard_page_key=wizard_page_key,
-            wizard_values=wizard_raw_state,
-            wizard_baseline=wizard_baseline_state,
-            wizard_old_path=wizard_old_path,
-            wizard_return_review=wizard_return_review,
+            **(wizard_submission.render_args() if wizard_submission else {}),
         )
 
     active_steps = _active_step_keys(resolved_form, values)
@@ -1835,40 +1890,28 @@ async def wizard_styleguide(request: Request):
         )
 
     data = await request.form()
-    action, raw, baseline, page_key, old_path, return_review = _wizard_post_state(
-        form, layout, data, {},
+    submission = _prepare_wizard_submission(
+        form, layout, data, {}, imp=imp,
     )
-    values, errors, provenance, normalized = _prepare_wizard_values(
-        form, layout, raw, data, {}, imp=imp,
-    )
-    if action == "confirm":
-        if errors:
-            target, old_path, _ = _wizard_transition(
-                layout, values, "review", "confirm", old_path, False, errors,
-            )
+    if submission.confirmed:
+        if submission.errors:
             return _render_form(
-                request, form, ptid, values, errors, imp=imp, provenance=provenance,
-                wizard_page_key=target, wizard_values=normalized, wizard_baseline=baseline,
-                wizard_old_path=old_path, wizard_demo=True,
+                request, form, ptid, submission.values, submission.errors, imp=imp,
+                provenance=submission.provenance, **submission.render_args(), wizard_demo=True,
             )
+        answers = [
+            (field.label, display(field, submission.values.get(field.key)))
+            for field in form.schema.fields
+        ]
+        if request.query_params.get("wizard_dialog") == "1":
+            return templates.TemplateResponse(request, "wizard_demo_complete_fragment.html", {
+                "form": form, "answers": answers,
+            })
         return templates.TemplateResponse(request, "wizard_demo_complete.html", {
             "form": form,
-            "answers": [
-                (field.label, display(field, values.get(field.key)))
-                for field in form.schema.fields
-            ],
+            "answers": answers,
         })
-
-    page_errors = _wizard_page_errors(layout, page_key, errors) if action == "next" else {}
-    target, next_old_path, next_return_review = _wizard_transition(
-        layout, values, page_key, action, old_path, return_review, page_errors,
-    )
-    if action == "change":
-        next_return_review = True
-        next_old_path = tuple(page.key for page in wizard.active_pages(wizard.pages(layout), values))
     return _render_form(
-        request, form, ptid, values, page_errors, imp=imp, provenance=provenance,
-        wizard_page_key=target, wizard_values=normalized, wizard_baseline=baseline,
-        wizard_old_path=next_old_path, wizard_return_review=next_return_review,
-        wizard_demo=True,
+        request, form, ptid, submission.values, submission.page_errors, imp=imp,
+        provenance=submission.provenance, **submission.render_args(), wizard_demo=True,
     )

@@ -1,0 +1,9 @@
+{% import "_ui.html" as ui with context %}
+<div class="calendar-dialog__form">
+  <h2>ウィザードの見本を確認しました</h2>
+  {% call ui.field_pair_dl() %}
+    {% for label, value in answers %}{{ ui.field_pair(label, value) }}{% endfor %}
+  {% endcall %}
+  <p>見本の確認が終わりました。</p>
+  {{ ui.button("閉じる", type="button", kind="secondary", attrs="data-dialog-close") }}
+</div>

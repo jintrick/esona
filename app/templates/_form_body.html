@@ -38,7 +38,18 @@
 
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
 {% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
+{% if wizard_enabled and wizard_review and wizard_review_errors %}
+<section class="error-summary no-print" data-ui="error_summary" role="alert" aria-label="入力の誤り">
+  <p class="error-summary__title">入力に誤りがあり、保存できませんでした（{{ wizard_review_errors|length }}件）</p>
+  <ul class="error-summary__list">
+    {% for item in wizard_review_errors %}
+    <li>{% if item.page %}<a href="#item-{{ item.key }}" data-wizard-error-page="{{ item.page }}">{{ item.label }}：{{ item.message }}</a>{% else %}<span>{{ item.message }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
 {{ ui.error_summary(errors, labels) }}
+{% endif %}
 {% if external_record_guidance %}
 {% call ui.panel("予定の操作") %}
   {% call ui.toolbar() %}

@@ -37,7 +37,8 @@
   // 保存する: 変更があるときだけ押せる。 印刷する・コピーする: 保存済みで、未保存の変更がないときだけ押せる。
   function trackChanges(form) {
     const root = form.closest(".calendar-dialog__form") || form;
-    const save = form.querySelector('button[type="submit"]');
+    const submitButtons = Array.from(form.querySelectorAll('button[type="submit"]'));
+    const save = submitButtons[0];
     const print = form.querySelector("[data-calendar-print]");
     const copyTriggers = Array.from(root.querySelectorAll("[data-copy-trigger]"));
     const copyUnsavedNotes = Array.from(root.querySelectorAll("[data-copy-unsaved]"));
@@ -52,8 +53,12 @@
       const submitting = form.dataset.submitting === "1";
       const canSaveUnchangedStep = form.hasAttribute("data-calendar-step");
       const matchesSaved = !changed && !submitting && form.dataset.savedStale !== "1";
-      if (save && !submitting) {
-        save.disabled = form.matches("form[data-wizard]") ? false : !changed && !canSaveUnchangedStep;
+      if (!submitting) {
+        if (form.matches("form[data-wizard]")) {
+          for (const button of submitButtons) button.disabled = false;
+        } else if (save) {
+          save.disabled = !changed && !canSaveUnchangedStep;
+        }
       }
       if (print) print.disabled = !matchesSaved || !print.dataset.calendarPrint || print.dataset.printing === "1";
       for (const trigger of copyTriggers) trigger.disabled = !matchesSaved;
@@ -183,8 +188,8 @@
     } catch (error) {
       delete form.dataset.submitting;
       window.FormWizard?.restore(form);
-      if (formUpdaters.has(form)) formUpdaters.get(form)();
-      else if (submitButton) submitButton.disabled = false;
+      if (submitButton) submitButton.disabled = false;
+      formUpdaters.get(form)?.();
       showFormError(form, error);
     }
   }
@@ -201,8 +206,17 @@
 
   function closeDialog() {
     const form = dialogContent.querySelector("form[data-wizard]");
-    if (form && window.FormWizard?.isDirty(form)
-        && !window.confirm("入力した答えは保存されず失われます。閉じますか？")) return;
+    const previousFocus = document.activeElement;
+    const confirmed = window.FormWizard?.confirmClose
+      ? window.FormWizard.confirmClose(form)
+      : !form || !window.FormWizard?.isDirty(form)
+        || window.confirm("入力した答えは保存されず失われます。閉じますか？");
+    if (!confirmed) {
+      if (previousFocus?.isConnected && typeof previousFocus.focus === "function") {
+        previousFocus.focus({ preventScroll: true });
+      }
+      return;
+    }
     window.FormWizard?.discard(dialogContent);
     dialog.close();
   }

@@ -1,6 +1,7 @@
 (() => {
   const initialized = new WeakSet();
   const guardedForms = new WeakSet();
+  const initializedDemoDialogs = new WeakSet();
 
   function parseJson(input, fallback) {
     try {
@@ -87,6 +88,18 @@
     return formSnapshot(form) !== formSnapshot(form, true);
   }
 
+  function confirmClose(form) {
+    const previousFocus = document.activeElement;
+    if (form && dirty(form) && !window.confirm("入力した答えは保存されず失われます。閉じますか？")) {
+      if (previousFocus?.isConnected && typeof previousFocus.focus === "function") {
+        previousFocus.focus({ preventScroll: true });
+      }
+      return false;
+    }
+    if (form) discard(form);
+    return true;
+  }
+
   function setBeforeUnload(form, shouldGuard) {
     if (shouldGuard && !guardedForms.has(form)) {
       form._wizardBeforeUnload = (event) => {
@@ -120,6 +133,19 @@
         writePageAnswers(form);
         updateDirty(form);
       });
+      form.addEventListener("click", (event) => {
+        const link = event.target.closest?.("[data-wizard-error-page]");
+        if (!link) return;
+        event.preventDefault();
+        const submitter = document.createElement("button");
+        submitter.type = "submit";
+        submitter.hidden = true;
+        submitter.dataset.wizardAction = "change";
+        submitter.dataset.wizardPage = link.dataset.wizardErrorPage;
+        form.append(submitter);
+        form.requestSubmit(submitter);
+        submitter.remove();
+      });
       updateDirty(form);
     }
   }
@@ -147,6 +173,90 @@
     updateDirty(form);
   }
 
+  function focusDialogContent(content) {
+    content.querySelector("input:not([type=hidden]), select, textarea, button, a[href]")?.focus();
+  }
+
+  function initializeDemoDialog() {
+    const dialog = document.querySelector("[data-wizard-demo-dialog]");
+    const content = dialog?.querySelector("[data-wizard-demo-content]");
+    if (!dialog || !content || initializedDemoDialogs.has(dialog)) return;
+    initializedDemoDialogs.add(dialog);
+
+    function close() {
+      const form = content.querySelector("form[data-wizard]");
+      if (!confirmClose(form)) return;
+      discard(content);
+      dialog.close();
+    }
+
+    document.addEventListener("click", async (event) => {
+      const opener = event.target.closest?.("[data-wizard-demo-open]");
+      if (opener) {
+        event.preventDefault();
+        try {
+          const response = await fetch(opener.dataset.wizardDemoOpen, { credentials: "same-origin" });
+          const body = await response.text();
+          if (!response.ok) throw new Error(body || "見本を開けませんでした。");
+          discard(content);
+          content.innerHTML = body;
+          dialog.showModal();
+          initialize(content);
+          focusDialogContent(content);
+        } catch (error) {
+          content.textContent = error.message || "見本を開けませんでした。";
+          if (!dialog.open) dialog.showModal();
+        }
+        return;
+      }
+      if (dialog.contains(event.target) && event.target.closest?.("[data-dialog-close]")) {
+        event.preventDefault();
+        close();
+      }
+    });
+
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      close();
+    });
+    dialog.addEventListener("submit", async (event) => {
+      const form = event.target;
+      if (!form.matches?.("form[data-wizard][data-calendar-form]")) return;
+      event.preventDefault();
+      if (form.dataset.submitting === "1") return;
+      form.dataset.submitting = "1";
+      const submitter = event.submitter;
+      if (submitter) submitter.disabled = true;
+      try {
+        const response = await fetch(form.action, {
+          method: "POST",
+          credentials: "same-origin",
+          body: new FormData(form),
+          headers: { Accept: "text/html" },
+        });
+        const body = await response.text();
+        if (!response.ok && response.status !== 422) throw new Error(body || "入力を送信できませんでした。");
+        discard(content);
+        content.innerHTML = body;
+        initialize(content);
+        focusDialogContent(content);
+      } catch (error) {
+        delete form.dataset.submitting;
+        restore(form);
+        if (submitter) submitter.disabled = false;
+        let message = form.querySelector("[data-wizard-demo-error]");
+        if (!message) {
+          message = document.createElement("section");
+          message.className = "error-summary no-print";
+          message.dataset.wizardDemoError = "";
+          message.setAttribute("role", "alert");
+          form.prepend(message);
+        }
+        message.textContent = error.message || "入力を送信できませんでした。";
+      }
+    });
+  }
+
   document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!form.matches?.("form[data-wizard]")) return;
@@ -163,9 +273,12 @@
     restore,
     snapshot: formSnapshot,
     isDirty: dirty,
+    confirmClose,
     discard,
+    initializeDemoDialog,
   };
 
+  initializeDemoDialog();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => initialize());
   else initialize();
 })();
