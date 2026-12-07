@@ -67,9 +67,15 @@ describe("calendar dialog", () => {
 
     const input = dialog.querySelector('[name="answer"]');
     const close = dialog.querySelector("[data-dialog-close]");
+    const focusThief = document.createElement("button");
+    document.body.append(focusThief);
     input.value = "Edited";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    vi.stubGlobal("confirm", vi.fn(() => {
+      focusThief.focus();
+      expect(document.activeElement).toBe(focusThief);
+      return false;
+    }));
     input.focus();
     const cancel = new Event("cancel", { cancelable: true });
     dialog.dispatchEvent(cancel);

@@ -83,9 +83,15 @@ describe("form wizard behavior", () => {
     const form = dialog.querySelector("form");
     const input = form.querySelector('[name="answer"]');
     const close = form.querySelector("[data-dialog-close]");
+    const focusThief = document.createElement("button");
+    document.body.append(focusThief);
     input.value = "変更後";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    vi.stubGlobal("confirm", vi.fn(() => {
+      focusThief.focus();
+      expect(document.activeElement).toBe(focusThief);
+      return false;
+    }));
 
     input.focus();
     const cancel = new Event("cancel", { cancelable: true });
