@@ -545,14 +545,6 @@ def _prepare_wizard_values(
     return values, errors, provenance, normalized
 
 
-def _wizard_form_data(layout: input_layout.InputForm, raw: dict[str, Any], posted: FormData) -> FormData:
-    result = FormData(list(wizard.form_data(layout, raw).multi_items()))
-    provenance_state = posted.get("_provenance_state")
-    if provenance_state is not None:
-        return FormData([*result.multi_items(), ("_provenance_state", str(provenance_state))])
-    return result
-
-
 def _validate_step_request(
     request: Request,
     layout: input_layout.InputForm,
@@ -1481,29 +1473,28 @@ async def _create_form_record(
                 external_record_id=external_record_id, external_state=external_state,
                 **wizard_submission.render_args(),
             )
-        data = _wizard_form_data(resolved_form, wizard_submission.raw_values, data)
-        values, errors = _parse(form, data, include_validation=False)
-    values = form.prepare_external_input(values, external_state)
-    submitted_state = _decode_provenance_state(data.get("_provenance_state"))
-    trusted_provenance = _restore_calculated_fields(
-        form, values, imp=imp,
-    )
-    if resolved_form.wizard:
-        for field in form.schema.fields:
-            submitted = submitted_state.get(field.key)
-            if field.kind == "calculated" and field.key in form.source_keys and isinstance(submitted, dict):
-                values[field.key] = submitted.get("value")
-                trusted_provenance.pop(field.key, None)
-    errors.update(form.validate(values))
-    provenance = _matching_provenance(
-        form, values, submitted_state, errors=errors, recorded_on=values.get("written_on"),
-    )
-    provenance.update(trusted_provenance)
-    baseline_values = {
-        key: entry.get("value")
-        for key, entry in submitted_state.items() if isinstance(entry, dict)
-    }
-    _preserve_unknown_checks(form, values, provenance, baseline_values)
+        values = wizard_submission.values
+        errors = wizard_submission.errors
+        provenance = wizard_submission.provenance
+        submitted_state = _decode_provenance_state(data.get("_provenance_state"))
+        baseline_values = {
+            key: entry.get("value")
+            for key, entry in submitted_state.items() if isinstance(entry, dict)
+        }
+    else:
+        values = form.prepare_external_input(values, external_state)
+        submitted_state = _decode_provenance_state(data.get("_provenance_state"))
+        trusted_provenance = _restore_calculated_fields(form, values, imp=imp)
+        errors.update(form.validate(values))
+        provenance = _matching_provenance(
+            form, values, submitted_state, errors=errors, recorded_on=values.get("written_on"),
+        )
+        provenance.update(trusted_provenance)
+        baseline_values = {
+            key: entry.get("value")
+            for key, entry in submitted_state.items() if isinstance(entry, dict)
+        }
+        _preserve_unknown_checks(form, values, provenance, baseline_values)
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
     if errors:
         extra_refs = _prefill_writer(request, {}, {}, form=form)
@@ -1630,34 +1621,35 @@ async def _update_form_record(
                 external_record_id=external_record_id, external_state=external_state,
                 **wizard_submission.render_args(),
             )
-        data = _wizard_form_data(resolved_form, wizard_submission.raw_values, data)
-        values, errors = _parse(form, data, include_validation=False)
-    if step_key is None:
-        if not resolved_form.wizard:
-            values, errors = _parse(form, data, include_validation=False)
+        values = wizard_submission.values
+        errors = wizard_submission.errors
+        provenance = wizard_submission.provenance
     else:
-        layout_values = {**previous_values, "_is_cancelled": bool(external_state.get("cancelled"))}
-        hidden_fields = {
-            key for key, field in resolved_form.all_fields.items()
-            if field.visible_when and not field.visible_when(layout_values)
-        }
-        stage_fields = _step_field_keys(
-            _step_groups(resolved_form)[step_key], layout_values,
-            inactive_fields=form.inactive_fields(previous_values),
-            hidden_fields=hidden_fields,
-        )
-        submitted, errors = _parse(
-            form, data, include_validation=False, only_keys=stage_fields, prepare_input=False,
-        )
-        values = dict(previous_values)
-        values.update(submitted)
-        values = form.prepare_input(values)
-    values = form.prepare_external_input(values, external_state)
-    trusted_provenance = _restore_calculated_fields(form, values, summary=s)
-    errors.update(form.validate(values))
-    provenance = _saved_provenance(form, values, s, errors)
-    provenance.update(trusted_provenance)
-    _preserve_unknown_checks(form, values, provenance, s["field_values"])
+        if step_key is None:
+            values, errors = _parse(form, data, include_validation=False)
+        else:
+            layout_values = {**previous_values, "_is_cancelled": bool(external_state.get("cancelled"))}
+            hidden_fields = {
+                key for key, field in resolved_form.all_fields.items()
+                if field.visible_when and not field.visible_when(layout_values)
+            }
+            stage_fields = _step_field_keys(
+                _step_groups(resolved_form)[step_key], layout_values,
+                inactive_fields=form.inactive_fields(previous_values),
+                hidden_fields=hidden_fields,
+            )
+            submitted, errors = _parse(
+                form, data, include_validation=False, only_keys=stage_fields, prepare_input=False,
+            )
+            values = dict(previous_values)
+            values.update(submitted)
+            values = form.prepare_input(values)
+        values = form.prepare_external_input(values, external_state)
+        trusted_provenance = _restore_calculated_fields(form, values, summary=s)
+        errors.update(form.validate(values))
+        provenance = _saved_provenance(form, values, s, errors)
+        provenance.update(trusted_provenance)
+        _preserve_unknown_checks(form, values, provenance, s["field_values"])
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
     if errors:
         if wizard_submission:

@@ -4595,6 +4595,17 @@ def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, mo
 
 def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monkeypatch):
     form = app_main._wizard_sample_form()
+    validate_input = form.hooks.validate_input
+
+    def require_destination(values):
+        errors = validate_input(values) if validate_input else {}
+        if not values.get("destination"):
+            errors["destination"] = "required"
+        return errors
+
+    form = replace(form, hooks=replace(
+        form.hooks, validate_input=require_destination,
+    ))
     ptid = 987654321
     summary_id = 7654321
     path = "/__test_wizard"
