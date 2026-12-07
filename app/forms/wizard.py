@@ -142,6 +142,35 @@ def clear_inactive_values(layout: InputForm, pages_to_clear: tuple[Page, ...], v
             values[field.key] = [] if field.kind == "multi" else False if field.kind == "check" else None
 
 
+def resolve_active_pages(
+    layout: InputForm,
+    values: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> tuple[tuple[Page, ...], set[str]]:
+    """Clear inactive answers and recalculate page visibility until it stabilizes."""
+    all_pages = pages(layout)
+    previous_keys: tuple[str, ...] | None = None
+    while True:
+        active = active_pages(all_pages, {**values, **(context or {})})
+        active_keys = tuple(page.key for page in active)
+        if active_keys == previous_keys:
+            break
+        active_key_set = set(active_keys)
+        inactive_pages = tuple(page for page in all_pages if page.key not in active_key_set)
+        clear_inactive_values(layout, inactive_pages, values)
+        previous_keys = active_keys
+
+    active_key_set = set(active_keys)
+    active_field_keys = {
+        field.key for page in active for field in page.group.fields
+    }
+    inactive_field_keys = {
+        field.key for page in all_pages if page.key not in active_key_set
+        for field in page.group.fields if field.key not in active_field_keys
+    }
+    return active, inactive_field_keys
+
+
 def first_page_after(active: tuple[Page, ...], current_key: str, excluded_keys: set[str] | None = None) -> Page | None:
     excluded_keys = excluded_keys or set()
     current_index = next((index for index, page in enumerate(active) if page.key == current_key), -1)

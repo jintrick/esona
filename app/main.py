@@ -317,18 +317,13 @@ def _wizard_page_errors(
 
 
 def _wizard_transition(
-    layout: input_layout.InputForm,
-    values: dict[str, Any],
+    active: tuple[wizard.Page, ...],
     page_key: str,
     action: str,
     old_path: tuple[str, ...],
     return_review: bool,
     errors: dict[str, str],
-    external_state: dict[str, Any] | None = None,
 ) -> tuple[str, tuple[str, ...], bool]:
-    all_pages = wizard.pages(layout)
-    layout_values = {**values, "_is_cancelled": bool((external_state or {}).get("cancelled"))}
-    active = wizard.active_pages(all_pages, layout_values)
     active_keys = tuple(page.key for page in active)
     if action == "change":
         if page_key not in active_keys:
@@ -362,6 +357,7 @@ class WizardSubmission:
     page_errors: dict[str, str]
     provenance: dict[str, dict[str, Any]]
     raw_values: dict[str, Any]
+    active_pages: tuple[wizard.Page, ...]
     baseline: dict[str, Any]
     page_key: str
     old_path: tuple[str, ...]
@@ -375,6 +371,7 @@ class WizardSubmission:
         return {
             "wizard_page_key": self.page_key,
             "wizard_values": self.raw_values,
+            "wizard_active_pages": self.active_pages,
             "wizard_baseline": self.baseline,
             "wizard_old_path": self.old_path,
             "wizard_return_review": self.return_review,
@@ -393,14 +390,14 @@ def _prepare_wizard_submission(
     action, raw, baseline, page_key, old_path, return_review = _wizard_post_state(
         form, layout, data, external_state,
     )
-    values, errors, provenance, normalized = _prepare_wizard_values(
+    values, errors, provenance, normalized, active_pages = _prepare_wizard_values(
         form, layout, raw, data, external_state, imp=imp, summary=summary,
     )
     page_errors = errors if action == "confirm" else _wizard_page_errors(
         layout, page_key, errors,
     ) if action == "next" else {}
     target_page, next_old_path, next_return_review = _wizard_transition(
-        layout, values, page_key, action, old_path, return_review, page_errors, external_state,
+        active_pages, page_key, action, old_path, return_review, page_errors,
     )
     if action == "change":
         next_return_review = True
@@ -411,6 +408,7 @@ def _prepare_wizard_submission(
         page_errors=page_errors,
         provenance=provenance,
         raw_values=normalized,
+        active_pages=active_pages,
         baseline=baseline,
         page_key=target_page,
         old_path=next_old_path,
@@ -431,6 +429,7 @@ def _wizard_review_submission(
         page_errors=errors,
         provenance=submission.provenance,
         raw_values=wizard.raw_values(form, values),
+        active_pages=submission.active_pages,
         baseline=submission.baseline,
         page_key="review",
         old_path=submission.old_path,
@@ -483,7 +482,10 @@ def _prepare_wizard_values(
     *,
     imp: importer.Imported | None = None,
     summary: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], dict[str, str], dict[str, dict[str, Any]], dict[str, Any]]:
+) -> tuple[
+    dict[str, Any], dict[str, str], dict[str, dict[str, Any]], dict[str, Any],
+    tuple[wizard.Page, ...],
+]:
     values, errors = _parse(form, wizard.form_data(layout, raw), include_validation=False)
     values = form.prepare_external_input(values, external_state)
     trusted = _restore_calculated_fields(form, values, imp=imp, summary=summary)
@@ -494,17 +496,9 @@ def _prepare_wizard_values(
             if field.kind == "calculated" and field.key in form.source_keys and isinstance(entry, dict):
                 values[field.key] = entry.get("value")
                 trusted.pop(field.key, None)
-    layout_values = {**values, "_is_cancelled": bool(external_state.get("cancelled"))}
-    all_pages = wizard.pages(layout)
-    active = wizard.active_pages(all_pages, layout_values)
-    active_keys = {page.key for page in active}
-    inactive_pages = tuple(page for page in all_pages if page.key not in active_keys)
-    active_field_keys = {field.key for page in active for field in page.group.fields}
-    inactive_field_keys = {
-        field.key for page in inactive_pages for field in page.group.fields
-        if field.key not in active_field_keys
-    }
-    wizard.clear_inactive_values(layout, inactive_pages, values)
+    active, inactive_field_keys = wizard.resolve_active_pages(
+        layout, values, {"_is_cancelled": bool(external_state.get("cancelled"))},
+    )
     if summary is None:
         provenance = _matching_provenance(
             form, values, submitted_state, errors=errors, recorded_on=values.get("written_on"),
@@ -542,7 +536,7 @@ def _prepare_wizard_values(
                 companion = f"{key}{suffix}"
                 if companion in raw:
                     normalized[companion] = raw[companion]
-    return values, errors, provenance, normalized
+    return values, errors, provenance, normalized, active
 
 
 def _validate_step_request(
@@ -779,6 +773,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  step_key: str | None = None,
                  wizard_page_key: str | None = None,
                  wizard_values: dict[str, Any] | None = None,
+                 wizard_active_pages: tuple[wizard.Page, ...] | None = None,
                  wizard_baseline: dict[str, Any] | None = None,
                  wizard_old_path: tuple[str, ...] | None = None,
                  wizard_return_review: bool = False,
@@ -792,6 +787,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         snap = summary["imedic_snapshot"]
         basic, diseases, refs = snap.get("basic", {}), snap.get("diseases", []), {}
     values = form.prepare_values(values)
+    external_state = external_state or {}
+    if resolved_form.wizard and wizard_active_pages is None:
+        wizard_active_pages, _ = wizard.resolve_active_pages(
+            resolved_form, values, {"_is_cancelled": bool(external_state.get("cancelled"))},
+        )
     provenance = provenance or {}
     refs = _input_source_refs(form, values, form.apply_source_display_policy(provenance))
     refs = {**refs, **(extra_refs or {})}
@@ -830,15 +830,14 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         group.label for group in groups_by_step.get(step_key or "", ())
         if _visible_group(group, values)
     ), "")
-    external_state = external_state or {}
     external_cancelled = bool(external_state.get("cancelled"))
     layout_values = {**values, "_is_cancelled": external_cancelled}
     hidden_fields = {
         key for key, field in resolved_form.all_fields.items()
         if field.visible_when and not field.visible_when(layout_values)
     }
-    wizard_pages = wizard.pages(resolved_form) if resolved_form.wizard else ()
-    wizard_active_pages = wizard.active_pages(wizard_pages, layout_values) if resolved_form.wizard else ()
+    if wizard_active_pages is None:
+        wizard_active_pages = ()
     wizard_current_page = None
     wizard_review = False
     wizard_value_state: dict[str, Any] = {}

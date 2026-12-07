@@ -4758,3 +4758,194 @@ def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monk
         assert writes[-1][1]["destination"] is None
     finally:
         app_main.app.router.routes[:] = saved_routes
+
+
+def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(client, monkeypatch):
+    base_form = app_main._wizard_sample_form()
+    route = base_form.schema.all_fields["transport_method"]
+    unlock = app_main.FieldDefinition("unlock_answer", "Unlock answer")
+    middle = app_main.FieldDefinition(
+        "middle_answer", "Middle answer", kind="choice", options=("continue", "stop"),
+    )
+    leaf = app_main.FieldDefinition("leaf_answer", "Leaf answer")
+    section = base_form.input_sections[0]
+    groups = (
+        app_main.input_layout.Group(
+            "Unlock", (app_main.input_layout.Control(unlock.key),),
+            visible_when=app_main.input_layout.ValueCondition((
+                (leaf.key, ("create-chain-answer", "edit-chain-answer")),
+            )),
+        ),
+        app_main.input_layout.Group(
+            "Route", (app_main.input_layout.Control(route.key),),
+        ),
+        app_main.input_layout.Group(
+            "Middle", (app_main.input_layout.Control(middle.key),),
+            visible_when=app_main.input_layout.ValueCondition((
+                (route.key, ("公用車",)),
+            )),
+        ),
+        app_main.input_layout.Group(
+            "Leaf", (app_main.input_layout.Control(leaf.key),),
+            visible_when=app_main.input_layout.ValueCondition((
+                (middle.key, ("continue",)),
+            )),
+        ),
+    )
+    form = replace(
+        base_form,
+        schema=replace(base_form.schema, fields=(unlock, route, middle, leaf)),
+        input_sections=(replace(section, groups=groups),),
+        hooks=app_main.FormHooks(),
+    )
+    resident_id = 987654322
+    summary_id = 7654322
+    path = "/__test_wizard_chain"
+    writes: list[dict[str, Any]] = []
+    summary: dict[str, Any] = {}
+    imported = importer.Imported(basic={}, diseases=[])
+
+    class ReviewPages(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.keys: list[str] = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag != "h2":
+                return
+            identifier = dict(attrs).get("id", "")
+            if identifier.startswith("wizard-review-"):
+                self.keys.append(identifier.removeprefix("wizard-review-"))
+
+    def review_pages(response):
+        parser = ReviewPages()
+        parser.feed(response.text)
+        return parser.keys
+
+    def hidden(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    def post_action(url, response, action, page, answers=None, *, follow_redirects=True):
+        data = {
+            **hidden(response), **(answers or {}),
+            "_wizard_action": action, "_wizard_page": page,
+        }
+        return client.post(url, data=data, follow_redirects=follow_redirects)
+
+    async def new_route(request: Request, resident_id: int):
+        if request.method == "GET":
+            return app_main._new_summary(request, form, resident_id, None, False)
+        return await app_main._create_form_record(request, form, resident_id)
+
+    async def edit_route(request: Request, resident_id: int, record_id: int):
+        if request.method == "GET":
+            return app_main._edit_form_record(request, form, resident_id, record_id)
+        return await app_main._update_form_record(request, form, resident_id, record_id)
+
+    def create_record(form_key, patient_id, values, snapshot, provenance, **kwargs):
+        nonlocal summary
+        assert form_key == form.key
+        assert patient_id == resident_id
+        summary = {
+            "id": summary_id, "form_type": form_key, "ptid": patient_id,
+            "field_values": dict(values), "field_provenance": dict(provenance),
+            "imedic_snapshot": snapshot, "written_on": None,
+        }
+        writes.append(dict(values))
+        return summary_id
+
+    def update_record(record_id, values, snapshot, provenance):
+        assert record_id == summary_id
+        summary["field_values"] = dict(values)
+        summary["field_provenance"] = dict(provenance)
+        writes.append(dict(values))
+
+    monkeypatch.setattr(app_main, "_fetch_for_form", lambda *args, **kwargs: imported)
+    monkeypatch.setattr(app_main, "_owned", lambda *args: summary or None)
+    monkeypatch.setattr(store, "latest", lambda *args: None)
+    monkeypatch.setattr(store, "get", lambda *args: None)
+    monkeypatch.setattr(store, "create", create_record)
+    monkeypatch.setattr(store, "update", update_record)
+    monkeypatch.setitem(app_main.SLUG_OF, form.key, "test-wizard-chain")
+    saved_routes = list(app_main.app.router.routes)
+    app_main.app.add_api_route(f"{path}/{{resident_id}}", new_route, methods=["GET", "POST"])
+    app_main.app.add_api_route(
+        f"{path}/{{resident_id}}/{{record_id}}", edit_route, methods=["GET", "POST"],
+    )
+
+    try:
+        create_url = f"{path}/{resident_id}"
+        opened = client.get(create_url)
+        route_page = hidden(opened)["_wizard_page"]
+        middle_page = post_action(
+            create_url, opened, "next", route_page, {route.key: "公用車"},
+        )
+        middle_page_key = hidden(middle_page)["_wizard_page"]
+        leaf_page = post_action(
+            create_url, middle_page, "next", middle_page_key, {middle.key: "continue"},
+        )
+        leaf_page_key = hidden(leaf_page)["_wizard_page"]
+        review = post_action(
+            create_url, leaf_page, "next", leaf_page_key, {leaf.key: "create-chain-answer"},
+        )
+        active_review_pages = review_pages(review)
+        assert active_review_pages[1:] == [route_page, middle_page_key, leaf_page_key]
+        assert active_review_pages[0] != route_page
+
+        changed = post_action(create_url, review, "change", route_page)
+        closed_review = post_action(
+            create_url, changed, "next", route_page, {route.key: "家族"},
+        )
+        assert review_pages(closed_review) == [route_page]
+        assert "create-chain-answer" not in closed_review.text
+        assert leaf.key not in json.loads(hidden(closed_review)["_wizard_values"])
+        assert unlock.key not in json.loads(hidden(closed_review)["_wizard_values"])
+        created = post_action(
+            create_url, closed_review, "confirm", "review", follow_redirects=False,
+        )
+        assert created.status_code == 303
+        assert writes[-1][unlock.key] is None
+        assert writes[-1][middle.key] is None
+        assert writes[-1][leaf.key] is None
+
+        edit_url = f"{path}/{resident_id}/{summary_id}"
+        edit = client.get(edit_url)
+        changed = post_action(edit_url, edit, "change", route_page)
+        middle_page = post_action(
+            edit_url, changed, "next", route_page, {route.key: "公用車"},
+        )
+        middle_page_key = hidden(middle_page)["_wizard_page"]
+        leaf_page = post_action(
+            edit_url, middle_page, "next", middle_page_key, {middle.key: "continue"},
+        )
+        leaf_page_key = hidden(leaf_page)["_wizard_page"]
+        unlock_page = post_action(
+            edit_url, leaf_page, "next", leaf_page_key, {leaf.key: "edit-chain-answer"},
+        )
+        unlock_page_key = hidden(unlock_page)["_wizard_page"]
+        assert unlock_page_key not in {route_page, middle_page_key, leaf_page_key, "review"}
+        review = post_action(
+            edit_url, unlock_page, "next", unlock_page_key, {unlock.key: "acknowledged"},
+        )
+        active_review_pages = review_pages(review)
+        assert active_review_pages == [unlock_page_key, route_page, middle_page_key, leaf_page_key]
+
+        changed = post_action(edit_url, review, "change", route_page)
+        closed_review = post_action(
+            edit_url, changed, "next", route_page, {route.key: "家族"},
+        )
+        assert review_pages(closed_review) == [route_page]
+        assert "edit-chain-answer" not in closed_review.text
+        assert leaf.key not in json.loads(hidden(closed_review)["_wizard_values"])
+        assert unlock.key not in json.loads(hidden(closed_review)["_wizard_values"])
+        updated = post_action(
+            edit_url, closed_review, "confirm", "review", follow_redirects=False,
+        )
+        assert updated.status_code == 303
+        assert writes[-1][unlock.key] is None
+        assert writes[-1][middle.key] is None
+        assert writes[-1][leaf.key] is None
+    finally:
+        app_main.app.router.routes[:] = saved_routes
