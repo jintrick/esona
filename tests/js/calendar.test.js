@@ -41,6 +41,35 @@ function setFrameBody(frame, html) {
 }
 
 describe("calendar dialog", () => {
+  it("routes Escape and the close button through the unsaved-answer confirmation", async () => {
+    const dialog = calendarPage();
+    const dialogContent = dialog.querySelector("#calendar-dialog-content");
+    dialogContent.innerHTML = `
+      <form data-wizard><input name="answer" value="編集中"></form>
+      <button type="button" data-dialog-close>閉じる</button>`;
+    const wizard = { isDirty: vi.fn(() => true), discard: vi.fn() };
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("FormWizard", wizard);
+    vi.stubGlobal("confirm", confirm);
+    await loadCalendarScript();
+    dialog.showModal();
+
+    const cancel = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(dialog.close).not.toHaveBeenCalled();
+
+    dialogContent.querySelector("[data-dialog-close]").click();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(dialog.close).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    dialogContent.querySelector("[data-dialog-close]").click();
+    expect(dialog.close).toHaveBeenCalledTimes(1);
+    expect(wizard.discard).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps server-approved transport groups and actions visible in a saved step", async () => {
     document.body.innerHTML = `
       <form data-calendar-form data-calendar-step>

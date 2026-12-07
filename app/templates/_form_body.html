@@ -16,7 +16,7 @@
 {{ ui.button(action.label, kind="small", attrs=action_attrs.value, data_attrs=action_data.values) }}
 {%- endmacro %}
 {% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
-{% if not calendar_dialog %}
+{% if not calendar_dialog and not wizard_enabled %}
 <p class="text-note">上の基本情報{% if show_diseases %}と病名{% endif %}は i-MEDIC から取得したものです。修正は i-MEDIC 側で行ってください。</p>
 {% endif %}
 
@@ -66,25 +66,55 @@
   <ol>{% for section in form.sections if section.title %}<li><a href="#sec{{ loop.index }}">{{ section.title }}</a></li>{% endfor %}</ol>
 </nav>
 {% endif %}
-<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% if is_step_form %} data-calendar-step{% endif %}{% if errors %} data-calendar-unsaved{% endif %}{% endif %}>
+<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% if is_step_form %} data-calendar-step{% endif %}{% if errors and not wizard_enabled %} data-calendar-unsaved{% endif %}{% endif %}{% if wizard_enabled %} data-wizard{% if wizard_dirty %} data-calendar-unsaved{% endif %}{% endif %}>
 <input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">
 {% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
+{% if wizard_enabled %}
+<input type="hidden" name="_wizard_values" value="{{ wizard_values_json|forceescape }}">
+<input type="hidden" name="_wizard_baseline" value="{{ wizard_baseline_json|forceescape }}">
+<input type="hidden" name="_wizard_old_path" value="{{ wizard_old_path_json|forceescape }}">
+<input type="hidden" name="_wizard_action" value="">
+<input type="hidden" name="_wizard_page" value="{{ wizard_page }}">
+{% if wizard_review %}
+<div data-wizard-review>
+  {% for group in wizard_review_groups %}
+  <section aria-labelledby="wizard-review-{{ group.key }}">
+    <h2 id="wizard-review-{{ group.key }}">{{ group.label }}</h2>
+    {% call ui.field_pair_dl() %}
+      {% for label, value in group.fields %}{{ ui.field_pair(label, value) }}{% endfor %}
+    {% endcall %}
+    {{ ui.button("変更", kind="secondary", type="submit", attrs='data-wizard-action="change" data-wizard-page="' ~ group.key ~ '"') }}
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}
 {% for section in form.sections %}
-<section class="form-section" id="sec{{ loop.index }}">
+{% set section_has_wizard_group = wizard_current_page and wizard_current_page.group in section.groups %}
+{% set section_has_dialog_header = calendar_dialog and section.groups|selectattr("header")|list|length > 0 %}
+{% if not wizard_enabled or not wizard_review %}{% if not wizard_enabled or section_has_wizard_group or section_has_dialog_header %}<section class="form-section" id="sec{{ loop.index }}">
   {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
-{% for g in section.groups if (is_step_form and (g.step == step_key or calendar_dialog and g.header)) or (not is_step_form and (not hide_step_groups or not g.step)) %}
+{% for g in section.groups %}
+{% if wizard_enabled %}
+  {% set include_group = (wizard_current_page and g == wizard_current_page.group) or (calendar_dialog and g.header) %}
+{% elif is_step_form %}
+  {% set include_group = g.step == step_key or (calendar_dialog and g.header) %}
+{% else %}
+  {% set include_group = not hide_step_groups or not g.step %}
+{% endif %}
+{% if include_group %}
   {% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}
   {% if fields %}
   {% set single = fields|length == 1 %}
   {% set visibility = namespace(missing=false) %}
   {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if is_step_form and visibility.missing and g.visible_when and g.visible_when(values) %} data-server-visible{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if is_step_form and visibility.missing and g.visible_when and g.visible_when(values) %} data-server-visible{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}
       {% set v = values.get(f.key) %}
       {% set src = origin.get(f.key) %}
-      <div class="form-field kind-{{ f.kind }}{% if f.key in errors %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" id="item-{{ f.key }}">
+      <div class="form-field kind-{{ f.kind }}{% if f.key in errors %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}"{% if wizard_enabled %} data-kind="{{ f.kind }}"{% endif %} id="item-{{ f.key }}">
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
@@ -109,11 +139,20 @@
     {% endif %}
   </div>
   {% endif %}
+{% endif %}
 {% endfor %}
 </section>
-{% endfor %}
+{% endif %}{% endif %}{% endfor %}
 <div class="form-actions">
-  {% if calendar_dialog %}
+  {% if wizard_enabled %}
+    {% if wizard_review %}
+      {{ ui.button("確認して完了" if wizard_demo else "確定して保存する", type="submit", attrs='data-wizard-action="confirm"') }}
+    {% else %}
+      {% if wizard_has_previous %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='data-wizard-action="back"') }}{% endif %}
+      {{ ui.button("次へ", type="submit", attrs='data-wizard-action="next"') }}
+    {% endif %}
+    {% if calendar_dialog %}{{ ui.button("キャンセル", type="button", kind="secondary", attrs="data-dialog-close") }}{% else %}<a href="/residents/{{ ptid }}">保存せずに戻る</a>{% endif %}
+  {% elif calendar_dialog %}
     {{ ui.button("保存する", type="submit", attrs="disabled") }}
     {% if calendar_can_print and not is_step_form %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '" disabled') }}{% endif %}
     {{ ui.button("キャンセル", type="button", kind="secondary", attrs="data-dialog-close") }}

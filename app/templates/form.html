@@ -5,7 +5,7 @@
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name or ""), "/residents/" ~ ptid), (form.title, none)]) }}{% endblock %}
 {% block main %}
-{{ ui.page_title(form.title, "修正" if summary else "新規作成") }}
+{{ ui.page_title(form.title, step_label if wizard_enabled else ("修正" if summary else "新規作成")) }}
 {% include "_form_body.html" %}
 <script src="{{ static('js/form.js') }}" defer></script>
 {% for script in form.scripts %}<script src="{{ static(script) }}" defer></script>{% endfor %}

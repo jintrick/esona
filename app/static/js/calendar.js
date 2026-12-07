@@ -24,6 +24,7 @@
 
   function initializeDialogForm() {
     initializePicker();
+    window.FormWizard?.initialize(dialogContent);
     window.SummaryForm?.initialize(dialogContent);
     window.CopyPanel?.initialize(dialogContent);
     const form = dialogContent.querySelector("form[data-calendar-form]");
@@ -41,14 +42,19 @@
     const copyTriggers = Array.from(root.querySelectorAll("[data-copy-trigger]"));
     const copyUnsavedNotes = Array.from(root.querySelectorAll("[data-copy-unsaved]"));
     const copyStatuses = Array.from(root.querySelectorAll("[data-copy-status]"));
-    const snapshot = () => new URLSearchParams(new FormData(form)).toString();
-    const baseline = snapshot();
+    const snapshot = () => window.FormWizard?.snapshot(form)
+      || new URLSearchParams(new FormData(form)).toString();
+    const baseline = form.matches("form[data-wizard]")
+      ? window.FormWizard?.snapshot(form, true) || snapshot()
+      : snapshot();
     const update = () => {
       const changed = form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
       const submitting = form.dataset.submitting === "1";
       const canSaveUnchangedStep = form.hasAttribute("data-calendar-step");
       const matchesSaved = !changed && !submitting && form.dataset.savedStale !== "1";
-      if (save && !submitting) save.disabled = !changed && !canSaveUnchangedStep;
+      if (save && !submitting) {
+        save.disabled = form.matches("form[data-wizard]") ? false : !changed && !canSaveUnchangedStep;
+      }
       if (print) print.disabled = !matchesSaved || !print.dataset.calendarPrint || print.dataset.printing === "1";
       for (const trigger of copyTriggers) trigger.disabled = !matchesSaved;
       for (const note of copyUnsavedNotes) note.hidden = matchesSaved;
@@ -77,6 +83,7 @@
   }
 
   function showDialog(html) {
+    window.FormWizard?.discard(dialogContent);
     dialogContent.innerHTML = html;
     moveHeading();
     if (!dialog.open) dialog.showModal();
@@ -137,7 +144,7 @@
     form.querySelector("[data-calendar-error]")?.remove();
     form.dataset.submitting = "1";
     formUpdaters.get(form)?.();
-    const submitButton = form.querySelector('button[type="submit"]');
+    const submitButton = event.submitter || form.querySelector('button[type="submit"]');
     if (submitButton) submitButton.disabled = true;
     try {
       const { response, body } = await responseText(form.action, {
@@ -145,6 +152,11 @@
         body: new FormData(form),
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
+      if (form.matches("form[data-wizard]")
+          && form.elements.namedItem("_wizard_action")?.value !== "confirm") {
+        showDialog(body);
+        return;
+      }
       if (response.status === 422) {
         showDialog(body);
         return;
@@ -170,6 +182,7 @@
       }
     } catch (error) {
       delete form.dataset.submitting;
+      window.FormWizard?.restore(form);
       if (formUpdaters.has(form)) formUpdaters.get(form)();
       else if (submitButton) submitButton.disabled = false;
       showFormError(form, error);
@@ -185,6 +198,26 @@
     await showMonth(currentMonth);
     dialog.close();
   }
+
+  function closeDialog() {
+    const form = dialogContent.querySelector("form[data-wizard]");
+    if (form && window.FormWizard?.isDirty(form)
+        && !window.confirm("入力した答えは保存されず失われます。閉じますか？")) return;
+    window.FormWizard?.discard(dialogContent);
+    dialog.close();
+  }
+
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeDialog();
+  });
+  dialog.addEventListener("submit", (event) => {
+    if (event.target.matches('form[method="dialog"]')) {
+      event.preventDefault();
+      closeDialog();
+    }
+  });
+  dialog.addEventListener("close", () => window.FormWizard?.discard(dialogContent));
 
   function loadPrintFrame(frame, url) {
     const expectedPath = new URL(url, window.location.href).pathname;
@@ -292,7 +325,7 @@
         const { body } = await responseText(url);
         showDialog(body);
       } else if (deleteButton) await deleteSummary(deleteButton);
-      else if (closeButton) dialog.close();
+      else if (closeButton) closeDialog();
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
       dialog.querySelector("[data-dialog-title]")?.replaceChildren();

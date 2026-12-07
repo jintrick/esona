@@ -126,6 +126,7 @@ class InputForm:
     show_resident_basic: bool = True
     note: str = ""
     scripts: tuple[str, ...] = ()
+    wizard: bool = False
 
     def __getattr__(self, name: str):
         return getattr(self.schema, name)
@@ -148,6 +149,7 @@ def resolve(
     show_resident_basic: bool = True,
     note: str = "",
     scripts: tuple[str, ...] = (),
+    wizard: bool = False,
 ) -> InputForm:
     """配置を項目定義へ解決し、未指定項目を既定の入力欄として補う。"""
     if sections is None:
@@ -159,6 +161,8 @@ def resolve(
                 ),
             ),
         )
+    if wizard and any(group.step for section in sections for group in section.groups):
+        raise ValueError("ウィザードと保存後ステップは同時に指定できません。")
     used: set[str] = set()
     resolved_sections: list[InputSection] = []
     gates: list[str] = []          # ここまでに出てきた、「選ぶまで以降を入力できなくする」項目
@@ -206,4 +210,7 @@ def resolve(
                 ),
             )
         )
-    return InputForm(schema, tuple(resolved_sections), show_diseases, show_resident_basic, note, scripts)
+    return InputForm(
+        schema, tuple(resolved_sections), show_diseases, show_resident_basic,
+        note, scripts, wizard,
+    )

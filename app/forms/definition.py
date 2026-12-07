@@ -97,6 +97,7 @@ class FormDefinition:
     fetch_external_state: Callable[[int, str], dict[str, Any]] | None = None
     external_record_guidance: tuple[ExternalRecordGuidance, ...] = ()
     access_migration: AccessMigration | None = None
+    wizard: bool = False
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.schema, name)

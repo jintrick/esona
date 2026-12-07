@@ -20,13 +20,25 @@ from typing import Any
 import psycopg2
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
-from app import access_admission_import, access_import, db, importer, store
+from app import access_admission_import, access_import, db, importer, main as app_main, store
 from app.doctype import FORM_DEFINITIONS
 from app.doctype.admission.admission import build_bbs_message
 from app.forms import population
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries as _mock_admission_import_queries
+
+
+class _HiddenInputs(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values: dict[str, str] = {}
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "input" and attributes.get("type") == "hidden":
+            self.values[attributes.get("name", "")] = attributes.get("value", "")
 
 
 @pytest.fixture(scope="module")
@@ -4278,3 +4290,219 @@ def test_discharge_cognition_codes_survive_save_and_reopen(client, ptid, cleanup
     rendered.feed(reopened.text)
     for key, value in cognition_values.items():
         assert "checked" in rendered.input_elements[(key, value)]
+
+
+def test_shared_wizard_routes_answers_validates_and_drops_skipped_page(client):
+    def hidden_values(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    page = client.get("/styleguide/wizard")
+    assert page.status_code == 200
+    first = client.post("/styleguide/wizard", data={
+        **hidden_values(page),
+        "_wizard_action": "next",
+        "_wizard_page": "page-0-0",
+        "transport_method": "公用車",
+    })
+    assert first.status_code == 200
+    assert 'name="destination"' in first.text
+
+    invalid = client.post("/styleguide/wizard", data={
+        **hidden_values(first),
+        "_wizard_action": "next",
+        "_wizard_page": "page-0-1",
+        "destination": "",
+    })
+    assert invalid.status_code == 422
+    assert 'name="destination"' in invalid.text
+    assert "has-error" in invalid.text
+
+    review = client.post("/styleguide/wizard", data={
+        **hidden_values(invalid),
+        "_wizard_action": "next",
+        "_wizard_page": "page-0-1",
+        "destination": "玄関前",
+    })
+    assert review.status_code == 200
+    assert "玄関前" in review.text
+
+    changed = client.post("/styleguide/wizard", data={
+        **hidden_values(review),
+        "_wizard_action": "change",
+        "_wizard_page": "page-0-0",
+    })
+    assert changed.status_code == 200
+    updated_review = client.post("/styleguide/wizard", data={
+        **hidden_values(changed),
+        "_wizard_action": "next",
+        "_wizard_page": "page-0-0",
+        "transport_method": "家族",
+    })
+    assert updated_review.status_code == 200
+    assert 'data-key="destination"' not in updated_review.text
+
+    confirmed = client.post("/styleguide/wizard", data={
+        **hidden_values(updated_review),
+        "_wizard_action": "confirm",
+        "_wizard_page": "review",
+    })
+    assert confirmed.status_code == 200
+    assert "家族" in confirmed.text
+
+
+def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monkeypatch):
+    form = app_main._wizard_sample_form()
+    ptid = 987654321
+    summary_id = 7654321
+    path = "/__test_wizard"
+    writes: list[tuple[str, dict[str, Any]]] = []
+    summary: dict[str, Any] = {}
+    imported = importer.Imported(basic={}, diseases=[])
+
+    def fetch_for_form(*args, **kwargs):
+        return imported
+
+    def create(form_key, resident_id, values, snapshot, provenance, **kwargs):
+        nonlocal summary
+        assert form_key == form.key
+        assert resident_id == ptid
+        summary = {
+            "id": summary_id,
+            "form_type": form_key,
+            "ptid": resident_id,
+            "field_values": dict(values),
+            "field_provenance": dict(provenance),
+            "imedic_snapshot": snapshot,
+            "written_on": None,
+        }
+        writes.append(("create", dict(values)))
+        return summary_id
+
+    def update(record_id, values, snapshot, provenance):
+        assert record_id == summary_id
+        summary["field_values"] = dict(values)
+        summary["field_provenance"] = dict(provenance)
+        writes.append(("update", dict(values)))
+
+    async def new_route(request: Request, resident_id: int):
+        if request.method == "GET":
+            return app_main._new_summary(request, form, resident_id, None, False)
+        return await app_main._create_form_record(request, form, resident_id)
+
+    async def edit_route(request: Request, resident_id: int, record_id: int):
+        if request.method == "GET":
+            return app_main._edit_form_record(request, form, resident_id, record_id)
+        return await app_main._update_form_record(request, form, resident_id, record_id)
+
+    monkeypatch.setattr(app_main, "_fetch_for_form", fetch_for_form)
+    monkeypatch.setattr(app_main, "_owned", lambda *args: summary or None)
+    monkeypatch.setattr(store, "latest", lambda *args: None)
+    monkeypatch.setattr(store, "get", lambda *args: None)
+    monkeypatch.setattr(store, "create", create)
+    monkeypatch.setattr(store, "update", update)
+    monkeypatch.setitem(app_main.SLUG_OF, form.key, "test-wizard")
+    saved_routes = list(app_main.app.router.routes)
+    app_main.app.add_api_route(f"{path}/{{resident_id}}", new_route, methods=["GET", "POST"])
+    app_main.app.add_api_route(
+        f"{path}/{{resident_id}}/{{record_id}}", edit_route, methods=["GET", "POST"],
+    )
+
+    def hidden(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    try:
+        create_url = f"{path}/{ptid}"
+        opened = client.get(create_url)
+        assert opened.status_code == 200
+        assert 'data-wizard-page="page-0-0"' in opened.text
+
+        review = client.post(create_url, data={
+            **hidden(opened),
+            "_wizard_action": "next",
+            "_wizard_page": "page-0-0",
+            "transport_method": "家族",
+        })
+        assert review.status_code == 200
+        assert "家族" in review.text
+        assert writes == []
+
+        created = client.post(create_url, data={
+            **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
+        }, follow_redirects=False)
+        assert created.status_code == 303
+        assert [kind for kind, _ in writes] == ["create"]
+        assert writes[-1][1]["transport_method"] == "家族"
+        assert writes[-1][1]["destination"] is None
+
+        edit_url = f"{path}/{ptid}/{summary_id}"
+        edit = client.get(edit_url)
+        assert edit.status_code == 200
+        assert "data-wizard-review" in edit.text
+        assert "家族" in edit.text
+        assert len(writes) == 1
+
+        changed = client.post(edit_url, data={
+            **hidden(edit), "_wizard_action": "change", "_wizard_page": "page-0-0",
+        })
+        car = client.post(edit_url, data={
+            **hidden(changed),
+            "_wizard_action": "next",
+            "_wizard_page": "page-0-0",
+            "transport_method": "公用車",
+        })
+        assert car.status_code == 200
+        assert 'name="destination"' in car.text
+        assert len(writes) == 1
+
+        invalid = client.post(edit_url, data={
+            **hidden(car),
+            "_wizard_action": "next",
+            "_wizard_page": "page-0-1",
+            "destination": "",
+        })
+        assert invalid.status_code == 422
+        assert len(writes) == 1
+
+        review = client.post(edit_url, data={
+            **hidden(invalid),
+            "_wizard_action": "next",
+            "_wizard_page": "page-0-1",
+            "destination": "玄関前",
+        })
+        assert review.status_code == 200
+        assert "玄関前" in review.text
+        assert len(writes) == 1
+
+        updated = client.post(edit_url, data={
+            **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
+        }, follow_redirects=False)
+        assert updated.status_code == 303
+        assert [kind for kind, _ in writes] == ["create", "update"]
+        assert writes[-1][1]["transport_method"] == "公用車"
+        assert writes[-1][1]["destination"] == "玄関前"
+
+        edit = client.get(edit_url)
+        changed = client.post(edit_url, data={
+            **hidden(edit), "_wizard_action": "change", "_wizard_page": "page-0-0",
+        })
+        review = client.post(edit_url, data={
+            **hidden(changed),
+            "_wizard_action": "next",
+            "_wizard_page": "page-0-0",
+            "transport_method": "家族",
+        })
+        assert review.status_code == 200
+        assert len(writes) == 2
+        cleared = client.post(edit_url, data={
+            **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
+        }, follow_redirects=False)
+        assert cleared.status_code == 303
+        assert len(writes) == 3
+        assert writes[-1][1]["transport_method"] == "家族"
+        assert writes[-1][1]["destination"] is None
+    finally:
+        app_main.app.router.routes[:] = saved_routes

@@ -60,6 +60,11 @@
 {% endcall %}{% endraw %}</pre>
 {% endcall %}
 
+{% call ui.panel("ウィザード（入力ページと見直し）") %}
+  <p>送迎方法に「公用車」を選ぶと、迎え先のページが続きます。空欄のまま次へ進むと入力の誤りが出ます。見直し画面で「変更」を押し、送迎方法を「家族」に変えると、迎え先の回答が見直しから消えます。</p>
+  {{ ui.button("ウィザードの見本を開く", href="/styleguide/wizard", kind="secondary") }}
+{% endcall %}
+
 {% call ui.panel("print_node（意味構造で組む印刷面）") %}
   {{ ui.print_node(print_example, print_example_values) }}
   <p class="text-note">帳票定義の PrintNode は項目・並び・まとまりを表します。配置、寸法、線、文字、寄せ方、余白は <code>print.css</code> に置きます。固定高欄の折り返しと寸法も CSS で定義します。</p>

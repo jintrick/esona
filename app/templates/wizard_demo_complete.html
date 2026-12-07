@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}ウィザードの見本{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("見本", "/styleguide"), ("ウィザードの見本", none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title("ウィザードの見本", "確認") }}
+{% call ui.panel("確認した回答") %}
+  {% call ui.field_pair_dl() %}
+    {% for label, value in answers %}{{ ui.field_pair(label, value) }}{% endfor %}
+  {% endcall %}
+  <p>見本の確認が終わりました。</p>
+  {{ ui.button("見本へ戻る", href="/styleguide", kind="secondary") }}
+{% endcall %}
+{% endblock %}
