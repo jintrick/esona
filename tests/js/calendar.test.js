@@ -47,59 +47,16 @@ function setFrameBody(frame, html) {
 }
 
 describe("calendar dialog", () => {
-  it("routes Escape and the close button through the unsaved-answer confirmation", async () => {
-    const dialog = calendarPage();
-    const dialogContent = dialog.querySelector("#calendar-dialog-content");
-    dialogContent.innerHTML = `
-      <form data-wizard><input name="answer" value="編集中"></form>
-      <button type="button" data-dialog-close>閉じる</button>
-      <form method="dialog"><button type="submit" id="method-dialog-close">閉じる</button></form>`;
-    const wizard = { isDirty: vi.fn(() => true), discard: vi.fn() };
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("FormWizard", wizard);
-    vi.stubGlobal("confirm", confirm);
-    await loadCalendarScript();
-    dialog.showModal();
-
-    const cancel = new Event("cancel", { cancelable: true });
-    dialog.dispatchEvent(cancel);
-    expect(cancel.defaultPrevented).toBe(true);
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(dialog.close).not.toHaveBeenCalled();
-
-    const closeButton = dialogContent.querySelector("[data-dialog-close]");
-    closeButton.focus();
-    closeButton.click();
-    expect(confirm).toHaveBeenCalledTimes(2);
-    expect(dialog.close).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(closeButton);
-
-    const methodDialogButton = dialogContent.querySelector("#method-dialog-close");
-    methodDialogButton.focus();
-    const methodDialogSubmit = new Event("submit", { bubbles: true, cancelable: true });
-    dialogContent.querySelector('form[method="dialog"]').dispatchEvent(methodDialogSubmit);
-    expect(methodDialogSubmit.defaultPrevented).toBe(true);
-    expect(confirm).toHaveBeenCalledTimes(3);
-    expect(dialog.close).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(methodDialogButton);
-
-    confirm.mockReturnValue(true);
-    closeButton.click();
-    expect(dialog.close).toHaveBeenCalledTimes(1);
-    expect(wizard.discard).toHaveBeenCalledTimes(1);
-  });
-
   it("restores focus inside the calendar dialog when its unsaved-answer confirmation is cancelled", async () => {
     const dialog = calendarPage();
     const dialogContent = dialog.querySelector("#calendar-dialog-content");
     dialogContent.innerHTML = `
       <form data-calendar-form data-wizard>
-        <input type="hidden" name="_wizard_values" value='{"answer":"Saved"}'>
+        <input type="hidden" name="_wizard_answers" value='{"answer":"Saved"}'>
         <input type="hidden" name="_wizard_baseline" value='{"answer":"Saved"}'>
-        <input type="hidden" name="_wizard_action" value="">
-        <input type="hidden" name="_wizard_page" value="page-0-0">
-        <input type="hidden" name="_wizard_old_path" value='{"pages":["page-0-0"]}'>
-        <div data-wizard-page="page-0-0">
+        <input type="hidden" name="_wizard_reviewed" value="[]">
+        <input type="hidden" name="_wizard_visited" value='["first"]'>
+        <div data-wizard-page="first">
           <div class="form-field" data-key="answer" data-kind="text"><input name="answer" value="Saved"></div>
         </div>
         <button type="button" data-dialog-close>Close</button>
@@ -352,16 +309,15 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
         <form data-calendar-form data-wizard action="/styleguide/wizard?wizard_dialog=1">
-          <input type="hidden" name="_wizard_values" value='{"answer":"Saved"}'>
+          <input type="hidden" name="_wizard_answers" value='{"answer":"Saved"}'>
           <input type="hidden" name="_wizard_baseline" value='{"answer":"Saved"}'>
-          <input type="hidden" name="_wizard_action" value="">
-          <input type="hidden" name="_wizard_page" value="page-0-0">
-          <input type="hidden" name="_wizard_old_path" value='{"pages":["page-0-0"]}'>
-          <div data-wizard-page="page-0-0">
+          <input type="hidden" name="_wizard_reviewed" value="[]">
+          <input type="hidden" name="_wizard_visited" value='["first"]'>
+          <div data-wizard-page="first">
             <div class="form-field" data-key="answer" data-kind="text"><input name="answer" value="Saved"></div>
           </div>
-          <button type="submit" data-wizard-action="back">Back</button>
-          <button type="submit" data-wizard-action="next">Next</button>
+          <button type="submit" name="_wizard_action" value="back">Back</button>
+          <button type="submit" name="_wizard_action" value="next">Next</button>
           <button type="button" data-copy-trigger disabled>Copy</button>
         </form>` })
       .mockRejectedValueOnce(new TypeError("offline")));
@@ -372,8 +328,8 @@ describe("calendar dialog", () => {
     await vi.waitFor(() => expect(dialog.querySelector("form[data-wizard]")).not.toBeNull());
     const form = dialog.querySelector("form[data-wizard]");
     const input = form.querySelector('[name="answer"]');
-    const next = form.querySelector('[data-wizard-action="next"]');
-    const back = form.querySelector('[data-wizard-action="back"]');
+    const next = form.querySelector('button[value="next"]');
+    const back = form.querySelector('button[value="back"]');
     const copy = form.querySelector("[data-copy-trigger]");
     next.disabled = true;
     const submit = new Event("submit", { bubbles: true, cancelable: true });

@@ -61,8 +61,9 @@
 {% endcall %}
 
 {% call ui.panel("ウィザード（入力ページと見直し）") %}
-  <p>送迎方法に「公用車」を選ぶと、迎え先のページが続きます。空欄のまま次へ進むと入力の誤りが出ます。見直し画面で「変更」を押し、送迎方法を「家族」に変えると、迎え先の回答が見直しから消えます。</p>
+  <p>送迎方法に「公用車」を選ぶと、迎え先のページが続きます。日付の前後や文字数の誤りは関係する入力ページで確認できます。保存済みの値から開く見本では、見直し画面の誤り一覧から元の入力欄へ移動できます。</p>
   {{ ui.button("ウィザードの見本を開く", type="button", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?wizard_dialog=1"') }}
+  {{ ui.button("保存済みの値から開く", type="button", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?wizard_dialog=1&source=saved"') }}
 {% endcall %}
 
 {% call ui.panel("print_node（意味構造で組む印刷面）") %}
@@ -116,8 +117,8 @@
 
 {% call ui.panel("error_summary（保存できなかったときの画面上部のまとめ）") %}
   <p class="text-note">保存に失敗したときだけ、画面の上部に出します。警告だけのときは出しません。各行を押すと、その項目へ移動します。印刷には出しません。</p>
-  {{ ui.error_summary(error_summary_example, error_summary_labels) }}
-  <pre class="sg-code">{% raw %}{{ ui.error_summary(errors, labels) }}{% endraw %}</pre>
+  {{ ui.error_summary(error_summary_example) }}
+  <pre class="sg-code">{% raw %}{{ ui.error_summary(summary_rows) }}{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("FormMessages（ブラウザ側から出す・消す）") %}

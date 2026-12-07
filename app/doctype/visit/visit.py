@@ -5,31 +5,37 @@ from app.forms.form_schema import FieldDefinition, FormSchema, TimeSlotRule, tim
 from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
 from app.forms.printing import format_print_date, format_print_floor, format_print_time
-from app.forms.validation import ValidationErrors
+from app.forms.errors import FormError
 from app.forms.access_migration import (
     AccessColumn, AccessDuplicateRule, AccessMigration, AccessTable,
 )
 from app.importer import VisitImportKey, fetch_visit_resident
 
 
-def _validate_dates(values: dict[str, object]) -> ValidationErrors:
-    errors = ValidationErrors()
+def _validate_dates(values: dict[str, object]) -> tuple[FormError, ...]:
+    errors: list[FormError] = []
     visit_date = values.get("visit_date")
     planned_month = values.get("planned_month")
     if visit_date:
         values["planned_month"] = None
     elif not planned_month:
-        errors.add_field("planned_month", "受診日が未定の場合は予定月を入力してください。")
-    return errors
+        errors.append(FormError(
+            "受診日が未定の場合は予定月を入力してください。",
+            ("visit_date", "planned_month"),
+        ))
+    return tuple(errors)
 
 
-def _validate_input(values: dict[str, object]) -> ValidationErrors:
+def _validate_input(values: dict[str, object]) -> tuple[FormError, ...]:
     """入力画面向けの検証。過去の取り込み行を止めないようデータ整合とは分ける。"""
-    errors = ValidationErrors()
+    errors: list[FormError] = []
     departure = values.get("departure_time")
     if values.get("transport") == OFFICIAL_CAR and departure and not "08:30" <= departure <= "17:00":
-        errors.add_field("departure_time", "公用車の出発時間は 8:30〜17:00 にしてください。")
-    return errors
+        errors.append(FormError(
+            "公用車の出発時間は 8:30〜17:00 にしてください。",
+            ("transport", "departure_time"),
+        ))
+    return tuple(errors)
 
 
 def _catalog_context():

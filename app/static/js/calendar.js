@@ -8,6 +8,7 @@
   let currentMonth = grid.querySelector(".calendar")?.dataset.monthValue;
   let selectedDate = "";
   const formUpdaters = new WeakMap();
+  window.FormWizard?.guardDialog?.(dialog);
 
   async function responseText(url, options = {}) {
     const response = await fetch(url, { credentials: "same-origin", ...options });
@@ -30,12 +31,12 @@
     const form = dialogContent.querySelector("form[data-calendar-form]");
     if (!form) return;
     form.addEventListener("submit", submitForm);
-    trackChanges(form);
+    trackCalendarActions(form);
   }
 
-  // 変更がないときは「保存する」と「印刷する」「コピー」の扱いを分ける。
-  // 保存する: 変更があるときだけ押せる。 印刷する・コピーする: 保存済みで、未保存の変更がないときだけ押せる。
-  function trackChanges(form) {
+  // 保存状態は通常フォームでは snapshot、wizard では共有 FormWizard の判定を使う。
+  // ここではボタンなどの状態だけを更新する。
+  function trackCalendarActions(form) {
     const root = form.closest(".calendar-dialog__form") || form;
     const submitButtons = Array.from(form.querySelectorAll('button[type="submit"]'));
     const save = submitButtons[0];
@@ -49,7 +50,9 @@
       ? window.FormWizard?.snapshot(form, true) || snapshot()
       : snapshot();
     const update = () => {
-      const changed = form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
+      const changed = form.matches("form[data-wizard]")
+        ? window.FormWizard?.isDirty(form) ?? snapshot() !== baseline
+        : form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
       const submitting = form.dataset.submitting === "1";
       const canSaveUnchangedStep = form.hasAttribute("data-calendar-step");
       const matchesSaved = !changed && !submitting && form.dataset.savedStale !== "1";
@@ -154,11 +157,13 @@
     try {
       const { response, body } = await responseText(form.action, {
         method: "POST",
-        body: new FormData(form),
+        body: window.FormWizard?.formData?.(form, event.submitter)
+          || new FormData(form, event.submitter),
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
       if (form.matches("form[data-wizard]")
-          && form.elements.namedItem("_wizard_action")?.value !== "confirm") {
+          && event.submitter?.name === "_wizard_action"
+          && event.submitter.value !== "confirm") {
         showDialog(body);
         return;
       }
@@ -203,36 +208,6 @@
     await showMonth(currentMonth);
     dialog.close();
   }
-
-  function closeDialog() {
-    const form = dialogContent.querySelector("form[data-wizard]");
-    const returnFocus = document.activeElement;
-    let confirmed;
-    if (window.FormWizard?.confirmClose) {
-      confirmed = window.FormWizard.confirmClose(form, returnFocus);
-    } else {
-      confirmed = !form || !window.FormWizard?.isDirty(form)
-        || window.confirm("入力した答えは保存されず失われます。閉じますか？");
-      if (!confirmed && returnFocus?.isConnected && typeof returnFocus.focus === "function") {
-        returnFocus.focus({ preventScroll: true });
-      }
-    }
-    if (!confirmed) return;
-    window.FormWizard?.discard(dialogContent);
-    dialog.close();
-  }
-
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    closeDialog();
-  });
-  dialog.addEventListener("submit", (event) => {
-    if (event.target.matches('form[method="dialog"]')) {
-      event.preventDefault();
-      closeDialog();
-    }
-  });
-  dialog.addEventListener("close", () => window.FormWizard?.discard(dialogContent));
 
   function loadPrintFrame(frame, url) {
     const expectedPath = new URL(url, window.location.href).pathname;
@@ -318,7 +293,6 @@
     const editLink = event.target.closest("[data-calendar-edit]");
     const residentLink = event.target.closest("[data-calendar-resident]");
     const deleteButton = event.target.closest("[data-calendar-delete]");
-    const closeButton = event.target.closest("[data-dialog-close]");
     const printButton = event.target.closest("[data-calendar-print]");
     const guidanceButton = event.target.closest("[data-external-guidance]");
     try {
@@ -340,7 +314,6 @@
         const { body } = await responseText(url);
         showDialog(body);
       } else if (deleteButton) await deleteSummary(deleteButton);
-      else if (closeButton) closeDialog();
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
       dialog.querySelector("[data-dialog-title]")?.replaceChildren();

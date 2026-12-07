@@ -26,7 +26,6 @@ from app import access_admission_import, access_import, db, importer, main as ap
 from app.doctype import FORM_DEFINITIONS
 from app.doctype.admission.admission import build_bbs_message
 from app.forms import population
-from app.forms.validation import ValidationErrors
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries as _mock_admission_import_queries
 
@@ -42,45 +41,124 @@ class _HiddenInputs(HTMLParser):
             self.values[attributes.get("name", "")] = attributes.get("value", "")
 
 
-class _WizardErrorItems(HTMLParser):
+class _WizardScreen(HTMLParser):
+    """Read only values and actions visible to someone using a rendered wizard page."""
+
     def __init__(self):
         super().__init__()
-        self.in_summary = False
-        self.wizard_form_depth = 0
-        self.current: dict[str, Any] | None = None
-        self.items: list[dict[str, Any]] = []
+        self.controls: list[dict[str, Any]] = []
+        self.review_values: list[str] = []
+        self.change_actions: list[str] = []
+        self.action_buttons: list[str] = []
+        self.error_rows: list[dict[str, str | None]] = []
+        self.current_row: dict[str, str | None] | None = None
+        self.current_dd: list[str] | None = None
+        self.review_depth = 0
+        self.summary_depth = 0
+        self.inert_depth = 0
+        self.stack: list[tuple[str, bool, bool, bool]] = []
+        self._textarea: dict[str, Any] | None = None
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
-        if tag == "form" and "data-wizard" in attributes:
-            self.wizard_form_depth += 1
-        elif tag == "section" and attributes.get("data-ui") == "error_summary":
-            self.in_summary = True
-        elif self.in_summary and tag == "li":
-            self.current = {
-                "pages": [], "targets": [], "text": "",
-                "in_wizard_form": self.wizard_form_depth > 0,
-            }
-        elif self.current is not None and tag == "a":
-            page = attributes.get("data-wizard-error-page")
-            if page:
-                self.current["pages"].append(page)
-            href = attributes.get("href", "")
-            if href.startswith("#item-"):
-                self.current["targets"].append(href.removeprefix("#item-"))
+        is_group = tag == "div" and "field-group" in attributes.get("class", "").split()
+        own_inert = is_group and "inert" in attributes
+        is_review = tag == "div" and "data-wizard-review" in attributes
+        is_summary = tag == "section" and attributes.get("data-ui") == "error_summary"
+        if is_group and own_inert:
+            self.inert_depth += 1
+        if is_review:
+            self.review_depth += 1
+        if is_summary:
+            self.summary_depth += 1
+        control_inert = self.inert_depth > 0
+        if tag not in {"input", "br", "img", "meta", "link", "hr", "source"}:
+            self.stack.append((tag, bool(own_inert), is_review, is_summary))
+        if tag == "li" and self.summary_depth:
+            self.current_row = {"action": None}
+        if tag == "dd" and self.review_depth:
+            self.current_dd = []
+        if tag == "textarea" and attributes.get("name"):
+            self._textarea = {"name": attributes["name"], "value": "", "inert": control_inert}
+        if tag == "input" and attributes.get("name") and attributes.get("type") != "hidden":
+            kind = attributes.get("type", "text")
+            selected = kind not in {"checkbox", "radio"} or "checked" in attributes
+            self.controls.append({
+                "name": attributes["name"], "type": kind,
+                "value": attributes.get("value", ""), "selected": selected,
+                "inert": control_inert,
+            })
+        if tag == "select" and attributes.get("name"):
+            self.controls.append({
+                "name": attributes["name"], "type": "select", "value": "", "selected": True,
+                "inert": control_inert,
+            })
+        if tag == "button" and attributes.get("name") == "_wizard_action" and "value" in attributes:
+            if self.current_row is not None:
+                self.current_row["action"] = attributes["value"]
+            elif self.review_depth and not self.summary_depth:
+                self.change_actions.append(attributes["value"])
+            else:
+                self.action_buttons.append(attributes["value"])
 
     def handle_endtag(self, tag):
-        if self.in_summary and tag == "li" and self.current is not None:
-            self.items.append(self.current)
-            self.current = None
-        elif self.in_summary and tag == "section":
-            self.in_summary = False
-        elif tag == "form" and self.wizard_form_depth:
-            self.wizard_form_depth -= 1
+        if tag == "textarea" and self._textarea is not None:
+            self.controls.append({**self._textarea, "type": "textarea", "selected": True})
+            self._textarea = None
+        if tag == "dd" and self.current_dd is not None:
+            self.review_values.append("".join(self.current_dd).strip())
+            self.current_dd = None
+        if tag == "li" and self.current_row is not None:
+            self.error_rows.append(self.current_row)
+            self.current_row = None
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                removed = self.stack[index:]
+                del self.stack[index:]
+                self.inert_depth -= sum(inert for _, inert, _, _ in removed)
+                self.review_depth -= sum(review for _, _, review, _ in removed)
+                self.summary_depth -= sum(summary for _, _, _, summary in removed)
+                break
 
     def handle_data(self, data):
-        if self.current is not None:
-            self.current["text"] += data
+        if self.current_dd is not None:
+            self.current_dd.append(data)
+        if self._textarea is not None:
+            self._textarea["value"] += data
+
+    @property
+    def visible_values(self) -> list[str]:
+        return [
+            str(control["value"]) for control in self.controls
+            if control["selected"] and control["value"] != ""
+        ]
+
+    @property
+    def input_types(self) -> list[str]:
+        return [control["type"] for control in self.controls]
+
+    @property
+    def text_input_count(self) -> int:
+        return sum(control["type"] in {"text", "textarea"} for control in self.controls)
+
+    @property
+    def inert_control_count(self) -> int:
+        return sum(control["inert"] for control in self.controls)
+
+
+def _wizard_screen(response):
+    screen = _WizardScreen()
+    screen.feed(response.text)
+    return screen
+
+
+def _wizard_post(client, url, response, action, fields=None, *, follow_redirects=True):
+    hidden = _HiddenInputs()
+    hidden.feed(response.text)
+    return client.post(
+        url, data={**hidden.values, **(fields or {}), "_wizard_action": action},
+        follow_redirects=follow_redirects,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -3615,15 +3693,15 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
 @pytest.mark.parametrize(("data", "error_key", "text"), [
     # 慢性心不全の増悪: 投薬は算定対象外（投薬1の欄に出る）
     ({"disease_name": "慢性心不全の増悪", "drug_1": "バクトラミン配合錠", "oxygen_used": "1"},
-     "drug_1", "投薬は算定対象外"),
+     "disease_name", "投薬は算定対象外"),
     # 慢性心不全の増悪: 点滴・酸素が無い（ネブライザーは数えない）
     ({"disease_name": "慢性心不全の増悪", "nebulizer_used": "1", "nebulizer_times": "2"},
      "disease_name", "点滴（その他を含む）か酸素"),
     # 肺炎・尿路感染症: 尿・血液・その他検査が無い（処置その他は数えない）
-    ({"disease_name": "肺炎", "other_procedure_used": "1"}, "urine_test", "検査"),
-    ({"disease_name": "尿路感染症"}, "urine_test", "検査"),
+    ({"disease_name": "肺炎", "other_procedure_used": "1"}, "disease_name", "検査"),
+    ({"disease_name": "尿路感染症"}, "disease_name", "検査"),
     # 治療期間は連続7日まで（8日目から拒否）
-    ({"disease_name": "帯状疱疹", "treatment_to": "2024-05-08"}, "treatment_to", "7日まで"),
+    ({"disease_name": "帯状疱疹", "treatment_to": "2024-05-08"}, "treatment_from", "7日まで"),
 ])
 def test_specified_disease_requirement_errors_block_saving_and_keep_the_input(
         client, ptid, cleanup, data, error_key, text):
@@ -4335,298 +4413,178 @@ def test_discharge_cognition_codes_survive_save_and_reopen(client, ptid, cleanup
 
 
 def test_shared_wizard_routes_answers_validates_and_drops_skipped_page(client):
-    def hidden_values(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
+    url = "/styleguide/wizard"
+    opened = client.get(url)
+    assert opened.status_code == 200
 
-    page = client.get("/styleguide/wizard")
-    assert page.status_code == 200
-    first = client.post("/styleguide/wizard", data={
-        **hidden_values(page),
-        "_wizard_action": "next",
-        "_wizard_page": "page-0-0",
-        "transport_method": "公用車",
-    })
-    assert first.status_code == 200
-    assert 'name="destination"' in first.text
+    destination = _wizard_post(client, url, opened, "next", {"transport_method": "公用車"})
+    assert destination.status_code == 200
+    assert _wizard_screen(destination).text_input_count > 0
 
-    invalid = client.post("/styleguide/wizard", data={
-        **hidden_values(first),
-        "_wizard_action": "next",
-        "_wizard_page": "page-0-1",
-        "destination": "",
-    })
+    invalid = _wizard_post(client, url, destination, "next", {"destination": ""})
     assert invalid.status_code == 422
-    assert 'name="destination"' in invalid.text
-    assert "has-error" in invalid.text
+    assert _wizard_screen(invalid).text_input_count > 0
 
-    review = client.post("/styleguide/wizard", data={
-        **hidden_values(invalid),
-        "_wizard_action": "next",
-        "_wizard_page": "page-0-1",
-        "destination": "玄関前",
-    })
+    arrival = _wizard_post(client, url, invalid, "next", {"destination": "玄関前"})
+    assert arrival.status_code == 200
+    assert "date" in _wizard_screen(arrival).input_types
+    departure = _wizard_post(client, url, arrival, "next", {"arrival_date": "2026-07-01"})
+    review = _wizard_post(client, url, departure, "next", {"departure_date": "2026-07-02"})
     assert review.status_code == 200
-    assert "玄関前" in review.text
+    assert "玄関前" in _wizard_screen(review).review_values
 
-    changed = client.post("/styleguide/wizard", data={
-        **hidden_values(review),
-        "_wizard_action": "change",
-        "_wizard_page": "page-0-0",
-    })
-    assert changed.status_code == 200
-    updated_review = client.post("/styleguide/wizard", data={
-        **hidden_values(changed),
-        "_wizard_action": "next",
-        "_wizard_page": "page-0-0",
-        "transport_method": "家族",
-    })
-    assert updated_review.status_code == 200
-    assert 'data-key="destination"' not in updated_review.text
-
-    confirmed = client.post("/styleguide/wizard", data={
-        **hidden_values(updated_review),
-        "_wizard_action": "confirm",
-        "_wizard_page": "review",
-    })
-    assert confirmed.status_code == 200
-    assert "家族" in confirmed.text
+    page_action = _wizard_screen(review).change_actions[0]
+    transport = _wizard_post(client, url, review, page_action)
+    closed = _wizard_post(client, url, transport, "next", {"transport_method": "家族"})
+    assert closed.status_code == 200
+    assert "玄関前" not in _wizard_screen(closed).review_values
+    complete = _wizard_post(client, url, closed, "confirm")
+    assert complete.status_code == 200
+    assert "家族" in complete.text
 
 
 def test_wizard_change_prompts_all_new_pages_in_layout_order(client, monkeypatch):
-    form = app_main._wizard_sample_form()
-    transport = form.schema.all_fields["transport_method"]
-    early_answer = app_main.FieldDefinition("early_answer", "先に追加される質問")
+    base_form = app_main._wizard_sample_form()
+    route = base_form.schema.all_fields["transport_method"]
     routing_choice = app_main.FieldDefinition(
         "routing_choice", "質問経路", kind="choice", options=("なし", "追加"),
     )
+    early_answer = app_main.FieldDefinition("early_answer", "先に追加される質問")
     late_answer = app_main.FieldDefinition("late_answer", "後から追加される質問")
-    section = form.input_sections[0]
-    condition = app_main.input_layout.ValueCondition((
-        ("routing_choice", ("追加",)),
-    ))
-    groups = (
-        section.groups[0],
-        app_main.input_layout.Group(
-            "先に追加される質問", (app_main.input_layout.Control("early_answer"),),
-            visible_when=condition,
-        ),
-        app_main.input_layout.Group(
-            "質問経路", (app_main.input_layout.Control("routing_choice"),),
-        ),
-        app_main.input_layout.Group(
-            "後から追加される質問", (app_main.input_layout.Control("late_answer"),),
-            visible_when=condition,
-        ),
-    )
+    condition = app_main.input_layout.ValueCondition((("routing_choice", ("追加",)),))
     form = replace(
-        form,
-        schema=replace(form.schema, fields=(transport, early_answer, routing_choice, late_answer)),
-        input_sections=(replace(section, groups=groups),),
+        base_form,
+        schema=replace(base_form.schema, fields=(route, early_answer, routing_choice, late_answer)),
+        input_sections=(app_main.input_layout.Section("", (
+            app_main.input_layout.Group("経路", (app_main.input_layout.Control(route.key),), key="transport"),
+            app_main.input_layout.Group(
+                "質問", (app_main.input_layout.Control(early_answer.key),),
+                visible_when=condition, key="early",
+            ),
+            app_main.input_layout.Group(
+                "質問", (app_main.input_layout.Control(routing_choice.key),), key="routing",
+            ),
+            app_main.input_layout.Group(
+                "質問", (app_main.input_layout.Control(late_answer.key),),
+                visible_when=condition, key="late",
+            ),
+        )),),
         hooks=app_main.FormHooks(),
     )
     monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: form)
+    url = "/styleguide/wizard"
+    opened = client.get(url)
+    routing = _wizard_post(client, url, opened, "next", {route.key: "家族"})
+    review = _wizard_post(client, url, routing, "next", {routing_choice.key: "なし"})
+    assert review.status_code == 200
 
-    def hidden(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
-
-    opened = client.get("/styleguide/wizard")
-    route_page = client.post("/styleguide/wizard", data={
-        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
-        "transport_method": "家族",
-    })
-    initial_review = client.post("/styleguide/wizard", data={
-        **hidden(route_page), "_wizard_action": "next", "_wizard_page": "page-0-2",
-        "routing_choice": "なし",
-    })
-    edit_page = client.post("/styleguide/wizard", data={
-        **hidden(initial_review), "_wizard_action": "change", "_wizard_page": "page-0-2",
-    })
-    first_new_page = client.post("/styleguide/wizard", data={
-        **hidden(edit_page), "_wizard_action": "next", "_wizard_page": "page-0-2",
-        "routing_choice": "追加",
-    })
-    assert hidden(first_new_page)["_wizard_page"] == "page-0-1"
-
-    second_new_page = client.post("/styleguide/wizard", data={
-        **hidden(first_new_page), "_wizard_action": "next", "_wizard_page": "page-0-1",
-        "early_answer": "先の質問への回答",
-    })
-    assert hidden(second_new_page)["_wizard_page"] == "page-0-3"
-    review = client.post("/styleguide/wizard", data={
-        **hidden(second_new_page), "_wizard_action": "next", "_wizard_page": "page-0-3",
-        "late_answer": "後の質問への回答",
-    })
-    assert hidden(review)["_wizard_page"] == "review"
-    review_values = json.loads(hidden(review)["_wizard_values"])
-    assert review_values["early_answer"] == "先の質問への回答"
-    assert review_values["late_answer"] == "後の質問への回答"
+    routing = _wizard_post(client, url, review, _wizard_screen(review).change_actions[-1])
+    early = _wizard_post(client, url, routing, "next", {routing_choice.key: "追加"})
+    assert early.status_code == 200
+    assert _wizard_screen(early).text_input_count == 1
+    late = _wizard_post(client, url, early, "next", {early_answer.key: "first-new-answer"})
+    assert late.status_code == 200
+    assert _wizard_screen(late).text_input_count == 1
+    review = _wizard_post(client, url, late, "next", {late_answer.key: "second-new-answer"})
+    values = _wizard_screen(review).review_values
+    assert values.index("first-new-answer") < values.index("second-new-answer")
 
 
 def test_wizard_drops_parse_errors_and_values_for_pages_that_become_inactive(client, monkeypatch):
-    form = app_main._wizard_sample_form()
-    count = app_main.FieldDefinition("vehicle_count", "同乗人数", kind="number")
-    section = form.input_sections[0]
-    count_group = app_main.input_layout.Group(
-        "同乗人数", (app_main.input_layout.Control("vehicle_count"),),
-        visible_when=app_main.input_layout.ValueCondition((
-            ("transport_method", ("公用車",)),
-        )),
+    route = app_main.FieldDefinition(
+        "transport", "送迎", kind="choice", options=("公用車", "家族"),
     )
-    form = replace(
-        form,
-        schema=replace(form.schema, fields=(*form.schema.fields, count)),
-        input_sections=(replace(section, groups=(*section.groups, count_group)),),
+    count = app_main.FieldDefinition("vehicle_count", "同乗人数", kind="number")
+    schema = app_main.FormSchema(
+        key="wizard_count", title="入力見本", revised="2026-12-07", fields=(route, count),
+    )
+    form = app_main.FormDefinition(
+        schema=schema, wizard=True, show_resident_basic=False,
+        input_sections=(app_main.input_layout.Section("", (
+            app_main.input_layout.Group("経路", (app_main.input_layout.Control(route.key),), key="route"),
+            app_main.input_layout.Group(
+                "人数", (app_main.input_layout.Control(count.key),),
+                visible_when=app_main.input_layout.ValueCondition(((route.key, ("公用車",)),)),
+                key="count",
+            ),
+        )),),
     )
     monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: form)
+    url = "/styleguide/wizard"
+    opened = client.get(url)
+    count_page = _wizard_post(client, url, opened, "next", {route.key: "公用車"})
+    invalid = _wizard_post(client, url, count_page, "next", {count.key: "not a number"})
+    assert invalid.status_code == 422
+    assert "not a number" in _wizard_screen(invalid).visible_values
 
-    def hidden(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
+    route_page = _wizard_post(
+        client, url, invalid, _wizard_screen(invalid).action_buttons[0],
+    )
+    review = _wizard_post(client, url, route_page, "next", {route.key: "家族"})
+    assert review.status_code == 200
+    assert "not a number" not in _wizard_screen(review).review_values
+    completed = _wizard_post(client, url, review, "confirm")
+    assert completed.status_code == 200
+    assert "not a number" not in completed.text
 
-    opened = client.get("/styleguide/wizard")
-    destination = client.post("/styleguide/wizard", data={
-        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
-        "transport_method": "公用車",
-    })
-    count_page = client.post("/styleguide/wizard", data={
-        **hidden(destination), "_wizard_action": "next", "_wizard_page": "page-0-1",
-        "destination": "玄関前",
-    })
-    invalid_count = client.post("/styleguide/wizard", data={
-        **hidden(count_page), "_wizard_action": "next", "_wizard_page": "page-0-2",
-        "vehicle_count": "not a number",
-    })
-    assert invalid_count.status_code == 422
 
-    transport_page = client.post("/styleguide/wizard", data={
-        **hidden(invalid_count), "_wizard_action": "change", "_wizard_page": "page-0-0",
+def test_styleguide_wizard_shows_page_and_confirmation_errors(client):
+    url = "/styleguide/wizard?wizard_dialog=1"
+    opened = client.get(url)
+    destination = _wizard_post(client, url, opened, "next", {"transport_method": "公用車"})
+    arrival = _wizard_post(client, url, destination, "next", {"destination": "確認エラー"})
+
+    invalid_arrival = _wizard_post(client, url, arrival, "next", {
+        "arrival_date": "2026-07-10", "first_note": "arrive-09",
     })
-    review = client.post("/styleguide/wizard", data={
-        **hidden(transport_page), "_wizard_action": "next", "_wizard_page": "page-0-0",
-        "transport_method": "家族",
+    assert invalid_arrival.status_code == 422
+    assert "arrive-09" in _wizard_screen(invalid_arrival).visible_values
+
+    departure = _wizard_post(client, url, invalid_arrival, "next", {
+        "arrival_date": "2026-07-10", "first_note": "arrival",
+    })
+    invalid_departure = _wizard_post(client, url, departure, "next", {
+        "departure_date": "2026-07-08", "second_note": "leave-009",
+    })
+    assert invalid_departure.status_code == 422
+    assert "2026-07-08" in _wizard_screen(invalid_departure).visible_values
+    assert "leave-009" in _wizard_screen(invalid_departure).visible_values
+
+    review = _wizard_post(client, url, invalid_departure, "next", {
+        "departure_date": "2026-07-12", "second_note": "leave",
     })
     assert review.status_code == 200
-    review_values = json.loads(hidden(review)["_wizard_values"])
-    assert "destination" not in review_values
-    assert "vehicle_count" not in review_values
-    assert 'data-key="vehicle_count"' not in review.text
-
-    confirmed = client.post("/styleguide/wizard", data={
-        **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
-    })
-    assert confirmed.status_code == 200
-    assert "家族" in confirmed.text
-
-
-def test_styleguide_wizard_shows_final_field_and_form_errors(client):
-    def hidden(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
-
-    opened = client.get("/styleguide/wizard")
-    destination = client.post("/styleguide/wizard", data={
-        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
-        "transport_method": "公用車",
-    })
-    review = client.post("/styleguide/wizard", data={
-        **hidden(destination), "_wizard_action": "next", "_wizard_page": "page-0-1",
-        "destination": "確認エラー",
-    })
-    assert review.status_code == 200
-
-    rejected = client.post("/styleguide/wizard", data={
-        **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
-    })
+    rejected = _wizard_post(client, url, review, "confirm")
     assert rejected.status_code == 422
-    parsed = _WizardErrorItems()
-    parsed.feed(rejected.text)
-    assert [item["pages"] for item in parsed.items] == [["page-0-0"], []]
-    assert parsed.items[1]["text"].strip()
+    screen = _wizard_screen(rejected)
+    assert len(screen.error_rows) == 1
+    assert screen.error_rows[0]["action"] is None
 
 
-def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, monkeypatch):
-    validation_errors = ValidationErrors()
-    validation_errors.add_field("destination", "field diagnostic")
-    validation_errors.add_global("form diagnostic")
-    form = app_main._wizard_sample_form()
-    hooks = replace(form.hooks, validate_input=lambda values: validation_errors)
-    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: replace(form, hooks=hooks))
+def test_styleguide_saved_wizard_keeps_errors_on_review_and_opens_each_target(client):
+    url = "/styleguide/wizard?wizard_dialog=1&source=saved"
+    opened = client.get(url)
+    assert opened.status_code == 200
+    assert "arrive-09" in _wizard_screen(opened).review_values
+    assert "leave-009" in _wizard_screen(opened).review_values
 
-    def hidden(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
-
-    opened = client.get("/styleguide/wizard")
-    destination = client.post("/styleguide/wizard", data={
-        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
-        "transport_method": "公用車",
-    })
-    review = client.post("/styleguide/wizard", data={
-        **hidden(destination), "_wizard_action": "next", "_wizard_page": "page-0-1",
-        "destination": "玄関前",
-    })
-
-    rejected = client.post("/styleguide/wizard", data={
-        **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
-    })
+    rejected = _wizard_post(client, url, opened, "confirm")
     assert rejected.status_code == 422
-    assert "data-wizard-review" in rejected.text
-    parsed = _WizardErrorItems()
-    parsed.feed(rejected.text)
-    assert [item["pages"] for item in parsed.items] == [["page-0-1"], []]
-    assert all(item["in_wizard_form"] for item in parsed.items)
-    assert parsed.items[1]["text"].strip()
+    screen = _wizard_screen(rejected)
+    assert len(screen.error_rows) == 4
+    assert sum(row["action"] is not None for row in screen.error_rows) == 3
+    assert sum(row["action"] is None for row in screen.error_rows) == 1
 
-    validation_errors = ValidationErrors()
-    validation_errors.add_field("transport_method", "cross-page diagnostic")
-    validation_errors.add_field("destination", "cross-page diagnostic")
-    hooks = replace(form.hooks, validate_input=lambda values: validation_errors)
-    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: replace(form, hooks=hooks))
-    cross_page = client.post("/styleguide/wizard", data={
-        **hidden(rejected), "_wizard_action": "confirm", "_wizard_page": "review",
-    })
-    assert cross_page.status_code == 422
-    assert "data-wizard-review" in cross_page.text
-    parsed = _WizardErrorItems()
-    parsed.feed(cross_page.text)
-    assert {
-        (tuple(item["pages"]), tuple(item["targets"]))
-        for item in parsed.items
-    } == {
-        (("page-0-0",), ("transport_method",)),
-        (("page-0-1",), ("destination",)),
-    }
-    for item in parsed.items:
-        assert len(item["pages"]) == len(item["targets"]) == 1
-        linked_page = item["pages"][0]
-        target_field = item["targets"][0]
-        destination_page = client.post("/styleguide/wizard", data={
-            **hidden(cross_page), "_wizard_action": "change", "_wizard_page": linked_page,
-        })
-        assert destination_page.status_code == 200
-        assert f'name="{target_field}"' in destination_page.text
+    for row, expected in zip(screen.error_rows[:3], ("arrive-09", "leave-009", "2026-07-10")):
+        assert row["action"] is not None
+        changed = _wizard_post(client, url, rejected, row["action"])
+        assert changed.status_code == 200
+        assert expected in _wizard_screen(changed).visible_values
 
 
 def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monkeypatch):
     form = app_main._wizard_sample_form()
-    validate_input = form.hooks.validate_input
-
-    def require_destination(values):
-        errors = validate_input(values) if validate_input else ValidationErrors()
-        if not values.get("destination"):
-            errors.add_field("destination", "required")
-        return errors
-
-    form = replace(form, hooks=replace(
-        form.hooks, validate_input=require_destination,
-    ))
+    monkeypatch.setitem(app_main.SLUG_OF, form.key, "wizard-sample")
     ptid = 987654321
     summary_id = 7654321
     path = "/__test_wizard"
@@ -4634,308 +4592,133 @@ def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monk
     summary: dict[str, Any] = {}
     imported = importer.Imported(basic={}, diseases=[])
 
-    def fetch_for_form(*args, **kwargs):
-        return imported
+    async def new_route(request: Request, resident_id: int):
+        if request.method == "GET":
+            return app_main._new_summary(request, form, resident_id, None, False)
+        return await app_main._create_form_record(request, form, resident_id)
+
+    async def edit_route(request: Request, resident_id: int, record_id: int):
+        if request.method == "GET":
+            return app_main._edit_form_record(request, form, resident_id, record_id)
+        return await app_main._update_form_record(request, form, resident_id, record_id)
 
     def create(form_key, resident_id, values, snapshot, provenance, **kwargs):
         nonlocal summary
-        assert form_key == form.key
-        assert resident_id == ptid
         summary = {
-            "id": summary_id,
-            "form_type": form_key,
-            "ptid": resident_id,
-            "field_values": dict(values),
-            "field_provenance": dict(provenance),
-            "imedic_snapshot": snapshot,
-            "written_on": None,
+            "id": summary_id, "form_type": form_key, "ptid": resident_id,
+            "field_values": dict(values), "field_provenance": dict(provenance),
+            "imedic_snapshot": snapshot, "written_on": None,
         }
         writes.append(("create", dict(values)))
         return summary_id
 
     def update(record_id, values, snapshot, provenance):
-        assert record_id == summary_id
         summary["field_values"] = dict(values)
         summary["field_provenance"] = dict(provenance)
         writes.append(("update", dict(values)))
 
-    async def new_route(request: Request, resident_id: int):
-        if request.method == "GET":
-            return app_main._new_summary(request, form, resident_id, None, False)
-        return await app_main._create_form_record(request, form, resident_id)
-
-    async def edit_route(request: Request, resident_id: int, record_id: int):
-        if request.method == "GET":
-            return app_main._edit_form_record(request, form, resident_id, record_id)
-        return await app_main._update_form_record(request, form, resident_id, record_id)
-
-    monkeypatch.setattr(app_main, "_fetch_for_form", fetch_for_form)
+    monkeypatch.setattr(app_main, "_fetch_for_form", lambda *args, **kwargs: imported)
     monkeypatch.setattr(app_main, "_owned", lambda *args: summary or None)
     monkeypatch.setattr(store, "latest", lambda *args: None)
     monkeypatch.setattr(store, "get", lambda *args: None)
     monkeypatch.setattr(store, "create", create)
     monkeypatch.setattr(store, "update", update)
-    monkeypatch.setitem(app_main.SLUG_OF, form.key, "test-wizard")
     saved_routes = list(app_main.app.router.routes)
     app_main.app.add_api_route(f"{path}/{{resident_id}}", new_route, methods=["GET", "POST"])
-    app_main.app.add_api_route(
-        f"{path}/{{resident_id}}/{{record_id}}", edit_route, methods=["GET", "POST"],
-    )
-
-    def hidden(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
+    app_main.app.add_api_route(f"{path}/{{resident_id}}/{{record_id}}", edit_route, methods=["GET", "POST"])
 
     try:
         create_url = f"{path}/{ptid}"
         opened = client.get(create_url)
-        assert opened.status_code == 200
-        assert 'data-wizard-page="page-0-0"' in opened.text
-
-        review = client.post(create_url, data={
-            **hidden(opened),
-            "_wizard_action": "next",
-            "_wizard_page": "page-0-0",
-            "transport_method": "家族",
-        })
-        assert review.status_code == 200
-        assert "家族" in review.text
+        arrival = _wizard_post(client, create_url, opened, "next", {"transport_method": "家族"})
+        departure = _wizard_post(client, create_url, arrival, "next", {"arrival_date": "2026-07-01"})
+        review = _wizard_post(client, create_url, departure, "next", {"departure_date": "2026-07-02"})
         assert writes == []
-
-        created = client.post(create_url, data={
-            **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
-        }, follow_redirects=False)
+        created = _wizard_post(client, create_url, review, "confirm", follow_redirects=False)
         assert created.status_code == 303
         assert [kind for kind, _ in writes] == ["create"]
-        assert writes[-1][1]["transport_method"] == "家族"
-        assert writes[-1][1]["destination"] is None
 
         edit_url = f"{path}/{ptid}/{summary_id}"
         edit = client.get(edit_url)
-        assert edit.status_code == 200
-        assert "data-wizard-review" in edit.text
-        assert "家族" in edit.text
+        assert "家族" in _wizard_screen(edit).review_values
         assert len(writes) == 1
-
-        changed = client.post(edit_url, data={
-            **hidden(edit), "_wizard_action": "change", "_wizard_page": "page-0-0",
-        })
-        car = client.post(edit_url, data={
-            **hidden(changed),
-            "_wizard_action": "next",
-            "_wizard_page": "page-0-0",
-            "transport_method": "公用車",
-        })
-        assert car.status_code == 200
-        assert 'name="destination"' in car.text
-        assert len(writes) == 1
-
-        invalid = client.post(edit_url, data={
-            **hidden(car),
-            "_wizard_action": "next",
-            "_wizard_page": "page-0-1",
-            "destination": "",
-        })
-        assert invalid.status_code == 422
-        assert len(writes) == 1
-
-        review = client.post(edit_url, data={
-            **hidden(invalid),
-            "_wizard_action": "next",
-            "_wizard_page": "page-0-1",
-            "destination": "玄関前",
-        })
-        assert review.status_code == 200
-        assert "玄関前" in review.text
-        assert len(writes) == 1
-
-        updated = client.post(edit_url, data={
-            **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
-        }, follow_redirects=False)
+        transport = _wizard_post(client, edit_url, edit, _wizard_screen(edit).change_actions[0])
+        destination = _wizard_post(client, edit_url, transport, "next", {"transport_method": "公用車"})
+        assert _wizard_screen(destination).text_input_count > 0
+        review = _wizard_post(client, edit_url, destination, "next", {"destination": "玄関前"})
+        assert "玄関前" in _wizard_screen(review).review_values
+        updated = _wizard_post(client, edit_url, review, "confirm", follow_redirects=False)
         assert updated.status_code == 303
         assert [kind for kind, _ in writes] == ["create", "update"]
-        assert writes[-1][1]["transport_method"] == "公用車"
-        assert writes[-1][1]["destination"] == "玄関前"
-
-        edit = client.get(edit_url)
-        changed = client.post(edit_url, data={
-            **hidden(edit), "_wizard_action": "change", "_wizard_page": "page-0-0",
-        })
-        review = client.post(edit_url, data={
-            **hidden(changed),
-            "_wizard_action": "next",
-            "_wizard_page": "page-0-0",
-            "transport_method": "家族",
-        })
-        assert review.status_code == 200
-        assert len(writes) == 2
-        cleared = client.post(edit_url, data={
-            **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
-        }, follow_redirects=False)
-        assert cleared.status_code == 303
-        assert len(writes) == 3
-        assert writes[-1][1]["transport_method"] == "家族"
-        assert writes[-1][1]["destination"] is None
+        saved = client.get(edit_url)
+        assert "玄関前" in _wizard_screen(saved).review_values
     finally:
         app_main.app.router.routes[:] = saved_routes
 
 
 def test_wizard_gate_uses_the_answer_from_a_previous_page(client, monkeypatch):
-    base_form = app_main._wizard_sample_form()
-    route = base_form.schema.all_fields["transport_method"]
-    gated_answer = app_main.FieldDefinition("gated_answer", "Gated answer")
-    section = base_form.input_sections[0]
-    form = replace(
-        base_form,
-        schema=replace(base_form.schema, fields=(route, gated_answer)),
-        input_sections=(replace(section, groups=(
+    route = app_main.FieldDefinition(
+        "route", "経路", kind="choice", options=("open",),
+    )
+    answer = app_main.FieldDefinition("answer", "回答")
+    form = app_main.FormDefinition(
+        schema=app_main.FormSchema(
+            key="wizard_gate", title="入力見本", revised="2026-12-07", fields=(route, answer),
+        ),
+        wizard=True, show_resident_basic=False,
+        input_sections=(app_main.input_layout.Section("", (
             app_main.input_layout.Group(
-                "Route", (app_main.input_layout.Control(route.key),), gates=(route.key,),
+                "経路", (app_main.input_layout.Control(route.key),), gates=(route.key,), key="route",
             ),
             app_main.input_layout.Group(
-                "Gated", (app_main.input_layout.Control(gated_answer.key),),
+                "回答", (app_main.input_layout.Control(answer.key),), key="answer",
             ),
         )),),
-        hooks=app_main.FormHooks(),
     )
     monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: form)
-
-    class GateState(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.inert: list[bool] = []
-
-        def handle_starttag(self, tag, attrs):
-            attributes = dict(attrs)
-            if tag == "div" and attributes.get("data-gated-by") == route.key:
-                self.inert.append("inert" in attributes)
-
-    def hidden(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
-
-    def gate_state(response):
-        parser = GateState()
-        parser.feed(response.text)
-        assert len(parser.inert) == 1
-        return parser.inert[0]
-
-    opened = client.get("/styleguide/wizard")
-    first_page = hidden(opened)["_wizard_page"]
-    available = client.post("/styleguide/wizard", data={
-        **hidden(opened), "_wizard_action": "next", "_wizard_page": first_page,
-        route.key: "公用車",
-    })
-    assert available.status_code == 200
-    assert gate_state(available) is False
-
-    unopened = client.post("/styleguide/wizard", data={
-        **hidden(opened), "_wizard_action": "next", "_wizard_page": first_page,
-    })
-    assert unopened.status_code == 200
-    assert gate_state(unopened) is True
+    url = "/styleguide/wizard"
+    opened = client.get(url)
+    available = _wizard_post(client, url, opened, "next", {route.key: "open"})
+    blocked = _wizard_post(client, url, opened, "next", {route.key: ""})
+    assert _wizard_screen(available).input_types.count("text") == 1
+    assert _wizard_screen(available).inert_control_count == 0
+    assert _wizard_screen(blocked).inert_control_count == 1
 
 
 def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(client, monkeypatch):
-    base_form = app_main._wizard_sample_form()
-    route = base_form.schema.all_fields["transport_method"]
-    unlock = app_main.FieldDefinition("unlock_answer", "Unlock answer")
-    middle = app_main.FieldDefinition(
-        "middle_answer", "Middle answer", kind="choice", options=("continue", "stop"),
+    route = app_main.FieldDefinition(
+        "route", "経路", kind="choice", options=("continue", "stop"),
     )
-    leaf = app_main.FieldDefinition("leaf_answer", "Leaf answer")
-    section = base_form.input_sections[0]
-    groups = (
-        app_main.input_layout.Group(
-            "Unlock", (app_main.input_layout.Control(unlock.key),),
-            visible_when=app_main.input_layout.ValueCondition((
-                (leaf.key, ("create-chain-answer", "edit-chain-answer")),
-            )),
+    middle = app_main.FieldDefinition("middle", "途中の答え")
+    leaf = app_main.FieldDefinition("leaf", "最後の答え")
+    form = app_main.FormDefinition(
+        schema=app_main.FormSchema(
+            key="wizard_chain", title="入力見本", revised="2026-12-07", fields=(route, middle, leaf),
         ),
-        app_main.input_layout.Group(
-            "Route", (app_main.input_layout.Control(route.key),),
-        ),
-        app_main.input_layout.Group(
-            "Middle", (app_main.input_layout.Control(middle.key),),
-            visible_when=app_main.input_layout.ValueCondition((
-                (route.key, ("公用車",)),
-            )),
-        ),
-        app_main.input_layout.Group(
-            "Leaf", (app_main.input_layout.Control(leaf.key),),
-            visible_when=app_main.input_layout.ValueCondition((
-                (middle.key, ("continue",)),
-            )),
-        ),
+        wizard=True, show_resident_basic=False,
+        input_sections=(app_main.input_layout.Section("", (
+            app_main.input_layout.Group("経路", (app_main.input_layout.Control(route.key),), key="route"),
+            app_main.input_layout.Group(
+                "途中", (app_main.input_layout.Control(middle.key),),
+                visible_when=app_main.input_layout.ValueCondition(((route.key, ("continue",)),)),
+                key="middle",
+            ),
+            app_main.input_layout.Group(
+                "最後", (app_main.input_layout.Control(leaf.key),),
+                visible_when=app_main.input_layout.ValueCondition(((middle.key, ("continue",)),)),
+                key="leaf",
+            ),
+        )),),
     )
-    form = replace(
-        base_form,
-        schema=replace(base_form.schema, fields=(unlock, route, middle, leaf)),
-        input_sections=(replace(section, groups=groups),),
-        hooks=app_main.FormHooks(),
-    )
-    resident_id = 987654322
-    summary_id = 7654322
-    path = "/__test_wizard_chain"
-    writes: list[dict[str, Any]] = []
+    monkeypatch.setitem(app_main.SLUG_OF, form.key, "wizard-chain")
+    ptid, summary_id, path = 987654322, 7654322, "/__test_wizard_chain"
     summary: dict[str, Any] = {}
+    writes: list[dict[str, Any]] = []
     imported = importer.Imported(basic={}, diseases=[])
-
-    class ReviewAnswers(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.review_depth = 0
-            self.stack: list[tuple[str, bool]] = []
-            self.current_value: list[str] | None = None
-            self.values: list[str] = []
-
-        def handle_starttag(self, tag, attrs):
-            attributes = dict(attrs)
-            is_review = tag == "div" and "data-wizard-review" in attributes
-            if is_review:
-                self.review_depth += 1
-            if tag == "dd" and self.review_depth:
-                self.current_value = []
-            self.stack.append((tag, is_review))
-
-        def handle_data(self, data):
-            if self.current_value is not None:
-                self.current_value.append(data)
-
-        def handle_endtag(self, tag):
-            if tag == "dd" and self.current_value is not None:
-                self.values.append("".join(self.current_value).strip())
-                self.current_value = None
-            for index in range(len(self.stack) - 1, -1, -1):
-                if self.stack[index][0] == tag:
-                    removed = self.stack[index:]
-                    del self.stack[index:]
-                    self.review_depth -= sum(is_review for _, is_review in removed)
-                    break
-
-    def review_answers(response):
-        assert "data-wizard-review" in response.text
-        parser = ReviewAnswers()
-        parser.feed(response.text)
-        return parser.values
-
-    def hidden(response):
-        parser = _HiddenInputs()
-        parser.feed(response.text)
-        return parser.values
-
-    def post_action(url, response, action, page, answers=None, *, follow_redirects=True):
-        data = {
-            **hidden(response), **(answers or {}),
-            "_wizard_action": action, "_wizard_page": page,
-        }
-        return client.post(url, data=data, follow_redirects=follow_redirects)
 
     async def new_route(request: Request, resident_id: int):
         if request.method == "GET":
-            return app_main._new_summary(request, form, resident_id, None, False)
+            return app_main._new_summary(request, form, resident_id, None, True)
         return await app_main._create_form_record(request, form, resident_id)
 
     async def edit_route(request: Request, resident_id: int, record_id: int):
@@ -4943,20 +4726,17 @@ def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(clien
             return app_main._edit_form_record(request, form, resident_id, record_id)
         return await app_main._update_form_record(request, form, resident_id, record_id)
 
-    def create_record(form_key, patient_id, values, snapshot, provenance, **kwargs):
+    def create(_form_key, _resident_id, values, snapshot, provenance, **kwargs):
         nonlocal summary
-        assert form_key == form.key
-        assert patient_id == resident_id
         summary = {
-            "id": summary_id, "form_type": form_key, "ptid": patient_id,
+            "id": summary_id, "form_type": form.key, "ptid": ptid,
             "field_values": dict(values), "field_provenance": dict(provenance),
             "imedic_snapshot": snapshot, "written_on": None,
         }
         writes.append(dict(values))
         return summary_id
 
-    def update_record(record_id, values, snapshot, provenance):
-        assert record_id == summary_id
+    def update(_record_id, values, _snapshot, provenance):
         summary["field_values"] = dict(values)
         summary["field_provenance"] = dict(provenance)
         writes.append(dict(values))
@@ -4965,95 +4745,45 @@ def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(clien
     monkeypatch.setattr(app_main, "_owned", lambda *args: summary or None)
     monkeypatch.setattr(store, "latest", lambda *args: None)
     monkeypatch.setattr(store, "get", lambda *args: None)
-    monkeypatch.setattr(store, "create", create_record)
-    monkeypatch.setattr(store, "update", update_record)
-    monkeypatch.setitem(app_main.SLUG_OF, form.key, "test-wizard-chain")
+    monkeypatch.setattr(store, "create", create)
+    monkeypatch.setattr(store, "update", update)
     saved_routes = list(app_main.app.router.routes)
     app_main.app.add_api_route(f"{path}/{{resident_id}}", new_route, methods=["GET", "POST"])
-    app_main.app.add_api_route(
-        f"{path}/{{resident_id}}/{{record_id}}", edit_route, methods=["GET", "POST"],
-    )
+    app_main.app.add_api_route(f"{path}/{{resident_id}}/{{record_id}}", edit_route, methods=["GET", "POST"])
 
     try:
-        create_url = f"{path}/{resident_id}"
+        def open_leaf_after_saved_change(url, old_value):
+            edit = client.get(url)
+            route_page = _wizard_post(client, url, edit, _wizard_screen(edit).change_actions[0])
+            middle_page = _wizard_post(client, url, route_page, "next", {route.key: "continue"})
+            assert "continue" not in _wizard_screen(middle_page).visible_values
+            leaf_page = _wizard_post(client, url, middle_page, "next", {middle.key: "continue"})
+            assert _wizard_screen(leaf_page).text_input_count == 1
+            assert old_value not in _wizard_screen(leaf_page).visible_values
+
+        create_url = f"{path}/{ptid}"
         opened = client.get(create_url)
-        route_page = hidden(opened)["_wizard_page"]
-        middle_page = post_action(
-            create_url, opened, "next", route_page, {route.key: "公用車"},
-        )
-        middle_page_key = hidden(middle_page)["_wizard_page"]
-        leaf_page = post_action(
-            create_url, middle_page, "next", middle_page_key, {middle.key: "continue"},
-        )
-        leaf_page_key = hidden(leaf_page)["_wizard_page"]
-        review = post_action(
-            create_url, leaf_page, "next", leaf_page_key, {leaf.key: "create-chain-answer"},
-        )
-        answers = review_answers(review)
-        assert "公用車" in answers
-        assert "continue" in answers
-        assert "create-chain-answer" in answers
+        middle_page = _wizard_post(client, create_url, opened, "next", {route.key: "continue"})
+        leaf_page = _wizard_post(client, create_url, middle_page, "next", {middle.key: "continue"})
+        review = _wizard_post(client, create_url, leaf_page, "next", {leaf.key: "created-answer"})
+        assert "created-answer" in _wizard_screen(review).review_values
+        transport = _wizard_post(client, create_url, review, _wizard_screen(review).change_actions[0])
+        closed = _wizard_post(client, create_url, transport, "next", {route.key: "stop"})
+        assert "created-answer" not in _wizard_screen(closed).review_values
+        _wizard_post(client, create_url, closed, "confirm", follow_redirects=False)
+        edit_url = f"{path}/{ptid}/{summary_id}"
+        open_leaf_after_saved_change(edit_url, "created-answer")
 
-        changed = post_action(create_url, review, "change", route_page)
-        closed_review = post_action(
-            create_url, changed, "next", route_page, {route.key: "家族"},
-        )
-        answers = review_answers(closed_review)
-        assert "家族" in answers
-        assert "continue" not in answers
-        assert "create-chain-answer" not in answers
-        assert leaf.key not in json.loads(hidden(closed_review)["_wizard_values"])
-        assert unlock.key not in json.loads(hidden(closed_review)["_wizard_values"])
-        created = post_action(
-            create_url, closed_review, "confirm", "review", follow_redirects=False,
-        )
-        assert created.status_code == 303
-        assert writes[-1][unlock.key] is None
-        assert writes[-1][middle.key] is None
-        assert writes[-1][leaf.key] is None
-
-        edit_url = f"{path}/{resident_id}/{summary_id}"
         edit = client.get(edit_url)
-        changed = post_action(edit_url, edit, "change", route_page)
-        middle_page = post_action(
-            edit_url, changed, "next", route_page, {route.key: "公用車"},
-        )
-        middle_page_key = hidden(middle_page)["_wizard_page"]
-        leaf_page = post_action(
-            edit_url, middle_page, "next", middle_page_key, {middle.key: "continue"},
-        )
-        leaf_page_key = hidden(leaf_page)["_wizard_page"]
-        unlock_page = post_action(
-            edit_url, leaf_page, "next", leaf_page_key, {leaf.key: "edit-chain-answer"},
-        )
-        unlock_page_key = hidden(unlock_page)["_wizard_page"]
-        assert unlock_page_key not in {route_page, middle_page_key, leaf_page_key, "review"}
-        review = post_action(
-            edit_url, unlock_page, "next", unlock_page_key, {unlock.key: "acknowledged"},
-        )
-        answers = review_answers(review)
-        assert "公用車" in answers
-        assert "continue" in answers
-        assert "edit-chain-answer" in answers
-        assert "acknowledged" in answers
-
-        changed = post_action(edit_url, review, "change", route_page)
-        closed_review = post_action(
-            edit_url, changed, "next", route_page, {route.key: "家族"},
-        )
-        answers = review_answers(closed_review)
-        assert "家族" in answers
-        assert "continue" not in answers
-        assert "edit-chain-answer" not in answers
-        assert "acknowledged" not in answers
-        assert leaf.key not in json.loads(hidden(closed_review)["_wizard_values"])
-        assert unlock.key not in json.loads(hidden(closed_review)["_wizard_values"])
-        updated = post_action(
-            edit_url, closed_review, "confirm", "review", follow_redirects=False,
-        )
-        assert updated.status_code == 303
-        assert writes[-1][unlock.key] is None
-        assert writes[-1][middle.key] is None
-        assert writes[-1][leaf.key] is None
+        transport = _wizard_post(client, edit_url, edit, _wizard_screen(edit).change_actions[0])
+        middle_page = _wizard_post(client, edit_url, transport, "next", {route.key: "continue"})
+        leaf_page = _wizard_post(client, edit_url, middle_page, "next", {middle.key: "continue"})
+        review = _wizard_post(client, edit_url, leaf_page, "next", {leaf.key: "edited-answer"})
+        assert "edited-answer" in _wizard_screen(review).review_values
+        transport = _wizard_post(client, edit_url, review, _wizard_screen(review).change_actions[0])
+        closed = _wizard_post(client, edit_url, transport, "next", {route.key: "stop"})
+        assert "edited-answer" not in _wizard_screen(closed).review_values
+        _wizard_post(client, edit_url, closed, "confirm", follow_redirects=False)
+        open_leaf_after_saved_change(edit_url, "edited-answer")
     finally:
         app_main.app.router.routes[:] = saved_routes

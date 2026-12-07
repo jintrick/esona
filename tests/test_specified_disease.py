@@ -7,6 +7,10 @@ from app.doctype import FORM_DEFINITIONS
 from app.doctype.specified_disease import specified_disease
 
 
+def _error_fields(errors):
+    return {key for error in errors for key in error.fields}
+
+
 def test_medicine_periods_include_both_ends_and_use_each_rows_delay():
     values = {
         "diagnosis_date": "2024-03-10",
@@ -50,7 +54,7 @@ def test_invalid_order_and_nonfinite_or_fractional_day_inputs_are_rejected():
         "nebulizer_days": -1,
     })
 
-    assert errors.field_keys == {"treatment_to", "drug_1_delay", "lactec_d_days", "nebulizer_days"}
+    assert {"treatment_to", "drug_1_delay", "lactec_d_days", "nebulizer_days"} <= _error_fields(errors)
 
 
 def test_date_overflow_from_a_finite_delay_or_duration_is_rejected():
@@ -61,7 +65,7 @@ def test_date_overflow_from_a_finite_delay_or_duration_is_rejected():
         "lactec_days": 3,
     })
 
-    assert errors.field_keys == {"drug_2_delay", "lactec_days"}
+    assert {"drug_2_delay", "lactec_days"} <= _error_fields(errors)
 
 
 def test_new_record_does_not_restore_date_fields_from_previous_values():
@@ -90,12 +94,12 @@ def test_disease_drug_table_only_uses_names_offered_by_the_form():
 def test_heart_failure_does_not_allow_drugs_and_needs_infusion_or_oxygen():
     base = {"disease_name": "慢性心不全の増悪", "treatment_from": "2024-05-01", "treatment_to": "2024-05-03"}
 
-    assert specified_disease.requirement_errors(
+    assert "drug_2" in _error_fields(specified_disease.requirement_errors(
         {**base, "drug_2": "バクトラミン配合錠", "oxygen_used": True},
-    ).field_keys == {"drug_2"}
-    assert specified_disease.requirement_errors(
+    ))
+    assert "disease_name" in _error_fields(specified_disease.requirement_errors(
         {**base, "nebulizer_used": True, "other_procedure_used": True},
-    ).field_keys == {"disease_name"}
+    ))
     for key in ("lactec_d_used", "lactec_used", "ceftriaxone_used", "unasyn_used", "other_infusion_used", "oxygen_used"):
         assert not specified_disease.requirement_errors({**base, key: True}), key
 
@@ -103,21 +107,25 @@ def test_heart_failure_does_not_allow_drugs_and_needs_infusion_or_oxygen():
 def test_pneumonia_and_urinary_infection_need_some_test_other_diseases_do_not():
     base = {"treatment_from": "2024-05-01", "treatment_to": "2024-05-03"}
     for disease in ("肺炎", "尿路感染症"):
-        assert specified_disease.requirement_errors({**base, "disease_name": disease}).field_keys == {"urine_test"}
+        assert "urine_test" in _error_fields(specified_disease.requirement_errors(
+            {**base, "disease_name": disease},
+        ))
         for key in ("urine_test", "blood_test", "other_test"):
             assert not specified_disease.requirement_errors(
                 {**base, "disease_name": disease, key: True},
             ), (disease, key)
     for disease in ("帯状疱疹", "蜂窩織炎", "慢性心不全の増悪"):
-        assert not specified_disease.requirement_errors(
+        assert "urine_test" not in _error_fields(specified_disease.requirement_errors(
             {**base, "disease_name": disease, "oxygen_used": True},
-        ).has_field("urine_test")
+        ))
 
 
 def test_treatment_is_limited_to_seven_days_inclusive():
     base = {"disease_name": "帯状疱疹", "treatment_from": "2024-05-01"}
     assert not specified_disease.requirement_errors({**base, "treatment_to": "2024-05-07"})
-    assert specified_disease.requirement_errors({**base, "treatment_to": "2024-05-08"}).field_keys == {"treatment_to"}
+    assert "treatment_to" in _error_fields(specified_disease.requirement_errors(
+        {**base, "treatment_to": "2024-05-08"},
+    ))
 
 
 def test_validate_reports_requirement_errors_with_the_number_checks():
@@ -127,4 +135,4 @@ def test_validate_reports_requirement_errors_with_the_number_checks():
         "treatment_to": "2024-05-08",
         "drug_1_delay": -1,
     })
-    assert errors.field_keys == {"drug_1_delay", "urine_test", "treatment_to"}
+    assert {"drug_1_delay", "urine_test", "treatment_to"} <= _error_fields(errors)

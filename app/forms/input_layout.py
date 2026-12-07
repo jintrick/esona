@@ -4,8 +4,9 @@ Each form supplies its own layout, while this module supplies the layout types a
 """
 
 from __future__ import annotations
+import re
 from dataclasses import dataclass
-from typing import Any, Callable, TYPE_CHECKING
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.forms.form_schema import FormSchema, FieldDefinition
@@ -23,6 +24,48 @@ class ValueCondition:
 
     def __call__(self, values: dict[str, Any]) -> bool:
         return all(values.get(key) in choices for key, choices in self.fields)
+
+
+@dataclass(frozen=True)
+class ConditionRender:
+    blocked: bool
+    browser_fields: Mapping[str, tuple[str, ...]]
+
+
+def _condition_render(
+    fields: tuple[str, ...],
+    rendered: set[str],
+    matches_server: Callable[[str], bool],
+    browser_values: Mapping[str, tuple[str, ...]],
+) -> ConditionRender:
+    browser_fields = {key: browser_values[key] for key in fields if key in rendered}
+    if any(key not in rendered and not matches_server(key) for key in fields):
+        return ConditionRender(True, {})
+    return ConditionRender(False, browser_fields)
+
+
+def value_condition_render(
+    condition: ValueCondition,
+    rendered: set[str],
+    values: Mapping[str, Any],
+) -> ConditionRender:
+    choices_by_field = condition.by_field
+    return _condition_render(
+        tuple(choices_by_field), rendered,
+        lambda key: values.get(key) in choices_by_field[key], choices_by_field,
+    )
+
+
+def gate_render(
+    gated_by: tuple[str, ...],
+    rendered: set[str],
+    values: Mapping[str, Any],
+) -> tuple[bool, tuple[str, ...]]:
+    state = _condition_render(
+        gated_by, rendered, lambda key: bool(values.get(key)),
+        {key: () for key in gated_by},
+    )
+    return state.blocked, tuple(state.browser_fields)
 
 
 @dataclass(frozen=True)
@@ -62,6 +105,7 @@ class Group:
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
     step: str = ""
+    key: str = ""
 
     @property
     def visibility_values(self) -> dict[str, tuple[str, ...]]:
@@ -106,6 +150,7 @@ class InputGroup:
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
     step: str = ""
+    key: str = ""
 
     @property
     def visibility_values(self) -> dict[str, tuple[str, ...]]:
@@ -163,6 +208,20 @@ def resolve(
         )
     if wizard and any(group.step for section in sections for group in section.groups):
         raise ValueError("ウィザードと保存後ステップは同時に指定できません。")
+    if wizard:
+        page_keys: set[str] = set()
+        for group in (group for section in sections for group in section.groups if not group.header):
+            if not group.key or not re.fullmatch(r"[a-z][a-z0-9_]*", group.key):
+                raise ValueError("ウィザードの各ページに有効な key が必要です。")
+            if group.key in page_keys:
+                raise ValueError(f"ウィザードのページ key が重複しています: {group.key}")
+            page_keys.add(group.key)
+            if not any(
+                schema.all_fields[control.key].kind != "calculated"
+                and schema.all_fields[control.key].input_visible
+                for control in group.fields if control.key in schema.all_fields
+            ):
+                raise ValueError(f"ウィザードのページに入力欄がありません: {group.key}")
     used: set[str] = set()
     resolved_sections: list[InputSection] = []
     gates: list[str] = []          # ここまでに出てきた、「選ぶまで以降を入力できなくする」項目
@@ -195,11 +254,14 @@ def resolve(
                 )
             groups.append(InputGroup(
                 group.label, tuple(fields), group.hint, group.header, tuple(gates),
-                group.visible_when, group.actions, group.step,
+                group.visible_when, group.actions, group.step, group.key,
             ))
             gates.extend(group.gates)
         resolved_sections.append(InputSection(section.title, tuple(groups)))
     missing = [item for item in schema.fields if item.key not in used and item.input_visible]
+    if wizard and missing:
+        missing_keys = ", ".join(item.key for item in missing)
+        raise ValueError(f"ウィザードの入力欄が配置されていません: {missing_keys}")
     if missing:
         resolved_sections.append(
             InputSection(

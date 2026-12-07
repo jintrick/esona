@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from app.forms.form_schema import FormSchema
 from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
-from app.forms.validation import ValidationErrors
+from app.forms.errors import FormError
 from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSection
 from app.forms.printing import (
     build_print_sections, display, format_callout_value, format_header_value,
@@ -26,9 +26,9 @@ class CopyMessageView:
 class FormHooks:
     initialize: Callable[[dict[str, Any], dict[str, str], dict[str, Any] | None], None] | None = None
     # 保存データ・外部取り込みを含めて常に成り立つべき検証（日付の整合など）。
-    validate: Callable[[dict[str, Any]], ValidationErrors] | None = None
+    validate: Callable[[dict[str, Any]], Iterable[FormError]] | None = None
     # 入力画面からの登録・更新時だけ適用する検証（過去の外部取り込みでは断らない）。
-    validate_input: Callable[[dict[str, Any]], ValidationErrors] | None = None
+    validate_input: Callable[[dict[str, Any]], Iterable[FormError]] | None = None
     # 送信値の整形。画面表示や既存の帳票値ではなく、新規・更新の保存入力に適用する。
     prepare_input: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     prepare_external_input: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None
@@ -107,23 +107,40 @@ class FormDefinition:
         if self.hooks.initialize is not None:
             self.hooks.initialize(values, origin, operator)
 
-    def validate(self, values: dict[str, Any], *, include_input: bool = True) -> ValidationErrors:
-        errors = ValidationErrors()
+    def validate(self, values: dict[str, Any], *, include_input: bool = True) -> tuple[FormError, ...]:
+        errors: list[FormError] = []
         if self.hooks.validate is not None:
             errors.extend(self.hooks.validate(values))
         if include_input:
             for item in self.schema.fields:
-                if item.kind == "multi" and item.exclusive_options:
+                if item.input_visible and item.kind == "multi" and item.exclusive_options:
                     picked = list(dict.fromkeys(values.get(item.key) or ()))
                     conflicting = [option for option in picked if option in item.exclusive_options]
                     if conflicting and len(picked) > 1:
-                        errors.add_field_if_unclaimed(
-                            item.key,
+                        errors.append(FormError(
                             f"「{'」「'.join(conflicting)}」とほかの選択肢は同時に選べません。",
-                        )
+                            (item.key,),
+                        ))
             if self.hooks.validate_input is not None:
-                errors.extend_unclaimed(self.hooks.validate_input(values))
-        return errors
+                errors.extend(self.hooks.validate_input(values))
+
+        valid_fields = {
+            item.key for item in self.schema.fields
+            if item.kind != "calculated" and item.input_visible
+        }
+        unique: list[FormError] = []
+        seen: set[tuple[str, tuple[str, ...]]] = set()
+        for error in errors:
+            invalid_fields = set(error.fields) - valid_fields
+            if invalid_fields:
+                invalid = ", ".join(sorted(invalid_fields))
+                raise ValueError(f"Validation error targets non-input fields: {invalid}")
+            signature = (error.message, error.fields)
+            if signature in seen:
+                continue
+            seen.add(signature)
+            unique.append(error)
+        return tuple(unique)
 
     def prepare_values(self, values: dict[str, Any]) -> dict[str, Any]:
         if self.hooks.prepare_values is None:

@@ -20,7 +20,7 @@ from app.forms.print_layout import (
     PrintField,
 )
 from app.forms.printing import display, era_month
-from app.forms.validation import ValidationErrors
+from app.forms.errors import FormError
 
 SPECIFIED_DISEASE = FormSchema(
     key="specified_disease",
@@ -813,6 +813,14 @@ _PERIOD_FIELDS = {
 }
 
 
+def _input_keys(keys: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        key for key in keys
+        if SPECIFIED_DISEASE.all_fields[key].kind != "calculated"
+        and SPECIFIED_DISEASE.all_fields[key].input_visible
+    )
+
+
 def _date(value: Any) -> dt.date | None:
     try:
         return dt.date.fromisoformat(str(value)[:10]) if value else None
@@ -889,7 +897,7 @@ def disease_drugs_json() -> str:
     return json.dumps({k: list(v) for k, v in DISEASE_DRUGS.items()}, ensure_ascii=False)
 
 
-def requirement_errors(values: dict[str, Any]) -> ValidationErrors:
+def requirement_errors(values: dict[str, Any]) -> tuple[FormError, ...]:
     """算定要件に関わる入力の不備（保存を止める）。医師の判断に関わる薬剤の目安は含めない。
 
     - 慢性心不全の増悪では投薬を算定しない: 投薬1・2のいずれかに入力があれば、その欄にエラー。
@@ -898,33 +906,39 @@ def requirement_errors(values: dict[str, Any]) -> ValidationErrors:
     - 肺炎・尿路感染症では尿・血液・その他の検査が必要: 無ければ尿検査の欄にエラー。
     - 治療期間は連続7日まで（開始日・終了日を含む日数）: 超えれば終了日の欄にエラー。
     """
-    errors = ValidationErrors()
+    errors: list[FormError] = []
     disease = str(values.get("disease_name") or "")
     if disease in _INFUSION_OR_OXYGEN_DISEASES:
         for number in (1, 2):
             if values.get(f"drug_{number}"):
-                errors.add_field(
-                    f"drug_{number}",
+                errors.append(FormError(
                     "慢性心不全の増悪では投薬は算定対象外です。薬剤を外してください。",
-                )
+                    ("disease_name", f"drug_{number}"),
+                ))
         if not any(values.get(key) for key in _INFUSION_USED_KEYS):
-            errors.add_field(
-                "disease_name",
+            input_keys = _input_keys(_INFUSION_USED_KEYS)
+            errors.append(FormError(
                 "慢性心不全の増悪では、点滴（その他を含む）か酸素の実施が必要です。",
-            )
+                ("disease_name", *input_keys),
+            ))
     if disease in _TEST_REQUIRED_DISEASES and not any(values.get(key) for key in _TEST_USED_KEYS):
-        errors.add_field(
-            "urine_test", "この病名では、尿検査・血液検査・その他検査のいずれかが必要です。",
-        )
+        input_keys = _input_keys(_TEST_USED_KEYS)
+        errors.append(FormError(
+            "この病名では、尿検査・血液検査・その他検査のいずれかが必要です。",
+            ("disease_name", *input_keys),
+        ))
     start, end = _date(values.get("treatment_from")), _date(values.get("treatment_to"))
     if start and end and end >= start and (end - start).days + 1 > _MAX_TREATMENT_DAYS:
-        errors.add_field("treatment_to", f"治療期間は連続{_MAX_TREATMENT_DAYS}日までです。")
-    return errors
+        errors.append(FormError(
+            f"治療期間は連続{_MAX_TREATMENT_DAYS}日までです。",
+            ("treatment_from", "treatment_to"),
+        ))
+    return tuple(errors)
 
 
-def validate(values: dict[str, Any]) -> ValidationErrors:
+def validate(values: dict[str, Any]) -> tuple[FormError, ...]:
     """期間計算の前提となる数値と日付、および算定要件を検証する。"""
-    errors = ValidationErrors()
+    errors: list[FormError] = []
     for key, value in values.items():
         if not key.endswith(("_days", "_delay", "_amount", "_times", "_flow", "_saline",
                              "_bisolvon", "_benetolin")) or value in (None, ""):
@@ -932,15 +946,18 @@ def validate(values: dict[str, Any]) -> ValidationErrors:
         try:
             number = float(value)
         except (TypeError, ValueError):
-            errors.add_field(key, "数値で入力してください。")
+            errors.append(FormError("数値で入力してください。", (key,)))
             continue
         if not math.isfinite(number) or number < 0:
-            errors.add_field(key, "0以上の有限な数値を入力してください。")
+            errors.append(FormError("0以上の有限な数値を入力してください。", (key,)))
         elif (key in _DAY_FIELDS or key in _PERIOD_FIELDS) and not number.is_integer():
-            errors.add_field(key, "日数・遅延日数は整数で入力してください。")
+            errors.append(FormError("日数・遅延日数は整数で入力してください。", (key,)))
     start, end = _date(values.get("treatment_from")), _date(values.get("treatment_to"))
     if start and end and end < start:
-        errors.add_field("treatment_to", "治療期間の終了日は開始日以降にしてください。")
+        errors.append(FormError(
+            "治療期間の終了日は開始日以降にしてください。",
+            ("treatment_from", "treatment_to"),
+        ))
     elif start and end:
         for number in (1, 2):
             key = f"drug_{number}_delay"
@@ -949,22 +966,31 @@ def validate(values: dict[str, Any]) -> ValidationErrors:
                 _date_after(start, delay)
                 _date_after(end, delay)
             except OverflowError:
-                errors.add_field(key, "日付の範囲を超える遅延日数は指定できません。")
+                errors.append(FormError(
+                    "日付の範囲を超える遅延日数は指定できません。",
+                    ("treatment_from", "treatment_to", key),
+                ))
         for key in ("lactec_d", "lactec", "ceftriaxone", "unasyn"):
             delay = _number(values.get(f"{key}_delay"))
             try:
                 procedure_start = _date_after(start, delay)
             except OverflowError:
-                errors.add_field(f"{key}_delay", "日付の範囲を超える遅延日数は指定できません。")
+                errors.append(FormError(
+                    "日付の範囲を超える遅延日数は指定できません。",
+                    ("treatment_from", "treatment_to", f"{key}_delay"),
+                ))
                 continue
             days = _number(values.get(f"{key}_days"))
             if days:
                 try:
                     _date_after(procedure_start, days - 1)
                 except OverflowError:
-                    errors.add_field(f"{key}_days", "日付の範囲を超える日数は指定できません。")
-    errors.extend_unclaimed(requirement_errors(values))
-    return errors
+                    errors.append(FormError(
+                        "日付の範囲を超える日数は指定できません。",
+                        ("treatment_from", "treatment_to", f"{key}_days"),
+                    ))
+    errors.extend(requirement_errors(values))
+    return tuple(errors)
 
 
 def initialize_new(values: dict[str, Any], origin: dict[str, str], operator: dict[str, Any] | None) -> None:

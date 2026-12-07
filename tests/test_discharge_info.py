@@ -453,8 +453,8 @@ def test_shared_form_validation_rejects_exclusive_multi_conflict_on_input_only()
     )
 
     errors = shared_form.validate({"items": ["A", "該当なし"], "plain": ["X", "Y"]})
-    assert errors.has_field("items")
-    assert not errors.has_field("plain")
+    assert any("items" in error.fields for error in errors)
+    assert not any("plain" in error.fields for error in errors)
 
     assert not shared_form.validate({"items": ["A", "B"], "plain": ["X", "Y"]})
     assert not shared_form.validate({"items": ["該当なし"], "plain": ["X", "Y"]})

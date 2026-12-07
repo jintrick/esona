@@ -707,22 +707,31 @@ def normalize_row(
     values = form.prepare_input(values)
     errors = form.validate(values, include_input=False)
     if errors:
+        error_fields = tuple(dict.fromkeys(
+            field for error in errors for field in error.fields
+        ))
+        has_global_error = any(not error.fields for error in errors)
         required_fields = {source.field for source in migration.columns if source.required}
-        if required_fields.intersection(errors.field_keys) or not migration.clear_unreadable_optional:
+        if has_global_error:
+            raise RowRejected(migration.validation_fallback_reason)
+        if required_fields.intersection(error_fields) or not migration.clear_unreadable_optional:
             reason_map = dict(migration.validation_reasons)
-            reason = next((reason_map[key] for key in errors.ordered_field_keys if key in reason_map), None)
+            reason = next((reason_map[key] for key in error_fields if key in reason_map), None)
             raise RowRejected(reason or migration.validation_fallback_reason)
         source_labels = {source.field: source.column for source in migration.columns}
         source_labels.update({group.field: group.summary_column or group.field for group in migration.choice_groups})
-        for field_key in errors.ordered_field_keys:
+        for field_key in error_fields:
             if field_key in values:
                 values[field_key] = None
                 label = source_labels.get(field_key, field_key)
                 warnings[f"{label}を読めず空にした"] += 1
         errors = form.validate(values, include_input=False)
         if errors:
+            error_fields = tuple(dict.fromkeys(
+                field for error in errors for field in error.fields
+            ))
             reason_map = dict(migration.validation_reasons)
-            reason = next((reason_map[key] for key in errors.ordered_field_keys if key in reason_map), None)
+            reason = next((reason_map[key] for key in error_fields if key in reason_map), None)
             raise RowRejected(reason or migration.validation_fallback_reason)
 
     return {

@@ -572,7 +572,7 @@ def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatc
     created = {}
     updated = {}
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
-    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: imported)
+    monkeypatch.setattr(main, "_fetch_for_form", lambda *args, **kwargs: imported)
     monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
     monkeypatch.setattr(main.store, "latest", lambda *_: None)
     hospitals, _ = main.importer.fetch_visit_catalog()
@@ -876,13 +876,13 @@ def test_official_car_departure_must_be_between_8_30_and_17_00_but_other_transpo
     def errors(transport, departure):
         return FORM.validate({"visit_date": "2026-12-03", "transport": transport, "departure_time": departure})
 
-    assert errors("公用車あり", "08:00").has_field("departure_time")
-    assert errors("公用車あり", "17:15").has_field("departure_time")
-    assert not errors("公用車あり", "08:30").has_field("departure_time")
-    assert not errors("公用車あり", "17:00").has_field("departure_time")
-    assert not errors("公用車あり", "09:40").has_field("departure_time")        # 15分刻みでない保存済みの時刻は、範囲内なら止めない
-    assert not errors("家族送迎", "07:30").has_field("departure_time")          # 自家用車・介護タクシーなどは、この限りではない
-    assert not errors("", "07:30").has_field("departure_time")                  # 送迎方法が未選択のときも止めない
+    assert any("departure_time" in error.fields for error in errors("公用車あり", "08:00"))
+    assert any("departure_time" in error.fields for error in errors("公用車あり", "17:15"))
+    assert not any("departure_time" in error.fields for error in errors("公用車あり", "08:30"))
+    assert not any("departure_time" in error.fields for error in errors("公用車あり", "17:00"))
+    assert not any("departure_time" in error.fields for error in errors("公用車あり", "09:40"))
+    assert not any("departure_time" in error.fields for error in errors("家族送迎", "07:30"))
+    assert not any("departure_time" in error.fields for error in errors("", "07:30"))
 
 
 def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend_on_it(monkeypatch):

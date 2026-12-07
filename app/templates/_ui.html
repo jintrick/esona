@@ -306,14 +306,13 @@
 {%- endmacro %}
 
 {# 保存できなかったときの画面上部のまとめ。対象欄のある誤りは欄ごとのリンクにし、欄なしは文として示す。 #}
-{% macro error_summary(errors, labels={}) -%}
-{% set rows = errors.summary_rows(labels) %}
+{% macro error_summary(rows) -%}
 {% if rows %}
 <section class="error-summary no-print" data-ui="error_summary" role="alert" aria-label="入力の誤り">
   <p class="error-summary__title">入力に誤りがあり、保存できませんでした（{{ rows|length }}件）</p>
   <ul class="error-summary__list">
   {% for row in rows %}
-    <li>{% if row.key %}<a href="#item-{{ row.key }}">{% if row.label %}{{ row.label }}：{% endif %}{{ row.message }}</a>{% else %}<span>{{ row.message }}</span>{% endif %}</li>
+    <li>{% if row.page %}{{ button((row.label ~ "：" if row.label else "") ~ row.message, kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ row.page ~ '"') }}{% elif row.field %}<a href="#item-{{ row.field }}">{% if row.label %}{{ row.label }}：{% endif %}{{ row.message }}</a>{% else %}{{ row.message }}{% endif %}</li>
   {% endfor %}
   </ul>
 </section>

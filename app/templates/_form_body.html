@@ -8,8 +8,9 @@
   {% else %}{% set _ = copied_values.data.update({target: values.get(source) or ''}) %}{% endif %}
 {% endfor %}
 {% set action_data = namespace(values={"copy-fields": copied_fields.data, "copy-values": copied_values.data}) %}
-{% if action.visibility_values %}{% set _ = action_data.values.update({"visible-when": action.visibility_values}) %}{% endif %}
-{% set action_attrs = namespace(value='hidden' if action.visible_when and not action.visible_when(values) else '') %}
+{% set action_state = action_render_state(action) %}
+{% if action_state.visible_when %}{% set _ = action_data.values.update({"visible-when": action_state.visible_when}) %}{% endif %}
+{% set action_attrs = namespace(value='hidden' if action_state.hidden else '') %}
 {{ ui.button(action.label, kind="small", attrs=action_attrs.value, data_attrs=action_data.values) }}
 {%- endmacro %}
 {% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
@@ -36,7 +37,7 @@
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
 {% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
 {% if not (wizard_enabled and wizard_review and wizard_review_errors) %}
-{{ ui.error_summary(errors, labels) }}
+{{ ui.error_summary(error_summary_rows) }}
 {% endif %}
 {% if external_record_guidance %}
 {% call ui.panel("予定の操作") %}
@@ -69,20 +70,12 @@
 <input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">
 {% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
 {% if wizard_enabled %}
-<input type="hidden" name="_wizard_values" value="{{ wizard_values_json|forceescape }}">
+<input type="hidden" name="_wizard_answers" value="{{ wizard_answers_json|forceescape }}">
 <input type="hidden" name="_wizard_baseline" value="{{ wizard_baseline_json|forceescape }}">
-<input type="hidden" name="_wizard_old_path" value="{{ wizard_old_path_json|forceescape }}">
-<input type="hidden" name="_wizard_action" value="">
-<input type="hidden" name="_wizard_page" value="{{ wizard_page }}">
+<input type="hidden" name="_wizard_reviewed" value="{{ wizard_reviewed_json|forceescape }}">
+<input type="hidden" name="_wizard_visited" value="{{ wizard_visited_json|forceescape }}">
 {% if wizard_review and wizard_review_errors %}
-<section class="error-summary no-print" data-ui="error_summary" role="alert" aria-label="入力の誤り">
-  <p class="error-summary__title">入力に誤りがあり、保存できませんでした（{{ wizard_review_errors|length }}件）</p>
-  <ul class="error-summary__list">
-    {% for item in wizard_review_errors %}
-    <li>{% if item.page %}<a href="#item-{{ item.key }}" data-wizard-error-page="{{ item.page }}">{{ item.label }}：{{ item.message }}</a>{% else %}<span>{{ item.message }}</span>{% endif %}</li>
-    {% endfor %}
-  </ul>
-</section>
+{{ ui.error_summary(wizard_review_errors) }}
 {% endif %}
 {% if wizard_review %}
 <div data-wizard-review>
@@ -92,7 +85,7 @@
     {% call ui.field_pair_dl() %}
       {% for label, value in group.fields %}{{ ui.field_pair(label, value) }}{% endfor %}
     {% endcall %}
-    {{ ui.button("変更", kind="secondary", type="submit", attrs='data-wizard-action="change" data-wizard-page="' ~ group.key ~ '"') }}
+      {{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}
   </section>
   {% endfor %}
 </div>
@@ -114,14 +107,15 @@
 {% if include_group %}
   {% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}
   {% if fields %}
+  {% set group_state = group_render_state(g) %}
   {% set single = fields|length == 1 %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% if g.gated_by|join(' ') in inert_gates %} inert{% endif %}{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if group_state.gated_by %} data-gated-by="{{ group_state.gated_by|join(' ') }}"{% endif %}{% if group_state.inert %} inert{% endif %}{% if group_state.visible_when %} data-visible-when="{{ group_state.visible_when|tojson|forceescape }}"{% endif %}{% if group_state.hidden %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}
       {% set v = values.get(f.key) %}
       {% set src = origin.get(f.key) %}
-      <div class="form-field kind-{{ f.kind }}{% if errors.has_field(f.key) %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}"{% if wizard_enabled %} data-kind="{{ f.kind }}"{% endif %} id="item-{{ f.key }}">
+      <div class="form-field kind-{{ f.kind }}{% if f.key in errors_by_field %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}"{% if wizard_enabled %} data-kind="{{ f.kind }}"{% endif %} id="item-{{ f.key }}">
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
@@ -138,9 +132,9 @@
       {% if g.hint %}<span class="field-hint">{{ g.hint }}</span>{% endif %}
       {% for action in g.actions %}{{ render_action(action, values, ui, rendered_field_keys) }}{% endfor %}
     </div>
-    {% if fields|selectattr("key", "in", errors.field_keys)|list or fields|map(attribute="key")|select("in", warnings)|list %}
+    {% if fields|map(attribute="key")|select("in", errors_by_field)|list or fields|map(attribute="key")|select("in", warnings)|list %}
     <div class="field-group__messages">
-      {% for f in fields if errors.has_field(f.key) %}{{ ui.message("error", errors.message_for_field(f.key), label=f.label) }}{% endfor %}
+      {% for f in fields if f.key in errors_by_field %}{% for message in errors_by_field[f.key] %}{{ ui.message("error", message, label=f.label) }}{% endfor %}{% endfor %}
       {% for f in fields if f.key in warnings %}{{ ui.message("warning", warnings[f.key], label=f.label) }}{% endfor %}
     </div>
     {% endif %}
@@ -153,10 +147,10 @@
 <div class="form-actions">
   {% if wizard_enabled %}
     {% if wizard_review %}
-      {{ ui.button("確認して完了" if wizard_demo else "確定して保存する", type="submit", attrs='data-wizard-action="confirm"') }}
+      {{ ui.button("確認して完了" if wizard_demo else "確定して保存する", type="submit", attrs='name="_wizard_action" value="confirm"') }}
     {% else %}
-      {% if wizard_has_previous %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='data-wizard-action="back"') }}{% endif %}
-      {{ ui.button("次へ", type="submit", attrs='data-wizard-action="next"') }}
+      {% if wizard_has_previous %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='name="_wizard_action" value="back"') }}{% endif %}
+      {{ ui.button("次へ", type="submit", attrs='name="_wizard_action" value="next"') }}
     {% endif %}
     {% if calendar_dialog %}{{ ui.button("キャンセル", type="button", kind="secondary", attrs="data-dialog-close") }}{% else %}<a href="/residents/{{ ptid }}">保存せずに戻る</a>{% endif %}
   {% elif calendar_dialog %}
