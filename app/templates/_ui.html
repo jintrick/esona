@@ -215,6 +215,7 @@
 
 {# 帳票入力欄。帳票定義に従い、同じ選択肢・入力・計算表示を共通で描画する。 #}
 {% macro field_control(f, v, inactive=false, time_suggestion=none, value_suggestion=none) -%}
+  {% set option_label = f.option_label if f.option_label is defined else none %}
   {% if f.kind == "calculated" %}
     <span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}" data-ui="field_control">{{ v or "" }}</span>
     {% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}
@@ -226,7 +227,7 @@
     {% if f.allow_custom_choice %}<div class="custom-choice">{% endif %}
     <select class="input" id="f_{{ f.key }}" name="{{ f.key }}"{% if inactive %} disabled{% endif %}{% if f.allow_custom_choice %} data-custom-choice{% endif %} data-ui="field_control">
       <option value="">未選択</option>
-      {% for o in f.options %}<option value="{{ o }}"{% if v == o %} selected{% endif %}>{{ o }}</option>{% endfor %}
+      {% for o in f.options %}<option value="{{ o }}"{% if v == o %} selected{% endif %}>{{ option_label(o) if option_label else o }}</option>{% endfor %}
       {% if f.allow_custom_choice %}<option value="__custom__"{% if custom %} selected{% endif %}>その他（自由入力）</option>{% endif %}
     </select>
     {% if f.allow_custom_choice %}
@@ -238,7 +239,7 @@
     {% for title, members in f.option_groups %}
       <span class="choices-group"><span class="choices-group__title">{{ title }}</span>
       {% for o in members %}
-        <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
+        <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ option_label(o) if option_label else o }}</span></label>
       {% endfor %}
       </span>
     {% endfor %}
@@ -247,14 +248,14 @@
   {% elif f.kind == "choice" %}
     <span class="choices" role="radiogroup" data-ui="field_control">
     {% for o in f.options %}
-      <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
+      <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ option_label(o) if option_label else o }}</span></label>
     {% endfor %}
       <label class="pill pill--clear"><input type="radio" name="{{ f.key }}" value=""{% if not v %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>未選択</span></label>
     </span>
   {% elif f.kind == "multi" %}
     <span class="choices" data-ui="field_control">
     {% for o in f.options %}
-      <label class="pill"><input type="checkbox" name="{{ f.key }}" value="{{ o }}"{% if v and o in v %} checked{% endif %}{% if f.exclusive_options and o in f.exclusive_options %} data-exclusive-option{% endif %}{% if inactive %} disabled{% endif %}><span>{{ o }}</span></label>
+      <label class="pill"><input type="checkbox" name="{{ f.key }}" value="{{ o }}"{% if v and o in v %} checked{% endif %}{% if f.exclusive_options and o in f.exclusive_options %} data-exclusive-option{% endif %}{% if inactive %} disabled{% endif %}><span>{{ option_label(o) if option_label else o }}</span></label>
     {% endfor %}
     </span>
   {% elif f.kind == "check" %}

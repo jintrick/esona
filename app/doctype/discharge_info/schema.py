@@ -66,6 +66,38 @@ EXCLUSIVE_OPTIONS: dict[str, tuple[str, ...]] = {
 }
 
 
+INPUT_OPTION_LABELS: dict[str, tuple[tuple[str, str], ...]] = {
+    "cognition_supervision": (
+        ("0", "見守り不要"),
+        ("1", "１日１回の様子確認でOK"),
+        ("2", "半日程度なら見守り不要"),
+        ("3", "30分程度なら見守り不要"),
+        ("4", "常時見守りが必要"),
+    ),
+    "cognition_orientation": (
+        ("0", "年月日はわかる"),
+        ("1", "年月日はわからないが、現在いる場所はわかる"),
+        ("2", "場所はわからないが、その場にいる人が誰かわかる"),
+        ("3", "自分の名前はわかる"),
+        ("4", "自分の名前がわからない"),
+    ),
+    "cognition_memory": (
+        ("0", "常に覚えている"),
+        ("1", "たまに忘れるが、考えれば思い出せる"),
+        ("2", "きっかけがあれば自分で思い出すこともある"),
+        ("3", "きっかけがあっても、ほとんど思い出せない"),
+        ("4", "忘れたこと自体を認識していない"),
+    ),
+    "cognition_execution": (
+        ("0", "自由に操作できる"),
+        ("1", "普段している操作はできる"),
+        ("2", "操作間違いが多いが、教えてもらえればできる"),
+        ("3", "リモコンを認識しているが、使い方が全く分からない"),
+        ("4", "リモコンが何をするものかわからない"),
+    ),
+}
+
+
 GROUP_FIELDS = tuple(
     FieldDefinition(
         key=key,
@@ -73,6 +105,7 @@ GROUP_FIELDS = tuple(
         kind=kind,
         options=options,
         exclusive_options=EXCLUSIVE_OPTIONS.get(key, ()),
+        option_labels=INPUT_OPTION_LABELS.get(key, ()),
     )
     for key, label, kind, options, _checks, _multiple in CHECK_GROUPS
 )

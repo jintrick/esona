@@ -4030,3 +4030,34 @@ def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(
     assert "なし" in print_texts["section-1-disability-handbook"]
     assert "総義歯" in print_texts["section-4-dentures"]
     assert "なし" in print_texts["section-4-dentures"]
+
+
+def test_discharge_cognition_codes_survive_save_and_reopen(client, ptid, cleanup):
+    cognition_values = {
+        "cognition_supervision": "1",
+        "cognition_orientation": "4",
+        "cognition_memory": "2",
+        "cognition_execution": "3",
+    }
+    response = client.post(
+        summary_url("discharge_info", ptid),
+        data={"written_on": "2026-12-03", **cognition_values},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    match = re.search(r"/(\d+)/(\d+)/print$", response.headers["location"])
+    assert match
+    summary_id = int(match.group(2))
+    cleanup.append(summary_id)
+
+    assert {
+        key: store.get(summary_id)["field_values"][key]
+        for key in cognition_values
+    } == cognition_values
+
+    reopened = client.get(summary_url("discharge_info", ptid, summary_id))
+    assert reopened.status_code == 200
+    rendered = _RenderedForm()
+    rendered.feed(reopened.text)
+    for key, value in cognition_values.items():
+        assert "checked" in rendered.input_elements[(key, value)]
