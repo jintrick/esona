@@ -9,6 +9,7 @@ from typing import Any, Callable
 from app.forms.form_schema import FormSchema
 from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
+from app.forms.validation import ValidationErrors
 from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSection
 from app.forms.printing import (
     build_print_sections, display, format_callout_value, format_header_value,
@@ -25,9 +26,9 @@ class CopyMessageView:
 class FormHooks:
     initialize: Callable[[dict[str, Any], dict[str, str], dict[str, Any] | None], None] | None = None
     # 保存データ・外部取り込みを含めて常に成り立つべき検証（日付の整合など）。
-    validate: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    validate: Callable[[dict[str, Any]], ValidationErrors] | None = None
     # 入力画面からの登録・更新時だけ適用する検証（過去の外部取り込みでは断らない）。
-    validate_input: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    validate_input: Callable[[dict[str, Any]], ValidationErrors] | None = None
     # 送信値の整形。画面表示や既存の帳票値ではなく、新規・更新の保存入力に適用する。
     prepare_input: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     prepare_external_input: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None
@@ -106,23 +107,22 @@ class FormDefinition:
         if self.hooks.initialize is not None:
             self.hooks.initialize(values, origin, operator)
 
-    def validate(self, values: dict[str, Any], *, include_input: bool = True) -> dict[str, str]:
-        errors: dict[str, str] = {}
+    def validate(self, values: dict[str, Any], *, include_input: bool = True) -> ValidationErrors:
+        errors = ValidationErrors()
         if self.hooks.validate is not None:
-            errors.update(self.hooks.validate(values))
+            errors.extend(self.hooks.validate(values))
         if include_input:
             for item in self.schema.fields:
                 if item.kind == "multi" and item.exclusive_options:
                     picked = list(dict.fromkeys(values.get(item.key) or ()))
                     conflicting = [option for option in picked if option in item.exclusive_options]
                     if conflicting and len(picked) > 1:
-                        errors.setdefault(
+                        errors.add_field_if_unclaimed(
                             item.key,
                             f"「{'」「'.join(conflicting)}」とほかの選択肢は同時に選べません。",
                         )
             if self.hooks.validate_input is not None:
-                for key, message in self.hooks.validate_input(values).items():
-                    errors.setdefault(key, message)
+                errors.extend_unclaimed(self.hooks.validate_input(values))
         return errors
 
     def prepare_values(self, values: dict[str, Any]) -> dict[str, Any]:

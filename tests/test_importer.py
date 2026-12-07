@@ -13,6 +13,7 @@ from starlette.datastructures import FormData
 from app import db, importer, store
 from app.doctype import FORM_DEFINITIONS
 from app.forms import population
+from app.forms.validation import ValidationErrors
 from app.main import _matching_provenance, _parse, app
 
 
@@ -355,7 +356,7 @@ def test_new_source_field_uses_the_shared_population_and_print_paths(monkeypatch
     assert provenance["new_test_field"]["recorded_on"] == "2026-11-22"
 
     input_page = _render_form(
-        request, form, 42, values, {}, imp=imported, provenance=provenance,
+        request, form, 42, values, ValidationErrors(), imp=imported, provenance=provenance,
     )
     printed_page = _render_print(
         request, form, {"id": 43, "ptid": 42}, values, imported.basic, imported.diseases, provenance,
@@ -370,7 +371,7 @@ def test_new_source_field_uses_the_shared_population_and_print_paths(monkeypatch
     form_without_source_text = replace(form, source_keys={"new_test_field": "new_source"})
     field_provenance = {"new_test_field": provenance["new_test_field"]}
     input_page = _render_form(
-        request, form_without_source_text, 42, values, {}, imp=imported, provenance=field_provenance,
+        request, form_without_source_text, 42, values, ValidationErrors(), imp=imported, provenance=field_provenance,
     )
     printed_page = _render_print(
         request, form_without_source_text, {"id": 43, "ptid": 42}, values,
@@ -388,7 +389,7 @@ def test_new_source_field_uses_the_shared_population_and_print_paths(monkeypatch
     assert provenance["new_test_field"]["status"] == "empty"
     assert provenance["new_test_field"]["recorded_on"] == "2026-11-22"
     empty_input_page = _render_form(
-        request, form, 42, values, {}, imp=newer_empty, provenance=provenance,
+        request, form, 42, values, ValidationErrors(), imp=newer_empty, provenance=provenance,
     )
     empty_print_page = _render_print(
         request, form, {"id": 43, "ptid": 42}, values,
@@ -941,8 +942,8 @@ def test_blood_pressure_inputs_reject_non_numeric_and_non_finite_values():
     infinite, infinite_errors = _parse(form, FormData([("vital_bp_diastolic", "inf")]))
 
     assert invalid.get("vital_bp_systolic") is None
-    assert "vital_bp_systolic" in invalid_errors
+    assert invalid_errors.has_field("vital_bp_systolic")
     assert finite["vital_bp_systolic"] == 120
-    assert "vital_bp_systolic" not in finite_errors
+    assert not finite_errors.has_field("vital_bp_systolic")
     assert infinite.get("vital_bp_diastolic") is None
-    assert "vital_bp_diastolic" in infinite_errors
+    assert infinite_errors.has_field("vital_bp_diastolic")

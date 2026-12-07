@@ -21,6 +21,7 @@ from app.forms.print_layout import (
     PrintSection,
     RenderedPrintSection,
 )
+from app.forms.validation import ValidationErrors
 
 
 def test_new_form_registration_renders_schema_fields_in_the_common_screens(monkeypatch):
@@ -111,7 +112,7 @@ def test_partial_layouts_keep_unspecified_schema_fields(monkeypatch):
         form,
         101,
         {"status": "要確認", "note": "観察を継続"},
-        {},
+        ValidationErrors(),
         imp=imported,
     )
     printed = _render_print(

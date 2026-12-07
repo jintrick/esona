@@ -453,12 +453,12 @@ def test_shared_form_validation_rejects_exclusive_multi_conflict_on_input_only()
     )
 
     errors = shared_form.validate({"items": ["A", "該当なし"], "plain": ["X", "Y"]})
-    assert "items" in errors
-    assert "plain" not in errors
+    assert errors.has_field("items")
+    assert not errors.has_field("plain")
 
-    assert shared_form.validate({"items": ["A", "B"], "plain": ["X", "Y"]}) == {}
-    assert shared_form.validate({"items": ["該当なし"], "plain": ["X", "Y"]}) == {}
-    assert shared_form.validate({"items": ["A", "該当なし"]}, include_input=False) == {}
+    assert not shared_form.validate({"items": ["A", "B"], "plain": ["X", "Y"]})
+    assert not shared_form.validate({"items": ["該当なし"], "plain": ["X", "Y"]})
+    assert not shared_form.validate({"items": ["A", "該当なし"]}, include_input=False)
 
 
 def test_discharge_access_migration_keeps_conflicting_exclusive_multi_values():

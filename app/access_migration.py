@@ -708,13 +708,13 @@ def normalize_row(
     errors = form.validate(values, include_input=False)
     if errors:
         required_fields = {source.field for source in migration.columns if source.required}
-        if required_fields.intersection(errors) or not migration.clear_unreadable_optional:
+        if required_fields.intersection(errors.field_keys) or not migration.clear_unreadable_optional:
             reason_map = dict(migration.validation_reasons)
-            reason = next((reason_map[key] for key in errors if key in reason_map), None)
+            reason = next((reason_map[key] for key in errors.ordered_field_keys if key in reason_map), None)
             raise RowRejected(reason or migration.validation_fallback_reason)
         source_labels = {source.field: source.column for source in migration.columns}
         source_labels.update({group.field: group.summary_column or group.field for group in migration.choice_groups})
-        for field_key in errors:
+        for field_key in errors.ordered_field_keys:
             if field_key in values:
                 values[field_key] = None
                 label = source_labels.get(field_key, field_key)
@@ -722,7 +722,7 @@ def normalize_row(
         errors = form.validate(values, include_input=False)
         if errors:
             reason_map = dict(migration.validation_reasons)
-            reason = next((reason_map[key] for key in errors if key in reason_map), None)
+            reason = next((reason_map[key] for key in errors.ordered_field_keys if key in reason_map), None)
             raise RowRejected(reason or migration.validation_fallback_reason)
 
     return {

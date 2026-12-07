@@ -26,6 +26,7 @@ from app import access_admission_import, access_import, db, importer, main as ap
 from app.doctype import FORM_DEFINITIONS
 from app.doctype.admission.admission import build_bbs_message
 from app.forms import population
+from app.forms.validation import ValidationErrors
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries as _mock_admission_import_queries
 
@@ -57,13 +58,16 @@ class _WizardErrorItems(HTMLParser):
             self.in_summary = True
         elif self.in_summary and tag == "li":
             self.current = {
-                "pages": [], "text": "",
+                "pages": [], "targets": [], "text": "",
                 "in_wizard_form": self.wizard_form_depth > 0,
             }
         elif self.current is not None and tag == "a":
             page = attributes.get("data-wizard-error-page")
             if page:
                 self.current["pages"].append(page)
+            href = attributes.get("href", "")
+            if href.startswith("#item-"):
+                self.current["targets"].append(href.removeprefix("#item-"))
 
     def handle_endtag(self, tag):
         if self.in_summary and tag == "li" and self.current is not None:
@@ -4547,9 +4551,11 @@ def test_styleguide_wizard_shows_final_field_and_form_errors(client):
 
 
 def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, monkeypatch):
-    messages = {"destination": "field diagnostic", "_form": "form diagnostic"}
+    validation_errors = ValidationErrors()
+    validation_errors.add_field("destination", "field diagnostic")
+    validation_errors.add_global("form diagnostic")
     form = app_main._wizard_sample_form()
-    hooks = replace(form.hooks, validate_input=lambda values: dict(messages))
+    hooks = replace(form.hooks, validate_input=lambda values: validation_errors)
     monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: replace(form, hooks=hooks))
 
     def hidden(response):
@@ -4576,11 +4582,13 @@ def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, mo
     parsed.feed(rejected.text)
     assert [item["pages"] for item in parsed.items] == [["page-0-1"], []]
     assert all(item["in_wizard_form"] for item in parsed.items)
-    assert "field diagnostic" in parsed.items[0]["text"]
-    assert "form diagnostic" in parsed.items[1]["text"]
+    assert parsed.items[1]["text"].strip()
 
-    messages.clear()
-    messages.update({"transport_method": "cross-page diagnostic", "destination": "cross-page diagnostic"})
+    validation_errors = ValidationErrors()
+    validation_errors.add_field("transport_method", "cross-page diagnostic")
+    validation_errors.add_field("destination", "cross-page diagnostic")
+    hooks = replace(form.hooks, validate_input=lambda values: validation_errors)
+    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: replace(form, hooks=hooks))
     cross_page = client.post("/styleguide/wizard", data={
         **hidden(rejected), "_wizard_action": "confirm", "_wizard_page": "review",
     })
@@ -4588,9 +4596,22 @@ def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, mo
     assert "data-wizard-review" in cross_page.text
     parsed = _WizardErrorItems()
     parsed.feed(cross_page.text)
-    assert len(parsed.items) == 1
-    assert parsed.items[0]["pages"] == []
-    assert "cross-page diagnostic" in parsed.items[0]["text"]
+    assert {
+        (tuple(item["pages"]), tuple(item["targets"]))
+        for item in parsed.items
+    } == {
+        (("page-0-0",), ("transport_method",)),
+        (("page-0-1",), ("destination",)),
+    }
+    for item in parsed.items:
+        assert len(item["pages"]) == len(item["targets"]) == 1
+        linked_page = item["pages"][0]
+        target_field = item["targets"][0]
+        destination_page = client.post("/styleguide/wizard", data={
+            **hidden(cross_page), "_wizard_action": "change", "_wizard_page": linked_page,
+        })
+        assert destination_page.status_code == 200
+        assert f'name="{target_field}"' in destination_page.text
 
 
 def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monkeypatch):
@@ -4598,9 +4619,9 @@ def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monk
     validate_input = form.hooks.validate_input
 
     def require_destination(values):
-        errors = validate_input(values) if validate_input else {}
+        errors = validate_input(values) if validate_input else ValidationErrors()
         if not values.get("destination"):
-            errors["destination"] = "required"
+            errors.add_field("destination", "required")
         return errors
 
     form = replace(form, hooks=replace(

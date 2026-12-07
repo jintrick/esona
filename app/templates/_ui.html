@@ -305,17 +305,15 @@
 <p class="msg msg--{{ kind }}" data-ui="message" role="{{ 'alert' if kind == 'error' else 'status' }}"><span class="msg__icon" aria-hidden="true">{{ '✖' if kind == 'error' else '⚠' }}</span><span class="msg__text">{% if label %}<span class="msg__label">{{ label }}：</span>{% endif %}{{ text }}</span></p>
 {%- endmacro %}
 
-{# 保存できなかったときの画面上部のまとめ。errors が空なら何も出さない。
-   errors: 項目キー → 誤りの文言（_parse が作る dict をそのまま渡す）
-   labels: 項目キー → 項目名（省略可）。各行は #item-項目キー へのリンクで、押すとその項目へ移動する。
-   警告だけのときは呼ばない（保存できなかった場合にだけ出す）。印刷には出さない。 #}
+{# 保存できなかったときの画面上部のまとめ。対象欄のある誤りは欄ごとのリンクにし、欄なしは文として示す。 #}
 {% macro error_summary(errors, labels={}) -%}
-{% if errors %}
+{% set rows = errors.summary_rows(labels) %}
+{% if rows %}
 <section class="error-summary no-print" data-ui="error_summary" role="alert" aria-label="入力の誤り">
-  <p class="error-summary__title">入力に誤りがあり、保存できませんでした（{{ errors|length }}件）</p>
+  <p class="error-summary__title">入力に誤りがあり、保存できませんでした（{{ rows|length }}件）</p>
   <ul class="error-summary__list">
-  {% for key, text in errors.items() %}
-    <li><a href="#item-{{ key }}">{% if labels.get(key) %}{{ labels.get(key) }}：{% endif %}{{ text }}</a></li>
+  {% for row in rows %}
+    <li>{% if row.key %}<a href="#item-{{ row.key }}">{% if row.label %}{{ row.label }}：{% endif %}{{ row.message }}</a>{% else %}<span>{{ row.message }}</span>{% endif %}</li>
   {% endfor %}
   </ul>
 </section>

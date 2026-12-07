@@ -36,6 +36,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.form_schema import ALL_DAY_TIME_SLOTS, FieldDefinition, FormSchema
 from app.forms.print_layout import PrintNode
 from app.forms.provenance import format_source_for_field
+from app.forms.validation import ValidationErrors
 from app.forms.records import (
     imported_source as _imported_source,
     restore_calculated_fields as _restore_calculated_fields,
@@ -96,10 +97,10 @@ def _parse(
     excluded_keys: set[str] | None = None,
     only_keys: set[str] | None = None,
     prepare_input: bool = True,
-) -> tuple[dict[str, Any], dict[str, str]]:
+) -> tuple[dict[str, Any], ValidationErrors]:
     """送信された入力値を項目定義に照らして検証し、保存用の値にする。"""
     values: dict[str, Any] = {}
-    errors: dict[str, str] = {}
+    errors = ValidationErrors()
     for f in form.schema.all_fields.values():
         if only_keys is not None and f.key not in only_keys:
             continue
@@ -127,7 +128,7 @@ def _parse(
         if f.kind == "choice" and f.allow_custom_choice and raw == "__custom__":
             custom = (data.get(f"{f.key}_custom") or "").strip()
             if f.maxlen and len(custom) > f.maxlen:
-                errors[f.key] = f"{f.maxlen}字以内で入力してください（現在 {len(custom)}字）。"
+                errors.add_field(f.key, f"{f.maxlen}字以内で入力してください（現在 {len(custom)}字）。")
             values[f.key] = custom or None
             continue
         if raw == "":
@@ -135,7 +136,7 @@ def _parse(
             continue
         if f.kind == "choice":
             if raw not in f.options:
-                errors[f.key] = "選択肢にない値です。"
+                errors.add_field(f.key, "選択肢にない値です。")
                 continue
             values[f.key] = raw
         elif f.kind == "number":
@@ -144,33 +145,33 @@ def _parse(
                 if not math.isfinite(num):
                     raise ValueError
             except ValueError:
-                errors[f.key] = "数値で入力してください。"
+                errors.add_field(f.key, "数値で入力してください。")
                 continue
             values[f.key] = int(num) if num.is_integer() else num
         elif f.kind == "date":
             try:
                 values[f.key] = dt.date.fromisoformat(raw).isoformat()
             except ValueError:
-                errors[f.key] = "日付の形式が正しくありません。"
+                errors.add_field(f.key, "日付の形式が正しくありません。")
         elif f.kind == "month":
             try:
                 parsed = dt.date.fromisoformat(f"{raw}-01")
                 values[f.key] = parsed.strftime("%Y-%m")
             except ValueError:
-                errors[f.key] = "年月の形式が正しくありません。"
+                errors.add_field(f.key, "年月の形式が正しくありません。")
         elif f.kind == "time":
             try:
                 values[f.key] = dt.time.fromisoformat(raw).strftime("%H:%M")
             except ValueError:
-                errors[f.key] = "時刻の形式が正しくありません。"
+                errors.add_field(f.key, "時刻の形式が正しくありません。")
         else:
             if f.maxlen and len(raw) > f.maxlen:
-                errors[f.key] = f"{f.maxlen}字以内で入力してください（現在 {len(raw)}字）。"
+                errors.add_field(f.key, f"{f.maxlen}字以内で入力してください（現在 {len(raw)}字）。")
             values[f.key] = raw
     if prepare_input:
         values = form.prepare_input(values)
     if include_validation:
-        errors.update(form.validate(values))
+        errors.replace_fields(form.validate(values))
     return values, errors
 
 
@@ -198,13 +199,13 @@ def _wizard_sample_form() -> FormDefinition:
             FieldDefinition("destination", "迎え先", maxlen=80),
         ),
     )
-    def validate_sample(values: dict[str, Any]) -> dict[str, str]:
-        errors: dict[str, str] = {}
+    def validate_sample(values: dict[str, Any]) -> ValidationErrors:
+        errors = ValidationErrors()
         if values.get("transport_method") == "公用車" and not values.get("destination"):
-            errors["destination"] = "迎え先を入力してください。"
+            errors.add_field("destination", "迎え先を入力してください。")
         if values.get("destination") == "確認エラー":
-            errors["transport_method"] = "送迎方法を確認してください。"
-            errors["_form"] = "帳票全体を確認してください。"
+            errors.add_field("transport_method", "送迎方法を確認してください。")
+            errors.add_global("帳票全体を確認してください。")
         return errors
 
     return FormDefinition(
@@ -307,13 +308,13 @@ def _wizard_post_state(
 def _wizard_page_errors(
     layout: input_layout.InputForm,
     page_key: str,
-    errors: dict[str, str],
-) -> dict[str, str]:
+    errors: ValidationErrors,
+) -> ValidationErrors:
     page = next((item for item in wizard.pages(layout) if item.key == page_key), None)
     if page is None:
-        return {}
+        return ValidationErrors()
     keys = {field.key for field in page.group.fields}
-    return {key: message for key, message in errors.items() if key in keys}
+    return errors.for_fields(keys)
 
 
 def _wizard_transition(
@@ -322,7 +323,7 @@ def _wizard_transition(
     action: str,
     old_path: tuple[str, ...],
     return_review: bool,
-    errors: dict[str, str],
+    errors: ValidationErrors,
 ) -> tuple[str, tuple[str, ...], bool]:
     active_keys = tuple(page.key for page in active)
     if action == "change":
@@ -353,8 +354,8 @@ def _wizard_transition(
 class WizardSubmission:
     action: str
     values: dict[str, Any]
-    errors: dict[str, str]
-    page_errors: dict[str, str]
+    errors: ValidationErrors
+    page_errors: ValidationErrors
     provenance: dict[str, dict[str, Any]]
     raw_values: dict[str, Any]
     active_pages: tuple[wizard.Page, ...]
@@ -395,7 +396,7 @@ def _prepare_wizard_submission(
     )
     page_errors = errors if action == "confirm" else _wizard_page_errors(
         layout, page_key, errors,
-    ) if action == "next" else {}
+    ) if action == "next" else ValidationErrors()
     target_page, next_old_path, next_return_review = _wizard_transition(
         active_pages, page_key, action, old_path, return_review, page_errors,
     )
@@ -420,7 +421,7 @@ def _wizard_review_submission(
     submission: WizardSubmission,
     form: FormDefinition,
     values: dict[str, Any],
-    errors: dict[str, str],
+    errors: ValidationErrors,
 ) -> WizardSubmission:
     return WizardSubmission(
         action="confirm",
@@ -441,7 +442,7 @@ def _wizard_review_errors(
     layout: input_layout.InputForm,
     pages: tuple[wizard.Page, ...],
     hidden_fields: set[str],
-    errors: dict[str, str],
+    errors: ValidationErrors,
 ) -> list[dict[str, str | None]]:
     page_by_field = {
         field.key: page.key
@@ -449,27 +450,17 @@ def _wizard_review_errors(
         for field in page.group.fields
         if field.input_visible and field.key not in hidden_fields
     }
-    pages_by_message: dict[str, set[str]] = {}
-    global_messages: set[str] = set()
-    for key, message in errors.items():
-        page_key = page_by_field.get(key)
-        if page_key is None:
-            global_messages.add(message)
-        else:
-            pages_by_message.setdefault(message, set()).add(page_key)
-
     result: list[dict[str, str | None]] = []
-    emitted_global: set[str] = set()
-    for key, message in errors.items():
-        page_key = page_by_field.get(key)
-        spans_pages = len(pages_by_message.get(message, ())) > 1
-        if page_key is None or spans_pages or message in global_messages:
-            if message not in emitted_global:
-                result.append({"key": None, "page": None, "label": None, "message": message})
-                emitted_global.add(message)
+    for issue in errors.issues:
+        if not issue.field_keys:
+            result.append({"key": None, "page": None, "label": None, "message": issue.message})
             continue
-        field = layout.schema.all_fields[key]
-        result.append({"key": key, "page": page_key, "label": field.label, "message": message})
+        for key in issue.field_keys:
+            page_key = page_by_field.get(key)
+            field = layout.schema.all_fields.get(key)
+            if page_key is None or field is None:
+                continue
+            result.append({"key": key, "page": page_key, "label": field.label, "message": issue.message})
     return result
 
 
@@ -483,7 +474,7 @@ def _prepare_wizard_values(
     imp: importer.Imported | None = None,
     summary: dict[str, Any] | None = None,
 ) -> tuple[
-    dict[str, Any], dict[str, str], dict[str, dict[str, Any]], dict[str, Any],
+    dict[str, Any], ValidationErrors, dict[str, dict[str, Any]], dict[str, Any],
     tuple[wizard.Page, ...],
 ]:
     values, errors = _parse(form, wizard.form_data(layout, raw), include_validation=False)
@@ -513,9 +504,9 @@ def _prepare_wizard_values(
         provenance = _saved_provenance(form, values, summary, errors)
         provenance.update(trusted)
         _preserve_unknown_checks(form, values, provenance, summary["field_values"])
-    errors.update(form.validate(values))
-    errors = {key: message for key, message in errors.items() if key not in inactive_field_keys}
-    for key in errors:
+    errors.replace_fields(form.validate(values))
+    errors = errors.without_fields(inactive_field_keys)
+    for key in errors.field_keys:
         if key not in raw or key not in layout.all_fields:
             continue
         field = layout.all_fields[key]
@@ -529,7 +520,7 @@ def _prepare_wizard_values(
         else:
             values[key] = submitted
     normalized = wizard.raw_values(layout, values)
-    for key in errors:
+    for key in errors.field_keys:
         if key in raw:
             normalized[key] = raw[key]
             for suffix in ("_custom", "_enabled"):
@@ -704,12 +695,12 @@ def _matching_provenance(
     values: dict[str, Any],
     raw: str | dict[str, Any] | None,
     *,
-    errors: dict[str, str] | None = None,
+    errors: ValidationErrors | None = None,
     recorded_on: Any = None,
 ) -> dict[str, dict[str, Any]]:
     state = _decode_provenance_state(raw)
     provenance: dict[str, dict[str, Any]] = {}
-    errors = errors or {}
+    errors = errors or ValidationErrors()
     if isinstance(recorded_on, dt.date):
         recorded_on = recorded_on.isoformat()
     elif recorded_on:
@@ -726,7 +717,7 @@ def _matching_provenance(
         entry = state.get(field.key)
         if not isinstance(entry, dict) or not isinstance(entry.get("provenance"), dict):
             continue
-        if field.key in errors:
+        if errors.has_field(field.key):
             provenance[field.key] = entry["provenance"]
             continue
         submitted = values.get(field.key, False if field.kind == "check" else None)
@@ -747,7 +738,7 @@ def _matching_provenance(
 
 def _saved_provenance(form: FormDefinition, values: dict[str, Any],
                       summary: dict[str, Any],
-                      errors: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+                      errors: ValidationErrors | None = None) -> dict[str, dict[str, Any]]:
     saved = summary.get("field_provenance") or {}
     state = {
         field.key: {"value": summary["field_values"].get(field.key, False if field.kind == "check" else None),
@@ -760,7 +751,7 @@ def _saved_provenance(form: FormDefinition, values: dict[str, Any],
     )
 
 
-def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict[str, Any], errors: dict[str, str], *,
+def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict[str, Any], errors: ValidationErrors, *,
                  imp: importer.Imported | None = None, summary: dict[str, Any] | None = None,
                  origin: dict[str, str] | None = None, offers: dict[str, str] | None = None,
                  provenance: dict[str, dict[str, Any]] | None = None,
@@ -1385,7 +1376,7 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
         operator = _operator(request)
         f.initialize(values, origin, operator)
     extra_refs = _prefill_writer(request, values, origin, operator=operator, form=f)
-    return _render_form(request, f, ptid, values, {}, imp=imp, origin=origin, offers=offers,
+    return _render_form(request, f, ptid, values, ValidationErrors(), imp=imp, origin=origin, offers=offers,
                         provenance=provenance,
                         base=base_summary, has_previous=latest is not None, extra_refs=extra_refs,
                         external_calendar_key=external_calendar_key,
@@ -1492,7 +1483,7 @@ async def _create_form_record(
         values = form.prepare_external_input(values, external_state)
         submitted_state = _decode_provenance_state(data.get("_provenance_state"))
         trusted_provenance = _restore_calculated_fields(form, values, imp=imp)
-        errors.update(form.validate(values))
+        errors.replace_fields(form.validate(values))
         provenance = _matching_provenance(
             form, values, submitted_state, errors=errors, recorded_on=values.get("written_on"),
         )
@@ -1578,7 +1569,7 @@ def _edit_form_record(
     provenance.update(_restore_calculated_fields(form, values, summary=s))
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
     return _render_form(
-        request, form, ptid, values, {}, summary=s, origin=origin,
+        request, form, ptid, values, ValidationErrors(), summary=s, origin=origin,
         provenance=provenance, external_calendar_key=external_calendar_key,
         external_record_id=external_record_id,
         external_state=external_state,
@@ -1653,7 +1644,7 @@ async def _update_form_record(
             values = form.prepare_input(values)
         values = form.prepare_external_input(values, external_state)
         trusted_provenance = _restore_calculated_fields(form, values, summary=s)
-        errors.update(form.validate(values))
+        errors.replace_fields(form.validate(values))
         provenance = _saved_provenance(form, values, s, errors)
         provenance.update(trusted_provenance)
         _preserve_unknown_checks(form, values, provenance, s["field_values"])
@@ -1886,10 +1877,15 @@ def styleguide(request: Request):
         label="備考：",
         value_key="notes",
     )
+    error_summary_example = ValidationErrors()
+    error_summary_example.add_field("sg_row_1", "治療期間が7日を超えています。")
+    error_summary_example.add_field("sg_days", "投薬日数は整数で入力してください。")
     return templates.TemplateResponse(request, "styleguide.html", {
         "tokens": _design_tokens(),
         "print_example": example,
         "print_example_values": {"notes": "印刷項目の値"},
+        "error_summary_example": error_summary_example,
+        "error_summary_labels": {"sg_row_1": "投薬1", "sg_days": "投薬日数"},
     })
 
 
@@ -1902,7 +1898,7 @@ async def wizard_styleguide(request: Request):
     ptid = 900000000
     if request.method == "GET":
         return _render_form(
-            request, form, ptid, {"transport_method": None, "destination": None}, {}, imp=imp,
+            request, form, ptid, {"transport_method": None, "destination": None}, ValidationErrors(), imp=imp,
             wizard_demo=True,
         )
 

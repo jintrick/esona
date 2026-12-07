@@ -116,7 +116,7 @@
 
 {% call ui.panel("error_summary（保存できなかったときの画面上部のまとめ）") %}
   <p class="text-note">保存に失敗したときだけ、画面の上部に出します。警告だけのときは出しません。各行を押すと、その項目へ移動します。印刷には出しません。</p>
-  {{ ui.error_summary({"sg_row_1": "治療期間が7日を超えています。", "sg_days": "投薬日数は整数で入力してください。"}, {"sg_row_1": "投薬1", "sg_days": "投薬日数"}) }}
+  {{ ui.error_summary(error_summary_example, error_summary_labels) }}
   <pre class="sg-code">{% raw %}{{ ui.error_summary(errors, labels) }}{% endraw %}</pre>
 {% endcall %}
 

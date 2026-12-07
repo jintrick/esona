@@ -5,29 +5,30 @@ from app.forms.form_schema import FieldDefinition, FormSchema, TimeSlotRule, tim
 from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
 from app.forms.printing import format_print_date, format_print_floor, format_print_time
+from app.forms.validation import ValidationErrors
 from app.forms.access_migration import (
     AccessColumn, AccessDuplicateRule, AccessMigration, AccessTable,
 )
 from app.importer import VisitImportKey, fetch_visit_resident
 
 
-def _validate_dates(values):
-    errors = {}
+def _validate_dates(values: dict[str, object]) -> ValidationErrors:
+    errors = ValidationErrors()
     visit_date = values.get("visit_date")
     planned_month = values.get("planned_month")
     if visit_date:
         values["planned_month"] = None
     elif not planned_month:
-        errors["planned_month"] = "受診日が未定の場合は予定月を入力してください。"
+        errors.add_field("planned_month", "受診日が未定の場合は予定月を入力してください。")
     return errors
 
 
-def _validate_input(values):
+def _validate_input(values: dict[str, object]) -> ValidationErrors:
     """入力画面向けの検証。過去の取り込み行を止めないようデータ整合とは分ける。"""
-    errors = {}
+    errors = ValidationErrors()
     departure = values.get("departure_time")
     if values.get("transport") == OFFICIAL_CAR and departure and not "08:30" <= departure <= "17:00":
-        errors["departure_time"] = "公用車の出発時間は 8:30〜17:00 にしてください。"
+        errors.add_field("departure_time", "公用車の出発時間は 8:30〜17:00 にしてください。")
     return errors
 
 

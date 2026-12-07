@@ -876,13 +876,13 @@ def test_official_car_departure_must_be_between_8_30_and_17_00_but_other_transpo
     def errors(transport, departure):
         return FORM.validate({"visit_date": "2026-12-03", "transport": transport, "departure_time": departure})
 
-    assert "departure_time" in errors("公用車あり", "08:00")
-    assert "departure_time" in errors("公用車あり", "17:15")
-    assert "departure_time" not in errors("公用車あり", "08:30")
-    assert "departure_time" not in errors("公用車あり", "17:00")
-    assert "departure_time" not in errors("公用車あり", "09:40")        # 15分刻みでない保存済みの時刻は、範囲内なら止めない
-    assert "departure_time" not in errors("家族送迎", "07:30")          # 自家用車・介護タクシーなどは、この限りではない
-    assert "departure_time" not in errors("", "07:30")                  # 送迎方法が未選択のときも止めない
+    assert errors("公用車あり", "08:00").has_field("departure_time")
+    assert errors("公用車あり", "17:15").has_field("departure_time")
+    assert not errors("公用車あり", "08:30").has_field("departure_time")
+    assert not errors("公用車あり", "17:00").has_field("departure_time")
+    assert not errors("公用車あり", "09:40").has_field("departure_time")        # 15分刻みでない保存済みの時刻は、範囲内なら止めない
+    assert not errors("家族送迎", "07:30").has_field("departure_time")          # 自家用車・介護タクシーなどは、この限りではない
+    assert not errors("", "07:30").has_field("departure_time")                  # 送迎方法が未選択のときも止めない
 
 
 def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend_on_it(monkeypatch):

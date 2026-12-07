@@ -11,6 +11,7 @@ from app.forms.access_migration import (
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
 from app.forms.printing import format_print_date, format_print_time_parts, format_short_time
+from app.forms.validation import ValidationErrors
 from app.importer import (
     AdmissionImportKey, fetch_admission_external_state, fetch_admission_import, fetch_admission_imports,
 )
@@ -267,19 +268,18 @@ def _inactive_fields(values: dict[str, object]) -> set[str]:
     return set() if eligible else set(HEAVY_CARE_FIELDS)
 
 
-def _validate_input(values: dict[str, object]) -> dict[str, str]:
+def _validate_input(values: dict[str, object]) -> ValidationErrors:
     inactive_fields = _inactive_fields(values)
-    errors = {
-        key: "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。"
-        for key in HEAVY_CARE_FIELDS
-        if values.get(key) and key in inactive_fields
-    }
+    errors = ValidationErrors()
+    for key in HEAVY_CARE_FIELDS:
+        if values.get(key) and key in inactive_fields:
+            errors.add_field(key, "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。")
     for date_key, time_key in (
         ("pickup_departure_date", "pickup_departure_time"),
         ("dropoff_departure_date", "dropoff_departure_time"),
     ):
         if values.get(time_key) and not values.get(date_key):
-            errors[date_key] = "出発時刻を選んだ場合は出発日も入力してください。"
+            errors.add_field(date_key, "出発時刻を選んだ場合は出発日も入力してください。")
     return errors
 
 

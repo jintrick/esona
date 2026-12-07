@@ -121,7 +121,7 @@
       {% for f in fields %}
       {% set v = values.get(f.key) %}
       {% set src = origin.get(f.key) %}
-      <div class="form-field kind-{{ f.kind }}{% if f.key in errors %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}"{% if wizard_enabled %} data-kind="{{ f.kind }}"{% endif %} id="item-{{ f.key }}">
+      <div class="form-field kind-{{ f.kind }}{% if errors.has_field(f.key) %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}"{% if wizard_enabled %} data-kind="{{ f.kind }}"{% endif %} id="item-{{ f.key }}">
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
@@ -138,9 +138,9 @@
       {% if g.hint %}<span class="field-hint">{{ g.hint }}</span>{% endif %}
       {% for action in g.actions %}{{ render_action(action, values, ui, rendered_field_keys) }}{% endfor %}
     </div>
-    {% if fields|map(attribute="key")|select("in", errors)|list or fields|map(attribute="key")|select("in", warnings)|list %}
+    {% if fields|selectattr("key", "in", errors.field_keys)|list or fields|map(attribute="key")|select("in", warnings)|list %}
     <div class="field-group__messages">
-      {% for f in fields if f.key in errors %}{{ ui.message("error", errors[f.key], label=f.label) }}{% endfor %}
+      {% for f in fields if errors.has_field(f.key) %}{{ ui.message("error", errors.message_for_field(f.key), label=f.label) }}{% endfor %}
       {% for f in fields if f.key in warnings %}{{ ui.message("warning", warnings[f.key], label=f.label) }}{% endfor %}
     </div>
     {% endif %}
