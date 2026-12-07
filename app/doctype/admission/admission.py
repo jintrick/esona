@@ -490,7 +490,7 @@ INPUT_SECTIONS = (
             Control("dropoff_wheelchair"), Control("dropoff_companions"), Control("dropoff_notes"),
         ), visible_when=ValueCondition((("discharge_transport", ("公用車",)),)), actions=(
             FormAction(
-                "迎えの内容を送りへ写す",
+                "この内容を送りに複写",
                 copy_fields=(
                     ("dropoff_destination", "pickup_destination"),
                     ("dropoff_wheelchair", "pickup_wheelchair"),
