@@ -11,7 +11,7 @@ import unicodedata
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
@@ -86,11 +86,29 @@ def _form(key: str) -> FormDefinition:
     return FORM_DEFINITIONS[key]
 
 
-def _parse(form: FormDefinition, data, *, include_validation: bool = True) -> tuple[dict[str, Any], dict[str, str]]:
+def _parse(
+    form: FormDefinition,
+    data,
+    *,
+    include_validation: bool = True,
+    excluded_keys: set[str] | None = None,
+    only_keys: set[str] | None = None,
+    prepare_input: bool = True,
+) -> tuple[dict[str, Any], dict[str, str]]:
     """送信された入力値を項目定義に照らして検証し、保存用の値にする。"""
     values: dict[str, Any] = {}
     errors: dict[str, str] = {}
     for f in form.schema.all_fields.values():
+        if only_keys is not None and f.key not in only_keys:
+            continue
+        if excluded_keys and f.key in excluded_keys:
+            if f.kind == "multi":
+                values[f.key] = []
+            elif f.kind == "check":
+                values[f.key] = False
+            else:
+                values[f.key] = None
+            continue
         if f.kind == "calculated":
             continue
         if f.kind == "multi":
@@ -147,10 +165,121 @@ def _parse(form: FormDefinition, data, *, include_validation: bool = True) -> tu
             if f.maxlen and len(raw) > f.maxlen:
                 errors[f.key] = f"{f.maxlen}字以内で入力してください（現在 {len(raw)}字）。"
             values[f.key] = raw
-    values = form.prepare_input(values)
+    if prepare_input:
+        values = form.prepare_input(values)
     if include_validation:
         errors.update(form.validate(values))
     return values, errors
+
+
+def _resolved_input_layout(form: FormDefinition) -> input_layout.InputForm:
+    return input_layout.resolve(
+        form.schema,
+        form.input_sections,
+        show_diseases=form.show_diseases,
+        show_resident_basic=form.show_resident_basic,
+        note=form.input_note,
+        scripts=form.input_scripts,
+    )
+
+
+def _step_groups(layout: input_layout.InputForm) -> dict[str, list[input_layout.InputGroup]]:
+    groups: dict[str, list[input_layout.InputGroup]] = {}
+    for section in layout.sections:
+        for group in section.groups:
+            if group.step:
+                groups.setdefault(group.step, []).append(group)
+    return groups
+
+
+def _visible_group(group: input_layout.InputGroup, values: dict[str, Any]) -> bool:
+    return group.visible_when is None or group.visible_when(values)
+
+
+def _active_step_keys(
+    layout: input_layout.InputForm, values: dict[str, Any],
+) -> list[str]:
+    return [
+        key for key, groups in _step_groups(layout).items()
+        if any(_visible_group(group, values) for group in groups)
+    ]
+
+
+def _step_field_keys(
+    groups: list[input_layout.InputGroup], values: dict[str, Any],
+    *, inactive_fields: set[str] | None = None, hidden_fields: set[str] | None = None,
+) -> set[str]:
+    inactive_fields = inactive_fields or set()
+    hidden_fields = hidden_fields or set()
+    return {
+        field.key
+        for group in groups if _visible_group(group, values)
+        for field in group.fields
+        if field.key not in inactive_fields and field.key not in hidden_fields
+        and (field.visible_when is None or field.visible_when(values))
+    }
+
+
+def _validate_step_request(
+    request: Request,
+    layout: input_layout.InputForm,
+    values: dict[str, Any],
+) -> tuple[str | None, list[str], str]:
+    params = request.query_params
+    current = params.get("form_step")
+    pending = params.getlist("form_steps")
+    flow = params.get("form_step_flow", "")
+    has_step_data = current is not None or bool(pending) or bool(flow)
+    if not has_step_data:
+        return None, [], ""
+    if params.get("calendar_dialog") != "1" or not current or flow not in {"initial", "edit"}:
+        raise HTTPException(404, "入力ステップが見つかりません。")
+
+    groups = _step_groups(layout)
+    configured_order = list(groups)
+    if (
+        not pending or pending[0] != current or len(pending) != len(set(pending))
+        or any(key not in groups for key in pending)
+    ):
+        raise HTTPException(404, "入力ステップが見つかりません。")
+    pending_positions = [configured_order.index(key) for key in pending]
+    if pending_positions != sorted(pending_positions):
+        raise HTTPException(404, "入力ステップが見つかりません。")
+    active = set(_active_step_keys(layout, values))
+    if any(key not in active for key in pending):
+        raise HTTPException(404, "この入力ステップは現在利用できません。")
+    return current, pending, flow
+
+
+def _newly_activated_empty_steps(
+    layout: input_layout.InputForm,
+    previous_values: dict[str, Any],
+    values: dict[str, Any],
+) -> list[str]:
+    groups_by_step = _step_groups(layout)
+    newly_activated = []
+    for key, groups in groups_by_step.items():
+        previous_visible = any(_visible_group(group, previous_values) for group in groups)
+        visible = [group for group in groups if _visible_group(group, values)]
+        if previous_visible or not visible:
+            continue
+        fields = [field for group in visible for field in group.fields]
+        if fields and all(_empty_value(field, values.get(field.key)) for field in fields):
+            newly_activated.append(key)
+    return newly_activated
+
+
+def _step_url(edit_url: str, step_keys: list[str], flow: str) -> str:
+    if not step_keys:
+        return edit_url
+    separator = "&" if "?" in edit_url else "?"
+    params = [
+        ("calendar_dialog", "1"),
+        ("form_step", step_keys[0]),
+        ("form_step_flow", flow),
+    ]
+    params.extend(("form_steps", key) for key in step_keys)
+    return f"{edit_url}{separator}{urlencode(params)}"
 
 
 def _fetch_for_form(
@@ -321,16 +450,10 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  provenance_baseline: dict[str, Any] | None = None,
                  external_calendar_key: str | None = None,
                  external_record_id: str | None = None,
-                 external_state: dict[str, Any] | None = None) -> HTMLResponse:
+                 external_state: dict[str, Any] | None = None,
+                 step_key: str | None = None) -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。"""
-    resolved_form = input_layout.resolve(
-        form.schema,
-        form.input_sections,
-        show_diseases=form.show_diseases,
-        show_resident_basic=form.show_resident_basic,
-        note=form.input_note,
-        scripts=form.input_scripts,
-    )
+    resolved_form = _resolved_input_layout(form)
     if imp is not None:
         basic, diseases = imp.basic, imp.diseases
         refs = {}
@@ -369,6 +492,30 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                 if field_key in form.schema.all_fields:
                     warnings[field_key] = message
     calendar_dialog = request.query_params.get("calendar_dialog") == "1"
+    hide_step_groups = calendar_dialog and summary is None and step_key is None
+    groups_by_step = _step_groups(resolved_form)
+    step_label = next((
+        group.label for group in groups_by_step.get(step_key or "", ())
+        if _visible_group(group, values)
+    ), "")
+    external_state = external_state or {}
+    external_cancelled = bool(external_state.get("cancelled"))
+    layout_values = {**values, "_is_cancelled": external_cancelled}
+    hidden_fields = {
+        key for key, field in resolved_form.all_fields.items()
+        if field.visible_when and not field.visible_when(layout_values)
+    }
+    rendered_field_keys = set()
+    for section in resolved_form.sections:
+        for group in section.groups:
+            if step_key is not None:
+                include_group = group.step == step_key or (calendar_dialog and group.header)
+            else:
+                include_group = not hide_step_groups or not group.step
+            if include_group:
+                rendered_field_keys.update(
+                    field.key for field in group.fields if field.key not in hidden_fields
+                )
     calendar_key = next((
         key for key, definition in CALENDARS.items()
         if (isinstance(definition, CalendarDefinition) and definition.form_key == form.key)
@@ -378,12 +525,6 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     if external_calendar_key is not None:
         calendar_key = external_calendar_key
     external_form = external_calendar_key is not None and external_record_id is not None
-    external_state = external_state or {}
-    external_cancelled = bool(external_state.get("cancelled"))
-    external_form_action = (
-        f"{calendar_record_url(external_calendar_key, ptid, external_record_id)}?calendar_dialog=1"
-        if external_form else ""
-    )
     calendar_definition = CALENDARS.get(calendar_key)
     copy_values = dict(summary["field_values"]) if summary is not None else dict(values)
     if summary is not None:
@@ -391,8 +532,15 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     copy_message_view = form.build_copy_message_view(
         copy_values, external_state, has_saved_record=summary is not None,
     )
-    layout_values = {**values, "_is_cancelled": external_cancelled}
     template_name = "form_fragment.html" if calendar_dialog else "form.html"
+    form_action = ""
+    if calendar_dialog:
+        form_action_path = (
+            summary_url(form.key, ptid)
+            if summary is None and step_key is None and external_calendar_key is None
+            else request.url.path
+        )
+        form_action = form_action_path + (f"?{request.url.query}" if request.url.query else "")
     context = {
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
         "form_printable": form.printable,
@@ -409,6 +557,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "labels": {key: f.label for key, f in form.schema.all_fields.items()},   # 誤りのまとめに出す項目名
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
+        "form_action": form_action,
+        "step_key": step_key or "", "step_label": step_label,
+        "is_step_form": step_key is not None,
+        "hide_step_groups": hide_step_groups,
+        "rendered_field_keys": rendered_field_keys,
         "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
         "calendar_delete_url": f"/calendars/{calendar_key}/documents/{summary['id']}/delete"
                                if calendar_dialog and summary and (
@@ -420,17 +573,14 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
             isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition))
             and form.printable and not external_cancelled
         ),
-        "external_form_action": external_form_action,
         "external_record_id": external_record_id if external_form else None,
         "external_cancelled": external_cancelled,
         "external_record_guidance": (
-            form.external_record_guidance if external_form and not external_cancelled else ()
+            form.external_record_guidance
+            if external_form and not external_cancelled and step_key is None else ()
         ),
         "inactive_fields": form.inactive_fields(values),
-        "hidden_fields": {
-            key for key, field in resolved_form.all_fields.items()
-            if field.visible_when and not field.visible_when(layout_values)
-        },
+        "hidden_fields": hidden_fields,
     }
     if imp is not None or form.hooks.input_context is not None:
         try:
@@ -871,6 +1021,11 @@ async def _create_form_record(
 ):
     """共通の新規作成経路。外部予定は識別子と取得元だけを追加する。"""
     data = await request.form()
+    resolved_form = _resolved_input_layout(form)
+    if request.query_params.get("calendar_dialog") == "1":
+        step_key, _, _ = _validate_step_request(request, resolved_form, {})
+        if step_key is not None:
+            raise HTTPException(404, "保存済みの帳票がありません。")
     try:
         imp = (
             _fetch_for_form(form, ptid, external_record_id=external_record_id)
@@ -885,7 +1040,14 @@ async def _create_form_record(
             status_code=503,
         )
 
-    values, errors = _parse(form, data, include_validation=False)
+    excluded_step_fields = {
+        field.key
+        for groups in _step_groups(resolved_form).values()
+        for group in groups for field in group.fields
+    } if request.query_params.get("calendar_dialog") == "1" else set()
+    values, errors = _parse(
+        form, data, include_validation=False, excluded_keys=excluded_step_fields,
+    )
     external_state = (
         _external_record_state(form, ptid, external_record_id, imported=imp)
         if external_record_id is not None else {}
@@ -939,7 +1101,12 @@ async def _create_form_record(
         print_url = "" if external_record_id is not None or not form.printable else summary_url(
             form.key, ptid, summary_id, "print",
         )
-        return JSONResponse({"summary_id": summary_id, "edit_url": edit_url, "print_url": print_url})
+        next_steps = _active_step_keys(resolved_form, values)
+        next_url = _step_url(edit_url, next_steps, "initial") if next_steps else ""
+        return JSONResponse({
+            "summary_id": summary_id, "edit_url": edit_url, "print_url": print_url,
+            **({"next_url": next_url} if next_url else {}),
+        })
     destination = summary_url(form.key, ptid, summary_id, "print") if form.printable else summary_url(
         form.key, ptid, summary_id,
     )
@@ -964,6 +1131,7 @@ def _edit_form_record(
     if not s:
         return _to_resident(ptid)
     values = dict(s["field_values"])
+    step_key, _, _ = _validate_step_request(request, _resolved_input_layout(form), values)
     provenance = dict(s.get("field_provenance") or {})
     provenance.update(_restore_calculated_fields(form, values, summary=s))
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
@@ -972,6 +1140,7 @@ def _edit_form_record(
         provenance=provenance, external_calendar_key=external_calendar_key,
         external_record_id=external_record_id,
         external_state=external_state,
+        step_key=step_key,
     )
 
 
@@ -992,12 +1161,35 @@ async def _update_form_record(
     if not s:
         return _to_resident(ptid)
 
+    resolved_form = _resolved_input_layout(form)
+    previous_values = dict(s["field_values"])
+    step_key, pending_steps, step_flow = _validate_step_request(
+        request, resolved_form, previous_values,
+    )
     external_state = (
         _read_external_record_state(form, ptid, external_record_id)
         if external_record_id is not None else {}
     )
     data = await request.form()
-    values, errors = _parse(form, data, include_validation=False)
+    if step_key is None:
+        values, errors = _parse(form, data, include_validation=False)
+    else:
+        layout_values = {**previous_values, "_is_cancelled": bool(external_state.get("cancelled"))}
+        hidden_fields = {
+            key for key, field in resolved_form.all_fields.items()
+            if field.visible_when and not field.visible_when(layout_values)
+        }
+        stage_fields = _step_field_keys(
+            _step_groups(resolved_form)[step_key], layout_values,
+            inactive_fields=form.inactive_fields(previous_values),
+            hidden_fields=hidden_fields,
+        )
+        submitted, errors = _parse(
+            form, data, include_validation=False, only_keys=stage_fields, prepare_input=False,
+        )
+        values = dict(previous_values)
+        values.update(submitted)
+        values = form.prepare_input(values)
     values = form.prepare_external_input(values, external_state)
     trusted_provenance = _restore_calculated_fields(form, values, summary=s)
     errors.update(form.validate(values))
@@ -1012,7 +1204,12 @@ async def _update_form_record(
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
             external_state=external_state,
+            step_key=step_key,
         )
+
+    active_steps = _active_step_keys(resolved_form, values)
+    if step_key is not None and step_key not in active_steps:
+        raise HTTPException(409, "予定の状態が変わったため、入力ステップを保存できませんでした。")
 
     # 基本情報・病名・表示専用項目は作成時点の控えを保つ。
     store.update(summary_id, values, s["imedic_snapshot"], provenance)
@@ -1025,7 +1222,17 @@ async def _update_form_record(
         print_url = "" if external_record_id is not None or not form.printable else summary_url(
             form.key, ptid, summary_id, "print",
         )
-        return JSONResponse({"summary_id": summary_id, "edit_url": edit_url, "print_url": print_url})
+        if step_key is not None:
+            next_steps = [key for key in pending_steps[1:] if key in active_steps]
+            flow = step_flow
+        else:
+            next_steps = _newly_activated_empty_steps(resolved_form, previous_values, values)
+            flow = "edit"
+        next_url = _step_url(edit_url, next_steps, flow) if next_steps else ""
+        return JSONResponse({
+            "summary_id": summary_id, "edit_url": edit_url, "print_url": print_url,
+            **({"next_url": next_url} if next_url else {}),
+        })
     destination = summary_url(form.key, ptid, summary_id, "print") if form.printable else summary_url(
         form.key, ptid, summary_id,
     )
@@ -1049,6 +1256,7 @@ async def calendar_external_record(request: Request, calendar_key: str, ptid: in
                 request, form, ptid, existing["id"], external_calendar_key=calendar_key,
                 external_record_id=record_id, external_state=external_state,
             )
+        _validate_step_request(request, _resolved_input_layout(form), {})
         return _new_summary(
             request, form, ptid, None, True,
             external_calendar_key=calendar_key, external_record_id=record_id,

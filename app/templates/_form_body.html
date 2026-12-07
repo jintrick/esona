@@ -1,10 +1,19 @@
 {% set show_diseases = form.show_diseases %}
-{% macro render_action(action, values, ui) -%}
+{% macro render_action(action, values, ui, step_form, rendered_field_keys) -%}
 {% set copied_values = namespace(data={}) %}
 {% for target, source in action.copy_values %}{% set _ = copied_values.data.update({target: values.get(source) or ''}) %}{% endfor %}
-{% set action_data = namespace(values={"copy-fields": action.copy_fields, "copy-values": copied_values.data}) %}
+{% set copied_fields = namespace(data=[]) %}
+{% for target, source in action.copy_fields %}
+  {% if source in rendered_field_keys %}{% set _ = copied_fields.data.append((target, source)) %}
+  {% else %}{% set _ = copied_values.data.update({target: values.get(source) or ''}) %}{% endif %}
+{% endfor %}
+{% set action_data = namespace(values={"copy-fields": copied_fields.data, "copy-values": copied_values.data}) %}
 {% if action.visibility_values %}{% set _ = action_data.values.update({"visible-when": action.visibility_values}) %}{% endif %}
-{{ ui.button(action.label, kind="small", attrs='hidden' if action.visible_when and not action.visible_when(values) else '', data_attrs=action_data.values) }}
+{% set visibility = namespace(missing=false) %}
+{% for key in action.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
+{% set action_attrs = namespace(value='hidden' if action.visible_when and not action.visible_when(values) else '') %}
+{% if step_form and visibility.missing and action.visible_when and action.visible_when(values) %}{% set action_attrs.value = action_attrs.value ~ ' data-server-visible' %}{% endif %}
+{{ ui.button(action.label, kind="small", attrs=action_attrs.value, data_attrs=action_data.values) }}
 {%- endmacro %}
 {% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
 {% if not calendar_dialog %}
@@ -47,7 +56,7 @@
 {% if copy_message_notice %}
   {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
 {% endif %}
-{% if summary and copy_message is not none %}
+{% if summary and copy_message is not none and not is_step_form %}
 {{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, target="連絡文を", unsaved=true if errors else false, byte_limit=copy_message_byte_limit) }}
 {% endif %}
 
@@ -57,17 +66,19 @@
   <ol>{% for section in form.sections if section.title %}<li><a href="#sec{{ loop.index }}">{{ section.title }}</a></li>{% endfor %}</ol>
 </nav>
 {% endif %}
-<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ external_form_action or (summary_url(form.key, ptid, summary.id if summary else none) ~ '?calendar_dialog=1') }}" data-calendar-form{% if errors %} data-calendar-unsaved{% endif %}{% endif %}>
+<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% if is_step_form %} data-calendar-step{% endif %}{% if errors %} data-calendar-unsaved{% endif %}{% endif %}>
 <input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">
 {% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
 {% for section in form.sections %}
 <section class="form-section" id="sec{{ loop.index }}">
   {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
-{% for g in section.groups %}
+{% for g in section.groups if (is_step_form and (g.step == step_key or calendar_dialog and g.header)) or (not is_step_form and (not hide_step_groups or not g.step)) %}
   {% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}
   {% if fields %}
   {% set single = fields|length == 1 %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  {% set visibility = namespace(missing=false) %}
+  {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if is_step_form and visibility.missing and g.visible_when and g.visible_when(values) %} data-server-visible{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}
@@ -77,7 +88,7 @@
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
-          {% for action in f.actions %}{{ render_action(action, values, ui) }}{% endfor %}
+          {% for action in f.actions %}{{ render_action(action, values, ui, is_step_form, rendered_field_keys) }}{% endfor %}
           {% if src == 'prev' %}{{ ui.button("確認", kind="small", attrs='data-confirm title="前回の値のままでよければ押してください"') }}{% endif %}
         </div>
         {% if f.key in offers %}
@@ -88,7 +99,7 @@
       </div>
       {% endfor %}
       {% if g.hint %}<span class="field-hint">{{ g.hint }}</span>{% endif %}
-      {% for action in g.actions %}{{ render_action(action, values, ui) }}{% endfor %}
+      {% for action in g.actions %}{{ render_action(action, values, ui, is_step_form, rendered_field_keys) }}{% endfor %}
     </div>
     {% if fields|map(attribute="key")|select("in", errors)|list or fields|map(attribute="key")|select("in", warnings)|list %}
     <div class="field-group__messages">
@@ -104,9 +115,9 @@
 <div class="form-actions">
   {% if calendar_dialog %}
     {{ ui.button("保存する", type="submit", attrs="disabled") }}
-    {% if calendar_can_print %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '" disabled') }}{% endif %}
+    {% if calendar_can_print and not is_step_form %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '" disabled') }}{% endif %}
     {{ ui.button("キャンセル", type="button", kind="secondary", attrs="data-dialog-close") }}
-    {% if calendar_delete_url %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
+    {% if calendar_delete_url and not is_step_form %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% else %}
     {{ ui.button("保存して印刷イメージを表示" if form_printable else "保存する", type="submit") }}
     <a href="/residents/{{ ptid }}">保存せずに戻る</a>

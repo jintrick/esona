@@ -61,6 +61,7 @@ class Group:
     gates: tuple[str, ...] = ()
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
+    step: str = ""
 
     @property
     def visibility_values(self) -> dict[str, tuple[str, ...]]:
@@ -104,6 +105,7 @@ class InputGroup:
     gated_by: tuple[str, ...] = ()
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
+    step: str = ""
 
     @property
     def visibility_values(self) -> dict[str, tuple[str, ...]]:
@@ -189,7 +191,7 @@ def resolve(
                 )
             groups.append(InputGroup(
                 group.label, tuple(fields), group.hint, group.header, tuple(gates),
-                group.visible_when, group.actions,
+                group.visible_when, group.actions, group.step,
             ))
             gates.extend(group.gates)
         resolved_sections.append(InputSection(section.title, tuple(groups)))

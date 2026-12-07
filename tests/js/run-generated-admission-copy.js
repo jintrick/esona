@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { JSDOM } from "jsdom";
 
-const { html } = JSON.parse(readFileSync(0, "utf8"));
+const { html, stage_htmls = [] } = JSON.parse(readFileSync(0, "utf8"));
 const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
 const { document } = dom.window;
 
@@ -164,3 +164,25 @@ setValue("discharge_transport", "家族");
 assert.equal(isVisiblyHidden(dropoff), true);
 
 dom.window.close();
+
+for (const { html: stageHtml, copiedValues } of stage_htmls) {
+  const stepDom = new JSDOM(stageHtml, { url: "http://localhost/", runScripts: "outside-only" });
+  stepDom.window.eval(readFileSync(new URL("../../app/static/js/form.js", import.meta.url), "utf8"));
+  stepDom.window.document.dispatchEvent(new stepDom.window.Event("DOMContentLoaded", { bubbles: true }));
+  const stepForm = stepDom.window.document.querySelector("form[data-calendar-form]");
+  assert.ok(stepForm, "ステップの入力画面が生成される");
+  const target = Object.keys(copiedValues)[0];
+  const targetGroup = stepForm.elements.namedItem(target)?.closest(".field-group");
+  assert.ok(targetGroup, `${target} のグループが生成される`);
+  assert.equal(targetGroup.hidden, false, `${target} のグループはステップ初期化後も表示される`);
+  const copyButton = Array.from(stepForm.querySelectorAll("[data-copy-fields], [data-copy-values]")).find((button) => {
+    const values = JSON.parse(button.dataset.copyValues || "{}");
+    return Object.hasOwn(values, target) && values[target] === copiedValues[target];
+  });
+  assert.ok(copyButton, `${target} に指定した値を写すボタンが生成される`);
+  copyButton.click();
+  for (const [name, expected] of Object.entries(copiedValues)) {
+    assert.equal(stepForm.elements.namedItem(name)?.value, expected, `${name} に保存済みの値が写る`);
+  }
+  stepDom.window.close();
+}

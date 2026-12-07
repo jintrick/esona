@@ -11,6 +11,14 @@ async function loadCalendarScript() {
   await import("../../app/static/js/calendar.js");
 }
 
+async function loadFormScript() {
+  vi.resetModules();
+  await import("../../app/static/js/form.js");
+  if (document.readyState === "loading") {
+    document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+  }
+}
+
 function calendarPage() {
   document.body.innerHTML = `
     <main data-calendar data-month-url="/calendars/visits/month" data-new-url="/calendars/visits/new">
@@ -33,6 +41,27 @@ function setFrameBody(frame, html) {
 }
 
 describe("calendar dialog", () => {
+  it("keeps server-approved transport groups and actions visible in a saved step", async () => {
+    document.body.innerHTML = `
+      <form data-calendar-form data-calendar-step>
+        <div class="field-group" data-visible-when='{"admission_transport":["公用車"]}' data-server-visible>
+          <input name="pickup_destination">
+        </div>
+        <div class="field-group" data-visible-when='{"discharge_transport":["公用車"]}' data-server-visible>
+          <input name="dropoff_destination">
+        </div>
+        <button type="button" data-visible-when='{"admission_transport":["公用車"],"discharge_transport":["公用車"]}' data-server-visible>
+          迎えの内容を送りへ写す
+        </button>
+      </form>`;
+
+    await loadFormScript();
+
+    expect(document.querySelector('[name="pickup_destination"]').closest(".field-group").hidden).toBe(false);
+    expect(document.querySelector('[name="dropoff_destination"]').closest(".field-group").hidden).toBe(false);
+    expect(document.querySelector("button[data-visible-when]").hidden).toBe(false);
+  });
+
   it("shows external-record guidance without submitting or changing the form", async () => {
     const dialog = calendarPage();
     const dialogContent = dialog.querySelector("#calendar-dialog-content");
@@ -135,6 +164,67 @@ describe("calendar dialog", () => {
     expect(dialog.open).toBe(true);
     expect(dialog.showModal).toHaveBeenCalledOnce();
     expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull();
+  });
+
+  it("opens each saved form step in the same dialog", async () => {
+    const dialog = calendarPage();
+    const nextUrl = "/visit/421/501?calendar_dialog=1&form_step=pickup&form_steps=pickup&form_step_flow=initial";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => '<form data-calendar-form action="/visit/421?calendar_dialog=1"><input name="transport"><button type="submit" disabled>保存する</button></form>',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ summary_id: 501, edit_url: "/visit/421/501", next_url: nextUrl }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => `<form data-calendar-form data-calendar-step action="${nextUrl}"><input name="pickup"><button type="submit" disabled>保存する</button></form>`,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => '<div class="calendar" data-month-value="2026-11"></div>',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ summary_id: 501, edit_url: "/visit/421/501" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => '<form data-calendar-form action="/visit/421/501?calendar_dialog=1"><input name="pickup"></form>',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => '<div class="calendar" data-month-value="2026-11"></div>',
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await loadCalendarScript();
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
+    dialog.querySelector("form[data-calendar-form]").dispatchEvent(new Event("submit", {
+      bubbles: true,
+      cancelable: true,
+    }));
+    await vi.waitFor(() => expect(dialog.querySelector("[name=pickup]")).not.toBeNull());
+    expect(String(fetchMock.mock.calls[2][0])).toContain(nextUrl);
+
+    const stepForm = dialog.querySelector("form[data-calendar-form]");
+    expect(stepForm.querySelector('button[type="submit"]').disabled).toBe(false);
+    stepForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(
+      dialog.querySelector("form[data-calendar-form]")?.getAttribute("action"),
+    ).toBe("/visit/421/501?calendar_dialog=1"));
+    expect(String(fetchMock.mock.calls[5][0])).toContain("/visit/421/501?calendar_dialog=1");
+    expect(dialog.open).toBe(true);
   });
 
   it("keeps entered values and allows retry after network and server failures", async () => {

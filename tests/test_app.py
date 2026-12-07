@@ -58,6 +58,24 @@ def cleanup():
         cur.execute("DELETE FROM summary WHERE id = ANY(%s)", (created,))
 
 
+def _complete_calendar_steps(client, response, stage_values):
+    result = response.json()
+    summary_id = result["summary_id"]
+    for values in stage_values:
+        next_url = result.get("next_url")
+        assert next_url
+        page = client.get(next_url)
+        assert page.status_code == 200, page.text
+        for key in values:
+            assert f'name="{key}"' in page.text
+        saved = client.post(next_url, data={"_external_summary_id": str(summary_id), **values})
+        assert saved.status_code == 200, saved.text
+        result = saved.json()
+        assert result["summary_id"] == summary_id
+    assert "next_url" not in result
+    return result
+
+
 def test_imedic_connection_is_read_only():
     with db.imedic_cursor() as cur:
         cur.execute("SELECT current_setting('transaction_read_only')")
@@ -1029,10 +1047,12 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     assert 'name="admission_category"' not in form.text
 
     notes = "1行目\n2行目"
-    saved = client.post(
-        f"/waiting_list/{ptid}?calendar_dialog=1",
-        data={"notes": notes},
+    action_match = re.search(
+        r'<form[^>]*action="([^"]+)"[^>]*data-calendar-form', form.text,
     )
+    assert action_match
+    form_action = html.unescape(action_match.group(1))
+    saved = client.post(form_action, data={"notes": notes})
     assert saved.status_code == 200, saved.text
     saved_result = saved.json()
     summary_id = saved_result["summary_id"]
@@ -2404,6 +2424,8 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert 'class="source-reference"' not in initial.text
     assert 'data-calculated="care_level" data-ui="field_control">要介護5</span>' in initial.text
     assert 'name="ventilator" value="1" checked disabled' not in initial.text
+    assert 'name="pickup_destination"' not in initial.text
+    assert 'name="dropoff_destination"' not in initial.text
     assert store.by_external_key("admission", ptid, record_id) is None
     provenance_state = html.unescape(re.search(
         r'name="_provenance_state" value="([^"]*)"', initial.text,
@@ -2453,6 +2475,16 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert saved.status_code == 200, saved.text
     summary_id = saved.json()["summary_id"]
     cleanup.append(summary_id)
+    assert saved.json().get("next_url")
+    assert store.get(summary_id)["field_values"]["dropoff_destination"] is None
+    _complete_calendar_steps(client, saved, [{
+        "dropoff_departure_date": "2026-12-07",
+        "dropoff_departure_time": "10:00",
+        "dropoff_destination": "架空送り先",
+        "dropoff_wheelchair": "普通",
+        "dropoff_companions": "架空同乗者",
+        "dropoff_notes": "架空備考",
+    }])
     summary = store.get(summary_id)
     assert summary["external_record_ptid"] == ptid
     assert summary["external_record_id"] == record_id
@@ -2522,7 +2554,7 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert current["field_values"]["dropoff_destination"] is None
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) AS revisions FROM summary_revision WHERE summary_id = %s", (summary_id,))
-        assert cur.fetchone()["revisions"] == 1
+        assert cur.fetchone()["revisions"] == 2
 
     stale_new_form = client.post(f"{path}?calendar_dialog=1", data={
         "written_on": "2026-11-27",
@@ -2543,6 +2575,109 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert 'data-calculated="care_level" data-ui="field_control">要介護3' in fresh.text
     assert 'id="f_ventilator" name="ventilator" value="1" disabled' in fresh.text
     assert store.by_external_key("admission", ptid, fresh_record_id) is None
+
+
+def test_admission_transport_steps_save_one_record_and_keep_editing_direct(client, monkeypatch, cleanup):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category="新")
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    initial = client.get(path)
+    assert initial.status_code == 200
+    assert 'name="pickup_destination"' not in initial.text
+    assert 'name="dropoff_destination"' not in initial.text
+
+    created = client.post(path, data={
+        "written_on": "2026-11-27",
+        "admission_transport": "家族",
+        "discharge_transport": "家族",
+        "notes": "最初の画面で保存した内容",
+        "_external_summary_id": "",
+    })
+    assert created.status_code == 200, created.text
+    assert "next_url" not in created.json()
+    summary_id = created.json()["summary_id"]
+    cleanup.append(summary_id)
+
+    edit_page = client.get(path)
+    assert 'name="pickup_destination"' in edit_page.text
+    assert 'name="dropoff_destination"' in edit_page.text
+    methods_changed = client.post(path, data={
+        "_external_summary_id": str(summary_id),
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "discharge_transport": "公用車",
+        "notes": "最初の画面で保存した内容",
+    })
+    assert methods_changed.status_code == 200, methods_changed.text
+    assert methods_changed.json().get("next_url")
+    reopened_after_close = client.get(path)
+    assert reopened_after_close.status_code == 200
+    assert 'name="pickup_destination"' in reopened_after_close.text
+    assert 'name="dropoff_destination"' in reopened_after_close.text
+    assert "最初の画面で保存した内容" in reopened_after_close.text
+
+    pickup_url = methods_changed.json()["next_url"]
+    pickup_page = client.get(pickup_url)
+    assert pickup_page.status_code == 200
+    assert 'name="pickup_destination"' in pickup_page.text
+    assert 'name="dropoff_destination"' not in pickup_page.text
+    pickup_values = {
+        "pickup_departure_date": "2026-11-30",
+        "pickup_departure_time": "07:15",
+        "pickup_destination": "迎え先の例",
+        "pickup_wheelchair": "普通",
+        "pickup_companions": "同乗者の例",
+        "pickup_notes": "備考の例",
+    }
+    pickup_saved = client.post(pickup_url, data={
+        "_external_summary_id": str(summary_id), **pickup_values,
+    })
+    assert pickup_saved.status_code == 200, pickup_saved.text
+    assert store.get(summary_id)["field_values"]["notes"] == "最初の画面で保存した内容"
+
+    dropoff_url = pickup_saved.json()["next_url"]
+    dropoff_page = client.get(dropoff_url)
+    assert dropoff_page.status_code == 200
+    assert 'name="pickup_destination"' not in dropoff_page.text
+    assert 'name="dropoff_destination"' in dropoff_page.text
+    dropoff_values = {
+        "dropoff_destination": "迎え先の例",
+        "dropoff_wheelchair": "普通",
+        "dropoff_companions": "同乗者の例",
+        "dropoff_notes": "備考の例",
+    }
+    copy_test = subprocess.run(
+        ["node", "tests/js/run-generated-admission-copy.js"],
+        cwd=Path(__file__).resolve().parents[1],
+        input=json.dumps({
+            "html": edit_page.text,
+            "stage_htmls": [
+                {"html": pickup_page.text, "copiedValues": {"pickup_destination": "架空住所1-2"}},
+                {"html": dropoff_page.text, "copiedValues": dropoff_values},
+            ],
+        }),
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+        timeout=20,
+    )
+    assert copy_test.returncode == 0, f"{copy_test.stdout}\n{copy_test.stderr}"
+
+    dropoff_saved = client.post(dropoff_url, data={
+        "_external_summary_id": str(summary_id), **dropoff_values,
+        "dropoff_departure_date": "2026-12-07",
+        "dropoff_departure_time": "16:45",
+    })
+    assert dropoff_saved.status_code == 200, dropoff_saved.text
+    assert "next_url" not in dropoff_saved.json()
+    saved_values = store.get(summary_id)["field_values"]
+    assert saved_values["pickup_destination"] == "迎え先の例"
+    assert saved_values["dropoff_destination"] == "迎え先の例"
+    assert saved_values["notes"] == "最初の画面で保存した内容"
+
+    reopened = client.get(path)
+    assert 'name="pickup_destination"' in reopened.text
+    assert 'name="dropoff_destination"' in reopened.text
 
 
 def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(client, monkeypatch, cleanup):
@@ -2674,6 +2809,26 @@ def test_admission_calendar_print_uses_saved_values_and_conditional_transport(
     })
     assert saved.status_code == 200, saved.text
     cleanup.append(saved.json()["summary_id"])
+    stage_values = []
+    if admission_transport == "公用車":
+        stage_values.append({
+            "pickup_departure_date": "2026-12-02",
+            "pickup_departure_time": "07:15",
+            "pickup_destination": "試験の迎え先",
+            "pickup_wheelchair": "リクライニング",
+            "pickup_companions": "試験の迎え同乗者",
+            "pickup_notes": "試験の迎え備考",
+        })
+    if discharge_transport == "公用車":
+        stage_values.append({
+            "dropoff_departure_date": "2026-12-07",
+            "dropoff_departure_time": "16:45",
+            "dropoff_destination": "試験の送り先",
+            "dropoff_wheelchair": "ストレッチャー",
+            "dropoff_companions": "試験の送り同乗者",
+            "dropoff_notes": "試験の送り備考",
+        })
+    _complete_calendar_steps(client, saved, stage_values)
 
     reopened = client.get(f'{saved.json()["edit_url"]}?calendar_dialog=1')
     assert reopened.status_code == 200
@@ -2723,6 +2878,16 @@ def test_admission_print_text_fields_accept_legacy_storage_limits(client, monkey
     assert saved.status_code == 200, saved.text
     summary_id = saved.json()["summary_id"]
     cleanup.append(summary_id)
+    pickup_step_url = saved.json()["next_url"]
+    pickup_saved = client.post(pickup_step_url, data={
+        "_external_summary_id": str(summary_id), "pickup_notes": pickup_notes,
+    })
+    assert pickup_saved.status_code == 200, pickup_saved.text
+    dropoff_step_url = pickup_saved.json()["next_url"]
+    dropoff_saved = client.post(dropoff_step_url, data={
+        "_external_summary_id": str(summary_id), "dropoff_notes": dropoff_notes,
+    })
+    assert dropoff_saved.status_code == 200, dropoff_saved.text
 
     printed = client.get(summary_url("admission", ptid, summary_id, "print"))
     assert printed.status_code == 200
@@ -2730,7 +2895,7 @@ def test_admission_print_text_fields_accept_legacy_storage_limits(client, monkey
         assert value in printed.text
 
 
-def test_admission_print_text_fields_reject_values_over_legacy_short_text_limit(client, monkeypatch):
+def test_admission_print_text_fields_reject_values_over_legacy_short_text_limit(client, monkeypatch, cleanup):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
     overlength = client.post(path, data={
@@ -2738,13 +2903,33 @@ def test_admission_print_text_fields_reject_values_over_legacy_short_text_limit(
         "admission_transport": "公用車",
         "discharge_transport": "公用車",
         "medication": "薬" * 256,
-        "pickup_notes": "迎" * 256,
-        "dropoff_notes": "送" * 256,
         "_external_summary_id": "",
     })
     assert overlength.status_code == 422
-    for key in ("medication", "pickup_notes", "dropoff_notes"):
-        assert f'href="#item-{key}"' in overlength.text
+    assert 'href="#item-medication"' in overlength.text
+
+    created = client.post(path, data={
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "discharge_transport": "公用車",
+        "_external_summary_id": "",
+    })
+    assert created.status_code == 200, created.text
+    summary_id = created.json()["summary_id"]
+    cleanup.append(summary_id)
+    for step_values, field_key in (
+        ({"pickup_notes": "迎" * 256}, "pickup_notes"),
+        ({"dropoff_notes": "送" * 256}, "dropoff_notes"),
+    ):
+        step_url = created.json().get("next_url")
+        assert step_url
+        invalid_step = client.post(step_url, data={"_external_summary_id": str(summary_id), **step_values})
+        assert invalid_step.status_code == 422
+        assert f'href="#item-{field_key}"' in invalid_step.text
+        accepted = client.post(step_url, data={"_external_summary_id": str(summary_id)})
+        assert accepted.status_code == 200, accepted.text
+        created = accepted
+    assert "next_url" not in created.json()
 
 
 def test_external_schedule_first_save_race_creates_one_summary(ptid, cleanup):
@@ -2774,7 +2959,7 @@ def test_external_schedule_first_save_race_creates_one_summary(ptid, cleanup):
 @pytest.mark.parametrize(("admission_time", "suggestion"), [
     ("10:15", "09:55"), ("00:10", "23:50"), (None, "09:40"),
 ])
-def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypatch, admission_time, suggestion):
+def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypatch, cleanup, admission_time, suggestion):
     ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
     record["admission_time"] = admission_time
     page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
@@ -2795,10 +2980,20 @@ def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypa
     assert re.findall(r'<option value="([^"]+)"', antigen) == expected
     assert re.findall(r'<option value="([^"]*)" selected>', antigen) == [""]
     assert re.search(r'<option value="" selected>--:--</option>\s*<option value="10:00">', antigen)
-    pickup_date = re.search(r'<input[^>]*name="pickup_departure_date"[^>]*>', page.text).group()
-    pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>.*?</select>', page.text, re.S).group()
-    dropoff_date = re.search(r'<input[^>]*name="dropoff_departure_date"[^>]*>', page.text).group()
-    dropoff_time = re.search(r'<select[^>]*name="dropoff_departure_time"[^>]*>.*?</select>', page.text, re.S).group()
+
+    created = client.post(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1", data={
+        "written_on": "2026-11-27",
+        "admission_transport": "公用車",
+        "discharge_transport": "公用車",
+        "_external_summary_id": "",
+    })
+    assert created.status_code == 200, created.text
+    summary_id = created.json()["summary_id"]
+    cleanup.append(summary_id)
+    pickup_url = created.json()["next_url"]
+    pickup_page = client.get(pickup_url)
+    pickup_date = re.search(r'<input[^>]*name="pickup_departure_date"[^>]*>', pickup_page.text).group()
+    pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>.*?</select>', pickup_page.text, re.S).group()
     expected_pickup = {
         "10:15": ("2026-12-01", "09:45"),
         "00:10": ("2026-11-30", "23:40"),
@@ -2811,6 +3006,11 @@ def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypa
         assert re.search(rf'<option value="" selected>--:--</option>\s*<option value="{expected_pickup[1]}">', pickup_time)
     else:
         assert re.search(r'<option value="">--:--</option>\s*<option value="00:00">', pickup_time)
+    pickup_saved = client.post(pickup_url, data={"_external_summary_id": str(summary_id)})
+    assert pickup_saved.status_code == 200, pickup_saved.text
+    dropoff_page = client.get(pickup_saved.json()["next_url"])
+    dropoff_date = re.search(r'<input[^>]*name="dropoff_departure_date"[^>]*>', dropoff_page.text).group()
+    dropoff_time = re.search(r'<select[^>]*name="dropoff_departure_time"[^>]*>.*?</select>', dropoff_page.text, re.S).group()
     assert 'value="2026-12-07"' in dropoff_date
     assert re.findall(r'<option value="([^"]*)" selected>', dropoff_time) == [""]
     assert '<option value="10:00">' in dropoff_time
@@ -2910,8 +3110,20 @@ def test_admission_dialog_title_and_discharge_fields_follow_category(client, mon
     assert (" hidden" in page.text[care_group_start:care_group_end]) == (category != "S")
 
 
-def test_generated_admission_form_hides_groups_and_copies_all_declared_fields(client, monkeypatch):
+def test_generated_admission_form_hides_groups_and_copies_all_declared_fields(client, monkeypatch, cleanup):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category="新")
+    summary_id = store.create(
+        "admission", ptid,
+        {
+            "written_on": "2026-11-27",
+            "admission_category": "新",
+            "admission_transport": "家族",
+            "discharge_transport": "家族",
+        },
+        {"basic": {"address": "架空住所1-2"}},
+        external_record_id=record_id,
+    )
+    cleanup.append(summary_id)
     page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
     assert page.status_code == 200
 
@@ -2980,24 +3192,29 @@ def test_admission_saves_transport_notes_and_checked_antigen_time_and_refuses_de
 def test_admission_transport_does_not_save_departure_date_without_a_selected_time(client, monkeypatch, cleanup):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
-    missing_date = client.post(path, data={
+    created = client.post(path, data={
         "written_on": "2026-11-27",
         "admission_transport": "公用車",
-        "pickup_departure_time": "23:40",
         "_external_summary_id": "",
+    })
+    assert created.status_code == 200, created.text
+    summary_id = created.json()["summary_id"]
+    cleanup.append(summary_id)
+    step_url = created.json()["next_url"]
+
+    missing_date = client.post(step_url, data={
+        "_external_summary_id": str(summary_id),
+        "pickup_departure_time": "23:40",
     })
     assert missing_date.status_code == 422
-    assert store.by_external_key("admission", ptid, record_id) is None
+    assert store.get(summary_id)["field_values"]["pickup_departure_time"] is None
 
-    response = client.post(path, data={
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
+    response = client.post(step_url, data={
+        "_external_summary_id": str(summary_id),
         "pickup_departure_date": "2026-11-30",
-        "_external_summary_id": "",
     })
     assert response.status_code == 200, response.text
-    summary_id = response.json()["summary_id"]
-    cleanup.append(summary_id)
+    assert "next_url" not in response.json()
     values = store.get(summary_id)["field_values"]
     assert values["pickup_departure_date"] is None
     assert values["pickup_departure_time"] is None

@@ -156,6 +156,8 @@
     };
 
     for (const block of root.querySelectorAll("[data-visible-when]")) {
+      // A step can omit a condition's controls; keep the server-checked visibility in that case.
+      if (block.hasAttribute("data-server-visible")) continue;
       const conditions = JSON.parse(block.dataset.visibleWhen);
       const update = () => {
         block.hidden = !Object.entries(conditions).every(([name, values]) => values.includes(valueOf(name)));
