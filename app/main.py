@@ -343,9 +343,15 @@ def _wizard_transition(
         return (previous.key if previous else page_key), old_path, return_review
     if errors:
         return page_key, old_path, return_review
-    excluded = set(old_path) if return_review else set()
-    following = wizard.first_page_after(active, page_key, excluded)
-    return (following.key if following else "review"), old_path, return_review
+    next_old_path = old_path
+    if return_review:
+        visited = set(old_path)
+        visited.add(page_key)
+        next_old_path = tuple(page.key for page in active if page.key in visited)
+        following = next((page for page in active if page.key not in visited), None)
+    else:
+        following = wizard.first_page_after(active, page_key)
+    return (following.key if following else "review"), next_old_path, return_review
 
 
 @dataclass(frozen=True)

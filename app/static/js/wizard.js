@@ -2,6 +2,13 @@
   const initialized = new WeakSet();
   const guardedForms = new WeakSet();
   const initializedDemoDialogs = new WeakSet();
+  const lastDialogFocus = new WeakMap();
+
+  document.addEventListener("focusin", (event) => {
+    const dialog = event.target.closest?.("dialog");
+    if (!dialog || event.target.closest?.('[data-dialog-close], form[method="dialog"]')) return;
+    lastDialogFocus.set(dialog, event.target);
+  }, true);
 
   function parseJson(input, fallback) {
     try {
@@ -89,7 +96,8 @@
   }
 
   function confirmClose(form) {
-    const previousFocus = document.activeElement;
+    const dialog = form?.closest("dialog");
+    const previousFocus = (dialog && lastDialogFocus.get(dialog)) || document.activeElement;
     if (form && dirty(form) && !window.confirm("入力した答えは保存されず失われます。閉じますか？")) {
       if (previousFocus?.isConnected && typeof previousFocus.focus === "function") {
         previousFocus.focus({ preventScroll: true });

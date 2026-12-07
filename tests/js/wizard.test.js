@@ -128,10 +128,7 @@ describe("form wizard state", () => {
     input.value = "Unsaved";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(wouldBlockDeparture()).toBe(true);
-    const confirm = vi.fn(() => {
-      closeButton.focus();
-      return false;
-    });
+    const confirm = vi.fn(() => false);
     vi.stubGlobal("confirm", confirm);
 
     input.focus();
@@ -143,17 +140,16 @@ describe("form wizard state", () => {
     expect(document.activeElement).toBe(input);
     expect(wouldBlockDeparture()).toBe(true);
 
-    confirm.mockImplementation(() => {
-      input.focus();
-      return false;
-    });
+    input.focus();
     closeButton.focus();
+    expect(document.activeElement).toBe(closeButton);
     closeButton.click();
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(dialog.open).toBe(true);
-    expect(document.activeElement).toBe(closeButton);
+    expect(document.activeElement).toBe(input);
 
     confirm.mockReturnValue(true);
+    closeButton.focus();
     closeButton.click();
     expect(dialog.open).toBe(false);
     expect(wouldBlockDeparture()).toBe(false);

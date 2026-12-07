@@ -206,17 +206,11 @@
 
   function closeDialog() {
     const form = dialogContent.querySelector("form[data-wizard]");
-    const previousFocus = document.activeElement;
     const confirmed = window.FormWizard?.confirmClose
       ? window.FormWizard.confirmClose(form)
       : !form || !window.FormWizard?.isDirty(form)
         || window.confirm("入力した答えは保存されず失われます。閉じますか？");
-    if (!confirmed) {
-      if (previousFocus?.isConnected && typeof previousFocus.focus === "function") {
-        previousFocus.focus({ preventScroll: true });
-      }
-      return;
-    }
+    if (!confirmed) return;
     window.FormWizard?.discard(dialogContent);
     dialog.close();
   }

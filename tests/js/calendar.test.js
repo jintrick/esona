@@ -99,10 +99,7 @@ describe("calendar dialog", () => {
     const close = dialog.querySelector("[data-dialog-close]");
     input.value = "Edited";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    vi.stubGlobal("confirm", vi.fn(() => {
-      close.focus();
-      return false;
-    }));
+    vi.stubGlobal("confirm", vi.fn(() => false));
     input.focus();
     const cancel = new Event("cancel", { cancelable: true });
     dialog.dispatchEvent(cancel);
@@ -111,10 +108,12 @@ describe("calendar dialog", () => {
     expect(dialog.open).toBe(true);
     expect(document.activeElement).toBe(input);
 
+    input.focus();
     close.focus();
+    expect(document.activeElement).toBe(close);
     close.click();
     expect(dialog.open).toBe(true);
-    expect(document.activeElement).toBe(close);
+    expect(document.activeElement).toBe(input);
   });
 
   it("keeps rendered transport groups and actions visible when their controls are outside the step form", async () => {

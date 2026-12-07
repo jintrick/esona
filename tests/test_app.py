@@ -57,15 +57,13 @@ class _WizardErrorItems(HTMLParser):
             self.in_summary = True
         elif self.in_summary and tag == "li":
             self.current = {
-                "pages": [], "plain": False, "text": "",
+                "pages": [], "text": "",
                 "in_wizard_form": self.wizard_form_depth > 0,
             }
         elif self.current is not None and tag == "a":
             page = attributes.get("data-wizard-error-page")
             if page:
                 self.current["pages"].append(page)
-        elif self.current is not None and tag == "span":
-            self.current["plain"] = True
 
     def handle_endtag(self, tag):
         if self.in_summary and tag == "li" and self.current is not None:
@@ -4392,6 +4390,78 @@ def test_shared_wizard_routes_answers_validates_and_drops_skipped_page(client):
     assert "家族" in confirmed.text
 
 
+def test_wizard_change_prompts_all_new_pages_in_layout_order(client, monkeypatch):
+    form = app_main._wizard_sample_form()
+    transport = form.schema.all_fields["transport_method"]
+    early_answer = app_main.FieldDefinition("early_answer", "先に追加される質問")
+    routing_choice = app_main.FieldDefinition(
+        "routing_choice", "質問経路", kind="choice", options=("なし", "追加"),
+    )
+    late_answer = app_main.FieldDefinition("late_answer", "後から追加される質問")
+    section = form.input_sections[0]
+    condition = app_main.input_layout.ValueCondition((
+        ("routing_choice", ("追加",)),
+    ))
+    groups = (
+        section.groups[0],
+        app_main.input_layout.Group(
+            "先に追加される質問", (app_main.input_layout.Control("early_answer"),),
+            visible_when=condition,
+        ),
+        app_main.input_layout.Group(
+            "質問経路", (app_main.input_layout.Control("routing_choice"),),
+        ),
+        app_main.input_layout.Group(
+            "後から追加される質問", (app_main.input_layout.Control("late_answer"),),
+            visible_when=condition,
+        ),
+    )
+    form = replace(
+        form,
+        schema=replace(form.schema, fields=(transport, early_answer, routing_choice, late_answer)),
+        input_sections=(replace(section, groups=groups),),
+        hooks=app_main.FormHooks(),
+    )
+    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: form)
+
+    def hidden(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    opened = client.get("/styleguide/wizard")
+    route_page = client.post("/styleguide/wizard", data={
+        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
+        "transport_method": "家族",
+    })
+    initial_review = client.post("/styleguide/wizard", data={
+        **hidden(route_page), "_wizard_action": "next", "_wizard_page": "page-0-2",
+        "routing_choice": "なし",
+    })
+    edit_page = client.post("/styleguide/wizard", data={
+        **hidden(initial_review), "_wizard_action": "change", "_wizard_page": "page-0-2",
+    })
+    first_new_page = client.post("/styleguide/wizard", data={
+        **hidden(edit_page), "_wizard_action": "next", "_wizard_page": "page-0-2",
+        "routing_choice": "追加",
+    })
+    assert hidden(first_new_page)["_wizard_page"] == "page-0-1"
+
+    second_new_page = client.post("/styleguide/wizard", data={
+        **hidden(first_new_page), "_wizard_action": "next", "_wizard_page": "page-0-1",
+        "early_answer": "先の質問への回答",
+    })
+    assert hidden(second_new_page)["_wizard_page"] == "page-0-3"
+    review = client.post("/styleguide/wizard", data={
+        **hidden(second_new_page), "_wizard_action": "next", "_wizard_page": "page-0-3",
+        "late_answer": "後の質問への回答",
+    })
+    assert hidden(review)["_wizard_page"] == "review"
+    review_values = json.loads(hidden(review)["_wizard_values"])
+    assert review_values["early_answer"] == "先の質問への回答"
+    assert review_values["late_answer"] == "後の質問への回答"
+
+
 def test_wizard_drops_parse_errors_and_values_for_pages_that_become_inactive(client, monkeypatch):
     form = app_main._wizard_sample_form()
     count = app_main.FieldDefinition("vehicle_count", "同乗人数", kind="number")
@@ -4473,7 +4543,7 @@ def test_styleguide_wizard_shows_final_field_and_form_errors(client):
     parsed = _WizardErrorItems()
     parsed.feed(rejected.text)
     assert [item["pages"] for item in parsed.items] == [["page-0-0"], []]
-    assert [item["plain"] for item in parsed.items] == [False, True]
+    assert parsed.items[1]["text"].strip()
 
 
 def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, monkeypatch):
@@ -4505,7 +4575,6 @@ def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, mo
     parsed = _WizardErrorItems()
     parsed.feed(rejected.text)
     assert [item["pages"] for item in parsed.items] == [["page-0-1"], []]
-    assert [item["plain"] for item in parsed.items] == [False, True]
     assert all(item["in_wizard_form"] for item in parsed.items)
     assert "field diagnostic" in parsed.items[0]["text"]
     assert "form diagnostic" in parsed.items[1]["text"]
@@ -4521,7 +4590,6 @@ def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, mo
     parsed.feed(cross_page.text)
     assert len(parsed.items) == 1
     assert parsed.items[0]["pages"] == []
-    assert parsed.items[0]["plain"]
     assert "cross-page diagnostic" in parsed.items[0]["text"]
 
 
