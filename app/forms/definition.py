@@ -128,19 +128,12 @@ class FormDefinition:
             item.key for item in self.schema.fields
             if item.kind != "calculated" and item.input_visible
         }
-        unique: list[FormError] = []
-        seen: set[tuple[str, tuple[str, ...]]] = set()
         for error in errors:
             invalid_fields = set(error.fields) - valid_fields
             if invalid_fields:
                 invalid = ", ".join(sorted(invalid_fields))
                 raise ValueError(f"Validation error targets non-input fields: {invalid}")
-            signature = (error.message, error.fields)
-            if signature in seen:
-                continue
-            seen.add(signature)
-            unique.append(error)
-        return tuple(unique)
+        return tuple(errors)
 
     def prepare_values(self, values: dict[str, Any]) -> dict[str, Any]:
         if self.hooks.prepare_values is None:

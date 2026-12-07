@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from starlette.datastructures import FormData
 
-from app.forms.input_layout import InputForm, InputGroup
+from app.forms.input_layout import InputField, InputForm, InputGroup
 from app.forms.errors import FormError
 
 
@@ -185,34 +185,50 @@ def _page_control_names(page: Page) -> set[str]:
     for field in page.group.fields:
         if field.key not in page.field_keys:
             continue
-        names.add(field.key)
-        if field.kind == "choice" and field.allow_custom_choice:
-            names.add(f"{field.key}_custom")
-        if field.kind == "time" and field.time_toggle_label:
-            names.add(f"{field.key}_enabled")
+        names.update(_field_control_names(field))
     return names
 
 
-def _without_dropped_pages(
+def _field_control_names(field: InputField) -> set[str]:
+    names = {field.key}
+    if field.kind == "choice" and field.allow_custom_choice:
+        names.add(f"{field.key}_custom")
+    if field.kind == "time" and field.time_toggle_label:
+        names.add(f"{field.key}_enabled")
+    return names
+
+
+def _without_dropped(
     answers: dict[str, Any],
+    layout: InputForm,
     all_pages: tuple[Page, ...],
-    dropped_keys: set[str],
+    dropped_page_keys: set[str],
+    dropped_field_keys: set[str],
 ) -> dict[str, Any]:
     dropped = set().union(*(
-        _page_control_names(page) for page in all_pages if page.key in dropped_keys
-    )) if dropped_keys else set()
+        _page_control_names(page) for page in all_pages if page.key in dropped_page_keys
+    )) if dropped_page_keys else set()
+    for key in dropped_field_keys:
+        field = layout.all_fields.get(key)
+        if field is not None:
+            dropped.update(_field_control_names(field))
     return {key: value for key, value in answers.items() if key not in dropped}
 
 
-def _empty_dropped_values(values: dict[str, Any], pages_to_drop: Iterable[Page]) -> frozenset[str]:
-    dropped_fields: set[str] = set()
-    for page in pages_to_drop:
-        for field in page.group.fields:
-            if field.key not in page.field_keys:
-                continue
-            dropped_fields.add(field.key)
-            values[field.key] = [] if field.kind == "multi" else False if field.kind == "check" else None
-    return frozenset(dropped_fields)
+def _dropped_page_fields(all_pages: tuple[Page, ...], dropped_page_keys: set[str]) -> set[str]:
+    return set().union(*(
+        page.field_keys for page in all_pages if page.key in dropped_page_keys
+    )) if dropped_page_keys else set()
+
+
+def _empty_dropped_values(
+    values: dict[str, Any], layout: InputForm, dropped_fields: Iterable[str],
+) -> None:
+    for key in dropped_fields:
+        field = layout.all_fields.get(key)
+        if field is None:
+            continue
+        values[key] = [] if field.kind == "multi" else False if field.kind == "check" else None
 
 
 def resolve(
@@ -225,10 +241,15 @@ def resolve(
 ) -> Resolved:
     all_pages = pages(layout)
     dropped_keys: set[str] = set()
+    dropped_field_keys: set[str] = set()
     extra_context = context or {}
     while True:
-        current_answers = _without_dropped_pages(answers, all_pages, dropped_keys)
+        current_answers = _without_dropped(
+            answers, layout, all_pages, dropped_keys, dropped_field_keys,
+        )
         values, _ = compose(current_answers)
+        current_dropped_fields = _dropped_page_fields(all_pages, dropped_keys) | dropped_field_keys
+        _empty_dropped_values(values, layout, current_dropped_fields)
         state = {**values, **extra_context}
         newly_dropped = {
             page.key for page in all_pages
@@ -236,14 +257,30 @@ def resolve(
             and page.group.visible_when is not None
             and not page.group.visible_when(state)
         }
-        if not newly_dropped:
+        if newly_dropped:
+            dropped_keys.update(newly_dropped)
+            continue
+        newly_hidden = {
+            field.key
+            for page in all_pages if page.key not in dropped_keys
+            for field in page.group.fields
+            if field.key in page.field_keys
+            and field.visible_when is not None
+            and not field.visible_when(state)
+            and field.key not in dropped_field_keys
+        }
+        if not newly_hidden:
             break
-        dropped_keys.update(newly_dropped)
+        dropped_field_keys.update(newly_hidden)
 
-    final_answers = _without_dropped_pages(answers, all_pages, dropped_keys)
+    final_answers = _without_dropped(
+        answers, layout, all_pages, dropped_keys, dropped_field_keys,
+    )
     values, parse_errors = compose(final_answers)
-    dropped_pages = tuple(page for page in all_pages if page.key in dropped_keys)
-    dropped_fields = _empty_dropped_values(values, dropped_pages)
+    dropped_fields = frozenset(
+        _dropped_page_fields(all_pages, dropped_keys) | dropped_field_keys
+    )
+    _empty_dropped_values(values, layout, dropped_fields)
     errors = list(parse_errors)
     errors.extend(form.validate(values))
     filtered: list[FormError] = []
@@ -258,7 +295,7 @@ def resolve(
     active = tuple(page for page in all_pages if page.key not in dropped_keys)
     for error in parse_errors:
         for key in error.fields:
-            if key not in final_answers or key not in layout.all_fields:
+            if key in dropped_fields or key not in final_answers or key not in layout.all_fields:
                 continue
             field = layout.all_fields[key]
             raw_value = final_answers[key]

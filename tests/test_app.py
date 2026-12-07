@@ -146,6 +146,37 @@ class _WizardScreen(HTMLParser):
         return sum(control["inert"] for control in self.controls)
 
 
+class _VisibleFieldPairs(HTMLParser):
+    """Read labels and values from the visible field pairs on a completion page."""
+
+    def __init__(self):
+        super().__init__()
+        self.pairs: list[dict[str, str]] = []
+        self.current: dict[str, str] | None = None
+        self.capture: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        classes = attributes.get("class", "").split()
+        if tag == "div" and attributes.get("data-ui") == "field_pair":
+            self.current = {"label": "", "value": ""}
+        elif self.current is not None and tag == "dt" and "field-label" in classes:
+            self.capture = "label"
+        elif self.current is not None and tag == "dd" and "field-value" in classes:
+            self.capture = "value"
+
+    def handle_endtag(self, tag):
+        if tag in {"dt", "dd"}:
+            self.capture = None
+        elif tag == "div" and self.current is not None:
+            self.pairs.append(self.current)
+            self.current = None
+
+    def handle_data(self, data):
+        if self.current is not None and self.capture is not None:
+            self.current[self.capture] += data
+
+
 def _wizard_screen(response):
     screen = _WizardScreen()
     screen.feed(response.text)
@@ -4526,6 +4557,30 @@ def test_wizard_drops_parse_errors_and_values_for_pages_that_become_inactive(cli
     completed = _wizard_post(client, url, review, "confirm")
     assert completed.status_code == 200
     assert "not a number" not in completed.text
+
+
+def test_styleguide_wizard_drops_hidden_field_errors_and_values(client):
+    url = "/styleguide/wizard?source=conditional"
+    opened = client.get(url)
+    invalid_review = _wizard_post(client, url, opened, "confirm")
+    assert invalid_review.status_code == 422
+    assert "arrive-09" in _wizard_screen(invalid_review).review_values
+
+    route = _wizard_post(client, url, invalid_review, "change:transport")
+    after_change = _wizard_post(
+        client, url, route, "next", {"transport_method": "家族"},
+    )
+    assert after_change.status_code == 200
+    assert _wizard_screen(after_change).error_rows == []
+    assert "arrive-09" not in _wizard_screen(after_change).review_values
+
+    completed = _wizard_post(client, url, after_change, "confirm")
+    assert completed.status_code == 200
+    assert _wizard_screen(completed).error_rows == []
+    pairs = _VisibleFieldPairs()
+    pairs.feed(completed.text)
+    assert {pair["label"]: pair["value"] for pair in pairs.pairs}["迎えの補足"] == ""
+    assert "arrive-09" not in completed.text
 
 
 def test_styleguide_wizard_shows_page_and_confirmation_errors(client):

@@ -237,7 +237,13 @@ def _wizard_sample_form() -> FormDefinition:
             ),
             input_layout.Group(
                 "迎えの日付と補足",
-                (input_layout.Control("arrival_date"), input_layout.Control("first_note")),
+                (
+                    input_layout.Control("arrival_date"),
+                    input_layout.Control(
+                        "first_note",
+                        visible_when=lambda values: values.get("transport_method") == "公用車",
+                    ),
+                ),
                 key="arrival",
             ),
             input_layout.Group(
@@ -722,6 +728,8 @@ def _render_form(
         key for key, field in resolved_form.all_fields.items()
         if field.visible_when and not field.visible_when(layout_values)
     }
+    if resolved_form.wizard and wizard_outcome:
+        hidden_fields.update(wizard_outcome.resolved.dropped_fields)
 
     wizard_active_pages = wizard_outcome.resolved.active if resolved_form.wizard and wizard_outcome else ()
     wizard_state = wizard_outcome.state if resolved_form.wizard and wizard_outcome else None
@@ -1850,10 +1858,22 @@ async def wizard_styleguide(request: Request):
         "first_note": "arrive-09",
         "second_note": "leave-009",
     }
-    is_saved_entry = request.query_params.get("source") == "saved"
-    initial_values = saved_demo if is_saved_entry else {
-        field.key: None for field in form.schema.fields if field.kind != "calculated"
+    conditional_demo = {
+        **saved_demo,
+        "destination": "玄関前",
+        "departure_date": "2026-07-12",
+        "second_note": "leave",
     }
+    source = request.query_params.get("source")
+    is_saved_entry = source in {"saved", "conditional"}
+    if source == "conditional":
+        initial_values = conditional_demo
+    elif source == "saved":
+        initial_values = saved_demo
+    else:
+        initial_values = {
+            field.key: None for field in form.schema.fields if field.kind != "calculated"
+        }
 
     def render(outcome, values, provenance, baseline_values):
         shown_errors = outcome.review_errors if outcome.view == "review" else outcome.page_errors
