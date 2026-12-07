@@ -198,6 +198,15 @@ def _wizard_sample_form() -> FormDefinition:
             FieldDefinition("destination", "迎え先", maxlen=80),
         ),
     )
+    def validate_sample(values: dict[str, Any]) -> dict[str, str]:
+        errors: dict[str, str] = {}
+        if values.get("transport_method") == "公用車" and not values.get("destination"):
+            errors["destination"] = "迎え先を入力してください。"
+        if values.get("destination") == "確認エラー":
+            errors["transport_method"] = "送迎方法を確認してください。"
+            errors["_form"] = "帳票全体を確認してください。"
+        return errors
+
     return FormDefinition(
         schema=schema,
         show_resident_basic=False,
@@ -205,16 +214,13 @@ def _wizard_sample_form() -> FormDefinition:
             input_layout.Group("送迎方法", (input_layout.Control("transport_method"),)),
             input_layout.Group(
                 "迎え先", (input_layout.Control("destination"),),
+                hint="「確認エラー」と入力すると、確定時の誤り一覧を確認できます。",
                 visible_when=input_layout.ValueCondition((
                     ("transport_method", ("公用車",)),
                 )),
             ),
         )),),
-        hooks=FormHooks(validate_input=lambda values: (
-            {"destination": "迎え先を入力してください。"}
-            if values.get("transport_method") == "公用車" and not values.get("destination")
-            else {}
-        )),
+        hooks=FormHooks(validate_input=validate_sample),
         wizard=True,
     )
 
@@ -483,11 +489,16 @@ def _prepare_wizard_values(
                 values[field.key] = entry.get("value")
                 trusted.pop(field.key, None)
     layout_values = {**values, "_is_cancelled": bool(external_state.get("cancelled"))}
-    active = wizard.active_pages(wizard.pages(layout), layout_values)
+    all_pages = wizard.pages(layout)
+    active = wizard.active_pages(all_pages, layout_values)
     active_keys = {page.key for page in active}
-    wizard.clear_inactive_values(
-        layout, tuple(page for page in wizard.pages(layout) if page.key not in active_keys), values,
-    )
+    inactive_pages = tuple(page for page in all_pages if page.key not in active_keys)
+    active_field_keys = {field.key for page in active for field in page.group.fields}
+    inactive_field_keys = {
+        field.key for page in inactive_pages for field in page.group.fields
+        if field.key not in active_field_keys
+    }
+    wizard.clear_inactive_values(layout, inactive_pages, values)
     if summary is None:
         provenance = _matching_provenance(
             form, values, submitted_state, errors=errors, recorded_on=values.get("written_on"),
@@ -503,6 +514,7 @@ def _prepare_wizard_values(
         provenance.update(trusted)
         _preserve_unknown_checks(form, values, provenance, summary["field_values"])
     errors.update(form.validate(values))
+    errors = {key: message for key, message in errors.items() if key not in inactive_field_keys}
     for key in errors:
         if key not in raw or key not in layout.all_fields:
             continue

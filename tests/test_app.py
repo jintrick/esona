@@ -4392,6 +4392,90 @@ def test_shared_wizard_routes_answers_validates_and_drops_skipped_page(client):
     assert "家族" in confirmed.text
 
 
+def test_wizard_drops_parse_errors_and_values_for_pages_that_become_inactive(client, monkeypatch):
+    form = app_main._wizard_sample_form()
+    count = app_main.FieldDefinition("vehicle_count", "同乗人数", kind="number")
+    section = form.input_sections[0]
+    count_group = app_main.input_layout.Group(
+        "同乗人数", (app_main.input_layout.Control("vehicle_count"),),
+        visible_when=app_main.input_layout.ValueCondition((
+            ("transport_method", ("公用車",)),
+        )),
+    )
+    form = replace(
+        form,
+        schema=replace(form.schema, fields=(*form.schema.fields, count)),
+        input_sections=(replace(section, groups=(*section.groups, count_group)),),
+    )
+    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: form)
+
+    def hidden(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    opened = client.get("/styleguide/wizard")
+    destination = client.post("/styleguide/wizard", data={
+        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
+        "transport_method": "公用車",
+    })
+    count_page = client.post("/styleguide/wizard", data={
+        **hidden(destination), "_wizard_action": "next", "_wizard_page": "page-0-1",
+        "destination": "玄関前",
+    })
+    invalid_count = client.post("/styleguide/wizard", data={
+        **hidden(count_page), "_wizard_action": "next", "_wizard_page": "page-0-2",
+        "vehicle_count": "not a number",
+    })
+    assert invalid_count.status_code == 422
+
+    transport_page = client.post("/styleguide/wizard", data={
+        **hidden(invalid_count), "_wizard_action": "change", "_wizard_page": "page-0-0",
+    })
+    review = client.post("/styleguide/wizard", data={
+        **hidden(transport_page), "_wizard_action": "next", "_wizard_page": "page-0-0",
+        "transport_method": "家族",
+    })
+    assert review.status_code == 200
+    review_values = json.loads(hidden(review)["_wizard_values"])
+    assert "destination" not in review_values
+    assert "vehicle_count" not in review_values
+    assert 'data-key="vehicle_count"' not in review.text
+
+    confirmed = client.post("/styleguide/wizard", data={
+        **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
+    })
+    assert confirmed.status_code == 200
+    assert "家族" in confirmed.text
+
+
+def test_styleguide_wizard_shows_final_field_and_form_errors(client):
+    def hidden(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    opened = client.get("/styleguide/wizard")
+    destination = client.post("/styleguide/wizard", data={
+        **hidden(opened), "_wizard_action": "next", "_wizard_page": "page-0-0",
+        "transport_method": "公用車",
+    })
+    review = client.post("/styleguide/wizard", data={
+        **hidden(destination), "_wizard_action": "next", "_wizard_page": "page-0-1",
+        "destination": "確認エラー",
+    })
+    assert review.status_code == 200
+
+    rejected = client.post("/styleguide/wizard", data={
+        **hidden(review), "_wizard_action": "confirm", "_wizard_page": "review",
+    })
+    assert rejected.status_code == 422
+    parsed = _WizardErrorItems()
+    parsed.feed(rejected.text)
+    assert [item["pages"] for item in parsed.items] == [["page-0-0"], []]
+    assert [item["plain"] for item in parsed.items] == [False, True]
+
+
 def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, monkeypatch):
     messages = {"destination": "field diagnostic", "_form": "form diagnostic"}
     form = app_main._wizard_sample_form()

@@ -119,8 +119,15 @@ describe("form wizard state", () => {
     await vi.waitFor(() => expect(dialog.open).toBe(true));
     const input = dialog.querySelector('[name="answer"]');
     const closeButton = dialog.querySelector("[data-dialog-close]");
+    const wouldBlockDeparture = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(wouldBlockDeparture()).toBe(false);
     input.value = "Unsaved";
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(wouldBlockDeparture()).toBe(true);
     const confirm = vi.fn(() => {
       closeButton.focus();
       return false;
@@ -134,6 +141,7 @@ describe("form wizard state", () => {
     expect(confirm).toHaveBeenCalledOnce();
     expect(dialog.open).toBe(true);
     expect(document.activeElement).toBe(input);
+    expect(wouldBlockDeparture()).toBe(true);
 
     confirm.mockImplementation(() => {
       input.focus();
@@ -144,10 +152,16 @@ describe("form wizard state", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(dialog.open).toBe(true);
     expect(document.activeElement).toBe(closeButton);
+
+    confirm.mockReturnValue(true);
+    closeButton.click();
+    expect(dialog.open).toBe(false);
+    expect(wouldBlockDeparture()).toBe(false);
   });
 
-  it("guards full-page departure only while answers differ from the saved baseline", async () => {
+  it("guards departure only while calendar-form answers differ from the saved baseline", async () => {
     const form = renderForm("保存時", { answer: "保存時" });
+    form.dataset.calendarForm = "";
     await loadWizardScript();
     const wouldBlockDeparture = () => {
       const event = new Event("beforeunload", { cancelable: true });

@@ -118,7 +118,7 @@
   function updateDirty(form) {
     const changed = dirty(form);
     form.toggleAttribute("data-calendar-unsaved", changed);
-    if (!form.hasAttribute("data-calendar-form")) setBeforeUnload(form, changed);
+    setBeforeUnload(form, changed);
   }
 
   function initialize(root = document) {
