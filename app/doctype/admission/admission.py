@@ -480,7 +480,7 @@ INPUT_SECTIONS = (
                 FormAction("台帳の住所から取り込む", copy_values=(("pickup_destination", "resident_address"),)),
             )),
             Control("pickup_wheelchair"), Control("pickup_companions"), Control("pickup_notes"),
-        ), visible_when=ValueCondition((("admission_transport", ("公用車",)),))),
+        ), visible_when=ValueCondition((("admission_transport", ("公用車",)),)), step="pickup"),
         Group("送り", (
             Control("dropoff_departure_date", value_suggestion=_dropoff_departure_date),
             Control("dropoff_departure_time", time_suggestion=_dropoff_departure_time),
@@ -502,7 +502,7 @@ INPUT_SECTIONS = (
                     ("discharge_transport", ("公用車",)),
                 )),
             ),
-        )),
+        ), step="dropoff"),
         Group("持参薬", (Control("medication"),)),
         Group("備考", (Control("notes"),)),
         Group("重度療養管理加算", tuple(Control(key) for key in HEAVY_CARE_FIELDS), visible_when=_is_short_stay),

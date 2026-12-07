@@ -46,8 +46,9 @@
     const update = () => {
       const changed = form.hasAttribute("data-calendar-unsaved") || snapshot() !== baseline;
       const submitting = form.dataset.submitting === "1";
+      const canSaveUnchangedStep = form.hasAttribute("data-calendar-step");
       const matchesSaved = !changed && !submitting && form.dataset.savedStale !== "1";
-      if (save && !submitting) save.disabled = !changed;
+      if (save && !submitting) save.disabled = !changed && !canSaveUnchangedStep;
       if (print) print.disabled = !matchesSaved || !print.dataset.calendarPrint || print.dataset.printing === "1";
       for (const trigger of copyTriggers) trigger.disabled = !matchesSaved;
       for (const note of copyUnsavedNotes) note.hidden = matchesSaved;
@@ -151,7 +152,7 @@
       const result = JSON.parse(body);
       let note = "";
       try {
-        await openForm(result.edit_url);
+        await openForm(result.next_url || result.edit_url);
       } catch (error) {
         form.dataset.savedStale = "1";
         note = `保存しましたが、入力画面を開き直せませんでした。${error.message}`;
