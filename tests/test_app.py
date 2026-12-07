@@ -45,15 +45,21 @@ class _WizardErrorItems(HTMLParser):
     def __init__(self):
         super().__init__()
         self.in_summary = False
+        self.wizard_form_depth = 0
         self.current: dict[str, Any] | None = None
         self.items: list[dict[str, Any]] = []
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
-        if tag == "section" and attributes.get("data-ui") == "error_summary":
+        if tag == "form" and "data-wizard" in attributes:
+            self.wizard_form_depth += 1
+        elif tag == "section" and attributes.get("data-ui") == "error_summary":
             self.in_summary = True
         elif self.in_summary and tag == "li":
-            self.current = {"pages": [], "plain": False, "text": ""}
+            self.current = {
+                "pages": [], "plain": False, "text": "",
+                "in_wizard_form": self.wizard_form_depth > 0,
+            }
         elif self.current is not None and tag == "a":
             page = attributes.get("data-wizard-error-page")
             if page:
@@ -67,6 +73,8 @@ class _WizardErrorItems(HTMLParser):
             self.current = None
         elif self.in_summary and tag == "section":
             self.in_summary = False
+        elif tag == "form" and self.wizard_form_depth:
+            self.wizard_form_depth -= 1
 
     def handle_data(self, data):
         if self.current is not None:
@@ -4414,6 +4422,7 @@ def test_wizard_confirm_errors_stay_on_review_and_group_global_errors(client, mo
     parsed.feed(rejected.text)
     assert [item["pages"] for item in parsed.items] == [["page-0-1"], []]
     assert [item["plain"] for item in parsed.items] == [False, True]
+    assert all(item["in_wizard_form"] for item in parsed.items)
     assert "field diagnostic" in parsed.items[0]["text"]
     assert "form diagnostic" in parsed.items[1]["text"]
 

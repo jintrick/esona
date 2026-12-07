@@ -269,6 +269,18 @@ describe("form entry interactions", () => {
     expect(display(dropoff)).toBe("none");
   });
 
+  it("preserves server-rendered group visibility when its condition control is outside the form", async () => {
+    document.body.innerHTML = `
+      <form><input name="transport" value="family"></form>
+      <form data-wizard>
+        <div class="field-group" id="conditional-page" data-visible-when='{"transport":["van"]}'></div>
+      </form>`;
+
+    await loadFormScript();
+
+    expect(document.getElementById("conditional-page").hidden).toBe(false);
+  });
+
   it("starts unavailable when the field it depends on already has a value", async () => {
     document.body.innerHTML = `
       <form>

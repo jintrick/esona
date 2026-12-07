@@ -117,16 +117,16 @@ describe("calendar dialog", () => {
     expect(document.activeElement).toBe(close);
   });
 
-  it("keeps server-approved transport groups and actions visible in a saved step", async () => {
+  it("keeps rendered transport groups and actions visible when their controls are outside the step form", async () => {
     document.body.innerHTML = `
       <form data-calendar-form data-calendar-step>
-        <div class="field-group" data-visible-when='{"admission_transport":["公用車"]}' data-server-visible>
+        <div class="field-group" data-visible-when='{"admission_transport":["公用車"]}'>
           <input name="pickup_destination">
         </div>
-        <div class="field-group" data-visible-when='{"discharge_transport":["公用車"]}' data-server-visible>
+        <div class="field-group" data-visible-when='{"discharge_transport":["公用車"]}'>
           <input name="dropoff_destination">
         </div>
-        <button type="button" data-visible-when='{"admission_transport":["公用車"],"discharge_transport":["公用車"]}' data-server-visible>
+        <button type="button" data-visible-when='{"admission_transport":["公用車"],"discharge_transport":["公用車"]}'>
           迎えの内容を送りへ写す
         </button>
       </form>`;

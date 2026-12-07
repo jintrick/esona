@@ -156,13 +156,30 @@
     };
 
     for (const block of root.querySelectorAll("[data-visible-when]")) {
-      // A step can omit a condition's controls; keep the server-checked visibility in that case.
-      if (block.hasAttribute("data-server-visible")) continue;
+      const form = block.closest("form");
+      if (!form) continue;
       const conditions = JSON.parse(block.dataset.visibleWhen);
-      const update = () => {
-        block.hidden = !Object.entries(conditions).every(([name, values]) => values.includes(valueOf(name)));
+      const names = Object.keys(conditions);
+      const controls = new Map(names.map((name) => [
+        name,
+        Array.from(form.elements).filter((control) => control.name === name),
+      ]));
+      if (Array.from(controls.values()).some((items) => items.length === 0)) continue;
+      const formValue = (name) => {
+        const items = controls.get(name);
+        const radios = items.filter((control) => control.type === "radio");
+        if (radios.length > 0) return radios.find((radio) => radio.checked)?.value ?? "";
+        return items[0]?.value ?? "";
       };
-      for (const name of Object.keys(conditions)) watch(name, update);
+      const update = () => {
+        block.hidden = !names.every((name) => conditions[name].includes(formValue(name)));
+      };
+      for (const items of controls.values()) {
+        for (const control of items) {
+          control.addEventListener("input", update);
+          control.addEventListener("change", update);
+        }
+      }
       update();
     }
 
