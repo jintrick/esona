@@ -8,10 +8,10 @@ from unittest.mock import patch
 from app import access_migration
 from app.doctype import FORM_DEFINITIONS
 from app.doctype.discharge_info.discharge_info import FORM
+from app.forms import input_layout, print_layout
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.print_layout import PrintChoice, PrintNode
-from app.forms import print_layout
 from app.main import _fetch_for_form, templates
 
 
@@ -28,6 +28,59 @@ def test_discharge_info_keeps_complete_input_fields_and_shared_mapping():
     assert migration.duplicate_rule.mode == "reject_all"
     assert migration.duplicate_rule.phase == "source"
     assert FORM_DEFINITIONS[FORM.key] is FORM
+
+
+def test_cognition_option_labels_leave_radio_values_as_codes():
+    form = input_layout.resolve(FORM.schema, FORM.input_sections)
+    control = templates.env.get_template("_ui.html").module.field_control
+
+    for key in (
+        "cognition_supervision", "cognition_orientation", "cognition_memory", "cognition_execution",
+    ):
+        field = form.all_fields[key]
+        parser = _PrintHtmlParser()
+        parser.feed(control(field, "2"))
+
+        option_values = set()
+        selected_values = []
+        for label in _nodes_with_tag(parser.root, "label"):
+            radios = [
+                node for node in _nodes_with_tag(label, "input")
+                if node["attrs"].get("type") == "radio"
+            ]
+            if not radios or radios[0]["attrs"].get("name") != key:
+                continue
+            radio = radios[0]
+            value = radio["attrs"].get("value", "")
+            if not value:
+                continue
+            option_values.add(value)
+            label_text = _node_text(label).strip()
+            assert label_text and label_text != value
+            if "checked" in radio["attrs"]:
+                selected_values.append(value)
+
+        assert option_values == set(field.options)
+        assert selected_values == ["2"]
+
+
+def test_choice_without_labels_displays_its_value():
+    field = input_layout.resolve(FORM.schema, FORM.input_sections).all_fields["writer_floor"]
+    parser = _PrintHtmlParser()
+    parser.feed(templates.env.get_template("_ui.html").module.field_control(field, "2F"))
+
+    visible_options = {}
+    for label in _nodes_with_tag(parser.root, "label"):
+        radios = [
+            node for node in _nodes_with_tag(label, "input")
+            if node["attrs"].get("type") == "radio"
+        ]
+        if radios and radios[0]["attrs"].get("name") == "writer_floor":
+            value = radios[0]["attrs"].get("value", "")
+            if value:
+                visible_options[value] = _node_text(label).strip()
+
+    assert visible_options == {value: value for value in field.options}
 
 
 class _PrintHtmlParser(HTMLParser):

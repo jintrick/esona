@@ -59,8 +59,20 @@ class FieldDefinition:
     allow_custom_choice: bool = False
     # ほかの選択肢と同時に選べない選択肢（「なし」など）。kind="multi" でのみ指定する。
     exclusive_options: tuple[str, ...] = ()
+    # 選択値は保持したまま、入力画面で別の文言を表示する。
+    option_labels: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
+        if self.option_labels and self.kind not in {"choice", "multi"}:
+            raise ValueError(f"option_labels は kind='choice' または 'multi' でのみ指定できます: {self.key}")
+        label_values = [value for value, _label in self.option_labels]
+        if len(label_values) != len(set(label_values)):
+            raise ValueError(f"option_labels に同じ値が複数あります: {self.key}")
+        missing_labels = [value for value in label_values if value not in self.options]
+        if missing_labels:
+            raise ValueError(
+                f"option_labels の値が options にありません: {self.key} ({', '.join(missing_labels)})"
+            )
         if not self.exclusive_options:
             return
         if self.kind != "multi":
@@ -70,6 +82,9 @@ class FieldDefinition:
             raise ValueError(
                 f"exclusive_options が options にありません: {self.key} ({', '.join(missing)})"
             )
+
+    def option_label(self, value: str) -> str:
+        return dict(self.option_labels).get(value, value)
 
 
 @dataclass(frozen=True)
