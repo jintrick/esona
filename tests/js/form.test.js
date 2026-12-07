@@ -281,6 +281,21 @@ describe("form entry interactions", () => {
     expect(document.getElementById("conditional-page").hidden).toBe(false);
   });
 
+  it("preserves server-rendered gate state when the gate fields are outside the form", async () => {
+    document.body.innerHTML = `
+      <form data-wizard>
+        <div class="field-group" id="open-gate" data-gated-by="route"><input name="open_answer"></div>
+      </form>
+      <form data-wizard>
+        <div class="field-group" id="closed-gate" data-gated-by="route" inert><input name="closed_answer"></div>
+      </form>`;
+
+    await loadFormScript();
+
+    expect(document.getElementById("open-gate").hasAttribute("inert")).toBe(false);
+    expect(document.getElementById("closed-gate").hasAttribute("inert")).toBe(true);
+  });
+
   it("starts unavailable when the field it depends on already has a value", async () => {
     document.body.innerHTML = `
       <form>

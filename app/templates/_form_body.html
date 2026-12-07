@@ -115,7 +115,7 @@
   {% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}
   {% if fields %}
   {% set single = fields|length == 1 %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% if g.gated_by|join(' ') in inert_gates %} inert{% endif %}{% endif %}{% if g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}

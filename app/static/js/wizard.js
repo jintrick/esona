@@ -2,13 +2,6 @@
   const initialized = new WeakSet();
   const guardedForms = new WeakSet();
   const initializedDemoDialogs = new WeakSet();
-  const lastDialogFocus = new WeakMap();
-
-  document.addEventListener("focusin", (event) => {
-    const dialog = event.target.closest?.("dialog");
-    if (!dialog || event.target.closest?.('[data-dialog-close], form[method="dialog"]')) return;
-    lastDialogFocus.set(dialog, event.target);
-  }, true);
 
   function parseJson(input, fallback) {
     try {
@@ -95,12 +88,10 @@
     return formSnapshot(form) !== formSnapshot(form, true);
   }
 
-  function confirmClose(form) {
-    const dialog = form?.closest("dialog");
-    const previousFocus = (dialog && lastDialogFocus.get(dialog)) || document.activeElement;
+  function confirmClose(form, returnFocus = document.activeElement) {
     if (form && dirty(form) && !window.confirm("入力した答えは保存されず失われます。閉じますか？")) {
-      if (previousFocus?.isConnected && typeof previousFocus.focus === "function") {
-        previousFocus.focus({ preventScroll: true });
+      if (returnFocus?.isConnected && typeof returnFocus.focus === "function") {
+        returnFocus.focus({ preventScroll: true });
       }
       return false;
     }
@@ -191,9 +182,9 @@
     if (!dialog || !content || initializedDemoDialogs.has(dialog)) return;
     initializedDemoDialogs.add(dialog);
 
-    function close() {
+    function close(returnFocus = document.activeElement) {
       const form = content.querySelector("form[data-wizard]");
-      if (!confirmClose(form)) return;
+      if (!confirmClose(form, returnFocus)) return;
       discard(content);
       dialog.close();
     }
@@ -219,16 +210,21 @@
       }
       if (dialog.contains(event.target) && event.target.closest?.("[data-dialog-close]")) {
         event.preventDefault();
-        close();
+        close(document.activeElement);
       }
     });
 
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
-      close();
+      close(document.activeElement);
     });
     dialog.addEventListener("submit", async (event) => {
       const form = event.target;
+      if (form.matches?.('form[method="dialog"]')) {
+        event.preventDefault();
+        close(document.activeElement);
+        return;
+      }
       if (!form.matches?.("form[data-wizard][data-calendar-form]")) return;
       event.preventDefault();
       if (form.dataset.submitting === "1") return;

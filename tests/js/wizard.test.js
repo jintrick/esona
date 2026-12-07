@@ -111,7 +111,8 @@ describe("form wizard state", () => {
           </div>
           <button type="submit" data-wizard-action="next">Next</button>
           <button type="button" data-dialog-close>Close</button>
-        </form>`,
+        </form>
+        <form method="dialog"><button type="submit" id="method-dialog-close">Close</button></form>`,
     }));
     await loadWizardScript();
 
@@ -146,7 +147,16 @@ describe("form wizard state", () => {
     closeButton.click();
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(dialog.open).toBe(true);
-    expect(document.activeElement).toBe(input);
+    expect(document.activeElement).toBe(closeButton);
+
+    const methodDialogButton = dialog.querySelector("#method-dialog-close");
+    methodDialogButton.focus();
+    const methodDialogSubmit = new Event("submit", { bubbles: true, cancelable: true });
+    dialog.querySelector('form[method="dialog"]').dispatchEvent(methodDialogSubmit);
+    expect(methodDialogSubmit.defaultPrevented).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(methodDialogButton);
 
     confirm.mockReturnValue(true);
     closeButton.focus();

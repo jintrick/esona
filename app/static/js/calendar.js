@@ -206,10 +206,17 @@
 
   function closeDialog() {
     const form = dialogContent.querySelector("form[data-wizard]");
-    const confirmed = window.FormWizard?.confirmClose
-      ? window.FormWizard.confirmClose(form)
-      : !form || !window.FormWizard?.isDirty(form)
+    const returnFocus = document.activeElement;
+    let confirmed;
+    if (window.FormWizard?.confirmClose) {
+      confirmed = window.FormWizard.confirmClose(form, returnFocus);
+    } else {
+      confirmed = !form || !window.FormWizard?.isDirty(form)
         || window.confirm("入力した答えは保存されず失われます。閉じますか？");
+      if (!confirmed && returnFocus?.isConnected && typeof returnFocus.focus === "function") {
+        returnFocus.focus({ preventScroll: true });
+      }
+    }
     if (!confirmed) return;
     window.FormWizard?.discard(dialogContent);
     dialog.close();

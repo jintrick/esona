@@ -52,7 +52,8 @@ describe("calendar dialog", () => {
     const dialogContent = dialog.querySelector("#calendar-dialog-content");
     dialogContent.innerHTML = `
       <form data-wizard><input name="answer" value="編集中"></form>
-      <button type="button" data-dialog-close>閉じる</button>`;
+      <button type="button" data-dialog-close>閉じる</button>
+      <form method="dialog"><button type="submit" id="method-dialog-close">閉じる</button></form>`;
     const wizard = { isDirty: vi.fn(() => true), discard: vi.fn() };
     const confirm = vi.fn(() => false);
     vi.stubGlobal("FormWizard", wizard);
@@ -66,12 +67,24 @@ describe("calendar dialog", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(dialog.close).not.toHaveBeenCalled();
 
-    dialogContent.querySelector("[data-dialog-close]").click();
+    const closeButton = dialogContent.querySelector("[data-dialog-close]");
+    closeButton.focus();
+    closeButton.click();
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(dialog.close).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(closeButton);
+
+    const methodDialogButton = dialogContent.querySelector("#method-dialog-close");
+    methodDialogButton.focus();
+    const methodDialogSubmit = new Event("submit", { bubbles: true, cancelable: true });
+    dialogContent.querySelector('form[method="dialog"]').dispatchEvent(methodDialogSubmit);
+    expect(methodDialogSubmit.defaultPrevented).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(dialog.close).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(methodDialogButton);
 
     confirm.mockReturnValue(true);
-    dialogContent.querySelector("[data-dialog-close]").click();
+    closeButton.click();
     expect(dialog.close).toHaveBeenCalledTimes(1);
     expect(wizard.discard).toHaveBeenCalledTimes(1);
   });
@@ -113,7 +126,7 @@ describe("calendar dialog", () => {
     expect(document.activeElement).toBe(close);
     close.click();
     expect(dialog.open).toBe(true);
-    expect(document.activeElement).toBe(input);
+    expect(document.activeElement).toBe(close);
   });
 
   it("keeps rendered transport groups and actions visible when their controls are outside the step form", async () => {

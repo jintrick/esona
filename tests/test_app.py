@@ -4760,6 +4760,63 @@ def test_shared_wizard_create_and_edit_save_only_after_confirmation(client, monk
         app_main.app.router.routes[:] = saved_routes
 
 
+def test_wizard_gate_uses_the_answer_from_a_previous_page(client, monkeypatch):
+    base_form = app_main._wizard_sample_form()
+    route = base_form.schema.all_fields["transport_method"]
+    gated_answer = app_main.FieldDefinition("gated_answer", "Gated answer")
+    section = base_form.input_sections[0]
+    form = replace(
+        base_form,
+        schema=replace(base_form.schema, fields=(route, gated_answer)),
+        input_sections=(replace(section, groups=(
+            app_main.input_layout.Group(
+                "Route", (app_main.input_layout.Control(route.key),), gates=(route.key,),
+            ),
+            app_main.input_layout.Group(
+                "Gated", (app_main.input_layout.Control(gated_answer.key),),
+            ),
+        )),),
+        hooks=app_main.FormHooks(),
+    )
+    monkeypatch.setattr(app_main, "_wizard_sample_form", lambda: form)
+
+    class GateState(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.inert: list[bool] = []
+
+        def handle_starttag(self, tag, attrs):
+            attributes = dict(attrs)
+            if tag == "div" and attributes.get("data-gated-by") == route.key:
+                self.inert.append("inert" in attributes)
+
+    def hidden(response):
+        parser = _HiddenInputs()
+        parser.feed(response.text)
+        return parser.values
+
+    def gate_state(response):
+        parser = GateState()
+        parser.feed(response.text)
+        assert len(parser.inert) == 1
+        return parser.inert[0]
+
+    opened = client.get("/styleguide/wizard")
+    first_page = hidden(opened)["_wizard_page"]
+    available = client.post("/styleguide/wizard", data={
+        **hidden(opened), "_wizard_action": "next", "_wizard_page": first_page,
+        route.key: "公用車",
+    })
+    assert available.status_code == 200
+    assert gate_state(available) is False
+
+    unopened = client.post("/styleguide/wizard", data={
+        **hidden(opened), "_wizard_action": "next", "_wizard_page": first_page,
+    })
+    assert unopened.status_code == 200
+    assert gate_state(unopened) is True
+
+
 def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(client, monkeypatch):
     base_form = app_main._wizard_sample_form()
     route = base_form.schema.all_fields["transport_method"]
@@ -4805,22 +4862,43 @@ def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(clien
     summary: dict[str, Any] = {}
     imported = importer.Imported(basic={}, diseases=[])
 
-    class ReviewPages(HTMLParser):
+    class ReviewAnswers(HTMLParser):
         def __init__(self):
             super().__init__()
-            self.keys: list[str] = []
+            self.review_depth = 0
+            self.stack: list[tuple[str, bool]] = []
+            self.current_value: list[str] | None = None
+            self.values: list[str] = []
 
         def handle_starttag(self, tag, attrs):
-            if tag != "h2":
-                return
-            identifier = dict(attrs).get("id", "")
-            if identifier.startswith("wizard-review-"):
-                self.keys.append(identifier.removeprefix("wizard-review-"))
+            attributes = dict(attrs)
+            is_review = tag == "div" and "data-wizard-review" in attributes
+            if is_review:
+                self.review_depth += 1
+            if tag == "dd" and self.review_depth:
+                self.current_value = []
+            self.stack.append((tag, is_review))
 
-    def review_pages(response):
-        parser = ReviewPages()
+        def handle_data(self, data):
+            if self.current_value is not None:
+                self.current_value.append(data)
+
+        def handle_endtag(self, tag):
+            if tag == "dd" and self.current_value is not None:
+                self.values.append("".join(self.current_value).strip())
+                self.current_value = None
+            for index in range(len(self.stack) - 1, -1, -1):
+                if self.stack[index][0] == tag:
+                    removed = self.stack[index:]
+                    del self.stack[index:]
+                    self.review_depth -= sum(is_review for _, is_review in removed)
+                    break
+
+    def review_answers(response):
+        assert "data-wizard-review" in response.text
+        parser = ReviewAnswers()
         parser.feed(response.text)
-        return parser.keys
+        return parser.values
 
     def hidden(response):
         parser = _HiddenInputs()
@@ -4890,16 +4968,19 @@ def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(clien
         review = post_action(
             create_url, leaf_page, "next", leaf_page_key, {leaf.key: "create-chain-answer"},
         )
-        active_review_pages = review_pages(review)
-        assert active_review_pages[1:] == [route_page, middle_page_key, leaf_page_key]
-        assert active_review_pages[0] != route_page
+        answers = review_answers(review)
+        assert "公用車" in answers
+        assert "continue" in answers
+        assert "create-chain-answer" in answers
 
         changed = post_action(create_url, review, "change", route_page)
         closed_review = post_action(
             create_url, changed, "next", route_page, {route.key: "家族"},
         )
-        assert review_pages(closed_review) == [route_page]
-        assert "create-chain-answer" not in closed_review.text
+        answers = review_answers(closed_review)
+        assert "家族" in answers
+        assert "continue" not in answers
+        assert "create-chain-answer" not in answers
         assert leaf.key not in json.loads(hidden(closed_review)["_wizard_values"])
         assert unlock.key not in json.loads(hidden(closed_review)["_wizard_values"])
         created = post_action(
@@ -4929,15 +5010,21 @@ def test_shared_wizard_prunes_transitive_inactive_pages_on_create_and_edit(clien
         review = post_action(
             edit_url, unlock_page, "next", unlock_page_key, {unlock.key: "acknowledged"},
         )
-        active_review_pages = review_pages(review)
-        assert active_review_pages == [unlock_page_key, route_page, middle_page_key, leaf_page_key]
+        answers = review_answers(review)
+        assert "公用車" in answers
+        assert "continue" in answers
+        assert "edit-chain-answer" in answers
+        assert "acknowledged" in answers
 
         changed = post_action(edit_url, review, "change", route_page)
         closed_review = post_action(
             edit_url, changed, "next", route_page, {route.key: "家族"},
         )
-        assert review_pages(closed_review) == [route_page]
-        assert "edit-chain-answer" not in closed_review.text
+        answers = review_answers(closed_review)
+        assert "家族" in answers
+        assert "continue" not in answers
+        assert "edit-chain-answer" not in answers
+        assert "acknowledged" not in answers
         assert leaf.key not in json.loads(hidden(closed_review)["_wizard_values"])
         assert unlock.key not in json.loads(hidden(closed_review)["_wizard_values"])
         updated = post_action(

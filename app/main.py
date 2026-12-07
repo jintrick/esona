@@ -836,6 +836,13 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         key for key, field in resolved_form.all_fields.items()
         if field.visible_when and not field.visible_when(layout_values)
     }
+    inert_gates = {
+        " ".join(group.gated_by)
+        for section in resolved_form.sections for group in section.groups
+        if group.gated_by and any(
+            _empty_value(form.schema.all_fields[key], values.get(key)) for key in group.gated_by
+        )
+    }
     if wizard_active_pages is None:
         wizard_active_pages = ()
     wizard_current_page = None
@@ -979,6 +986,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         ),
         "inactive_fields": form.inactive_fields(values),
         "hidden_fields": hidden_fields,
+        "inert_gates": inert_gates,
     }
     if imp is not None or form.hooks.input_context is not None:
         try:

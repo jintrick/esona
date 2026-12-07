@@ -154,25 +154,41 @@
         control.addEventListener("change", update);
       }
     };
+    const controlsInForm = (form, names) => {
+      const controls = new Map(names.map((name) => [
+        name,
+        Array.from(form.elements).filter((control) => control.name === name),
+      ]));
+      return Array.from(controls.values()).some((items) => items.length === 0) ? null : controls;
+    };
+    const conditionMatches = (items, expected) => {
+      const radios = items.filter((control) => control.type === "radio");
+      if (radios.length > 0) return expected.includes(radios.find((radio) => radio.checked)?.value ?? "");
+      const checkboxes = items.filter((control) => control.type === "checkbox");
+      if (checkboxes.length > 0) return checkboxes.some((box) => box.checked && expected.includes(box.value));
+      const multiple = items.find((control) => control.multiple);
+      if (multiple) return Array.from(multiple.selectedOptions).some((option) => expected.includes(option.value));
+      return expected.includes(items[0]?.value ?? "");
+    };
+    const hasFormValue = (items) => {
+      const checkboxes = items.filter((control) => control.type === "checkbox");
+      if (checkboxes.length > 0) return checkboxes.some((box) => box.checked);
+      const radios = items.filter((control) => control.type === "radio");
+      if (radios.length > 0) return radios.some((radio) => radio.checked);
+      const multiple = items.find((control) => control.multiple);
+      if (multiple) return Array.from(multiple.selectedOptions).some((option) => option.value !== "");
+      return items.some((control) => control.value !== "");
+    };
 
     for (const block of root.querySelectorAll("[data-visible-when]")) {
       const form = block.closest("form");
       if (!form) continue;
       const conditions = JSON.parse(block.dataset.visibleWhen);
       const names = Object.keys(conditions);
-      const controls = new Map(names.map((name) => [
-        name,
-        Array.from(form.elements).filter((control) => control.name === name),
-      ]));
-      if (Array.from(controls.values()).some((items) => items.length === 0)) continue;
-      const formValue = (name) => {
-        const items = controls.get(name);
-        const radios = items.filter((control) => control.type === "radio");
-        if (radios.length > 0) return radios.find((radio) => radio.checked)?.value ?? "";
-        return items[0]?.value ?? "";
-      };
+      const controls = controlsInForm(form, names);
+      if (!controls) continue;
       const update = () => {
-        block.hidden = !names.every((name) => conditions[name].includes(formValue(name)));
+        block.hidden = !names.every((name) => conditionMatches(controls.get(name), conditions[name]));
       };
       for (const items of controls.values()) {
         for (const control of items) {
@@ -230,9 +246,20 @@
 
   // A block with data-gated-by stays unavailable (inert, shown faded) until every named field has a value.
     for (const block of root.querySelectorAll("[data-gated-by]")) {
+      const form = block.closest("form");
+      if (!form) continue;
       const names = block.dataset.gatedBy.split(" ");
-      const update = () => block.toggleAttribute("inert", !names.every((name) => valueOf(name) !== ""));
-      for (const name of names) watch(name, update);
+      const controls = controlsInForm(form, names);
+      if (!controls) continue;
+      const update = () => block.toggleAttribute(
+        "inert", !names.every((name) => hasFormValue(controls.get(name))),
+      );
+      for (const items of controls.values()) {
+        for (const control of items) {
+          control.addEventListener("input", update);
+          control.addEventListener("change", update);
+        }
+      }
       update();
     }
 
