@@ -222,6 +222,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 特定の値のときだけ入力できなくする欄は、`inactive_values` を足す（例: 緊急の受診は予約時間を入力できない）。
 - 別の項目（選択肢）を選ぶまで、以降のまとまりを入力できなくするときは、入力配置の `Group` の `gates`（選ぶ項目のキー）で宣言する。薄く表示され、値は消えず、そのまま送られる。
 - ポップアップの見出しは、「閉じる」と同じ行に出す（`app/static/js/calendar.js` が移す）。
+- ダイアログを閉じる操作（閉じるボタン・Esc・`form method="dialog"`）は、`FormWizard.requestClose()`（`app/static/js/wizard.js`。HTML 標準の `requestClose()` と `cancel` イベント）を通す。ボタンごとに `dialog.close()` を呼ばない。閉じる前の確認とフォーカスの戻し方は、`cancel` の処理1か所で行う。保存・削除が完了して閉じるときだけ、`dialog.close()` を直接呼んでよい。
 
 ## 6.5 印刷面は構造と見た目を分ける
 
