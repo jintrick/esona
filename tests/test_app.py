@@ -2561,7 +2561,7 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert current["field_values"]["admission_time"] == "11:45"
     assert current["field_values"]["room_name"] == "架空居室9-1"
     assert current["field_values"]["care_level_rank"] == 4
-    assert current["field_values"]["dropoff_destination"] is None
+    assert current["field_values"]["dropoff_destination"] == "送信された送り先"
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) AS revisions FROM summary_revision WHERE summary_id = %s", (summary_id,))
         assert cur.fetchone()["revisions"] == 2
@@ -2685,9 +2685,133 @@ def test_admission_transport_steps_save_one_record_and_keep_editing_direct(clien
     assert saved_values["dropoff_destination"] == "迎え先の例"
     assert saved_values["notes"] == "最初の画面で保存した内容"
 
+    hidden_invalid = client.post(path, data={
+        "_external_summary_id": str(summary_id),
+        "written_on": "2026-11-27",
+        "writer": "架空職員",
+        "admission_transport": "家族",
+        "discharge_transport": "公用車",
+        "pickup_departure_date": "not-a-date",
+    })
+    assert hidden_invalid.status_code == 200, hidden_invalid.text
+    saved_values = store.get(summary_id)["field_values"]
+    assert saved_values["pickup_departure_date"] == "2026-11-30"
+    assert saved_values["pickup_departure_time"] == "07:15"
+    assert saved_values["pickup_destination"] == "迎え先の例"
+
     reopened = client.get(path)
     assert 'name="pickup_destination"' in reopened.text
     assert 'name="dropoff_destination"' in reopened.text
+
+
+def test_hidden_admission_values_survive_normal_create_and_edit(
+    client, admission_input_probe, ptid, cleanup,
+):
+    form = admission_input_probe("regular")
+    path = f"/{form.slug}/{ptid}"
+    created = client.post(path, data={
+        "admission_transport": "公用車",
+        "pickup_departure_date": "2026-12-10",
+        "pickup_departure_time": "09:00",
+        "pickup_destination": "保存済みの迎え先",
+    }, follow_redirects=False)
+    assert created.status_code == 303, created.text
+    summary_id = int(created.headers["location"].rsplit("/", 1)[1])
+    cleanup.append(summary_id)
+
+    updated = client.post(f"{path}/{summary_id}", data={
+        "admission_transport": "家族",
+        "pickup_departure_date": "not-a-date",
+    }, follow_redirects=False)
+    assert updated.status_code == 303, updated.text
+    saved = store.get(summary_id)["field_values"]
+    assert saved["pickup_departure_date"] == "2026-12-10"
+    assert saved["pickup_departure_time"] == "09:00"
+    assert saved["pickup_destination"] == "保存済みの迎え先"
+
+    reopened = client.get(f"{path}/{summary_id}")
+    rendered = _RenderedForm()
+    rendered.feed(reopened.text)
+    assert rendered.input_values["pickup_destination"] == "保存済みの迎え先"
+
+    fresh = client.post(path, data={
+        "admission_transport": "家族",
+        "pickup_departure_date": "not-a-date",
+    }, follow_redirects=False)
+    assert fresh.status_code == 303, fresh.text
+    fresh_id = int(fresh.headers["location"].rsplit("/", 1)[1])
+    cleanup.append(fresh_id)
+    assert store.get(fresh_id)["field_values"].get("pickup_departure_date") is None
+
+
+def test_hidden_admission_values_survive_calendar_step_edit(client, admission_input_probe, ptid, cleanup):
+    form = admission_input_probe("step")
+    path = f"/{form.slug}/{ptid}?calendar_dialog=1"
+    initial = client.post(path, data={"admission_transport": "公用車"})
+    assert initial.status_code == 200, initial.text
+    summary_id = initial.json()["summary_id"]
+    cleanup.append(summary_id)
+
+    pickup_url = initial.json()["next_url"]
+    pickup = client.post(pickup_url, data={
+        "pickup_departure_date": "2026-12-10",
+        "pickup_departure_time": "09:00",
+        "pickup_destination": "段階入力の迎え先",
+    })
+    assert pickup.status_code == 200, pickup.text
+    assert store.get(summary_id)["field_values"]["pickup_destination"] == "段階入力の迎え先"
+
+    changed = client.post(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1", data={
+        "admission_transport": "家族",
+        "pickup_departure_date": "not-a-date",
+    })
+    assert changed.status_code == 200, changed.text
+    saved = store.get(summary_id)["field_values"]
+    assert saved["pickup_departure_date"] == "2026-12-10"
+    assert saved["pickup_departure_time"] == "09:00"
+    assert saved["pickup_destination"] == "段階入力の迎え先"
+
+    reopened = client.get(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1")
+    rendered = _RenderedForm()
+    rendered.feed(reopened.text)
+    assert rendered.input_values["pickup_destination"] == "段階入力の迎え先"
+
+
+def test_wizard_keeps_hidden_admission_values_and_restores_them_when_reselected(
+    client, admission_input_probe, ptid, cleanup,
+):
+    form = admission_input_probe("wizard")
+    path = f"/{form.slug}/{ptid}?blank=1"
+    started = client.get(path)
+    wizard_id = _wizard_session_id(started)
+    path, pickup_page = _wizard_advance(client, path, wizard_id, admission_transport="公用車")
+    assert "迎え" in pickup_page.text
+    path, review = _wizard_advance(client, path, wizard_id, pickup_destination="ウィザードの迎え先")
+    assert "ウィザードの迎え先" in review.text
+
+    changed = _wizard_submit(client, path, wizard_id, action="change:transport")
+    assert changed.status_code == 303, changed.text
+    path, family_review = _wizard_advance(
+        client, changed.headers["location"], wizard_id, admission_transport="家族",
+    )
+    assert "ウィザードの迎え先" not in family_review.text
+    saved = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert saved.status_code == 303, saved.text
+    summary_id = int(saved.headers["location"].rsplit("/", 1)[1])
+    cleanup.append(summary_id)
+    assert store.get(summary_id)["field_values"]["pickup_destination"] == "ウィザードの迎え先"
+
+    edit_url = f"/{form.slug}/{ptid}/{summary_id}"
+    edit = client.get(edit_url)
+    edit_wizard_id = _wizard_session_id(edit)
+    changed = _wizard_submit(client, edit_url, edit_wizard_id, action="change:transport")
+    assert changed.status_code == 303, changed.text
+    path, restored_page = _wizard_advance(
+        client, changed.headers["location"], edit_wizard_id, admission_transport="公用車",
+    )
+    rendered = _RenderedForm()
+    rendered.feed(restored_page.text)
+    assert rendered.input_values["pickup_destination"] == "ウィザードの迎え先"
 
 
 def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(client, monkeypatch, cleanup):
@@ -4363,6 +4487,67 @@ def wizard_probe(client, monkeypatch):
             cur.execute("DELETE FROM wizard_session WHERE form_type = %s", (form.key,))
 
 
+@pytest.fixture()
+def admission_input_probe(monkeypatch):
+    registered_names = []
+
+    def register(mode):
+        slug = f"admission_probe_{mode}_{uuid.uuid4().hex[:8]}"
+        real_form = FORM_DEFINITIONS["admission"]
+        field_keys = (
+            "admission_transport",
+            "pickup_departure_date",
+            "pickup_departure_time",
+            "pickup_destination",
+        )
+        schema = FormSchema(
+            key="admission",
+            title="入所連絡票の入力経路確認",
+            revised=real_form.schema.revised,
+            fields=tuple(real_form.schema.all_fields[key] for key in field_keys),
+        )
+        transport_group = Group("送迎方法", (Control("admission_transport"),), key="transport")
+        pickup_group = Group(
+            "迎え",
+            tuple(Control(key) for key in field_keys[1:]),
+            visible_when=ValueCondition((("admission_transport", ("公用車",)),)),
+            step="pickup" if mode == "step" else "",
+            key="pickup",
+        )
+        form = replace(
+            real_form,
+            schema=schema,
+            slug=slug,
+            input_sections=(Section("入力", (transport_group, pickup_group)),),
+            wizard=mode == "wizard",
+            calendar_only_creation=False,
+            printable=False,
+            show_resident_basic=False,
+            fetch_import=lambda _ptid: importer.Imported(basic={}, diseases=[], items={}),
+            fetch_external_import=None,
+            fetch_external_imports=None,
+            fetch_external_state=None,
+            hooks=FormHooks(
+                prepare_input=real_form.hooks.prepare_input,
+                validate_input=real_form.hooks.validate_input,
+            ),
+        )
+        monkeypatch.setitem(FORM_DEFINITIONS, form.key, form)
+        monkeypatch.setitem(FORMS, form.key, schema)
+        monkeypatch.setitem(FORM_SLUGS, slug, form.key)
+        monkeypatch.setitem(SLUG_OF, form.key, slug)
+        application._register_form_routes(slug, form.key)
+        registered_names.extend(
+            f"{slug}_{suffix}" for suffix in ("pick", "new", "create", "edit", "update", "print")
+        )
+        return form
+
+    yield register
+    application.app.router.routes[:] = [
+        route for route in application.app.router.routes if route.name not in registered_names
+    ]
+
+
 def _wizard_session_id(response):
     rendered = _RenderedForm()
     rendered.feed(response.text)
@@ -4453,7 +4638,7 @@ def test_wizard_back_keeps_submitted_answers_and_review_shows_values(client, wiz
     assert "確認欄の値" in review.text
 
 
-def test_wizard_branch_change_drops_skipped_answers_and_asks_new_page(client, wizard_probe, ptid, cleanup):
+def test_wizard_branch_change_keeps_skipped_answers_hidden_until_reselected(client, wizard_probe, ptid, cleanup):
     form = wizard_probe
     path, review, wizard_id = _complete_wizard_probe(client, form, ptid, branch_value="古い迎え先")
     change = _wizard_submit(client, path, wizard_id, action="change:transport")
@@ -4477,31 +4662,51 @@ def test_wizard_branch_change_drops_skipped_answers_and_asks_new_page(client, wi
     values = store.get(summary_id)["field_values"]
     assert values["transport"] == "家族送迎"
     assert values["family_contact"] == "新しい連絡先"
-    assert "pickup" not in values
+    assert values["pickup"] == "古い迎え先"
+
+    edit_page = client.get(f"/{form.slug}/{ptid}/{summary_id}")
+    edit_wizard_id = _wizard_session_id(edit_page)
+    changed = _wizard_submit(client, f"/{form.slug}/{ptid}/{summary_id}", edit_wizard_id, action="change:transport")
+    assert changed.status_code == 303, changed.text
+    path = changed.headers["location"]
+    path, pickup_page = _wizard_advance(client, path, edit_wizard_id, transport="公用車")
+    rendered = _RenderedForm()
+    rendered.feed(pickup_page.text)
+    assert rendered.input_values["pickup"] == "古い迎え先"
 
 
-def test_hidden_wizard_field_is_removed_from_review_and_saved_answers(
+def test_hidden_wizard_invalid_value_keeps_saved_value_out_of_review_and_storage(
     client, wizard_probe, ptid, cleanup,
 ):
     form = wizard_probe
-    path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
-    with db.app_cursor() as cur:
-        cur.execute(
-            "UPDATE wizard_session SET payload = jsonb_set(payload, '{values,conditional_date}', %s::jsonb) "
-            "WHERE wizard_id = %s",
-            (json.dumps("not-a-date"), wizard_id),
-        )
+    path = f"/{form.slug}/{ptid}?blank=1"
+    started = client.get(path)
+    wizard_id = _wizard_session_id(started)
+    path, _ = _wizard_advance(client, path, wizard_id, transport="公用車")
+    path, _ = _wizard_advance(client, path, wizard_id, pickup="迎え先の値")
+    path, _ = _wizard_advance(client, path, wizard_id, start_date="2026-12-10")
+    path, _ = _wizard_advance(client, path, wizard_id, end_date="2026-12-12")
+    path, review = _wizard_advance(
+        client, path, wizard_id, notes="詳細", conditional_date="2026-12-15",
+    )
+    assert "2026/12/15" in review.text or "2026-12-15" in review.text
 
-    review = client.get(path)
-    assert review.status_code == 200
-    assert "not-a-date" not in review.text
+    saved = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert saved.status_code == 303, saved.text
+    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"])
+    assert match
+    summary_id = int(match.group(1))
+    cleanup.append(summary_id)
 
-    changed = _wizard_submit(client, path, wizard_id, action="change:notes")
+    edit_url = f"/{form.slug}/{ptid}/{summary_id}"
+    edit_page = client.get(edit_url)
+    edit_wizard_id = _wizard_session_id(edit_page)
+    changed = _wizard_submit(client, edit_url, edit_wizard_id, action="change:notes")
     assert changed.status_code == 303, changed.text
     next_page = _wizard_submit(
         client,
         changed.headers["location"],
-        wizard_id,
+        edit_wizard_id,
         notes="確認用の記録",
         conditional_date="not-a-date",
     )
@@ -4510,13 +4715,9 @@ def test_hidden_wizard_field_is_removed_from_review_and_saved_answers(
     assert review.status_code == 200
     assert "not-a-date" not in review.text
 
-    confirmed = _wizard_submit(client, next_page.headers["location"], wizard_id, action="confirm")
+    confirmed = _wizard_submit(client, next_page.headers["location"], edit_wizard_id, action="confirm")
     assert confirmed.status_code == 303, confirmed.text
-    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", confirmed.headers["location"])
-    assert match
-    summary_id = int(match.group(1))
-    cleanup.append(summary_id)
-    assert "conditional_date" not in store.get(summary_id)["field_values"]
+    assert store.get(summary_id)["field_values"]["conditional_date"] == "2026-12-15"
 
 
 def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(client, wizard_probe, ptid, cleanup):

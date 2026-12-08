@@ -64,7 +64,7 @@ def active_pages(layout: InputForm, values: dict[str, Any]) -> tuple[Page, ...]:
     return tuple(active)
 
 
-def active_values(layout: InputForm, values: dict[str, Any], active: tuple[Page, ...]) -> dict[str, Any]:
+def visible_values(layout: InputForm, values: dict[str, Any], active: tuple[Page, ...]) -> dict[str, Any]:
     active_keys = {key for page in active for key in page.all_keys}
     page_keys = {key for page in pages(layout) for key in page.all_keys}
     return {key: value for key, value in values.items() if key not in page_keys or key in active_keys}
@@ -135,45 +135,6 @@ def form_data(layout: InputForm, raw: dict[str, Any]) -> FormData:
             if companion is not None:
                 pairs.append((f"{field.key}{suffix}", str(companion)))
     return FormData(pairs)
-
-
-def merge_page(
-    answers: dict[str, Any],
-    page: Page,
-    posted: FormData,
-) -> dict[str, Any]:
-    """Replace stored raw answers for one page with the controls it submitted."""
-    result = dict(answers)
-    for field in page.group.fields:
-        if field.key not in page.field_keys:
-            continue
-        names = [field.key]
-        if field.kind == "choice" and field.allow_custom_choice:
-            names.append(f"{field.key}_custom")
-        if field.kind == "time" and field.time_toggle_label:
-            names.append(f"{field.key}_enabled")
-        for name in names:
-            result.pop(name, None)
-        if field.kind == "multi":
-            value = posted.getlist(field.key)
-            if value:
-                result[field.key] = value
-        elif field.kind == "check":
-            if posted.get(field.key) == "1":
-                result[field.key] = "1"
-        elif field.kind == "time" and field.time_toggle_label:
-            if posted.get(f"{field.key}_enabled") == "1" and posted.get(field.key):
-                result[field.key] = posted.get(field.key)
-                result[f"{field.key}_enabled"] = "1"
-        else:
-            value = posted.get(field.key)
-            if value:
-                result[field.key] = value
-                if value == "__custom__":
-                    custom = posted.get(f"{field.key}_custom")
-                    if custom:
-                        result[f"{field.key}_custom"] = custom
-    return result
 
 
 def restrict_answers(layout: InputForm, answers: dict[str, Any], active: tuple[Page, ...]) -> dict[str, Any]:

@@ -187,25 +187,12 @@ def _time_print_node(
 
 TRANSPORT_CHOICES = ("公用車", "家族", "タクシー", "その他")
 WHEELCHAIR_CHOICES = ("普通", "リクライニング", "なし", "ストレッチャー")
-PICKUP_FIELDS = (
-    "pickup_departure_date", "pickup_departure_time", "pickup_destination",
-    "pickup_wheelchair", "pickup_companions", "pickup_notes",
-)
-DROPOFF_FIELDS = (
-    "dropoff_departure_date", "dropoff_departure_time", "dropoff_destination",
-    "dropoff_wheelchair", "dropoff_companions", "dropoff_notes",
-)
-
-
 def _prepare_input(values: dict[str, object]) -> dict[str, object]:
-    for method_key, detail_keys, date_key, time_key in (
-        ("admission_transport", PICKUP_FIELDS, "pickup_departure_date", "pickup_departure_time"),
-        ("discharge_transport", DROPOFF_FIELDS, "dropoff_departure_date", "dropoff_departure_time"),
+    for method_key, date_key, time_key in (
+        ("admission_transport", "pickup_departure_date", "pickup_departure_time"),
+        ("discharge_transport", "dropoff_departure_date", "dropoff_departure_time"),
     ):
-        if values.get(method_key) != "公用車":
-            for key in detail_keys:
-                values[key] = None
-        elif not values.get(time_key):
+        if values.get(method_key) == "公用車" and not values.get(time_key):
             values[date_key] = None
     return values
 

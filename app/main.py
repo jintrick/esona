@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import math
 import secrets
 import unicodedata
 from contextlib import asynccontextmanager
@@ -33,6 +32,7 @@ from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRE
 from app.forms import input_layout, population, print_layout
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
+from app.forms.input import bind_input, resolve_layout as _resolved_input_layout, visible_values
 from app.forms import wizard as form_wizard
 from app.forms.form_schema import ALL_DAY_TIME_SLOTS, FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
@@ -89,110 +89,6 @@ def _form(key: str) -> FormDefinition:
     if key not in FORM_DEFINITIONS:
         raise HTTPException(404, "帳票の種類が不明です。")
     return FORM_DEFINITIONS[key]
-
-
-def _parse(
-    form: FormDefinition,
-    data,
-    *,
-    include_validation: bool = True,
-    excluded_keys: set[str] | None = None,
-    only_keys: set[str] | None = None,
-    prepare_input: bool = True,
-    retain_invalid_values: bool = False,
-) -> tuple[dict[str, Any], FormErrors]:
-    """送信された入力値を項目定義に照らして検証し、保存用の値にする。"""
-    values: dict[str, Any] = {}
-    errors = FormErrors()
-    for f in form.schema.all_fields.values():
-        if only_keys is not None and f.key not in only_keys:
-            continue
-        if excluded_keys and f.key in excluded_keys:
-            if f.kind == "multi":
-                values[f.key] = []
-            elif f.kind == "check":
-                values[f.key] = False
-            else:
-                values[f.key] = None
-            continue
-        if f.kind == "calculated":
-            continue
-        if f.kind == "multi":
-            picked = [x for x in data.getlist(f.key) if x in f.options]
-            values[f.key] = picked
-            continue
-        if f.kind == "check":
-            values[f.key] = data.get(f.key) == "1"
-            continue
-        if f.kind == "time" and f.time_toggle_label and data.get(f"{f.key}_enabled") != "1":
-            values[f.key] = None
-            continue
-        raw = (data.get(f.key) or "").replace("\r\n", "\n").strip()
-        if f.kind == "choice" and f.allow_custom_choice and raw == "__custom__":
-            custom = (data.get(f"{f.key}_custom") or "").strip()
-            if f.maxlen and len(custom) > f.maxlen:
-                errors.add_error(f.key, f"{f.maxlen}字以内で入力してください（現在 {len(custom)}字）。")
-            values[f.key] = custom or None
-            continue
-        if raw == "":
-            values[f.key] = None
-            continue
-        if f.kind == "choice":
-            if raw not in f.options:
-                values[f.key] = raw if retain_invalid_values else None
-                errors.add_error(f.key, "選択肢にない値です。")
-                continue
-            values[f.key] = raw
-        elif f.kind == "number":
-            try:
-                num = float(raw)
-                if not math.isfinite(num):
-                    raise ValueError
-            except ValueError:
-                values[f.key] = raw if retain_invalid_values else None
-                errors.add_error(f.key, "数値で入力してください。")
-                continue
-            values[f.key] = int(num) if num.is_integer() else num
-        elif f.kind == "date":
-            try:
-                values[f.key] = dt.date.fromisoformat(raw).isoformat()
-            except ValueError:
-                values[f.key] = raw if retain_invalid_values else None
-                errors.add_error(f.key, "日付の形式が正しくありません。")
-        elif f.kind == "month":
-            try:
-                parsed = dt.date.fromisoformat(f"{raw}-01")
-                values[f.key] = parsed.strftime("%Y-%m")
-            except ValueError:
-                values[f.key] = raw if retain_invalid_values else None
-                errors.add_error(f.key, "年月の形式が正しくありません。")
-        elif f.kind == "time":
-            try:
-                values[f.key] = dt.time.fromisoformat(raw).strftime("%H:%M")
-            except ValueError:
-                values[f.key] = raw if retain_invalid_values else None
-                errors.add_error(f.key, "時刻の形式が正しくありません。")
-        else:
-            if f.maxlen and len(raw) > f.maxlen:
-                errors.add_error(f.key, f"{f.maxlen}字以内で入力してください（現在 {len(raw)}字）。")
-            values[f.key] = raw
-    if prepare_input:
-        values = form.prepare_input(values)
-    if include_validation:
-        errors.extend(form.validate(values))
-    return values, errors
-
-
-def _resolved_input_layout(form: FormDefinition) -> input_layout.InputForm:
-    return input_layout.resolve(
-        form.schema,
-        form.input_sections,
-        show_diseases=form.show_diseases,
-        show_resident_basic=form.show_resident_basic,
-        note=form.input_note,
-        scripts=form.input_scripts,
-        wizard=form.wizard,
-    )
 
 
 def _step_groups(layout: input_layout.InputForm) -> dict[str, list[input_layout.InputGroup]]:
@@ -637,6 +533,9 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
                   basic: dict[str, Any], diseases: list[dict[str, Any]],
                   provenance: dict[str, dict[str, Any]] | None = None) -> HTMLResponse:
     """帳票の印刷配置と内容を解決して共通の印刷テンプレートで表示する。"""
+    input_form = _resolved_input_layout(form)
+    values = visible_values(input_form, values, wizard=form.wizard)
+    provenance = {key: item for key, item in (provenance or {}).items() if key in values}
     resolved_form = print_layout.resolve(
         form.schema,
         form.print_sections,
@@ -664,7 +563,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
             "facility.tel": config.facility_tel(),
             "facility.fax": config.facility_fax(),
         }
-    print_doc = form.build_print_document(resolved_form, values, provenance or {}, print_context)
+    print_doc = form.build_print_document(resolved_form, values, provenance, print_context)
     return templates.TemplateResponse(request, "print.html", {
         "form": resolved_form, "summary": summary, "values": values,
         "basic": basic, "diseases": diseases,
@@ -815,7 +714,8 @@ def _render_wizard(
 ) -> HTMLResponse:
     layout = _resolved_input_layout(form)
     active = form_wizard.active_pages(layout, payload["values"])
-    visible_values = form_wizard.active_values(layout, payload["values"], active)
+    visible_form_values = form_wizard.visible_values(layout, payload["values"], active)
+    render_values = dict(payload["values"])
     visible_errors = form_wizard.errors_for_active_pages(errors or FormErrors(), active)
     current_page = None
     if payload["stage"] == "page":
@@ -823,12 +723,13 @@ def _render_wizard(
         if current_page is None:
             return _wizard_conflict()
     current_invalid_values = invalid_values if invalid_values is not None else payload.get("invalid_values", {})
-    visible_values.update(form_wizard.restrict_answers(layout, current_invalid_values, active))
+    render_values.update(form_wizard.restrict_answers(layout, current_invalid_values, active))
+    visible_form_values.update(form_wizard.restrict_answers(layout, current_invalid_values, active))
     review_groups = []
     if payload["stage"] == "review":
         for page in active:
             group_fields = [
-                (field.label, _wizard_display_value(field.definition, visible_values.get(field.key)))
+                (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
                 for field in page.group.fields if field.key in page.field_keys
             ]
             review_groups.append({"key": page.key, "label": page.group.label, "fields": group_fields})
@@ -860,7 +761,7 @@ def _render_wizard(
         "demo": bool(payload["target"].get("demo")),
     }
     return _render_form(
-        request, form, payload["target"]["ptid"], visible_values, visible_errors,
+        request, form, payload["target"]["ptid"], render_values, visible_errors,
         imp=imported, summary=summary, origin=origin, offers=payload.get("offers", {}),
         provenance=payload.get("provenance", {}), base=base,
         has_previous=bool(payload.get("has_previous")), extra_refs=payload.get("extra_refs", {}),
@@ -896,7 +797,6 @@ def _start_wizard(
     active = form_wizard.active_pages(layout, values)
     if not active:
         raise ValueError(f"ウィザードに通過可能な入力ページがありません: {form.key}")
-    values = form_wizard.active_values(layout, values, active)
     saved = summary is not None or start_at_review
     provenance = provenance or {}
     payload = {
@@ -1360,7 +1260,6 @@ def _wizard_post(
                 payload["external_state"] = external_state
             action = data.get("_wizard_action", "next")
             active = form_wizard.active_pages(layout, payload["values"])
-            payload["values"] = form_wizard.active_values(layout, payload["values"], active)
             payload["invalid_values"] = form_wizard.restrict_answers(
                 layout, payload.get("invalid_values", {}), active,
             )
@@ -1395,19 +1294,6 @@ def _wizard_post(
                 page = active_by_key.get(current_key)
                 if page is None:
                     return _wizard_conflict()
-                parsed_values, parse_errors = _parse(
-                    form,
-                    data,
-                    include_validation=False,
-                    only_keys=set(page.input_keys),
-                    prepare_input=False,
-                    retain_invalid_values=True,
-                )
-                candidate_values = form_wizard.active_values(layout, payload["values"], active)
-                candidate_values.update(parsed_values)
-                candidate_values = form.prepare_input(candidate_values)
-                external_values = payload.get("external_state", {})
-                candidate_values = form.prepare_external_input(candidate_values, external_values)
                 summary = store.get(summary_id) if summary_id is not None else None
                 if summary_id is not None and summary is None:
                     return _wizard_conflict()
@@ -1419,24 +1305,26 @@ def _wizard_post(
                     basic_warnings=imported_context.get("basic_warnings", {}),
                     disease_warnings=imported_context.get("disease_warnings", {}),
                 ) if summary is None else None
+                bound = bind_input(
+                    form, data, layout=layout, previous_values=payload["values"],
+                    input_keys=set(page.input_keys), external_state=payload.get("external_state", {}),
+                    restore_calculated=lambda values: _restore_calculated_fields(
+                        form, values, imp=imported, summary=summary,
+                    ),
+                    retain_invalid_for_display=True,
+                )
+                candidate_values = bound.values
                 active_after = form_wizard.active_pages(layout, candidate_values)
-                candidate_values = form_wizard.active_values(layout, candidate_values, active_after)
                 page_after = next(item for item in active_after if item.key == page.key)
-                parse_errors = form_wizard.errors_for_active_pages(parse_errors, active_after)
-                validation_errors = form.validate(candidate_values)
-                parse_errors.extend(
-                    form_wizard.errors_for_active_pages(validation_errors, active_after)
-                )
-                trusted_provenance = _restore_calculated_fields(
-                    form, candidate_values, imp=imported, summary=summary,
-                )
+                parse_errors = form_wizard.errors_for_active_pages(bound.errors, active_after)
+                trusted_provenance = bound.trusted_provenance
                 index = next(i for i, item in enumerate(active_after) if item.key == page.key)
                 page_errors = form_wizard.errors_for_page(
                     parse_errors, page_after, tuple(active_after[index + 1:]),
                 )
                 payload["values"] = candidate_values
                 payload["invalid_values"] = form_wizard.restrict_answers(
-                    layout, parsed_values, active_after,
+                    layout, bound.invalid_values, active_after,
                 )
                 if page_errors:
                     payload["modified"] = True
@@ -1474,8 +1362,7 @@ def _wizard_post(
                     payload["current_page"] = next_page.key if next_page else None
                     save_session(cur, payload)
             elif action == "confirm" and payload.get("stage") == "review":
-                saved_active = form_wizard.active_pages(layout, payload["values"])
-                saved_values = form_wizard.active_values(layout, payload["values"], saved_active)
+                saved_values = dict(payload["values"])
                 summary = store.get(summary_id) if summary_id is not None else None
                 if summary_id is not None and summary is None:
                     return _wizard_conflict()
@@ -1498,26 +1385,23 @@ def _wizard_post(
                     page = next((item for item in active_before if item.key == original_page.key), None)
                     if page is None:
                         continue
-                    parsed_values, parse_errors = _parse(
-                        form, answers, include_validation=False,
-                        only_keys=set(page.input_keys), prepare_input=False,
-                        retain_invalid_values=True,
+                    page_previous_values = dict(values)
+                    page_previous_values.update({
+                        key: saved_values[key]
+                        for key in original_page.all_keys if key in saved_values
+                    })
+                    bound = bind_input(
+                        form, answers, layout=layout, previous_values=page_previous_values,
+                        input_keys=set(page.input_keys), external_state=payload.get("external_state", {}),
+                        restore_calculated=lambda current_values: _restore_calculated_fields(
+                            form, current_values, imp=imported, summary=summary,
+                        ),
+                        retain_invalid_for_display=True,
                     )
-                    candidate_values = dict(values)
-                    candidate_values.update(parsed_values)
-                    candidate_values = form.prepare_input(candidate_values)
-                    candidate_values = form.prepare_external_input(
-                        candidate_values, payload.get("external_state", {}),
-                    )
+                    candidate_values = bound.values
                     active_after = form_wizard.active_pages(layout, candidate_values)
-                    candidate_values = form_wizard.active_values(layout, candidate_values, active_after)
-                    page_errors = form_wizard.errors_for_active_pages(parse_errors, active_after)
-                    page_errors.extend(
-                        form_wizard.errors_for_active_pages(form.validate(candidate_values), active_after)
-                    )
-                    trusted_provenance.update(_restore_calculated_fields(
-                        form, candidate_values, imp=imported, summary=summary,
-                    ))
+                    page_errors = form_wizard.errors_for_active_pages(bound.errors, active_after)
+                    trusted_provenance.update(bound.trusted_provenance)
                     page_index = next((
                         index for index, item in enumerate(active_after) if item.key == page.key
                     ), None)
@@ -1533,13 +1417,13 @@ def _wizard_post(
                         current_values = dict(saved_values)
                         current_values.update(candidate_values)
                         current_active = form_wizard.active_pages(layout, current_values)
-                        payload["values"] = form_wizard.active_values(layout, current_values, current_active)
+                        payload["values"] = current_values
                         payload["stage"] = "page"
                         payload["current_page"] = error_page.key
                         payload["flow"] = "normal"
                         payload["invalid_values"] = form_wizard.restrict_answers(
                             layout,
-                            parsed_values if error_page.key == page.key and page_errors else {},
+                            bound.invalid_values if error_page.key == page.key and page_errors else {},
                             current_active,
                         )
                         save_session(cur, payload)
@@ -1552,41 +1436,45 @@ def _wizard_post(
                         first_error_page = error_page
                         confirm_errors = page_errors
                         break
-                    values = form_wizard.active_values(layout, candidate_values, active_after)
+                    values = candidate_values
                     confirm_errors = page_errors
 
                 if first_error_page is None:
                     active = form_wizard.active_pages(layout, values)
+                    active_page_keys = {page.key for page in active}
+                    values.update({
+                        key: saved_values[key]
+                        for page in form_wizard.pages(layout)
+                        if page.key not in active_page_keys
+                        for key in page.all_keys if key in saved_values
+                    })
                     if confirm_errors:
                         payload["values"] = values
                         save_session(cur, payload)
                         render_errors = confirm_errors
                     else:
-                        active_values = form_wizard.active_values(layout, values, active)
                         if summary is None:
                             provenance = _matching_provenance(
-                                form, active_values, payload.get("provenance_state", {}),
-                                recorded_on=active_values.get("written_on"),
+                                form, values, payload.get("provenance_state", {}),
+                                recorded_on=values.get("written_on"),
                             )
                             snapshot = payload["snapshot"]
                         else:
-                            provenance = _saved_provenance(form, active_values, summary)
+                            provenance = _saved_provenance(form, values, summary)
                             snapshot = summary["imedic_snapshot"]
                         provenance.update(trusted_provenance)
                         baseline_values = payload.get("baseline_values", {}) if summary is None else summary["field_values"]
-                        active_keys = set(active_values)
-                        provenance = {key: item for key, item in provenance.items() if key in active_keys}
-                        _preserve_unknown_checks(form, active_values, provenance, baseline_values)
+                        _preserve_unknown_checks(form, values, provenance, baseline_values)
                         if demo:
                             demo_answers = [
-                                (field.label, _wizard_display_value(field, active_values.get(field.key)))
+                                (field.label, _wizard_display_value(field, values.get(field.key)))
                                 for page in active
                                 for field in page.group.fields if field.key in page.field_keys
                             ]
                         else:
                             try:
                                 saved_id = _persist_form_record(
-                                    form, ptid, active_values, snapshot, provenance,
+                                    form, ptid, values, snapshot, provenance,
                                     summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
                                 )
                             except store.ExternalRecordExists:
@@ -1667,19 +1555,18 @@ async def _create_form_record(
         for groups in _step_groups(resolved_form).values()
         for group in groups for field in group.fields
     } if request.query_params.get("calendar_dialog") == "1" else set()
-    values, errors = _parse(
-        form, data, include_validation=False, excluded_keys=excluded_step_fields,
-    )
     external_state = (
         _external_record_state(form, ptid, external_record_id, imported=imp)
         if external_record_id is not None else {}
     )
-    values = form.prepare_external_input(values, external_state)
-    submitted_state = _decode_provenance_state(data.get("_provenance_state"))
-    trusted_provenance = _restore_calculated_fields(
-        form, values, imp=imp,
+    bound = bind_input(
+        form, data, layout=resolved_form, excluded_keys=excluded_step_fields,
+        external_state=external_state,
+        restore_calculated=lambda values: _restore_calculated_fields(form, values, imp=imp),
     )
-    errors.extend(form.validate(values))
+    values, errors = bound.values, bound.errors
+    submitted_state = _decode_provenance_state(data.get("_provenance_state"))
+    trusted_provenance = bound.trusted_provenance
     provenance = _matching_provenance(
         form, values, submitted_state, errors=errors, recorded_on=values.get("written_on"),
     )
@@ -1793,9 +1680,8 @@ async def _update_form_record(
         _read_external_record_state(form, ptid, external_record_id)
         if external_record_id is not None else {}
     )
-    if step_key is None:
-        values, errors = _parse(form, data, include_validation=False)
-    else:
+    input_keys = None
+    if step_key is not None:
         layout_values = {**previous_values, "_is_cancelled": bool(external_state.get("cancelled"))}
         hidden_fields = {
             key for key, field in resolved_form.all_fields.items()
@@ -1806,15 +1692,14 @@ async def _update_form_record(
             inactive_fields=form.inactive_fields(previous_values),
             hidden_fields=hidden_fields,
         )
-        submitted, errors = _parse(
-            form, data, include_validation=False, only_keys=stage_fields, prepare_input=False,
-        )
-        values = dict(previous_values)
-        values.update(submitted)
-        values = form.prepare_input(values)
-    values = form.prepare_external_input(values, external_state)
-    trusted_provenance = _restore_calculated_fields(form, values, summary=s)
-    errors.extend(form.validate(values))
+        input_keys = stage_fields
+    bound = bind_input(
+        form, data, layout=resolved_form, previous_values=previous_values,
+        input_keys=input_keys, external_state=external_state,
+        restore_calculated=lambda values: _restore_calculated_fields(form, values, summary=s),
+    )
+    values, errors = bound.values, bound.errors
+    trusted_provenance = bound.trusted_provenance
     provenance = _saved_provenance(form, values, s, errors)
     provenance.update(trusted_provenance)
     _preserve_unknown_checks(form, values, provenance, s["field_values"])
