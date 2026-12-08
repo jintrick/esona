@@ -311,12 +311,16 @@
    警告だけのときは呼ばない（保存できなかった場合にだけ出す）。印刷には出さない。 #}
 {% macro error_summary(errors, labels={}) -%}
 {% if errors %}
+{% set field_errors = errors.field_errors if errors.field_errors is defined else errors %}
+{% set non_field_errors = errors.non_field_errors if errors.non_field_errors is defined else [] %}
 <section class="error-summary no-print" data-ui="error_summary" role="alert" aria-label="入力の誤り">
   <p class="error-summary__title">入力に誤りがあり、保存できませんでした（{{ errors|length }}件）</p>
   <ul class="error-summary__list">
-  {% for key, text in errors.items() %}
-    <li><a href="#item-{{ key }}">{% if labels.get(key) %}{{ labels.get(key) }}：{% endif %}{{ text }}</a></li>
+  {% for key, messages in field_errors.items() %}
+    {% if messages is string %}<li><a href="#item-{{ key }}">{% if labels.get(key) %}{{ labels.get(key) }}：{% endif %}{{ messages }}</a></li>
+    {% else %}{% for text in messages %}<li><a href="#item-{{ key }}">{% if labels.get(key) %}{{ labels.get(key) }}：{% endif %}{{ text }}</a></li>{% endfor %}{% endif %}
   {% endfor %}
+  {% for text in non_field_errors %}<li>{{ text }}</li>{% endfor %}
   </ul>
 </section>
 {% endif %}

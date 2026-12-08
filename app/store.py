@@ -86,8 +86,8 @@ def create(form_type: str, ptid: int, values: dict[str, Any], snapshot: dict[str
            provenance: dict[str, Any] | None = None, *, origin: str = "app",
            access_source_id: str | None = None, created_at: dt.datetime | None = None,
            updated_at: dt.datetime | None = None,
-           external_record_id: str | None = None) -> int:
-    with db.app_cursor() as cur:
+           external_record_id: str | None = None, cursor: Any | None = None) -> int:
+    with db.app_cursor(cursor) as cur:
         if external_record_id is not None:
             cur.execute(
                 "INSERT INTO summary (form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, "
@@ -120,9 +120,9 @@ def create(form_type: str, ptid: int, values: dict[str, Any], snapshot: dict[str
 
 
 def update(summary_id: int, values: dict[str, Any], snapshot: dict[str, Any],
-           provenance: dict[str, Any] | None = None) -> None:
+           provenance: dict[str, Any] | None = None, *, cursor: Any | None = None) -> None:
     """上書き保存。更新前の内容を控えに残してから書き換える（同一トランザクション）。"""
-    with db.app_cursor() as cur:
+    with db.app_cursor(cursor) as cur:
         cur.execute(
             "INSERT INTO summary_revision (summary_id, written_on, writer, field_values, field_provenance, imedic_snapshot, valid_from) "
             "SELECT id, written_on, writer, field_values, field_provenance, imedic_snapshot, updated_at "

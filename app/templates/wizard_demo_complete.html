@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ form.title }}{% endblock %}
+{% block main %}
+{{ ui.page_title(form.title, "入力内容を確認しました") }}
+{% call ui.field_pair_dl() %}
+  {% for label, value in answers %}{{ ui.field_pair(label, value) }}{% endfor %}
+{% endcall %}
+{% endblock %}

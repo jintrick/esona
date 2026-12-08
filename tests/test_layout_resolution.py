@@ -11,7 +11,7 @@ from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.importer import Imported
-from app.forms.input_layout import Control, Group, Section
+from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms.print_layout import (
     PrintControl,
     PrintGroup,
@@ -499,4 +499,83 @@ def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkey
         *(f"/static/{path}" for path in extra_stylesheets),
     ]
     assert all(re.search(r"\?v=\d+$", href) for href in styled_links)
+
+
+def test_wizard_rejects_callable_field_visibility_but_regular_forms_keep_it():
+    schema = FormSchema(
+        key="wizard_condition",
+        title="条件の確認",
+        revised="2026年12月",
+        fields=(
+            FieldDefinition("trigger", "条件", kind="choice", options=("表示", "非表示")),
+            FieldDefinition("answer", "回答"),
+        ),
+    )
+    condition = lambda values: values.get("trigger") == "表示"
+    sections = (Section("", (
+        Group("条件", (Control("trigger"),), key="trigger"),
+        Group("回答", (Control("answer", visible_when=condition),), key="answer"),
+    )),)
+
+    ordinary = main.input_layout.resolve(schema, sections)
+    assert ordinary.all_fields["answer"].visible_when({"trigger": "表示"})
+    with pytest.raises(ValueError):
+        main.input_layout.resolve(schema, sections, wizard=True)
+
+
+def test_wizard_rejects_page_conditions_that_depend_on_current_or_later_pages():
+    schema = FormSchema(
+        key="wizard_page_condition",
+        title="ページ条件の確認",
+        revised="2026年12月",
+        fields=(
+            FieldDefinition("first", "先行"),
+            FieldDefinition("later", "後続"),
+        ),
+    )
+    sections = (Section("", (
+        Group("先行", (Control("first"),), key="first"),
+        Group("後続", (Control("later"),), visible_when=ValueCondition((("later", ("値",)),)), key="later"),
+    )),)
+    with pytest.raises(ValueError):
+        main.input_layout.resolve(schema, sections, wizard=True)
+
+
+def test_wizard_page_callable_receives_only_values_from_preceding_pages():
+    schema = FormSchema(
+        key="wizard_page_callable",
+        title="ページ分岐の確認",
+        revised="2026年12月",
+        fields=(FieldDefinition("first", "先行"), FieldDefinition("later", "後続")),
+    )
+    observed = []
+
+    def show_later(values):
+        observed.append(dict(values))
+        return values.get("first") == "表示"
+
+    sections = (Section("", (
+        Group("先行", (Control("first"),), key="first"),
+        Group("後続", (Control("later"),), visible_when=show_later, key="later"),
+    )),)
+    layout = main.input_layout.resolve(schema, sections, wizard=True)
+    pages = main.form_wizard.active_pages(layout, {"first": "表示", "later": "古い値"})
+
+    assert [page.key for page in pages] == ["first", "later"]
+    assert observed == [{"first": "表示"}]
+
+
+def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
+    schema = FormSchema(
+        key="wizard_gate",
+        title="ゲートの確認",
+        revised="2026年12月",
+        fields=(FieldDefinition("first", "先行"), FieldDefinition("later", "後続")),
+    )
+    sections = (Section("", (
+        Group("先行", (Control("first"),), key="first"),
+        Group("後続", (Control("later"),), gates=("first",), key="later"),
+    )),)
+    with pytest.raises(ValueError):
+        main.input_layout.resolve(schema, sections, wizard=True)
 

@@ -21,9 +21,14 @@ import psycopg2
 import pytest
 from fastapi.testclient import TestClient
 
-from app import access_admission_import, access_import, db, importer, store
-from app.doctype import FORM_DEFINITIONS
+from app import access_admission_import, access_import, db, importer, main as application, store
+from app.calendars import CalendarDefinition
+from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF
 from app.doctype.admission.admission import build_bbs_message
+from app.forms.definition import FormDefinition, FormHooks
+from app.forms.errors import FormErrors
+from app.forms.form_schema import FieldDefinition, FormSchema
+from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms import population
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries as _mock_admission_import_queries
@@ -4278,3 +4283,379 @@ def test_discharge_cognition_codes_survive_save_and_reopen(client, ptid, cleanup
     rendered.feed(reopened.text)
     for key, value in cognition_values.items():
         assert "checked" in rendered.input_elements[(key, value)]
+
+
+@pytest.fixture()
+def wizard_probe(client, monkeypatch):
+    slug = f"wizard_probe_{uuid.uuid4().hex[:8]}"
+
+    def validate_dates(values):
+        errors = FormErrors()
+        start = values.get("start_date")
+        end = values.get("end_date")
+        if start and end and str(end) < str(start):
+            errors.add_error("end_date", "試験用の終了日エラー")
+        return errors
+
+    schema = FormSchema(
+        key="visit",
+        title="入力手順の確認用帳票",
+        revised="2026年12月",
+        fields=(
+            FieldDefinition("transport", "送迎方法", "choice", ("公用車", "家族送迎")),
+            FieldDefinition("pickup", "迎え先"),
+            FieldDefinition("family_contact", "家族への連絡"),
+            FieldDefinition("start_date", "開始日", "date"),
+            FieldDefinition("end_date", "終了日", "date"),
+            FieldDefinition("notes", "連絡事項"),
+        ),
+    )
+    imported = importer.Imported(basic={}, diseases=[], items={})
+    form = FormDefinition(
+        schema=schema,
+        slug=slug,
+        printable=False,
+        show_resident_basic=False,
+        input_sections=(Section("入力", (
+            Group("送迎方法", (Control("transport"),), key="transport"),
+            Group(
+                "迎え先", (Control("pickup"),),
+                visible_when=ValueCondition((("transport", ("公用車",)),)), key="pickup",
+            ),
+            Group(
+                "家族への連絡", (Control("family_contact"),),
+                visible_when=ValueCondition((("transport", ("家族送迎",)),)), key="family-contact",
+            ),
+            Group("開始日", (Control("start_date"),), key="start-date"),
+            Group("終了日", (Control("end_date"),), key="end-date"),
+            Group("連絡事項", (Control("notes"),), key="notes"),
+        )),),
+        wizard=True,
+        fetch_import=lambda _ptid: imported,
+        hooks=FormHooks(validate_input=validate_dates),
+    )
+    monkeypatch.setitem(FORM_DEFINITIONS, form.key, form)
+    monkeypatch.setitem(FORMS, form.key, schema)
+    monkeypatch.setitem(FORM_SLUGS, slug, form.key)
+    monkeypatch.setitem(SLUG_OF, form.key, slug)
+    monkeypatch.setattr(application, "_operator", lambda _request: None)
+    application._register_form_routes(slug, form.key)
+    route_names = {f"{slug}_{suffix}" for suffix in ("pick", "new", "create", "edit", "update", "print")}
+    try:
+        yield form
+    finally:
+        application.app.router.routes[:] = [
+            route for route in application.app.router.routes if route.name not in route_names
+        ]
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM wizard_session WHERE form_type = %s", (form.key,))
+
+
+def _wizard_session_id(response):
+    rendered = _RenderedForm()
+    rendered.feed(response.text)
+    assert rendered.input_values.get("_wizard_id")
+    return rendered.input_values["_wizard_id"]
+
+
+def _wizard_submit(client, url, wizard_id, *, action="next", follow_redirects=False, **answers):
+    return client.post(
+        url,
+        data={"_wizard_id": wizard_id, "_wizard_action": action, **answers},
+        follow_redirects=follow_redirects,
+    )
+
+
+def _wizard_advance(client, url, wizard_id, **answers):
+    response = _wizard_submit(client, url, wizard_id, **answers)
+    assert response.status_code == 303, response.text
+    next_url = response.headers["location"]
+    page = client.get(next_url)
+    assert page.status_code == 200, page.text
+    return next_url, page
+
+
+def _complete_wizard_probe(client, form, ptid, *, transport="公用車", branch_value="迎え先の値"):
+    path = f"/{form.slug}/{ptid}?blank=1"
+    page = client.get(path)
+    assert page.status_code == 200, page.text
+    wizard_id = _wizard_session_id(page)
+    path, page = _wizard_advance(client, path, wizard_id, transport=transport)
+    branch_key = "pickup" if transport == "公用車" else "family_contact"
+    path, page = _wizard_advance(client, path, wizard_id, **{branch_key: branch_value})
+    path, page = _wizard_advance(client, path, wizard_id, start_date="2026-12-10")
+    path, page = _wizard_advance(client, path, wizard_id, end_date="2026-12-12")
+    path, page = _wizard_advance(client, path, wizard_id, notes="確認用の記録")
+    return path, page, wizard_id
+
+
+def test_wizard_back_keeps_submitted_answers_and_review_shows_values(client, wizard_probe, ptid):
+    form = wizard_probe
+    path = f"/{form.slug}/{ptid}?blank=1"
+    page = client.get(path)
+    wizard_id = _wizard_session_id(page)
+    path, _ = _wizard_advance(client, path, wizard_id, transport="公用車")
+    path, _ = _wizard_advance(client, path, wizard_id, pickup="駐車場A")
+
+    backed = _wizard_submit(client, path, wizard_id, action="back", start_date="2026-12-10")
+    assert backed.status_code == 303, backed.text
+    path = backed.headers["location"]
+    previous_page = client.get(path)
+    previous_form = _RenderedForm()
+    previous_form.feed(previous_page.text)
+    assert previous_form.input_values["pickup"] == "駐車場A"
+
+    path, returned_page = _wizard_advance(client, path, wizard_id, pickup="駐車場A")
+    returned_form = _RenderedForm()
+    returned_form.feed(returned_page.text)
+    assert returned_form.input_values["start_date"] == "2026-12-10"
+    path, _ = _wizard_advance(client, path, wizard_id, start_date="2026-12-10")
+    path, _ = _wizard_advance(client, path, wizard_id, end_date="2026-12-12")
+    path, review = _wizard_advance(client, path, wizard_id, notes="確認欄の値")
+    assert "駐車場A" in review.text
+    assert "2026/12/10" in review.text
+    assert "2026/12/12" in review.text
+    assert "確認欄の値" in review.text
+
+
+def test_wizard_branch_change_drops_skipped_answers_and_asks_new_page(client, wizard_probe, ptid, cleanup):
+    form = wizard_probe
+    path, review, wizard_id = _complete_wizard_probe(client, form, ptid, branch_value="古い迎え先")
+    change = _wizard_submit(client, path, wizard_id, action="change:transport")
+    assert change.status_code == 303, change.text
+    path = change.headers["location"]
+    transport_page = client.get(path)
+    assert "送迎方法" in transport_page.text
+
+    path, family_page = _wizard_advance(client, path, wizard_id, transport="家族送迎")
+    assert "家族への連絡" in family_page.text
+    path, updated_review = _wizard_advance(client, path, wizard_id, family_contact="新しい連絡先")
+    assert "新しい連絡先" in updated_review.text
+    assert "古い迎え先" not in updated_review.text
+
+    saved = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert saved.status_code == 303, saved.text
+    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"])
+    assert match
+    summary_id = int(match.group(1))
+    cleanup.append(summary_id)
+    values = store.get(summary_id)["field_values"]
+    assert values["transport"] == "家族送迎"
+    assert values["family_contact"] == "新しい連絡先"
+    assert "pickup" not in values
+
+
+def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(client, wizard_probe, ptid, cleanup):
+    form = wizard_probe
+    path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
+    created = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert created.status_code == 303, created.text
+    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", created.headers["location"])
+    assert match
+    summary_id = int(match.group(1))
+    cleanup.append(summary_id)
+
+    edit_path = f"/{form.slug}/{ptid}/{summary_id}"
+    edit_page = client.get(edit_path)
+    assert edit_page.status_code == 200
+    edit_id = _wizard_session_id(edit_page)
+    assert "迎え先の値" in edit_page.text
+    assert "確認用の記録" in edit_page.text
+
+    change = _wizard_submit(client, edit_path, edit_id, action="change:notes")
+    assert change.status_code == 303, change.text
+    notes_path = change.headers["location"]
+    notes_page = client.get(notes_path)
+    notes_form = _RenderedForm()
+    notes_form.feed(notes_page.text)
+    assert notes_form.input_values["notes"] == "確認用の記録"
+    notes_path, _review = _wizard_advance(client, notes_path, edit_id, notes="編集後の記録")
+
+    updated = _wizard_submit(client, notes_path, edit_id, action="confirm")
+    assert updated.status_code == 303, updated.text
+    assert updated.headers["location"] == edit_path
+    assert store.get(summary_id)["field_values"]["notes"] == "編集後の記録"
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) AS count FROM summary_revision WHERE summary_id = %s", (summary_id,))
+        assert cur.fetchone()["count"] == 1
+
+
+def test_wizard_calendar_flow_uses_the_shared_json_save_response(client, wizard_probe, ptid, cleanup, monkeypatch):
+    form = wizard_probe
+    monkeypatch.setitem(
+        application.CALENDARS,
+        "visits",
+        CalendarDefinition(
+            "visits", "入力手順確認カレンダー", form.key,
+            "start_date", "notes", "notes", ("notes",),
+        ),
+    )
+    path = f"/calendars/visits/new/{ptid}?calendar_dialog=1&on=2026-12-10"
+    page = client.get(path)
+    assert page.status_code == 200, page.text
+    wizard_id = _wizard_session_id(page)
+    post_path = f"/{form.slug}/{ptid}?calendar_dialog=1&on=2026-12-10"
+
+    first = _wizard_submit(client, post_path, wizard_id, transport="公用車")
+    assert first.status_code == 200
+    current_path = first.json()["next_url"]
+    page = client.get(current_path)
+    assert page.status_code == 200 and "迎え先" in page.text
+    second = _wizard_submit(client, current_path, wizard_id, pickup="カレンダー入力")
+    current_path = second.json()["next_url"]
+    page = client.get(current_path)
+    assert page.status_code == 200 and "開始日" in page.text
+    third = _wizard_submit(client, current_path, wizard_id, start_date="2026-12-10")
+    current_path = third.json()["next_url"]
+    fourth = _wizard_submit(client, current_path, wizard_id, end_date="2026-12-12")
+    current_path = fourth.json()["next_url"]
+    fifth = _wizard_submit(client, current_path, wizard_id, notes="カレンダー保存")
+    current_path = fifth.json()["next_url"]
+    client.get(current_path)
+    saved = _wizard_submit(client, current_path, wizard_id, action="confirm")
+
+    assert saved.status_code == 200
+    result = saved.json()
+    assert result["summary_id"]
+    assert result["edit_url"].endswith(f"/{ptid}/{result['summary_id']}")
+    assert "next_url" not in result
+    cleanup.append(result["summary_id"])
+
+
+def test_wizard_errors_stay_with_their_page_and_confirmation_rechecks(client, wizard_probe, ptid):
+    form = wizard_probe
+    path = f"/{form.slug}/{ptid}?blank=1"
+    page = client.get(path)
+    wizard_id = _wizard_session_id(page)
+    path, _ = _wizard_advance(client, path, wizard_id, transport="公用車")
+    path, _ = _wizard_advance(client, path, wizard_id, pickup="迎え先")
+    path, _ = _wizard_advance(client, path, wizard_id, start_date="2026-12-15")
+
+    invalid_end = _wizard_submit(client, path, wizard_id, end_date="2026-12-12")
+    assert invalid_end.status_code == 422
+    invalid_form = _RenderedForm()
+    invalid_form.feed(invalid_end.text)
+    assert invalid_form.input_values["end_date"] == "2026-12-12"
+    assert "試験用の終了日エラー" in invalid_end.text
+
+    path, _ = _wizard_advance(client, path, wizard_id, end_date="2026-12-18")
+    path, _ = _wizard_advance(client, path, wizard_id, notes="日付を確認")
+    change = _wizard_submit(client, path, wizard_id, action="change:start-date")
+    assert change.status_code == 303, change.text
+    path = change.headers["location"]
+    changed_start = _wizard_submit(client, path, wizard_id, start_date="2026-12-20")
+    assert changed_start.status_code == 303, changed_start.text
+    path = changed_start.headers["location"]
+
+    confirmation = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert confirmation.status_code == 422
+    end_form = _RenderedForm()
+    end_form.feed(confirmation.text)
+    assert end_form.input_values["end_date"] == "2026-12-18"
+    assert "終了日" in confirmation.text
+    assert "試験用の終了日エラー" in confirmation.text
+
+
+def test_parallel_wizard_sessions_keep_their_own_answers(client, wizard_probe, ptid):
+    form = wizard_probe
+    path = f"/{form.slug}/{ptid}?blank=1"
+    first_start = client.get(path)
+    second_start = client.get(path)
+    first_id = _wizard_session_id(first_start)
+    second_id = _wizard_session_id(second_start)
+    assert first_id != second_id
+
+    first_path, first_page = _wizard_advance(client, path, first_id, transport="公用車")
+    second_path, second_page = _wizard_advance(client, path, second_id, transport="家族送迎")
+    assert "迎え先" in first_page.text
+    assert "家族への連絡" in second_page.text
+
+    first_path, _ = _wizard_advance(client, first_path, first_id, pickup="回答A")
+    second_path, _ = _wizard_advance(client, second_path, second_id, family_contact="回答B")
+    first_path, _ = _wizard_advance(client, first_path, first_id, start_date="2026-12-10")
+    second_path, _ = _wizard_advance(client, second_path, second_id, start_date="2026-12-11")
+    first_path, _ = _wizard_advance(client, first_path, first_id, end_date="2026-12-12")
+    second_path, _ = _wizard_advance(client, second_path, second_id, end_date="2026-12-13")
+    first_path, first_review = _wizard_advance(client, first_path, first_id, notes="記録A")
+    second_path, second_review = _wizard_advance(client, second_path, second_id, notes="記録B")
+    assert "回答A" in first_review.text and "回答B" not in first_review.text
+    assert "2026/12/10" in first_review.text and "2026/12/11" not in first_review.text
+    assert "回答B" in second_review.text and "回答A" not in second_review.text
+    assert "2026/12/11" in second_review.text and "2026/12/10" not in second_review.text
+
+
+def test_expired_wizard_session_cannot_confirm_or_create_record(client, wizard_probe, ptid):
+    form = wizard_probe
+    path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "UPDATE wizard_session SET expires_at = now() - interval '1 second' WHERE wizard_id = %s",
+            (wizard_id,),
+        )
+
+    expired = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert expired.status_code == 409
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) AS count FROM summary WHERE form_type = %s AND ptid = %s", (form.key, ptid))
+        assert cur.fetchone()["count"] == 0
+
+
+def test_failed_wizard_save_rolls_back_and_keeps_session_available(
+    client, wizard_probe, ptid, cleanup, monkeypatch,
+):
+    form = wizard_probe
+    path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
+    create_record = store.create
+
+    def write_then_fail(form_type, resident_id, values, snapshot, provenance=None, *, cursor=None, **kwargs):
+        create_record(
+            form_type, resident_id, values, snapshot, provenance,
+            cursor=cursor, **kwargs,
+        )
+        raise RuntimeError("test save failure")
+
+    monkeypatch.setattr(store, "create", write_then_fail)
+    with pytest.raises(RuntimeError, match="test save failure"):
+        _wizard_submit(client, path, wizard_id, action="confirm")
+
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) AS count FROM summary WHERE form_type = %s AND ptid = %s", (form.key, ptid))
+        assert cur.fetchone()["count"] == 0
+        cur.execute("SELECT count(*) AS count FROM wizard_session WHERE wizard_id = %s", (wizard_id,))
+        assert cur.fetchone()["count"] == 1
+
+    monkeypatch.setattr(store, "create", create_record)
+    saved = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert saved.status_code == 303, saved.text
+    with db.app_cursor() as cur:
+        cur.execute("SELECT id FROM summary WHERE form_type = %s AND ptid = %s", (form.key, ptid))
+        cleanup.extend(int(row["id"]) for row in cur.fetchall())
+
+
+def test_foreign_browser_cannot_submit_and_confirmation_replay_is_single_use(
+    client, wizard_probe, ptid, cleanup,
+):
+    form = wizard_probe
+    path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
+    original_browser = client.cookies.get("esona_browser_session")
+
+    with TestClient(app) as another_browser:
+        opened = another_browser.get(f"/{form.slug}/{ptid}?blank=1")
+        assert opened.status_code == 200
+        assert another_browser.cookies.get("esona_browser_session") != original_browser
+        foreign_post = _wizard_submit(another_browser, path, wizard_id, action="confirm")
+        assert foreign_post.status_code == 409
+
+    other_target_path = path.replace(f"/{ptid}?", f"/{ptid + 1}?")
+    mismatched_target = _wizard_submit(client, other_target_path, wizard_id, action="confirm")
+    assert mismatched_target.status_code == 409
+
+    confirmed = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert confirmed.status_code == 303, confirmed.text
+    replayed = _wizard_submit(client, path, wizard_id, action="confirm")
+    assert replayed.status_code == 409
+    with db.app_cursor() as cur:
+        cur.execute("SELECT id FROM summary WHERE form_type = %s AND ptid = %s", (form.key, ptid))
+        saved_ids = [int(row["id"]) for row in cur.fetchall()]
+    cleanup.extend(saved_ids)
+    assert len(saved_ids) == 1

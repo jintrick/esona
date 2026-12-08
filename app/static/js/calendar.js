@@ -28,6 +28,8 @@
     window.CopyPanel?.initialize(dialogContent);
     const form = dialogContent.querySelector("form[data-calendar-form]");
     if (!form) return;
+    window.FormWizard?.initialize(dialogContent);
+    window.FormWizard?.guardDialog(dialog);
     form.addEventListener("submit", submitForm);
     trackChanges(form);
   }
@@ -37,6 +39,7 @@
   function trackChanges(form) {
     const root = form.closest(".calendar-dialog__form") || form;
     const save = form.querySelector('button[type="submit"]');
+    const submitButtons = Array.from(form.querySelectorAll('button[type="submit"]'));
     const print = form.querySelector("[data-calendar-print]");
     const copyTriggers = Array.from(root.querySelectorAll("[data-copy-trigger]"));
     const copyUnsavedNotes = Array.from(root.querySelectorAll("[data-copy-unsaved]"));
@@ -48,7 +51,9 @@
       const submitting = form.dataset.submitting === "1";
       const canSaveUnchangedStep = form.hasAttribute("data-calendar-step");
       const matchesSaved = !changed && !submitting && form.dataset.savedStale !== "1";
-      if (save && !submitting) save.disabled = !changed && !canSaveUnchangedStep;
+      if (form.matches("form[data-wizard]")) {
+        for (const button of submitButtons) button.disabled = submitting;
+      } else if (save && !submitting) save.disabled = !changed && !canSaveUnchangedStep;
       if (print) print.disabled = !matchesSaved || !print.dataset.calendarPrint || print.dataset.printing === "1";
       for (const trigger of copyTriggers) trigger.disabled = !matchesSaved;
       for (const note of copyUnsavedNotes) note.hidden = matchesSaved;
@@ -83,6 +88,8 @@
     // 閉じているあいだは位置を戻せないので、開いた後に、上から表示する。
     dialogContent.scrollTop = 0;
     initializeDialogForm();
+    window.FormWizard?.initialize(dialogContent);
+    window.FormWizard?.guardDialog(dialog);
     dialogContent.querySelector("input, button, a")?.focus();
   }
 
@@ -142,7 +149,7 @@
     try {
       const { response, body } = await responseText(form.action, {
         method: "POST",
-        body: new FormData(form),
+        body: event.submitter ? new FormData(form, event.submitter) : new FormData(form),
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
       if (response.status === 422) {
@@ -170,6 +177,7 @@
       }
     } catch (error) {
       delete form.dataset.submitting;
+      window.FormWizard?.restore(form);
       if (formUpdaters.has(form)) formUpdaters.get(form)();
       else if (submitButton) submitButton.disabled = false;
       showFormError(form, error);

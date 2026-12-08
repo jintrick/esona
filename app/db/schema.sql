@@ -36,3 +36,14 @@ CREATE TABLE IF NOT EXISTS summary_revision (
 );
 
 CREATE INDEX IF NOT EXISTS summary_revision_summary_idx ON summary_revision (summary_id, replaced_at DESC);
+
+CREATE TABLE IF NOT EXISTS wizard_session (
+    wizard_id           text PRIMARY KEY,
+    browser_session_id  text NOT NULL,
+    form_type           text NOT NULL,
+    payload             jsonb NOT NULL,
+    updated_at          timestamptz NOT NULL DEFAULT now(),
+    expires_at          timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS wizard_session_expires_idx ON wizard_session (expires_at);

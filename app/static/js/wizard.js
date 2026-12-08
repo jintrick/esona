@@ -1,0 +1,213 @@
+(() => {
+  const initializedForms = new WeakSet();
+  const guardedDialogs = new WeakSet();
+  const beforeUnloadForms = new Set();
+  const initialSnapshots = new WeakMap();
+  let beforeUnloadAttached = false;
+  let demoOpenListenerAttached = false;
+
+  function snapshot(form) {
+    return new URLSearchParams(new FormData(form)).toString();
+  }
+
+  function isDirty(form) {
+    return form.hasAttribute("data-wizard-persisted-dirty")
+      || snapshot(form) !== initialSnapshots.get(form);
+  }
+
+  function onBeforeUnload(event) {
+    for (const form of beforeUnloadForms) {
+      if (!form.isConnected || !isDirty(form) || form.dataset.wizardSubmitting === "1") continue;
+      event.preventDefault();
+      event.returnValue = "";
+      return;
+    }
+  }
+
+  function trackBeforeUnload(form, shouldTrack) {
+    if (shouldTrack) {
+      beforeUnloadForms.add(form);
+      if (!beforeUnloadAttached) {
+        window.addEventListener("beforeunload", onBeforeUnload);
+        beforeUnloadAttached = true;
+      }
+    } else {
+      beforeUnloadForms.delete(form);
+      if (beforeUnloadAttached && beforeUnloadForms.size === 0) {
+        window.removeEventListener("beforeunload", onBeforeUnload);
+        beforeUnloadAttached = false;
+      }
+    }
+  }
+
+  function updateDirty(form) {
+    const changed = isDirty(form);
+    form.toggleAttribute("data-calendar-unsaved", changed);
+    trackBeforeUnload(form, changed);
+  }
+
+  function confirmClose(form, returnFocus = document.activeElement) {
+    if (form && isDirty(form) && !window.confirm("入力した答えは保存されず失われます。閉じますか？")) {
+      if (returnFocus?.isConnected && typeof returnFocus.focus === "function") {
+        returnFocus.focus({ preventScroll: true });
+      }
+      return false;
+    }
+    return true;
+  }
+
+  function requestClose(dialog, returnFocus = document.activeElement) {
+    const form = dialog.querySelector("form[data-wizard]");
+    if (!confirmClose(form, returnFocus)) return false;
+    if (dialog.open) dialog.close();
+    return true;
+  }
+
+  function guardDialog(dialog) {
+    if (!dialog || guardedDialogs.has(dialog)) return;
+    guardedDialogs.add(dialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      requestClose(dialog, document.activeElement);
+    });
+    dialog.addEventListener("click", (event) => {
+      const closeButton = event.target.closest?.("[data-dialog-close]");
+      if (!closeButton || !dialog.contains(closeButton)) return;
+      event.preventDefault();
+      requestClose(dialog, document.activeElement);
+    });
+    dialog.addEventListener("submit", (event) => {
+      if (!event.target.matches?.('form[method="dialog"]')) return;
+      event.preventDefault();
+      requestClose(dialog, event.submitter || document.activeElement);
+    });
+  }
+
+  function focusContent(content) {
+    content.querySelector("input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]")?.focus();
+  }
+
+  function initialize(root = document) {
+    for (const form of root.querySelectorAll("form[data-wizard]")) {
+      if (initializedForms.has(form)) continue;
+      initializedForms.add(form);
+      initialSnapshots.set(form, snapshot(form));
+      form.addEventListener("input", () => updateDirty(form));
+      form.addEventListener("change", () => updateDirty(form));
+      updateDirty(form);
+    }
+    for (const dialog of root.querySelectorAll("dialog")) {
+      if (dialog.querySelector("form[data-wizard]")) guardDialog(dialog);
+    }
+  }
+
+  function prepareSubmit(form) {
+    if (!form?.matches("form[data-wizard]")) return;
+    trackBeforeUnload(form, false);
+    form.dataset.wizardSubmitting = "1";
+  }
+
+  function restore(form) {
+    if (!form?.matches("form[data-wizard]")) return;
+    delete form.dataset.wizardSubmitting;
+    updateDirty(form);
+    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false;
+  }
+
+  function renderDemoResponse(content, html) {
+    content.innerHTML = html;
+    initialize(content);
+    focusContent(content);
+  }
+
+  function initializeDemoDialog() {
+    const dialog = document.querySelector("[data-wizard-demo-dialog]");
+    const content = dialog?.querySelector("[data-wizard-demo-content]");
+    if (!dialog || !content) return;
+    guardDialog(dialog);
+
+    if (!demoOpenListenerAttached) {
+      demoOpenListenerAttached = true;
+      document.addEventListener("click", async (event) => {
+        const opener = event.target.closest?.("[data-wizard-demo-open]");
+        if (!opener) return;
+        event.preventDefault();
+        const currentDialog = document.querySelector("[data-wizard-demo-dialog]");
+        const currentContent = currentDialog?.querySelector("[data-wizard-demo-content]");
+        if (!currentDialog || !currentContent) return;
+        try {
+          const response = await fetch(opener.dataset.wizardDemoOpen, { credentials: "same-origin" });
+          const html = await response.text();
+          if (!response.ok) throw new Error(html || "見本を開けませんでした。");
+          renderDemoResponse(currentContent, html);
+          if (!currentDialog.open) currentDialog.showModal();
+        } catch (error) {
+          currentContent.textContent = error.message || "見本を開けませんでした。";
+          if (!currentDialog.open) currentDialog.showModal();
+        }
+      });
+    }
+
+    dialog.addEventListener("submit", async (event) => {
+      const form = event.target;
+      if (!form.matches?.("form[data-wizard][data-calendar-form]")) return;
+      event.preventDefault();
+      if (form.dataset.submitting === "1") return;
+      form.dataset.submitting = "1";
+      prepareSubmit(form);
+      const submitter = event.submitter;
+      for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
+      try {
+        const response = await fetch(form.action, {
+          method: "POST",
+          credentials: "same-origin",
+          body: submitter ? new FormData(form, submitter) : new FormData(form),
+          headers: { Accept: "application/json" },
+        });
+        const body = await response.text();
+        if (response.status === 422) {
+          delete form.dataset.submitting;
+          renderDemoResponse(content, body);
+          return;
+        }
+        if (!response.ok) throw new Error(body || "入力を送信できませんでした。");
+        if ((response.headers.get("content-type") || "").includes("application/json")) {
+          const result = JSON.parse(body);
+          if (result.next_url) {
+            const nextResponse = await fetch(result.next_url, { credentials: "same-origin" });
+            const nextBody = await nextResponse.text();
+            if (!nextResponse.ok) throw new Error(nextBody || "次の入力ページを開けませんでした。");
+            renderDemoResponse(content, nextBody);
+            return;
+          }
+        }
+        renderDemoResponse(content, body);
+      } catch (error) {
+        delete form.dataset.submitting;
+        restore(form);
+        let message = form.querySelector("[data-wizard-demo-error]");
+        if (!message) {
+          message = document.createElement("section");
+          message.className = "error-summary no-print";
+          message.dataset.wizardDemoError = "";
+          message.setAttribute("role", "alert");
+          form.prepend(message);
+        }
+        message.textContent = error.message || "入力を送信できませんでした。";
+      }
+    });
+  }
+
+  document.addEventListener("submit", (event) => {
+    if (event.target.matches?.("form[data-wizard]")) prepareSubmit(event.target);
+  }, true);
+
+  window.addEventListener("pagehide", () => {
+    for (const form of beforeUnloadForms) trackBeforeUnload(form, false);
+  });
+
+  window.FormWizard = { initialize, prepareSubmit, restore, isDirty, confirmClose, requestClose, guardDialog };
+  initializeDemoDialog();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => initialize());
+  else initialize();
+})();

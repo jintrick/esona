@@ -10,6 +10,7 @@ from typing import Any
 
 from app import config
 from app.forms.definition import FormDefinition, FormHooks
+from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import (
@@ -888,7 +889,7 @@ def disease_drugs_json() -> str:
     return json.dumps({k: list(v) for k, v in DISEASE_DRUGS.items()}, ensure_ascii=False)
 
 
-def requirement_errors(values: dict[str, Any]) -> dict[str, str]:
+def requirement_errors(values: dict[str, Any]) -> FormErrors:
     """算定要件に関わる入力の不備（保存を止める）。医師の判断に関わる薬剤の目安は含めない。
 
     - 慢性心不全の増悪では投薬を算定しない: 投薬1・2のいずれかに入力があれば、その欄にエラー。
@@ -897,25 +898,25 @@ def requirement_errors(values: dict[str, Any]) -> dict[str, str]:
     - 肺炎・尿路感染症では尿・血液・その他の検査が必要: 無ければ尿検査の欄にエラー。
     - 治療期間は連続7日まで（開始日・終了日を含む日数）: 超えれば終了日の欄にエラー。
     """
-    errors: dict[str, str] = {}
+    errors = FormErrors()
     disease = str(values.get("disease_name") or "")
     if disease in _INFUSION_OR_OXYGEN_DISEASES:
         for number in (1, 2):
             if values.get(f"drug_{number}"):
-                errors[f"drug_{number}"] = "慢性心不全の増悪では投薬は算定対象外です。薬剤を外してください。"
+                errors.add_error(f"drug_{number}", "慢性心不全の増悪では投薬は算定対象外です。薬剤を外してください。")
         if not any(values.get(key) for key in _INFUSION_USED_KEYS):
-            errors["disease_name"] = "慢性心不全の増悪では、点滴（その他を含む）か酸素の実施が必要です。"
+            errors.add_error("disease_name", "慢性心不全の増悪では、点滴（その他を含む）か酸素の実施が必要です。")
     if disease in _TEST_REQUIRED_DISEASES and not any(values.get(key) for key in _TEST_USED_KEYS):
-        errors["urine_test"] = "この病名では、尿検査・血液検査・その他検査のいずれかが必要です。"
+        errors.add_error("urine_test", "この病名では、尿検査・血液検査・その他検査のいずれかが必要です。")
     start, end = _date(values.get("treatment_from")), _date(values.get("treatment_to"))
     if start and end and end >= start and (end - start).days + 1 > _MAX_TREATMENT_DAYS:
-        errors["treatment_to"] = f"治療期間は連続{_MAX_TREATMENT_DAYS}日までです。"
+        errors.add_error("treatment_to", f"治療期間は連続{_MAX_TREATMENT_DAYS}日までです。")
     return errors
 
 
-def validate(values: dict[str, Any]) -> dict[str, str]:
+def validate(values: dict[str, Any]) -> FormErrors:
     """期間計算の前提となる数値と日付、および算定要件を検証する。"""
-    errors: dict[str, str] = {}
+    errors = FormErrors()
     for key, value in values.items():
         if not key.endswith(("_days", "_delay", "_amount", "_times", "_flow", "_saline",
                              "_bisolvon", "_benetolin")) or value in (None, ""):
@@ -923,15 +924,15 @@ def validate(values: dict[str, Any]) -> dict[str, str]:
         try:
             number = float(value)
         except (TypeError, ValueError):
-            errors[key] = "数値で入力してください。"
+            errors.add_error(key, "数値で入力してください。")
             continue
         if not math.isfinite(number) or number < 0:
-            errors[key] = "0以上の有限な数値を入力してください。"
+            errors.add_error(key, "0以上の有限な数値を入力してください。")
         elif (key in _DAY_FIELDS or key in _PERIOD_FIELDS) and not number.is_integer():
-            errors[key] = "日数・遅延日数は整数で入力してください。"
+            errors.add_error(key, "日数・遅延日数は整数で入力してください。")
     start, end = _date(values.get("treatment_from")), _date(values.get("treatment_to"))
     if start and end and end < start:
-        errors["treatment_to"] = "治療期間の終了日は開始日以降にしてください。"
+        errors.add_error("treatment_to", "治療期間の終了日は開始日以降にしてください。")
     elif start and end:
         for number in (1, 2):
             key = f"drug_{number}_delay"
@@ -940,22 +941,21 @@ def validate(values: dict[str, Any]) -> dict[str, str]:
                 _date_after(start, delay)
                 _date_after(end, delay)
             except OverflowError:
-                errors[key] = "日付の範囲を超える遅延日数は指定できません。"
+                errors.add_error(key, "日付の範囲を超える遅延日数は指定できません。")
         for key in ("lactec_d", "lactec", "ceftriaxone", "unasyn"):
             delay = _number(values.get(f"{key}_delay"))
             try:
                 procedure_start = _date_after(start, delay)
             except OverflowError:
-                errors[f"{key}_delay"] = "日付の範囲を超える遅延日数は指定できません。"
+                errors.add_error(f"{key}_delay", "日付の範囲を超える遅延日数は指定できません。")
                 continue
             days = _number(values.get(f"{key}_days"))
             if days:
                 try:
                     _date_after(procedure_start, days - 1)
                 except OverflowError:
-                    errors[f"{key}_days"] = "日付の範囲を超える日数は指定できません。"
-    for key, text in requirement_errors(values).items():
-        errors.setdefault(key, text)
+                    errors.add_error(f"{key}_days", "日付の範囲を超える日数は指定できません。")
+    errors.extend(requirement_errors(values))
     return errors
 
 
