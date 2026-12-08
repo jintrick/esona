@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
@@ -792,6 +792,18 @@ def _wizard_display_value(field: FieldDefinition, value: Any) -> str:
     return display(field, value)
 
 
+def _set_wizard_browser_cookie(response: Response, browser_id: str) -> Response:
+    response.set_cookie(
+        _WIZARD_COOKIE,
+        browser_id,
+        max_age=wizard_store.SESSION_AGE_SECONDS,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
 def _render_wizard(
     request: Request,
     form: FormDefinition,
@@ -804,12 +816,14 @@ def _render_wizard(
     layout = _resolved_input_layout(form)
     active = form_wizard.active_pages(layout, payload["values"])
     visible_values = form_wizard.active_values(layout, payload["values"], active)
+    visible_errors = form_wizard.errors_for_active_pages(errors or FormErrors(), active)
     current_page = None
     if payload["stage"] == "page":
         current_page = next((page for page in active if page.key == payload.get("current_page")), None)
         if current_page is None:
             return _wizard_conflict()
-    visible_values.update(invalid_values if invalid_values is not None else payload.get("invalid_values", {}))
+    current_invalid_values = invalid_values if invalid_values is not None else payload.get("invalid_values", {})
+    visible_values.update(form_wizard.restrict_answers(layout, current_invalid_values, active))
     review_groups = []
     if payload["stage"] == "review":
         for page in active:
@@ -846,7 +860,7 @@ def _render_wizard(
         "demo": bool(payload["target"].get("demo")),
     }
     return _render_form(
-        request, form, payload["target"]["ptid"], visible_values, errors or FormErrors(),
+        request, form, payload["target"]["ptid"], visible_values, visible_errors,
         imp=imported, summary=summary, origin=origin, offers=payload.get("offers", {}),
         provenance=payload.get("provenance", {}), base=base,
         has_previous=bool(payload.get("has_previous")), extra_refs=payload.get("extra_refs", {}),
@@ -882,6 +896,7 @@ def _start_wizard(
     active = form_wizard.active_pages(layout, values)
     if not active:
         raise ValueError(f"ウィザードに通過可能な入力ページがありません: {form.key}")
+    values = form_wizard.active_values(layout, values, active)
     saved = summary is not None or start_at_review
     provenance = provenance or {}
     payload = {
@@ -915,12 +930,7 @@ def _start_wizard(
     browser_id = request.cookies.get(_WIZARD_COOKIE) or secrets.token_urlsafe(32)
     wizard_id = wizard_store.create(browser_id, form.key, payload)
     response = _render_wizard(request, form, wizard_id, payload)
-    if request.cookies.get(_WIZARD_COOKIE) is None:
-        response.set_cookie(
-            _WIZARD_COOKIE, browser_id,
-            max_age=wizard_store.SESSION_AGE_SECONDS, httponly=True, samesite="lax", path="/",
-        )
-    return response
+    return _set_wizard_browser_cookie(response, browser_id)
 
 
 # ---------------------------------------------------------------------------
@@ -1326,11 +1336,17 @@ def _wizard_post(
     saved_id: int | None = None
     demo_answers: list[tuple[str, str]] | None = None
     was_saved = False
+    session_written = False
     calendar_dialog = request.query_params.get("calendar_dialog") == "1"
     external_state = (
         _read_external_record_state(form, ptid, external_record_id)
         if external_record_id is not None and summary_id is not None else {}
     )
+
+    def save_session(cursor, payload):
+        nonlocal session_written
+        wizard_store.save(cursor, wizard_id, browser_id, payload)
+        session_written = True
 
     try:
         with db.app_cursor() as cur:
@@ -1344,6 +1360,10 @@ def _wizard_post(
                 payload["external_state"] = external_state
             action = data.get("_wizard_action", "next")
             active = form_wizard.active_pages(layout, payload["values"])
+            payload["values"] = form_wizard.active_values(layout, payload["values"], active)
+            payload["invalid_values"] = form_wizard.restrict_answers(
+                layout, payload.get("invalid_values", {}), active,
+            )
             active_by_key = {page.key: page for page in active}
 
             if str(action).startswith("change:") and payload.get("stage") == "review":
@@ -1359,7 +1379,7 @@ def _wizard_post(
                 payload["original_active"] = [item.key for item in active]
                 payload["asked_new"] = []
                 payload["invalid_values"] = {}
-                wizard_store.save(cur, wizard_id, browser_id, payload)
+                save_session(cur, payload)
             elif action == "back" and payload.get("stage") == "page":
                 current_key = payload.get("current_page")
                 page = active_by_key.get(current_key)
@@ -1369,7 +1389,7 @@ def _wizard_post(
                 if current_index > 0:
                     payload["current_page"] = active[current_index - 1].key
                 payload["invalid_values"] = {}
-                wizard_store.save(cur, wizard_id, browser_id, payload)
+                save_session(cur, payload)
             elif action == "next" and payload.get("stage") == "page":
                 current_key = payload.get("current_page")
                 page = active_by_key.get(current_key)
@@ -1379,11 +1399,11 @@ def _wizard_post(
                     form,
                     data,
                     include_validation=False,
-                    only_keys=set(page.field_keys),
+                    only_keys=set(page.input_keys),
                     prepare_input=False,
                     retain_invalid_values=True,
                 )
-                candidate_values = dict(payload["values"])
+                candidate_values = form_wizard.active_values(layout, payload["values"], active)
                 candidate_values.update(parsed_values)
                 candidate_values = form.prepare_input(candidate_values)
                 external_values = payload.get("external_state", {})
@@ -1399,22 +1419,30 @@ def _wizard_post(
                     basic_warnings=imported_context.get("basic_warnings", {}),
                     disease_warnings=imported_context.get("disease_warnings", {}),
                 ) if summary is None else None
+                active_after = form_wizard.active_pages(layout, candidate_values)
+                candidate_values = form_wizard.active_values(layout, candidate_values, active_after)
+                page_after = next(item for item in active_after if item.key == page.key)
+                parse_errors = form_wizard.errors_for_active_pages(parse_errors, active_after)
+                validation_errors = form.validate(candidate_values)
+                parse_errors.extend(
+                    form_wizard.errors_for_active_pages(validation_errors, active_after)
+                )
                 trusted_provenance = _restore_calculated_fields(
                     form, candidate_values, imp=imported, summary=summary,
                 )
-                validation_errors = form.validate(candidate_values)
-                parse_errors.extend(validation_errors)
-                active_after = form_wizard.active_pages(layout, candidate_values)
                 index = next(i for i, item in enumerate(active_after) if item.key == page.key)
                 page_errors = form_wizard.errors_for_page(
-                    parse_errors, page, tuple(active_after[index + 1:]),
+                    parse_errors, page_after, tuple(active_after[index + 1:]),
+                )
+                payload["values"] = candidate_values
+                payload["invalid_values"] = form_wizard.restrict_answers(
+                    layout, parsed_values, active_after,
                 )
                 if page_errors:
-                    payload["invalid_values"] = parsed_values
                     payload["modified"] = True
-                    wizard_store.save(cur, wizard_id, browser_id, payload)
+                    save_session(cur, payload)
                     render_errors = page_errors
-                    invalid_values = parsed_values
+                    invalid_values = payload["invalid_values"]
                 else:
                     if summary is None:
                         provenance = _matching_provenance(
@@ -1427,12 +1455,10 @@ def _wizard_post(
                         baseline_values = summary["field_values"]
                     provenance.update(trusted_provenance)
                     _preserve_unknown_checks(form, candidate_values, provenance, baseline_values)
-                    payload["values"] = candidate_values
                     payload["provenance"] = provenance
                     payload["origin"] = {key: item.get("origin", "") for key, item in provenance.items()}
                     payload["modified"] = payload.get("modified", False) or candidate_values != payload.get("baseline_values", {})
                     payload["invalid_values"] = {}
-                    active_after = form_wizard.active_pages(layout, candidate_values)
                     if payload.get("flow") == "change":
                         asked = set(payload.get("asked_new", []))
                         if page.key not in payload.get("original_active", []):
@@ -1446,9 +1472,10 @@ def _wizard_post(
                         next_page = active_after[current_index + 1] if current_index + 1 < len(active_after) else None
                     payload["stage"] = "page" if next_page else "review"
                     payload["current_page"] = next_page.key if next_page else None
-                    wizard_store.save(cur, wizard_id, browser_id, payload)
+                    save_session(cur, payload)
             elif action == "confirm" and payload.get("stage") == "review":
-                saved_values = dict(payload["values"])
+                saved_active = form_wizard.active_pages(layout, payload["values"])
+                saved_values = form_wizard.active_values(layout, payload["values"], saved_active)
                 summary = store.get(summary_id) if summary_id is not None else None
                 if summary_id is not None and summary is None:
                     return _wizard_conflict()
@@ -1473,7 +1500,7 @@ def _wizard_post(
                         continue
                     parsed_values, parse_errors = _parse(
                         form, answers, include_validation=False,
-                        only_keys=set(page.field_keys), prepare_input=False,
+                        only_keys=set(page.input_keys), prepare_input=False,
                         retain_invalid_values=True,
                     )
                     candidate_values = dict(values)
@@ -1482,12 +1509,15 @@ def _wizard_post(
                     candidate_values = form.prepare_external_input(
                         candidate_values, payload.get("external_state", {}),
                     )
+                    active_after = form_wizard.active_pages(layout, candidate_values)
+                    candidate_values = form_wizard.active_values(layout, candidate_values, active_after)
+                    page_errors = form_wizard.errors_for_active_pages(parse_errors, active_after)
+                    page_errors.extend(
+                        form_wizard.errors_for_active_pages(form.validate(candidate_values), active_after)
+                    )
                     trusted_provenance.update(_restore_calculated_fields(
                         form, candidate_values, imp=imported, summary=summary,
                     ))
-                    page_errors = parse_errors
-                    page_errors.extend(form.validate(candidate_values))
-                    active_after = form_wizard.active_pages(layout, candidate_values)
                     page_index = next((
                         index for index, item in enumerate(active_after) if item.key == page.key
                     ), None)
@@ -1503,16 +1533,16 @@ def _wizard_post(
                         current_values = dict(saved_values)
                         current_values.update(candidate_values)
                         current_active = form_wizard.active_pages(layout, current_values)
-                        payload["values"] = form_wizard.active_values(
-                            layout, current_values, current_active,
-                        )
+                        payload["values"] = form_wizard.active_values(layout, current_values, current_active)
                         payload["stage"] = "page"
                         payload["current_page"] = error_page.key
                         payload["flow"] = "normal"
-                        payload["invalid_values"] = (
-                            parsed_values if error_page.key == page.key and parse_errors else {}
+                        payload["invalid_values"] = form_wizard.restrict_answers(
+                            layout,
+                            parsed_values if error_page.key == page.key and page_errors else {},
+                            current_active,
                         )
-                        wizard_store.save(cur, wizard_id, browser_id, payload)
+                        save_session(cur, payload)
                         error_index = next(
                             index for index, item in enumerate(current_active) if item.key == error_page.key
                         )
@@ -1529,7 +1559,7 @@ def _wizard_post(
                     active = form_wizard.active_pages(layout, values)
                     if confirm_errors:
                         payload["values"] = values
-                        wizard_store.save(cur, wizard_id, browser_id, payload)
+                        save_session(cur, payload)
                         render_errors = confirm_errors
                     else:
                         active_values = form_wizard.active_values(layout, values, active)
@@ -1585,11 +1615,16 @@ def _wizard_post(
             request, form, wizard_id, payload, render_errors,
             invalid_values=invalid_values or payload.get("invalid_values"),
         )
-        return HTMLResponse(response.body, status_code=422, headers=dict(response.headers))
-    next_url = str(request.url.include_query_params(wizard_id=wizard_id))
-    if calendar_dialog:
-        return JSONResponse({"next_url": next_url})
-    return RedirectResponse(next_url, status_code=303)
+        response = HTMLResponse(response.body, status_code=422, headers=dict(response.headers))
+    else:
+        next_url = str(request.url.include_query_params(wizard_id=wizard_id))
+        if calendar_dialog:
+            response = JSONResponse({"next_url": next_url})
+        else:
+            response = RedirectResponse(next_url, status_code=303)
+    if session_written:
+        _set_wizard_browser_cookie(response, browser_id)
+    return response
 
 
 async def _create_form_record(

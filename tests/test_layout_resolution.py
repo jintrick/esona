@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app import main
-from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF
+from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF, register_form_definitions
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.importer import Imported
@@ -541,6 +541,32 @@ def test_wizard_rejects_page_conditions_that_depend_on_current_or_later_pages():
         main.input_layout.resolve(schema, sections, wizard=True)
 
 
+@pytest.mark.parametrize("source_key", ["current", "later", "missing"])
+def test_registering_wizard_rejects_invalid_page_condition_references(source_key):
+    schema = FormSchema(
+        key="wizard_registration_condition",
+        title="登録時のページ条件確認",
+        revised="2026年12月",
+        fields=(
+            FieldDefinition("first", "先行"),
+            FieldDefinition("current", "現在"),
+            FieldDefinition("later", "後続"),
+        ),
+    )
+    sections = (Section("入力", (
+        Group("先行", (Control("first"),), key="first"),
+        Group(
+            "現在", (Control("current"),),
+            visible_when=ValueCondition(((source_key, ("値",)),)), key="current",
+        ),
+        Group("後続", (Control("later"),), key="later"),
+    )),)
+    form = FormDefinition(schema=schema, input_sections=sections, wizard=True)
+
+    with pytest.raises(ValueError):
+        register_form_definitions((form,))
+
+
 def test_wizard_page_callable_receives_only_values_from_preceding_pages():
     schema = FormSchema(
         key="wizard_page_callable",
@@ -558,6 +584,8 @@ def test_wizard_page_callable_receives_only_values_from_preceding_pages():
         Group("先行", (Control("first"),), key="first"),
         Group("後続", (Control("later"),), visible_when=show_later, key="later"),
     )),)
+    form = FormDefinition(schema=schema, input_sections=sections, wizard=True)
+    assert register_form_definitions((form,))[schema.key] is form
     layout = main.input_layout.resolve(schema, sections, wizard=True)
     pages = main.form_wizard.active_pages(layout, {"first": "表示", "later": "古い値"})
 

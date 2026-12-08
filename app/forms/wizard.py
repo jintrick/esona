@@ -17,6 +17,7 @@ class Page:
     group: InputGroup
     field_keys: frozenset[str]
     all_keys: frozenset[str]
+    input_keys: frozenset[str]
 
 
 def pages(layout: InputForm) -> tuple[Page, ...]:
@@ -26,6 +27,7 @@ def pages(layout: InputForm) -> tuple[Page, ...]:
             group,
             frozenset(field.key for field in group.fields if field.kind != "calculated" and field.input_visible),
             frozenset(field.key for field in group.fields),
+            frozenset(field.key for field in group.fields if field.kind != "calculated" and field.input_visible),
         )
         for section in layout.sections
         for group in section.groups
@@ -36,9 +38,25 @@ def pages(layout: InputForm) -> tuple[Page, ...]:
 def active_pages(layout: InputForm, values: dict[str, Any]) -> tuple[Page, ...]:
     active: list[Page] = []
     prior_values: dict[str, Any] = {}
-    for page in pages(layout):
+    for definition_page in pages(layout):
+        page = definition_page
         condition = page.group.visible_when
         if condition is None or condition(prior_values):
+            page_values = {key: values[key] for key in page.input_keys if key in values}
+            visible_group_keys = frozenset(
+                field.key
+                for field in page.group.fields
+                if field.visible_when is None or field.visible_when(page_values)
+            )
+            visible_input_keys = visible_group_keys & page.input_keys
+            hidden_keys = page.all_keys - visible_group_keys
+            page = Page(
+                page.key,
+                page.group,
+                visible_input_keys,
+                page.all_keys - hidden_keys,
+                page.input_keys,
+            )
             active.append(page)
             for key in page.field_keys:
                 if key in values:
@@ -50,6 +68,16 @@ def active_values(layout: InputForm, values: dict[str, Any], active: tuple[Page,
     active_keys = {key for page in active for key in page.all_keys}
     page_keys = {key for page in pages(layout) for key in page.all_keys}
     return {key: value for key, value in values.items() if key not in page_keys or key in active_keys}
+
+
+def errors_for_active_pages(errors: FormErrors, active: tuple[Page, ...]) -> FormErrors:
+    visible_fields = {key for page in active for key in page.field_keys}
+    result = FormErrors()
+    for key, messages in errors.field_errors.items():
+        if key in visible_fields:
+            result.field_errors[key] = list(messages)
+    result.non_field_errors.extend(errors.non_field_errors)
+    return result
 
 
 def errors_for_page(

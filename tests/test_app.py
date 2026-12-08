@@ -381,6 +381,7 @@ class _RenderedForm(HTMLParser):
         self.input_elements: dict[tuple[str, str], dict[str, str | None]] = {}
         self.visible_text: list[str] = []
         self.error_summaries: list[tuple[str, str]] = []
+        self.field_errors: set[str] = set()
         self.links: list[tuple[str, str]] = []
         self.scripts: dict[str, str] = {}
         self._hidden_text = 0
@@ -396,6 +397,10 @@ class _RenderedForm(HTMLParser):
         classes = set(attributes.get("class", "").split())
         if tag in {"script", "style"}:
             self._hidden_text += 1
+        if tag == "div" and "form-field" in classes and "has-error" in classes:
+            key = attributes.get("data-key")
+            if key:
+                self.field_errors.add(key)
         if tag == "script" and attributes.get("id"):
             self._current_script = (attributes["id"], [])
         if tag == "span":
@@ -4308,6 +4313,7 @@ def wizard_probe(client, monkeypatch):
             FieldDefinition("start_date", "開始日", "date"),
             FieldDefinition("end_date", "終了日", "date"),
             FieldDefinition("notes", "連絡事項"),
+        FieldDefinition("conditional_date", "追加日", "date"),
         ),
     )
     imported = importer.Imported(basic={}, diseases=[], items={})
@@ -4328,7 +4334,13 @@ def wizard_probe(client, monkeypatch):
             ),
             Group("開始日", (Control("start_date"),), key="start-date"),
             Group("終了日", (Control("end_date"),), key="end-date"),
-            Group("連絡事項", (Control("notes"),), key="notes"),
+            Group("連絡事項", (
+                Control("notes"),
+                Control(
+                    "conditional_date",
+                    visible_when=ValueCondition((("notes", ("詳細",)),)),
+                ),
+            ), key="notes"),
         )),),
         wizard=True,
         fetch_import=lambda _ptid: imported,
@@ -4389,6 +4401,31 @@ def _complete_wizard_probe(client, form, ptid, *, transport="公用車", branch_
     return path, page, wizard_id
 
 
+def _assert_wizard_cookie_renewed(response):
+    cookie = next(
+        value for value in response.headers.get_list("set-cookie")
+        if value.startswith("esona_browser_session=")
+    )
+    assert "Max-Age=1209600" in cookie
+
+
+def test_wizard_session_cookie_is_renewed_when_session_rows_are_written(client, wizard_probe, ptid):
+    form = wizard_probe
+    path = f"/{form.slug}/{ptid}?blank=1"
+    started = client.get(path)
+    _assert_wizard_cookie_renewed(started)
+    wizard_id = _wizard_session_id(started)
+
+    advanced = _wizard_submit(client, path, wizard_id, transport="公用車")
+    _assert_wizard_cookie_renewed(advanced)
+    back = _wizard_submit(client, advanced.headers["location"], wizard_id, action="back")
+    _assert_wizard_cookie_renewed(back)
+
+    review_path, _review, review_id = _complete_wizard_probe(client, form, ptid)
+    changed = _wizard_submit(client, review_path, review_id, action="change:notes")
+    _assert_wizard_cookie_renewed(changed)
+
+
 def test_wizard_back_keeps_submitted_answers_and_review_shows_values(client, wizard_probe, ptid):
     form = wizard_probe
     path = f"/{form.slug}/{ptid}?blank=1"
@@ -4441,6 +4478,45 @@ def test_wizard_branch_change_drops_skipped_answers_and_asks_new_page(client, wi
     assert values["transport"] == "家族送迎"
     assert values["family_contact"] == "新しい連絡先"
     assert "pickup" not in values
+
+
+def test_hidden_wizard_field_is_removed_from_review_and_saved_answers(
+    client, wizard_probe, ptid, cleanup,
+):
+    form = wizard_probe
+    path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "UPDATE wizard_session SET payload = jsonb_set(payload, '{values,conditional_date}', %s::jsonb) "
+            "WHERE wizard_id = %s",
+            (json.dumps("not-a-date"), wizard_id),
+        )
+
+    review = client.get(path)
+    assert review.status_code == 200
+    assert "not-a-date" not in review.text
+
+    changed = _wizard_submit(client, path, wizard_id, action="change:notes")
+    assert changed.status_code == 303, changed.text
+    next_page = _wizard_submit(
+        client,
+        changed.headers["location"],
+        wizard_id,
+        notes="確認用の記録",
+        conditional_date="not-a-date",
+    )
+    assert next_page.status_code == 303, next_page.text
+    review = client.get(next_page.headers["location"])
+    assert review.status_code == 200
+    assert "not-a-date" not in review.text
+
+    confirmed = _wizard_submit(client, next_page.headers["location"], wizard_id, action="confirm")
+    assert confirmed.status_code == 303, confirmed.text
+    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", confirmed.headers["location"])
+    assert match
+    summary_id = int(match.group(1))
+    cleanup.append(summary_id)
+    assert "conditional_date" not in store.get(summary_id)["field_values"]
 
 
 def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(client, wizard_probe, ptid, cleanup):
@@ -4534,7 +4610,7 @@ def test_wizard_errors_stay_with_their_page_and_confirmation_rechecks(client, wi
     invalid_form = _RenderedForm()
     invalid_form.feed(invalid_end.text)
     assert invalid_form.input_values["end_date"] == "2026-12-12"
-    assert "試験用の終了日エラー" in invalid_end.text
+    assert "end_date" in invalid_form.field_errors
 
     path, _ = _wizard_advance(client, path, wizard_id, end_date="2026-12-18")
     path, _ = _wizard_advance(client, path, wizard_id, notes="日付を確認")
@@ -4550,8 +4626,7 @@ def test_wizard_errors_stay_with_their_page_and_confirmation_rechecks(client, wi
     end_form = _RenderedForm()
     end_form.feed(confirmation.text)
     assert end_form.input_values["end_date"] == "2026-12-18"
-    assert "終了日" in confirmation.text
-    assert "試験用の終了日エラー" in confirmation.text
+    assert "end_date" in end_form.field_errors
 
 
 def test_wizard_confirmation_reparses_each_page_before_saving(client, wizard_probe, ptid):
@@ -4570,8 +4645,7 @@ def test_wizard_confirmation_reparses_each_page_before_saving(client, wizard_pro
     form_values = _RenderedForm()
     form_values.feed(invalid.text)
     assert form_values.input_values["end_date"] == "not-a-date"
-    assert "日付の形式が正しくありません。" in invalid.text
-    assert "終了日" in invalid.text
+    assert "end_date" in form_values.field_errors
 
 
 def test_parallel_wizard_sessions_keep_their_own_answers(client, wizard_probe, ptid):
