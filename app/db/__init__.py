@@ -85,8 +85,11 @@ def imedic_cursor() -> Iterator[Any]:
 
 
 @contextmanager
-def app_cursor() -> Iterator[Any]:
+def app_cursor(cursor: Any | None = None) -> Iterator[Any]:
     """独自データ用DBのカーソル。正常終了でコミット、例外でロールバック。"""
+    if cursor is not None:
+        yield cursor
+        return
     conn = _connect(config.app_db())
     try:
         with conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

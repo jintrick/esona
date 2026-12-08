@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from app.forms.form_schema import FormSchema
+from app.forms.errors import FormErrors
 from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
 from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSection
@@ -25,9 +26,9 @@ class CopyMessageView:
 class FormHooks:
     initialize: Callable[[dict[str, Any], dict[str, str], dict[str, Any] | None], None] | None = None
     # 保存データ・外部取り込みを含めて常に成り立つべき検証（日付の整合など）。
-    validate: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    validate: Callable[[dict[str, Any]], FormErrors | dict[str, str]] | None = None
     # 入力画面からの登録・更新時だけ適用する検証（過去の外部取り込みでは断らない）。
-    validate_input: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    validate_input: Callable[[dict[str, Any]], FormErrors | dict[str, str]] | None = None
     # 送信値の整形。画面表示や既存の帳票値ではなく、新規・更新の保存入力に適用する。
     prepare_input: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     prepare_external_input: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None
@@ -67,6 +68,7 @@ class FormDefinition:
     copy_message_note: str = ""
     copy_message_byte_limit: int | None = None
     input_sections: tuple[Section, ...] | None = None
+    wizard: bool = False
     print_sections: tuple[PrintSection, ...] | None = None
     print_structure: tuple[PrintNode, ...] = ()
     print_document_identifier: str = ""
@@ -105,24 +107,28 @@ class FormDefinition:
         if self.hooks.initialize is not None:
             self.hooks.initialize(values, origin, operator)
 
-    def validate(self, values: dict[str, Any], *, include_input: bool = True) -> dict[str, str]:
-        errors: dict[str, str] = {}
+    def validate(self, values: dict[str, Any], *, include_input: bool = True) -> FormErrors:
+        errors = FormErrors()
         if self.hooks.validate is not None:
-            errors.update(self.hooks.validate(values))
+            errors.extend(_as_form_errors(self.hooks.validate(values)))
         if include_input:
             for item in self.schema.fields:
                 if item.kind == "multi" and item.exclusive_options:
                     picked = list(dict.fromkeys(values.get(item.key) or ()))
                     conflicting = [option for option in picked if option in item.exclusive_options]
                     if conflicting and len(picked) > 1:
-                        errors.setdefault(
+                        errors.add_error(
                             item.key,
                             f"「{'」「'.join(conflicting)}」とほかの選択肢は同時に選べません。",
                         )
             if self.hooks.validate_input is not None:
-                for key, message in self.hooks.validate_input(values).items():
-                    errors.setdefault(key, message)
+                errors.extend(_as_form_errors(self.hooks.validate_input(values)))
+        for key in errors.field_errors:
+            field_definition = self.schema.all_fields.get(key)
+            if field_definition is None:
+                raise ValueError(f"検証エラーが存在しない項目を参照しています: {self.key}.{key}")
         return errors
+
 
     def prepare_values(self, values: dict[str, Any]) -> dict[str, Any]:
         if self.hooks.prepare_values is None:
@@ -200,3 +206,7 @@ class FormDefinition:
             header_value=header_value,
             callout_value=callout_value,
         )
+
+
+def _as_form_errors(result: FormErrors | dict[str, str]) -> FormErrors:
+    return result if isinstance(result, FormErrors) else FormErrors.from_mapping(result)

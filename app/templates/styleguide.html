@@ -327,6 +327,12 @@ FormMessages.clearAll("disease");            // 全項目から、その id の�
   <p class="text-note">青は「i-MEDIC から取り込んだ値」、黄は「前回の記録から引き継いだ値」。この意味はアプリ全体で固定し、他の用途に使いません。</p>
 {% endcall %}
 
+{% call ui.panel("ウィザード（入力ページと見直し）") %}
+  <p>送迎方法で必要な入力ページが変わります。日付の組み合わせと入力文字数の誤りも確認できます。</p>
+  {{ ui.button("新しい入力を始める", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?calendar_dialog=1"') }}
+  {{ ui.button("保存済みの値を見直す", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?calendar_dialog=1&source=saved"') }}
+{% endcall %}
+
 {% call ui.panel("copy_panel（連絡文をクリップボードにコピーするパネル）") %}
   {{ ui.copy_panel("掲示板に貼る連絡文", "[入所連絡] SS\n[I D] 900000000\n[氏名] 見本 太郎\n[居室] 301-1", note="保存済みの内容から作成した連絡文です。", target="連絡文を", byte_limit=400) }}
   {{ ui.copy_panel("対象を省略した場合の見本", "クリップボードにコピーする文面の例です。") }}
@@ -335,4 +341,11 @@ FormMessages.clearAll("disease");            // 全項目から、その id の�
 
 <script src="{{ static('js/form.js') }}" defer></script>
 <script src="{{ static('js/styleguide.js') }}" defer></script>
+<dialog class="calendar-dialog" data-wizard-demo-dialog aria-label="入力ウィザードの見本">
+  <form method="dialog" class="calendar-dialog__bar">
+    <h2 class="page-title" data-dialog-title>入力ウィザードの見本</h2>
+    <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
+  </form>
+  <div class="calendar-dialog__content" data-wizard-demo-content></div>
+</dialog>
 {% endblock %}

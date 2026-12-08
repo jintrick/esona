@@ -5,6 +5,7 @@ from typing import Any, Mapping
 
 from app.forms.definition import CopyMessageView, ExternalRecordGuidance, FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema, time_slots
+from app.forms.errors import FormErrors
 from app.forms.access_migration import (
     AccessColumn, AccessDuplicateRule, AccessExclusion, AccessJoin, AccessLookup, AccessMigration, AccessTable,
 )
@@ -267,19 +268,18 @@ def _inactive_fields(values: dict[str, object]) -> set[str]:
     return set() if eligible else set(HEAVY_CARE_FIELDS)
 
 
-def _validate_input(values: dict[str, object]) -> dict[str, str]:
+def _validate_input(values: dict[str, object]) -> FormErrors:
     inactive_fields = _inactive_fields(values)
-    errors = {
-        key: "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。"
-        for key in HEAVY_CARE_FIELDS
-        if values.get(key) and key in inactive_fields
-    }
+    errors = FormErrors()
+    for key in HEAVY_CARE_FIELDS:
+        if values.get(key) and key in inactive_fields:
+            errors.add_error(key, "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。")
     for date_key, time_key in (
         ("pickup_departure_date", "pickup_departure_time"),
         ("dropoff_departure_date", "dropoff_departure_time"),
     ):
         if values.get(time_key) and not values.get(date_key):
-            errors[date_key] = "出発時刻を選んだ場合は出発日も入力してください。"
+            errors.add_error(date_key, "出発時刻を選んだ場合は出発日も入力してください。")
     return errors
 
 

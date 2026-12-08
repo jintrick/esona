@@ -7,13 +7,31 @@ from app.doctype.visit.visit import FORM as VISIT_FORM
 from app.doctype.admission.admission import FORM as ADMISSION_FORM
 from app.doctype.waiting_list.waiting_list import FORM as WAITING_LIST_FORM
 from app.doctype.discharge_info.discharge_info import FORM as DISCHARGE_INFO_FORM
+from app.forms.input_layout import resolve as resolve_input_layout
 
-FORM_DEFINITIONS = {
-    form.key: form
-    for form in (KANGO_FORM, KAIGO_FORM, SPECIFIED_DISEASE_FORM, VISIT_FORM, ADMISSION_FORM, WAITING_LIST_FORM, DISCHARGE_INFO_FORM)
-}
+
+def register_form_definitions(forms):
+    """Validate wizard layouts before making their definitions available to routes."""
+    definitions = {}
+    for form in forms:
+        if form.wizard:
+            resolve_input_layout(
+                form.schema,
+                form.input_sections,
+                show_diseases=form.show_diseases,
+                show_resident_basic=form.show_resident_basic,
+                note=form.input_note,
+                scripts=form.input_scripts,
+                wizard=True,
+            )
+        definitions[form.key] = form
+    return definitions
+
+FORM_DEFINITIONS = register_form_definitions(
+    (KANGO_FORM, KAIGO_FORM, SPECIFIED_DISEASE_FORM, VISIT_FORM, ADMISSION_FORM, WAITING_LIST_FORM, DISCHARGE_INFO_FORM)
+)
 FORMS = {key: form.schema for key, form in FORM_DEFINITIONS.items()}
 FORM_SLUGS = {form.slug: key for key, form in FORM_DEFINITIONS.items()}
 SLUG_OF = {key: form.slug for key, form in FORM_DEFINITIONS.items()}
 
-__all__ = ["FORM_DEFINITIONS", "FORM_SLUGS", "FORMS", "SLUG_OF"]
+__all__ = ["FORM_DEFINITIONS", "FORM_SLUGS", "FORMS", "SLUG_OF", "register_form_definitions"]

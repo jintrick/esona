@@ -28,6 +28,8 @@
     window.CopyPanel?.initialize(dialogContent);
     const form = dialogContent.querySelector("form[data-calendar-form]");
     if (!form) return;
+    window.FormWizard?.initialize(dialogContent);
+    window.FormWizard?.guardDialog(dialog);
     form.addEventListener("submit", submitForm);
     trackChanges(form);
   }
@@ -37,6 +39,7 @@
   function trackChanges(form) {
     const root = form.closest(".calendar-dialog__form") || form;
     const save = form.querySelector('button[type="submit"]');
+    const submitButtons = Array.from(form.querySelectorAll('button[type="submit"]'));
     const print = form.querySelector("[data-calendar-print]");
     const copyTriggers = Array.from(root.querySelectorAll("[data-copy-trigger]"));
     const copyUnsavedNotes = Array.from(root.querySelectorAll("[data-copy-unsaved]"));
@@ -48,7 +51,9 @@
       const submitting = form.dataset.submitting === "1";
       const canSaveUnchangedStep = form.hasAttribute("data-calendar-step");
       const matchesSaved = !changed && !submitting && form.dataset.savedStale !== "1";
-      if (save && !submitting) save.disabled = !changed && !canSaveUnchangedStep;
+      if (form.matches("form[data-wizard]")) {
+        for (const button of submitButtons) button.disabled = submitting;
+      } else if (save && !submitting) save.disabled = !changed && !canSaveUnchangedStep;
       if (print) print.disabled = !matchesSaved || !print.dataset.calendarPrint || print.dataset.printing === "1";
       for (const trigger of copyTriggers) trigger.disabled = !matchesSaved;
       for (const note of copyUnsavedNotes) note.hidden = matchesSaved;
@@ -83,6 +88,8 @@
     // 閉じているあいだは位置を戻せないので、開いた後に、上から表示する。
     dialogContent.scrollTop = 0;
     initializeDialogForm();
+    window.FormWizard?.initialize(dialogContent);
+    window.FormWizard?.guardDialog(dialog);
     dialogContent.querySelector("input, button, a")?.focus();
   }
 
@@ -134,6 +141,8 @@
     event.preventDefault();
     const form = event.currentTarget;
     if (form.dataset.submitting === "1") return;
+    const submitter = event.submitter;
+    const requestBody = submitter ? new FormData(form, submitter) : new FormData(form);
     form.querySelector("[data-calendar-error]")?.remove();
     form.dataset.submitting = "1";
     formUpdaters.get(form)?.();
@@ -142,7 +151,7 @@
     try {
       const { response, body } = await responseText(form.action, {
         method: "POST",
-        body: new FormData(form),
+        body: requestBody,
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
       if (response.status === 422) {
@@ -170,6 +179,7 @@
       }
     } catch (error) {
       delete form.dataset.submitting;
+      window.FormWizard?.restore(form);
       if (formUpdaters.has(form)) formUpdaters.get(form)();
       else if (submitButton) submitButton.disabled = false;
       showFormError(form, error);
@@ -270,7 +280,6 @@
     const editLink = event.target.closest("[data-calendar-edit]");
     const residentLink = event.target.closest("[data-calendar-resident]");
     const deleteButton = event.target.closest("[data-calendar-delete]");
-    const closeButton = event.target.closest("[data-dialog-close]");
     const printButton = event.target.closest("[data-calendar-print]");
     const guidanceButton = event.target.closest("[data-external-guidance]");
     try {
@@ -292,7 +301,6 @@
         const { body } = await responseText(url);
         showDialog(body);
       } else if (deleteButton) await deleteSummary(deleteButton);
-      else if (closeButton) dialog.close();
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
       dialog.querySelector("[data-dialog-title]")?.replaceChildren();
