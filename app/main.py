@@ -360,7 +360,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  external_record_id: str | None = None,
                  external_state: dict[str, Any] | None = None,
                  step_key: str | None = None,
-                 wizard_state: dict[str, Any] | None = None) -> HTMLResponse:
+                 wizard_state: dict[str, Any] | None = None,
+                 display_values: dict[str, Any] | None = None) -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。"""
     if isinstance(errors, dict):
         errors = FormErrors.from_mapping(errors)
@@ -372,6 +373,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         snap = summary["imedic_snapshot"]
         basic, diseases, refs = snap.get("basic", {}), snap.get("diseases", []), {}
     values = form.prepare_values(values)
+    rendered_values = {**values, **(display_values or {})}
     provenance = provenance or {}
     refs = _input_source_refs(form, values, form.apply_source_display_policy(provenance))
     refs = {**refs, **(extra_refs or {})}
@@ -469,7 +471,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     context = {
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
         "form_printable": form.printable,
-        "values": values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
+        "values": rendered_values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
         "copy_message": copy_message_view.message,
         "copy_message_notice": copy_message_view.notice,
         "copy_message_title": form.copy_message_title or "連絡文",
@@ -715,7 +717,6 @@ def _render_wizard(
     layout = _resolved_input_layout(form)
     active = form_wizard.active_pages(layout, payload["values"])
     visible_form_values = form_wizard.visible_values(layout, payload["values"], active)
-    render_values = dict(payload["values"])
     visible_errors = form_wizard.errors_for_active_pages(errors or FormErrors(), active)
     current_page = None
     if payload["stage"] == "page":
@@ -723,8 +724,8 @@ def _render_wizard(
         if current_page is None:
             return _wizard_conflict()
     current_invalid_values = invalid_values if invalid_values is not None else payload.get("invalid_values", {})
-    render_values.update(form_wizard.restrict_answers(layout, current_invalid_values, active))
-    visible_form_values.update(form_wizard.restrict_answers(layout, current_invalid_values, active))
+    display_values = form_wizard.restrict_answers(layout, current_invalid_values, active)
+    visible_form_values.update(display_values)
     review_groups = []
     if payload["stage"] == "review":
         for page in active:
@@ -761,7 +762,7 @@ def _render_wizard(
         "demo": bool(payload["target"].get("demo")),
     }
     return _render_form(
-        request, form, payload["target"]["ptid"], render_values, visible_errors,
+        request, form, payload["target"]["ptid"], payload["values"], visible_errors,
         imp=imported, summary=summary, origin=origin, offers=payload.get("offers", {}),
         provenance=payload.get("provenance", {}), base=base,
         has_previous=bool(payload.get("has_previous")), extra_refs=payload.get("extra_refs", {}),
@@ -770,6 +771,7 @@ def _render_wizard(
         external_record_id=payload["target"].get("external_record_id"),
         external_state=external_state,
         wizard_state=render_state,
+        display_values=display_values,
     )
 
 
@@ -1563,6 +1565,7 @@ async def _create_form_record(
         form, data, layout=resolved_form, excluded_keys=excluded_step_fields,
         external_state=external_state,
         restore_calculated=lambda values: _restore_calculated_fields(form, values, imp=imp),
+        retain_invalid_for_display=True,
     )
     values, errors = bound.values, bound.errors
     submitted_state = _decode_provenance_state(data.get("_provenance_state"))
@@ -1586,6 +1589,7 @@ async def _create_form_record(
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
             external_state=external_state,
+            display_values=bound.invalid_values,
         )
 
     try:
@@ -1697,6 +1701,7 @@ async def _update_form_record(
         form, data, layout=resolved_form, previous_values=previous_values,
         input_keys=input_keys, external_state=external_state,
         restore_calculated=lambda values: _restore_calculated_fields(form, values, summary=s),
+        retain_invalid_for_display=True,
     )
     values, errors = bound.values, bound.errors
     trusted_provenance = bound.trusted_provenance
@@ -1712,6 +1717,7 @@ async def _update_form_record(
             external_record_id=external_record_id,
             external_state=external_state,
             step_key=step_key,
+            display_values=bound.invalid_values,
         )
 
     active_steps = _active_step_keys(resolved_form, values)

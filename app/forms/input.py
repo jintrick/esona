@@ -126,7 +126,8 @@ def bind_input(
         values[key] = converted
 
     prepared_values = form.prepare_input(values)
-    external_values = form.prepare_external_input(prepared_values, dict(external_state or {}))
+    # External preparation can mutate in place; keep these values for hidden-field restoration.
+    external_values = form.prepare_external_input(dict(prepared_values), dict(external_state or {}))
     values = external_values
     trusted_provenance = restore_calculated(values) if restore_calculated else {}
 
@@ -142,9 +143,9 @@ def bind_input(
             values[key] = saved_values.get(key, _empty_value(definition.kind))
         elif key in prepared_values:
             if prepared_values.get(key) != external_values.get(key):
-                values[key] = saved_values.get(key, external_values.get(key))
-            else:
                 values[key] = prepared_values[key]
+            else:
+                values[key] = external_values.get(key, prepared_values[key])
 
     filtered_errors = _visible_errors(errors, visible)
     if include_validation:

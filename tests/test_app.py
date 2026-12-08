@@ -816,21 +816,36 @@ def test_new_summary_carries_over_previous(client, ptid, cleanup, form_key):
     assert mismatched.status_code == 200 and "前回書いた文章です。" not in mismatched.text
 
 
-def test_validation_rejects_too_long_text_and_renders_linked_error_summary(client, ptid):
+def test_validation_rejects_too_long_text_and_renders_linked_error_summary(client, ptid, cleanup):
     clean_page = client.get(summary_url("kango", ptid) + "?blank=1")
     clean_rendered = _RenderedForm()
     clean_rendered.feed(clean_page.text)
     assert clean_page.status_code == 200
     assert not clean_rendered.error_summaries
 
-    r = client.post(summary_url("kango", ptid), data={"keika": "あ" * 1301}, follow_redirects=False)
+    long_text = "あ" * 1301
+    r = client.post(summary_url("kango", ptid), data={"keika": long_text}, follow_redirects=False)
     assert r.status_code == 422
+    assert long_text in r.text
     rendered = _RenderedForm()
     rendered.feed(r.text)
     assert rendered.error_summaries == [("alert", "入力の誤り")]
     assert len(rendered.links) == 1
     assert rendered.links[0][0] == "#item-keika"
     assert rendered.links[0][1].startswith("入所中の経過：")
+
+    created = client.post(
+        summary_url("kango", ptid), data={"keika": "保存済みの経過"}, follow_redirects=False,
+    )
+    assert created.status_code == 303
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    updated = client.post(
+        summary_url("kango", ptid, summary_id), data={"keika": long_text}, follow_redirects=False,
+    )
+    assert updated.status_code == 422
+    assert long_text in updated.text
+    assert store.get(summary_id)["field_values"]["keika"] == "保存済みの経過"
 
 
 def test_new_input_shows_latest_height_and_weight_from_both_sources(client):
@@ -2785,7 +2800,7 @@ def test_wizard_keeps_hidden_admission_values_and_restores_them_when_reselected(
     started = client.get(path)
     wizard_id = _wizard_session_id(started)
     path, pickup_page = _wizard_advance(client, path, wizard_id, admission_transport="公用車")
-    assert "迎え" in pickup_page.text
+    assert 'name="pickup_destination"' in pickup_page.text
     path, review = _wizard_advance(client, path, wizard_id, pickup_destination="ウィザードの迎え先")
     assert "ウィザードの迎え先" in review.text
 
@@ -2841,7 +2856,7 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
     summary_id = created.json()["summary_id"]
     cleanup.append(summary_id)
     saved = store.get(summary_id)
-    assert saved["field_values"]["cancel_reason"] is None
+    assert saved["field_values"]["cancel_reason"] == "有効な予定から送信された値"
     assert saved["field_values"]["notes"] == "予定時点で保存した内容"
 
     record["is_cancelled"] = True
@@ -2851,7 +2866,7 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
     assert 'name="cancel_reason"' in cancelled_form.text
     assert 'data-calendar-print=' not in cancelled_form.text
     assert 'data-external-guidance="application-cancellation"' not in cancelled_form.text
-    assert 'data-copy-panel' not in cancelled_form.text
+    assert "有効な予定から送信された値" in cancelled_form.text
     assert 'data-calculated="admission_time" data-ui="field_control">10:15</span>' in cancelled_form.text
     assert "予定時点で保存した内容" in cancelled_form.text
 
