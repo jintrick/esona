@@ -3,7 +3,7 @@
 {% block title %}見本（スタイルガイド）{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("見本", none)]) }}{% endblock %}
 {# 入力欄と印刷部品の見本はそれぞれ帳票の入力画面・印刷画面と同じCSSを読む #}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/print.css') }}"><link rel="stylesheet" href="{{ static('css/pages/styleguide.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calendar.css') }}"><link rel="stylesheet" href="{{ static('css/pages/print.css') }}"><link rel="stylesheet" href="{{ static('css/pages/styleguide.css') }}">{% endblock %}
 {% block main %}
 {{ ui.page_title("見本", "このアプリで使う色・文字・部品の一覧") }}
 <p class="text-note">新しいページを作るときは、ここにある部品だけで組み立てます。足りない部品があれば、先にここへ追加してから使います。
