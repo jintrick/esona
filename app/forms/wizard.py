@@ -16,8 +16,8 @@ class Page:
     key: str
     group: InputGroup
     field_keys: frozenset[str]
-    all_keys: frozenset[str]
     input_keys: frozenset[str]
+    display_fields: tuple[Any, ...]
 
 
 def pages(layout: InputForm) -> tuple[Page, ...]:
@@ -26,36 +26,56 @@ def pages(layout: InputForm) -> tuple[Page, ...]:
             group.key,
             group,
             frozenset(field.key for field in group.fields if field.kind != "calculated" and field.input_visible),
-            frozenset(field.key for field in group.fields),
             frozenset(field.key for field in group.fields if field.kind != "calculated" and field.input_visible),
+            tuple(group.fields) + tuple(group.context_fields),
         )
         for section in layout.sections
         for group in section.groups
         if not group.header
+        and any(field.kind != "calculated" and field.input_visible for field in group.fields)
     )
 
 
-def active_pages(layout: InputForm, values: dict[str, Any]) -> tuple[Page, ...]:
+def active_pages(
+    layout: InputForm,
+    values: dict[str, Any],
+    *,
+    external_state: dict[str, Any] | None = None,
+) -> tuple[Page, ...]:
     active: list[Page] = []
-    prior_values: dict[str, Any] = {}
+    prior_values = {
+        field.key: values[field.key]
+        for field in layout.schema.fields
+        if field.kind == "calculated" and field.key in values
+    }
+    prior_values["_is_cancelled"] = bool((external_state or {}).get("cancelled"))
     for definition_page in pages(layout):
         page = definition_page
         condition = page.group.visible_when
         if condition is None or condition(prior_values):
-            page_values = {key: values[key] for key in page.input_keys if key in values}
-            visible_group_keys = frozenset(
-                field.key
+            page_values = dict(prior_values)
+            page_values.update({key: values[key] for key in page.input_keys if key in values})
+            visible_group_fields = tuple(
+                field
                 for field in page.group.fields
                 if field.visible_when is None or field.visible_when(page_values)
             )
-            visible_input_keys = visible_group_keys & page.input_keys
-            hidden_keys = page.all_keys - visible_group_keys
+            visible_context_fields = tuple(
+                field
+                for field in page.group.context_fields
+                if field.visible_when is None or field.visible_when(page_values)
+            )
+            visible_input_keys = frozenset(
+                field.key
+                for field in visible_group_fields
+                if field.kind != "calculated" and field.input_visible
+            )
             page = Page(
-                page.key,
-                page.group,
-                visible_input_keys,
-                page.all_keys - hidden_keys,
-                page.input_keys,
+                key=page.key,
+                group=page.group,
+                field_keys=visible_input_keys,
+                input_keys=page.input_keys,
+                display_fields=visible_group_fields + visible_context_fields,
             )
             active.append(page)
             for key in page.field_keys:
@@ -65,9 +85,31 @@ def active_pages(layout: InputForm, values: dict[str, Any]) -> tuple[Page, ...]:
 
 
 def visible_values(layout: InputForm, values: dict[str, Any], active: tuple[Page, ...]) -> dict[str, Any]:
-    active_keys = {key for page in active for key in page.all_keys}
-    page_keys = {key for page in pages(layout) for key in page.all_keys}
+    active_keys = {key for page in active for key in page.field_keys}
+    page_keys = {key for page in pages(layout) for key in page.input_keys}
     return {key: value for key, value in values.items() if key not in page_keys or key in active_keys}
+
+
+def review_fields(layout: InputForm, values: dict[str, Any], external_state: dict[str, Any] | None = None):
+    condition_values = {
+        field.key: values[field.key]
+        for field in layout.schema.fields
+        if field.kind == "calculated" and field.key in values
+    }
+    condition_values["_is_cancelled"] = bool((external_state or {}).get("cancelled"))
+    visible = set()
+    for section in layout.sections:
+        for group in section.groups:
+            if group.visible_when is not None and not group.visible_when(condition_values):
+                continue
+            visible.update(
+                field.key
+                for field in group.fields
+                if field.kind == "calculated"
+                and field.input_visible
+                and (field.visible_when is None or field.visible_when(condition_values))
+            )
+    return tuple(field for field in layout.wizard_review_fields if field.key in visible)
 
 
 def errors_for_active_pages(errors: FormErrors, active: tuple[Page, ...]) -> FormErrors:

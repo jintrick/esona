@@ -203,6 +203,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
 
     active = client.get(path)
     assert active.status_code == 200
+    assert 'data-wizard-page="transport"' in active.text
     assert 'data-external-guidance="application-cancellation"' in active.text
     pages.append(wrap_dialog("admission-active-dialog", active.text))
 
@@ -213,14 +214,23 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     pages.append(wrap_dialog("admission-cancelled-no-reason-dialog", cancelled_no_reason.text))
 
     record["is_cancelled"] = False
-    saved = client.post(path, data={
-        "written_on": "2026-11-27",
-        "admission_transport": "家族",
-        "arrival_time": "09:10",
-        "medication": "保存済みの薬",
-        "notes": "保存済みの備考",
-        "_external_summary_id": "",
-    })
+    wizard_id = re.search(r'name="_wizard_id" value="([^"]+)"', active.text).group(1)
+    url = path
+    current = active
+    while 'data-wizard-review' not in current.text:
+        page_key = re.search(r'data-wizard-page="([^"]+)"', current.text).group(1)
+        answers = {
+            "transport": {"admission_transport": "家族", "discharge_transport": "家族"},
+            "medication": {"medication": "保存済みの薬"},
+            "notes": {"notes": "保存済みの備考"},
+            "written": {"written_on": "2026-11-27"},
+        }.get(page_key, {})
+        saved = client.post(url, data={"_wizard_id": wizard_id, "_wizard_action": "next", **answers})
+        assert saved.status_code == 200, saved.text
+        url = saved.json()["next_url"]
+        current = client.get(url)
+        assert current.status_code == 200, current.text
+    saved = client.post(url, data={"_wizard_id": wizard_id, "_wizard_action": "confirm"})
     assert saved.status_code == 200, saved.text
     summary_id = saved.json()["summary_id"]
     cleanup.append(summary_id)
@@ -230,12 +240,24 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     assert "data-copy-panel" in reopened.text
     pages.append(wrap_dialog("admission-saved-dialog", reopened.text))
 
-    invalid_update = client.post(path, data={
+    edit_id = re.search(r'name="_wizard_id" value="([^"]+)"', reopened.text).group(1)
+    change = client.post(path, data={
+        "_wizard_id": edit_id, "_wizard_action": "change:transport",
         "_external_summary_id": str(summary_id),
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
-        "pickup_departure_time": "09:00",
-        "notes": "未保存の変更備考",
+    })
+    assert change.status_code == 200, change.text
+    transport_url = change.json()["next_url"]
+    transport_page = client.get(transport_url)
+    invalid_transport = client.post(transport_url, data={
+        "_wizard_id": edit_id, "_wizard_action": "next",
+        "_external_summary_id": str(summary_id), "admission_transport": "公用車",
+    })
+    assert invalid_transport.status_code == 200, invalid_transport.text
+    pickup_url = invalid_transport.json()["next_url"]
+    pickup_page = client.get(pickup_url)
+    invalid_update = client.post(pickup_url, data={
+        "_wizard_id": edit_id, "_wizard_action": "next",
+        "_external_summary_id": str(summary_id), "pickup_departure_time": "09:00",
     })
     assert invalid_update.status_code == 422
     assert "data-copy-unsaved" in invalid_update.text

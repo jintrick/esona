@@ -11,7 +11,7 @@ import unicodedata
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -89,105 +89,6 @@ def _form(key: str) -> FormDefinition:
     if key not in FORM_DEFINITIONS:
         raise HTTPException(404, "帳票の種類が不明です。")
     return FORM_DEFINITIONS[key]
-
-
-def _step_groups(layout: input_layout.InputForm) -> dict[str, list[input_layout.InputGroup]]:
-    groups: dict[str, list[input_layout.InputGroup]] = {}
-    for section in layout.sections:
-        for group in section.groups:
-            if group.step:
-                groups.setdefault(group.step, []).append(group)
-    return groups
-
-
-def _visible_group(group: input_layout.InputGroup, values: dict[str, Any]) -> bool:
-    return group.visible_when is None or group.visible_when(values)
-
-
-def _active_step_keys(
-    layout: input_layout.InputForm, values: dict[str, Any],
-) -> list[str]:
-    return [
-        key for key, groups in _step_groups(layout).items()
-        if any(_visible_group(group, values) for group in groups)
-    ]
-
-
-def _step_field_keys(
-    groups: list[input_layout.InputGroup], values: dict[str, Any],
-    *, inactive_fields: set[str] | None = None, hidden_fields: set[str] | None = None,
-) -> set[str]:
-    inactive_fields = inactive_fields or set()
-    hidden_fields = hidden_fields or set()
-    return {
-        field.key
-        for group in groups if _visible_group(group, values)
-        for field in group.fields
-        if field.key not in inactive_fields and field.key not in hidden_fields
-        and (field.visible_when is None or field.visible_when(values))
-    }
-
-
-def _validate_step_request(
-    request: Request,
-    layout: input_layout.InputForm,
-    values: dict[str, Any],
-) -> tuple[str | None, list[str], str]:
-    params = request.query_params
-    current = params.get("form_step")
-    pending = params.getlist("form_steps")
-    flow = params.get("form_step_flow", "")
-    has_step_data = current is not None or bool(pending) or bool(flow)
-    if not has_step_data:
-        return None, [], ""
-    if params.get("calendar_dialog") != "1" or not current or flow not in {"initial", "edit"}:
-        raise HTTPException(404, "入力ステップが見つかりません。")
-
-    groups = _step_groups(layout)
-    configured_order = list(groups)
-    if (
-        not pending or pending[0] != current or len(pending) != len(set(pending))
-        or any(key not in groups for key in pending)
-    ):
-        raise HTTPException(404, "入力ステップが見つかりません。")
-    pending_positions = [configured_order.index(key) for key in pending]
-    if pending_positions != sorted(pending_positions):
-        raise HTTPException(404, "入力ステップが見つかりません。")
-    active = set(_active_step_keys(layout, values))
-    if any(key not in active for key in pending):
-        raise HTTPException(404, "この入力ステップは現在利用できません。")
-    return current, pending, flow
-
-
-def _newly_activated_empty_steps(
-    layout: input_layout.InputForm,
-    previous_values: dict[str, Any],
-    values: dict[str, Any],
-) -> list[str]:
-    groups_by_step = _step_groups(layout)
-    newly_activated = []
-    for key, groups in groups_by_step.items():
-        previous_visible = any(_visible_group(group, previous_values) for group in groups)
-        visible = [group for group in groups if _visible_group(group, values)]
-        if previous_visible or not visible:
-            continue
-        fields = [field for group in visible for field in group.fields]
-        if fields and all(_empty_value(field, values.get(field.key)) for field in fields):
-            newly_activated.append(key)
-    return newly_activated
-
-
-def _step_url(edit_url: str, step_keys: list[str], flow: str) -> str:
-    if not step_keys:
-        return edit_url
-    separator = "&" if "?" in edit_url else "?"
-    params = [
-        ("calendar_dialog", "1"),
-        ("form_step", step_keys[0]),
-        ("form_step_flow", flow),
-    ]
-    params.extend(("form_steps", key) for key in step_keys)
-    return f"{edit_url}{separator}{urlencode(params)}"
 
 
 def _fetch_for_form(
@@ -359,13 +260,14 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  external_calendar_key: str | None = None,
                  external_record_id: str | None = None,
                  external_state: dict[str, Any] | None = None,
-                 step_key: str | None = None,
                  wizard_state: dict[str, Any] | None = None,
                  display_values: dict[str, Any] | None = None) -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。"""
     if isinstance(errors, dict):
         errors = FormErrors.from_mapping(errors)
     resolved_form = _resolved_input_layout(form)
+    external_state = external_state or {}
+    external_cancelled = bool(external_state.get("cancelled"))
     if imp is not None:
         basic, diseases = imp.basic, imp.diseases
         refs = {}
@@ -374,6 +276,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         basic, diseases, refs = snap.get("basic", {}), snap.get("diseases", []), {}
     values = form.prepare_values(values)
     rendered_values = {**values, **(display_values or {})}
+    if form.wizard or external_state:
+        rendered_values["_is_cancelled"] = external_cancelled
     provenance = provenance or {}
     refs = _input_source_refs(form, values, form.apply_source_display_policy(provenance))
     refs = {**refs, **(extra_refs or {})}
@@ -405,18 +309,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                 if field_key in form.schema.all_fields:
                     warnings[field_key] = message
     calendar_dialog = request.query_params.get("calendar_dialog") == "1"
-    hide_step_groups = calendar_dialog and summary is None and step_key is None
-    groups_by_step = _step_groups(resolved_form)
-    step_label = next((
-        group.label for group in groups_by_step.get(step_key or "", ())
-        if _visible_group(group, values)
-    ), "")
+    wizard_page_title = ""
     if wizard_state is not None:
-        step_label = "入力内容の確認" if wizard_state.get("stage") == "review" else (
+        wizard_page_title = "入力内容の確認" if wizard_state.get("stage") == "review" else (
             wizard_state.get("page").group.label if wizard_state.get("page") else ""
         )
-    external_state = external_state or {}
-    external_cancelled = bool(external_state.get("cancelled"))
     layout_values = {**values, "_is_cancelled": external_cancelled}
     hidden_fields = {
         key for key, field in resolved_form.all_fields.items()
@@ -426,23 +323,20 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     if wizard_state is not None:
         current_page = wizard_state.get("page")
         if current_page is not None:
-            rendered_field_keys.update(field.key for field in current_page.group.fields)
+            rendered_field_keys.update(current_page.field_keys)
         if calendar_dialog:
             rendered_field_keys.update(
-                field.key for section in resolved_form.sections for group in section.groups if group.header
-                for field in group.fields
+                field.key for section in resolved_form.sections for group in section.groups
+                if group.header for field in group.fields
+                if field.kind != "calculated" and field.input_visible
             )
     else:
         for section in resolved_form.sections:
             for group in section.groups:
-                if step_key is not None:
-                    include_group = group.step == step_key or (calendar_dialog and group.header)
-                else:
-                    include_group = not hide_step_groups or not group.step
-                if include_group:
-                    rendered_field_keys.update(
-                        field.key for field in group.fields if field.key not in hidden_fields
-                    )
+                rendered_field_keys.update(
+                    field.key for field in group.fields
+                    if field.key not in hidden_fields and field.kind != "calculated" and field.input_visible
+                )
     calendar_key = next((
         key for key, definition in CALENDARS.items()
         if (isinstance(definition, CalendarDefinition) and definition.form_key == form.key)
@@ -464,7 +358,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
     if calendar_dialog:
         form_action_path = request.url.path if wizard_state and wizard_state.get("demo") else (
             summary_url(form.key, ptid)
-            if summary is None and step_key is None and external_calendar_key is None
+            if summary is None and external_calendar_key is None
             else request.url.path
         )
         form_action = form_action_path + (f"?{request.url.query}" if request.url.query else "")
@@ -485,9 +379,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
         "form_action": form_action,
-        "step_key": step_key or "", "step_label": step_label,
-        "is_step_form": step_key is not None,
-        "hide_step_groups": hide_step_groups,
+        "wizard_page_title": wizard_page_title,
         "rendered_field_keys": rendered_field_keys,
         "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
         "calendar_delete_url": f"/calendars/{calendar_key}/documents/{summary['id']}/delete"
@@ -504,7 +396,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "external_cancelled": external_cancelled,
         "external_record_guidance": (
             form.external_record_guidance
-            if external_form and not external_cancelled and step_key is None else ()
+            if external_form and not external_cancelled else ()
         ),
         "inactive_fields": form.inactive_fields(values),
         "hidden_fields": hidden_fields,
@@ -715,7 +607,10 @@ def _render_wizard(
     invalid_values: dict[str, Any] | None = None,
 ) -> HTMLResponse:
     layout = _resolved_input_layout(form)
-    active = form_wizard.active_pages(layout, payload["values"])
+    external_state = payload.get("external_state", {})
+    active = form_wizard.active_pages(
+        layout, payload["values"], external_state=external_state,
+    )
     visible_form_values = form_wizard.visible_values(layout, payload["values"], active)
     visible_errors = form_wizard.errors_for_active_pages(errors or FormErrors(), active)
     current_page = None
@@ -733,7 +628,27 @@ def _render_wizard(
                 (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
                 for field in page.group.fields if field.key in page.field_keys
             ]
-            review_groups.append({"key": page.key, "label": page.group.label, "fields": group_fields})
+            review_groups.append({
+                "key": page.key, "label": page.group.label, "fields": group_fields,
+                "changeable": True,
+            })
+        display_fields = form_wizard.review_fields(layout, visible_form_values, external_state)
+        display_keys = {field.key for field in display_fields}
+        for section in layout.sections:
+            for group in section.groups:
+                if group.header and request.query_params.get("calendar_dialog") == "1":
+                    continue
+                group_fields = [
+                    (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
+                    for field in group.fields if field.key in display_keys
+                ]
+                if group_fields:
+                    review_groups.append({
+                        "key": group.key or f"display-{len(review_groups)}",
+                        "label": group.label,
+                        "fields": group_fields,
+                        "changeable": False,
+                    })
 
     summary_id = payload["target"].get("summary_id")
     summary = store.get(summary_id) if summary_id is not None else None
@@ -750,7 +665,6 @@ def _render_wizard(
             disease_warnings=imported_values.get("disease_warnings", {}),
         )
     base = store.get(payload["base_summary_id"]) if payload.get("base_summary_id") else None
-    external_state = payload.get("external_state", {})
     origin = payload.get("origin", {})
     render_state = {
         "id": wizard_id,
@@ -796,7 +710,8 @@ def _start_wizard(
     start_at_review: bool = False,
 ) -> HTMLResponse:
     layout = _resolved_input_layout(form)
-    active = form_wizard.active_pages(layout, values)
+    external_state = external_state or {}
+    active = form_wizard.active_pages(layout, values, external_state=external_state)
     if not active:
         raise ValueError(f"ウィザードに通過可能な入力ページがありません: {form.key}")
     saved = summary is not None or start_at_review
@@ -1190,8 +1105,6 @@ def _saved_record_response(
     *,
     external_calendar_key: str | None = None,
     external_record_id: str | None = None,
-    next_steps: list[str] | None = None,
-    flow: str = "initial",
 ):
     if request.query_params.get("calendar_dialog") == "1":
         edit_url = (
@@ -1202,12 +1115,10 @@ def _saved_record_response(
         print_url = "" if external_record_id is not None or not form.printable else summary_url(
             form.key, ptid, summary_id, "print",
         )
-        next_url = _step_url(edit_url, next_steps or [], flow) if next_steps else ""
         return JSONResponse({
             "summary_id": summary_id,
             "edit_url": edit_url,
             "print_url": print_url,
-            **({"next_url": next_url} if next_url else {}),
         })
     destination = summary_url(form.key, ptid, summary_id, "print") if form.printable else summary_url(
         form.key, ptid, summary_id,
@@ -1242,7 +1153,7 @@ def _wizard_post(
     calendar_dialog = request.query_params.get("calendar_dialog") == "1"
     external_state = (
         _read_external_record_state(form, ptid, external_record_id)
-        if external_record_id is not None and summary_id is not None else {}
+        if external_record_id is not None else {}
     )
 
     def save_session(cursor, payload):
@@ -1258,10 +1169,12 @@ def _wizard_post(
             payload = row["payload"]
             if payload.get("target") != target:
                 return _wizard_conflict()
-            if external_state:
+            if external_record_id is not None:
                 payload["external_state"] = external_state
             action = data.get("_wizard_action", "next")
-            active = form_wizard.active_pages(layout, payload["values"])
+            active = form_wizard.active_pages(
+                layout, payload["values"], external_state=payload.get("external_state", {}),
+            )
             payload["invalid_values"] = form_wizard.restrict_answers(
                 layout, payload.get("invalid_values", {}), active,
             )
@@ -1299,24 +1212,18 @@ def _wizard_post(
                 summary = store.get(summary_id) if summary_id is not None else None
                 if summary_id is not None and summary is None:
                     return _wizard_conflict()
-                imported_context = payload.get("import", {})
-                imported = importer.Imported(
-                    basic=imported_context.get("basic", {}),
-                    diseases=imported_context.get("diseases", []),
-                    warnings=imported_context.get("warnings", {}),
-                    basic_warnings=imported_context.get("basic_warnings", {}),
-                    disease_warnings=imported_context.get("disease_warnings", {}),
-                ) if summary is None else None
                 bound = bind_input(
                     form, data, layout=layout, previous_values=payload["values"],
                     input_keys=set(page.input_keys), external_state=payload.get("external_state", {}),
-                    restore_calculated=lambda values: _restore_calculated_fields(
-                        form, values, imp=imported, summary=summary,
-                    ),
+                    restore_calculated=(
+                        lambda values: _restore_calculated_fields(form, values, summary=summary)
+                    ) if summary is not None else None,
                     retain_invalid_for_display=True,
                 )
                 candidate_values = bound.values
-                active_after = form_wizard.active_pages(layout, candidate_values)
+                active_after = form_wizard.active_pages(
+                    layout, candidate_values, external_state=payload.get("external_state", {}),
+                )
                 page_after = next(item for item in active_after if item.key == page.key)
                 parse_errors = form_wizard.errors_for_active_pages(bound.errors, active_after)
                 trusted_provenance = bound.trusted_provenance
@@ -1368,40 +1275,38 @@ def _wizard_post(
                 summary = store.get(summary_id) if summary_id is not None else None
                 if summary_id is not None and summary is None:
                     return _wizard_conflict()
-                imported_context = payload.get("import", {})
-                imported = importer.Imported(
-                    basic=imported_context.get("basic", {}),
-                    diseases=imported_context.get("diseases", []),
-                    warnings=imported_context.get("warnings", {}),
-                    basic_warnings=imported_context.get("basic_warnings", {}),
-                    disease_warnings=imported_context.get("disease_warnings", {}),
-                ) if summary is None else None
-                page_field_keys = {key for page in form_wizard.pages(layout) for key in page.all_keys}
+                page_field_keys = {key for page in form_wizard.pages(layout) for key in page.input_keys}
                 values = {key: value for key, value in saved_values.items() if key not in page_field_keys}
                 answers = form_wizard.form_data(layout, form_wizard.raw_values(layout, saved_values))
                 trusted_provenance: dict[str, Any] = {}
                 confirm_errors = FormErrors()
                 first_error_page = None
                 for original_page in form_wizard.pages(layout):
-                    active_before = form_wizard.active_pages(layout, values)
+                    active_before = form_wizard.active_pages(
+                        layout, values, external_state=payload.get("external_state", {}),
+                    )
                     page = next((item for item in active_before if item.key == original_page.key), None)
                     if page is None:
                         continue
                     page_previous_values = dict(values)
                     page_previous_values.update({
                         key: saved_values[key]
-                        for key in original_page.all_keys if key in saved_values
+                        for key in original_page.input_keys if key in saved_values
                     })
                     bound = bind_input(
                         form, answers, layout=layout, previous_values=page_previous_values,
                         input_keys=set(page.input_keys), external_state=payload.get("external_state", {}),
-                        restore_calculated=lambda current_values: _restore_calculated_fields(
-                            form, current_values, imp=imported, summary=summary,
-                        ),
+                        restore_calculated=(
+                            lambda current_values: _restore_calculated_fields(
+                                form, current_values, summary=summary,
+                            )
+                        ) if summary is not None else None,
                         retain_invalid_for_display=True,
                     )
                     candidate_values = bound.values
-                    active_after = form_wizard.active_pages(layout, candidate_values)
+                    active_after = form_wizard.active_pages(
+                        layout, candidate_values, external_state=payload.get("external_state", {}),
+                    )
                     page_errors = form_wizard.errors_for_active_pages(bound.errors, active_after)
                     trusted_provenance.update(bound.trusted_provenance)
                     page_index = next((
@@ -1418,7 +1323,9 @@ def _wizard_post(
                         error_page = active_after[error_index]
                         current_values = dict(saved_values)
                         current_values.update(candidate_values)
-                        current_active = form_wizard.active_pages(layout, current_values)
+                        current_active = form_wizard.active_pages(
+                            layout, current_values, external_state=payload.get("external_state", {}),
+                        )
                         payload["values"] = current_values
                         payload["stage"] = "page"
                         payload["current_page"] = error_page.key
@@ -1442,13 +1349,15 @@ def _wizard_post(
                     confirm_errors = page_errors
 
                 if first_error_page is None:
-                    active = form_wizard.active_pages(layout, values)
+                    active = form_wizard.active_pages(
+                        layout, values, external_state=payload.get("external_state", {}),
+                    )
                     active_page_keys = {page.key for page in active}
                     values.update({
                         key: saved_values[key]
                         for page in form_wizard.pages(layout)
                         if page.key not in active_page_keys
-                        for key in page.all_keys if key in saved_values
+                        for key in page.input_keys if key in saved_values
                     })
                     if confirm_errors:
                         payload["values"] = values
@@ -1534,10 +1443,6 @@ async def _create_form_record(
             external_record_id=external_record_id,
         )
     resolved_form = _resolved_input_layout(form)
-    if request.query_params.get("calendar_dialog") == "1":
-        step_key, _, _ = _validate_step_request(request, resolved_form, {})
-        if step_key is not None:
-            raise HTTPException(404, "保存済みの帳票がありません。")
     try:
         imp = (
             _fetch_for_form(form, ptid, external_record_id=external_record_id)
@@ -1552,17 +1457,12 @@ async def _create_form_record(
             status_code=503,
         )
 
-    excluded_step_fields = {
-        field.key
-        for groups in _step_groups(resolved_form).values()
-        for group in groups for field in group.fields
-    } if request.query_params.get("calendar_dialog") == "1" else set()
     external_state = (
         _external_record_state(form, ptid, external_record_id, imported=imp)
         if external_record_id is not None else {}
     )
     bound = bind_input(
-        form, data, layout=resolved_form, excluded_keys=excluded_step_fields,
+        form, data, layout=resolved_form,
         external_state=external_state,
         restore_calculated=lambda values: _restore_calculated_fields(form, values, imp=imp),
         retain_invalid_for_display=True,
@@ -1602,11 +1502,9 @@ async def _create_form_record(
             "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
             status_code=409,
         )
-    next_steps = _active_step_keys(resolved_form, values) if request.query_params.get("calendar_dialog") == "1" else None
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,
-        next_steps=next_steps,
     )
 
 
@@ -1632,7 +1530,6 @@ def _edit_form_record(
         target = _wizard_target(ptid, summary_id, external_calendar_key, external_record_id)
         session = _wizard_session(request, form, target)
         return _render_wizard(request, form, *session) if session else _wizard_conflict()
-    step_key, _, _ = _validate_step_request(request, _resolved_input_layout(form), values)
     provenance = dict(s.get("field_provenance") or {})
     provenance.update(_restore_calculated_fields(form, values, summary=s))
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
@@ -1647,7 +1544,6 @@ def _edit_form_record(
         provenance=provenance, external_calendar_key=external_calendar_key,
         external_record_id=external_record_id,
         external_state=external_state,
-        step_key=step_key,
     )
 
 
@@ -1677,29 +1573,13 @@ async def _update_form_record(
         )
     resolved_form = _resolved_input_layout(form)
     previous_values = dict(s["field_values"])
-    step_key, pending_steps, step_flow = _validate_step_request(
-        request, resolved_form, previous_values,
-    )
     external_state = (
         _read_external_record_state(form, ptid, external_record_id)
         if external_record_id is not None else {}
     )
-    input_keys = None
-    if step_key is not None:
-        layout_values = {**previous_values, "_is_cancelled": bool(external_state.get("cancelled"))}
-        hidden_fields = {
-            key for key, field in resolved_form.all_fields.items()
-            if field.visible_when and not field.visible_when(layout_values)
-        }
-        stage_fields = _step_field_keys(
-            _step_groups(resolved_form)[step_key], layout_values,
-            inactive_fields=form.inactive_fields(previous_values),
-            hidden_fields=hidden_fields,
-        )
-        input_keys = stage_fields
     bound = bind_input(
         form, data, layout=resolved_form, previous_values=previous_values,
-        input_keys=input_keys, external_state=external_state,
+        external_state=external_state,
         restore_calculated=lambda values: _restore_calculated_fields(form, values, summary=s),
         retain_invalid_for_display=True,
     )
@@ -1716,30 +1596,14 @@ async def _update_form_record(
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
             external_state=external_state,
-            step_key=step_key,
             display_values=bound.invalid_values,
         )
 
-    active_steps = _active_step_keys(resolved_form, values)
-    if step_key is not None and step_key not in active_steps:
-        raise HTTPException(409, "予定の状態が変わったため、入力ステップを保存できませんでした。")
-
     # 基本情報・病名・表示専用項目は作成時点の控えを保つ。
     _persist_form_record(form, ptid, values, s["imedic_snapshot"], provenance, summary_id=summary_id)
-    if request.query_params.get("calendar_dialog") == "1":
-        if step_key is not None:
-            next_steps = [key for key in pending_steps[1:] if key in active_steps]
-            flow = step_flow
-        else:
-            next_steps = _newly_activated_empty_steps(resolved_form, previous_values, values)
-            flow = "edit"
-    else:
-        next_steps = None
-        flow = "initial"
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,
-        next_steps=next_steps, flow=flow,
     )
 
 
@@ -1760,7 +1624,6 @@ async def calendar_external_record(request: Request, calendar_key: str, ptid: in
                 request, form, ptid, existing["id"], external_calendar_key=calendar_key,
                 external_record_id=record_id, external_state=external_state,
             )
-        _validate_step_request(request, _resolved_input_layout(form), {})
         return _new_summary(
             request, form, ptid, None, True,
             external_calendar_key=calendar_key, external_record_id=record_id,

@@ -4,7 +4,7 @@ Each form supplies its own layout, while this module supplies the layout types a
 """
 
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from typing import Any, Callable, TYPE_CHECKING
 
@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 class ValueCondition:
     """Values that keep an input group or action visible."""
 
-    fields: tuple[tuple[str, tuple[str, ...]], ...]
+    fields: tuple[tuple[str, tuple[Any, ...]], ...]
 
     @property
-    def by_field(self) -> dict[str, tuple[str, ...]]:
+    def by_field(self) -> dict[str, tuple[Any, ...]]:
         return dict(self.fields)
 
     def __call__(self, values: dict[str, Any]) -> bool:
@@ -34,7 +34,7 @@ class FormAction:
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
 
     @property
-    def visibility_values(self) -> dict[str, tuple[str, ...]]:
+    def visibility_values(self) -> dict[str, tuple[Any, ...]]:
         return self.visible_when.by_field if isinstance(self.visible_when, ValueCondition) else {}
 
 
@@ -62,11 +62,11 @@ class Group:
     gates: tuple[str, ...] = ()
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
-    step: str = ""
     key: str = ""
+    context_fields: tuple[str, ...] = ()
 
     @property
-    def visibility_values(self) -> dict[str, tuple[str, ...]]:
+    def visibility_values(self) -> dict[str, tuple[Any, ...]]:
         return self.visible_when.by_field if isinstance(self.visible_when, ValueCondition) else {}
 
 
@@ -88,6 +88,10 @@ class InputField:
     value_suggestion: Callable[[dict[str, Any]], str | None] | None = None
     actions: tuple[FormAction, ...] = ()
 
+    @property
+    def visibility_values(self) -> dict[str, tuple[Any, ...]]:
+        return self.visible_when.by_field if isinstance(self.visible_when, ValueCondition) else {}
+
     def __getattr__(self, name: str):
         return getattr(self.definition, name)
 
@@ -107,11 +111,11 @@ class InputGroup:
     gated_by: tuple[str, ...] = ()
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
-    step: str = ""
     key: str = ""
+    context_fields: tuple[InputField, ...] = ()
 
     @property
-    def visibility_values(self) -> dict[str, tuple[str, ...]]:
+    def visibility_values(self) -> dict[str, tuple[Any, ...]]:
         return self.visible_when.by_field if isinstance(self.visible_when, ValueCondition) else {}
 
 
@@ -129,6 +133,7 @@ class InputForm:
     show_resident_basic: bool = True
     note: str = ""
     scripts: tuple[str, ...] = ()
+    wizard_review_fields: tuple[InputField, ...] = ()
 
     def __getattr__(self, name: str):
         return getattr(self.schema, name)
@@ -152,6 +157,7 @@ def resolve(
     note: str = "",
     scripts: tuple[str, ...] = (),
     wizard: bool = False,
+    wizard_review_fields: tuple[str, ...] = (),
 ) -> InputForm:
     """配置を項目定義へ解決し、未指定項目を既定の入力欄として補う。"""
     if sections is None:
@@ -169,6 +175,9 @@ def resolve(
     page_keys: set[str] = set()
     page_fields: dict[str, set[str]] = {}
     ordered_pages: list[tuple[str, Group]] = []
+    resolved_fields: dict[str, InputField] = {}
+    context_references: list[tuple[str, tuple[str, ...]]] = []
+    context_keys_by_group: dict[int, tuple[str, ...]] = {}
 
     def require_value_condition(condition, label: str) -> None:
         if wizard and condition is not None and not isinstance(condition, ValueCondition):
@@ -177,6 +186,8 @@ def resolve(
     for section in sections:
         groups: list[InputGroup] = []
         for group in section.groups:
+            if wizard:
+                require_value_condition(group.visible_when, group.key or group.label)
             fields: list[InputField] = []
             for control in group.fields:
                 require_value_condition(control.visible_when, control.key)
@@ -202,22 +213,29 @@ def resolve(
                         actions=control.actions,
                     )
                 )
+                resolved_fields[control.key] = fields[-1]
+            context_references.append((group.key or group.label, group.context_fields))
+            context_keys_by_group[id(group)] = group.context_fields
             groups.append(InputGroup(
                 group.label, tuple(fields), group.hint, group.header, tuple(gates),
-                group.visible_when, group.actions, group.step, group.key,
+                group.visible_when, group.actions, group.key,
             ))
-            if wizard and not group.header:
+            input_keys = {
+                field.key for field in fields
+                if field.kind != "calculated" and field.input_visible
+            }
+            if wizard and not group.header and input_keys:
                 require_value_condition(group.visible_when, group.key)
                 if not group.key or not re.fullmatch(r"[a-z][a-z0-9_-]*", group.key):
                     raise ValueError(f"ウィザードページのキーが不正です: {schema.key}.{group.key}")
                 if group.key in page_keys:
                     raise ValueError(f"ウィザードページのキーが重複しています: {schema.key}.{group.key}")
-                if group.step:
-                    raise ValueError(f"ウィザードと既存ステップは併用できません: {schema.key}.{group.key}")
                 page_keys.add(group.key)
-                field_keys = {field.key for field in fields if field.kind != "calculated" and field.input_visible}
+                field_keys = input_keys
                 page_fields[group.key] = field_keys
                 ordered_pages.append((group.key, group))
+            elif wizard and not group.header and not input_keys and not fields:
+                raise ValueError(f"ウィザードの表示専用グループに項目がありません: {schema.key}.{group.label}")
             gates.extend(group.gates)
         resolved_sections.append(InputSection(section.title, tuple(groups)))
     missing = [item for item in schema.fields if item.key not in used and item.input_visible]
@@ -247,13 +265,70 @@ def resolve(
             for field_key in field_keys
         }
         known_fields = set(schema.all_fields)
+        server_fields = {
+            field.key for field in schema.fields
+            if field.kind == "calculated" and field.input_visible
+        }
+        external_fields = {"_is_cancelled"}
+        allowed_condition_fields = server_fields | external_fields
+
+        for group_label, referenced_keys in context_references:
+            if len(referenced_keys) != len(set(referenced_keys)):
+                raise ValueError(f"ウィザードの表示項目が重複しています: {schema.key}.{group_label}")
+            for key in referenced_keys:
+                field = resolved_fields.get(key)
+                if field is None or field.kind != "calculated" or not field.input_visible:
+                    raise ValueError(f"ウィザードの表示項目は配置済みの表示可能な計算欄にしてください: {schema.key}.{key}")
+
+        page_group_ids = {id(group) for _, group in ordered_pages}
+        for section in sections:
+            for group in section.groups:
+                if id(group) in page_group_ids:
+                    continue
+                conditions = [group.visible_when, *(field.visible_when for field in group.fields)]
+                for condition in conditions:
+                    if not isinstance(condition, ValueCondition):
+                        continue
+                    for source_key in condition.by_field:
+                        if source_key not in allowed_condition_fields:
+                            if source_key not in known_fields:
+                                raise ValueError(f"表示条件が存在しない項目を参照しています: {schema.key}.{source_key}")
+                            raise ValueError(f"表示専用グループの条件は計算欄だけを参照できます: {schema.key}.{source_key}")
+
+        if len(wizard_review_fields) != len(set(wizard_review_fields)):
+            raise ValueError(f"ウィザードの見直し項目が重複しています: {schema.key}")
+        review_fields: list[InputField] = []
+        for key in wizard_review_fields:
+            field = resolved_fields.get(key)
+            if field is None or field.kind != "calculated" or not field.input_visible:
+                raise ValueError(f"ウィザードの見直し項目は配置済みの表示可能な計算欄にしてください: {schema.key}.{key}")
+            review_fields.append(field)
+
+        resolved_sections = [
+            InputSection(
+                section.title,
+                tuple(
+                    replace(
+                        group,
+                        context_fields=tuple(
+                            resolved_fields[key]
+                            for key in context_keys_by_group.get(id(original_group), ())
+                            if key in resolved_fields
+                        ),
+                    )
+                    for group, original_group in zip(section.groups, original_section.groups, strict=True)
+                ),
+            )
+            for section, original_section in zip(resolved_sections, sections, strict=True)
+        ]
+
         preceding_fields: set[str] = set()
         for page_key, group in ordered_pages:
             if isinstance(group.visible_when, ValueCondition):
                 for source_key in group.visible_when.by_field:
-                    if source_key not in known_fields:
+                    if source_key not in known_fields and source_key not in external_fields:
                         raise ValueError(f"ページ条件が存在しない項目を参照しています: {schema.key}.{source_key}")
-                    if source_key not in preceding_fields:
+                    if source_key not in preceding_fields and source_key not in allowed_condition_fields:
                         raise ValueError(f"ページ条件は前のページの項目だけを参照できます: {schema.key}.{source_key}")
             for field in group.fields:
                 if isinstance(field.visible_when, ValueCondition):
@@ -263,11 +338,21 @@ def resolve(
                 else:
                     source_keys = set()
                 for source_key in source_keys:
-                    if source_key not in known_fields or field_page.get(source_key) != page_key:
+                    if source_key not in known_fields and source_key not in external_fields:
+                        raise ValueError(f"項目表示条件が存在しない項目を参照しています: {schema.key}.{source_key}")
+                    if field_page.get(source_key) != page_key and source_key not in allowed_condition_fields:
                         raise ValueError(f"項目表示条件は同じページの項目だけを参照できます: {schema.key}.{source_key}")
             group_field_keys = page_fields[page_key]
             for source_key in group.gates:
-                if source_key not in known_fields or field_page.get(source_key) != page_key:
+                if source_key not in known_fields and source_key not in external_fields:
+                    raise ValueError(f"ゲートが存在しない項目を参照しています: {schema.key}.{source_key}")
+                if field_page.get(source_key) != page_key and source_key not in allowed_condition_fields:
                     raise ValueError(f"ゲートは同じページの項目だけを参照できます: {schema.key}.{source_key}")
             preceding_fields.update(group_field_keys)
-    return InputForm(schema, tuple(resolved_sections), show_diseases, show_resident_basic, note, scripts)
+        resolved_review_fields = tuple(review_fields)
+    else:
+        resolved_review_fields = ()
+    return InputForm(
+        schema, tuple(resolved_sections), show_diseases, show_resident_basic, note, scripts,
+        resolved_review_fields,
+    )

@@ -446,20 +446,22 @@ PRINT_STRUCTURE = (PrintNode("admission-document", children=(
 
 INPUT_SECTIONS = (
     Section("", (
-        Group("", (Control("resident_id"), Control("resident_name"), Control("admission_category")), header=True),
+        Group("", (
+            Control("resident_id"), Control("resident_name"), Control("admission_category"),
+        ), header=True, context_fields=("admission_date",)),
         Group("予定", (
             Control("admission_date"), Control("admission_time"),
-            Control("discharge_date", visible_when=_is_short_stay),
-            Control("discharge_time", visible_when=_is_short_stay),
+            Control("discharge_date", visible_when=ValueCondition((("admission_category", ("S",)),))),
+            Control("discharge_time", visible_when=ValueCondition((("admission_category", ("S",)),))),
             Control("room_name"), Control("care_level"),
-        )),
-        Group("入所前", (Control("before_status"), Control("before_facility"))),
+        ), key="schedule"),
+        Group("入所前", (Control("before_status"), Control("before_facility")), key="before-admission"),
         Group("送迎", (
             Control("admission_transport", compact_choice=True), Control("admission_transport_note"),
             Control("discharge_transport", compact_choice=True), Control("discharge_transport_note"),
             Control("arrival_time", time_suggestion=_arrival_suggestion),
             Control("antigen_test_time", time_suggestion=lambda _: "10:00"),
-        )),
+        ), key="transport", context_fields=("admission_time", "discharge_date", "discharge_time")),
         Group("迎え", (
             Control("pickup_departure_date", value_suggestion=_pickup_departure_date),
             Control("pickup_departure_time", time_suggestion=_pickup_departure_time),
@@ -467,7 +469,8 @@ INPUT_SECTIONS = (
                 FormAction("台帳の住所から取り込む", copy_values=(("pickup_destination", "resident_address"),)),
             )),
             Control("pickup_wheelchair"), Control("pickup_companions"), Control("pickup_notes"),
-        ), visible_when=ValueCondition((("admission_transport", ("公用車",)),)), step="pickup"),
+        ), visible_when=ValueCondition((("admission_transport", ("公用車",)),)), key="pickup",
+           context_fields=("admission_time", "before_status", "before_facility")),
         Group("送り", (
             Control("dropoff_departure_date", value_suggestion=_dropoff_departure_date),
             Control("dropoff_departure_time", time_suggestion=_dropoff_departure_time),
@@ -489,14 +492,16 @@ INPUT_SECTIONS = (
                     ("discharge_transport", ("公用車",)),
                 )),
             ),
-        ), step="dropoff"),
-        Group("持参薬", (Control("medication"),)),
-        Group("備考", (Control("notes"),)),
-        Group("重度療養管理加算", tuple(Control(key) for key in HEAVY_CARE_FIELDS), visible_when=_is_short_stay),
-        Group("記載", (Control("written_on"), Control("writer"))),
-        Group("キャンセル理由", (
-            Control("cancel_reason", visible_when=lambda values: values.get("_is_cancelled") is True),
-        )),
+        ), key="dropoff",
+           context_fields=("discharge_date", "discharge_time")),
+        Group("持参薬", (Control("medication"),), key="medication"),
+        Group("備考", (Control("notes"),), key="notes"),
+        Group("重度療養管理加算", tuple(Control(key) for key in HEAVY_CARE_FIELDS),
+              visible_when=ValueCondition((("admission_category", ("S",)),)), key="heavy-care",
+              context_fields=("care_level",)),
+        Group("記載", (Control("written_on"), Control("writer")), key="written"),
+        Group("キャンセル理由", (Control("cancel_reason"),),
+              visible_when=ValueCondition((("_is_cancelled", (True,)),)), key="cancellation"),
     )),
 )
 
@@ -611,6 +616,12 @@ FORM = FormDefinition(
     schema=SCHEMA,
     slug="admission",
     input_sections=INPUT_SECTIONS,
+    wizard=True,
+    wizard_review_fields=(
+        "resident_id", "resident_name", "admission_category", "admission_date", "admission_time",
+        "discharge_date", "discharge_time", "room_name", "care_level", "before_status",
+        "before_facility",
+    ),
     print_sections=(),
     print_structure=PRINT_STRUCTURE,
     source_keys={

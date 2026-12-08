@@ -23,6 +23,7 @@ def register_form_definitions(forms):
                 note=form.input_note,
                 scripts=form.input_scripts,
                 wizard=True,
+                wizard_review_fields=form.wizard_review_fields,
             )
         definitions[form.key] = form
     return definitions

@@ -1,6 +1,6 @@
 {% import "_ui.html" as ui with context %}
 <div class="calendar-dialog__form" data-suggestion-maps="{{ suggestion_maps|tojson|forceescape }}">
-  {{ ui.page_title(dialog_title, step_label or ("修正" if summary else "新規作成")) }}
+  {{ ui.page_title(dialog_title, wizard_page_title or ("修正" if summary else "新規作成")) }}
   {% if external_cancelled %}<div>{{ ui.badge("取消", "danger") }}</div>{% endif %}
   {% include "_form_body.html" %}
 </div>

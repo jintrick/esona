@@ -30,6 +30,7 @@ def resolve_layout(form: FormDefinition) -> InputForm:
         note=form.input_note,
         scripts=form.input_scripts,
         wizard=form.wizard,
+        wizard_review_fields=form.wizard_review_fields,
     )
 
 
@@ -45,11 +46,32 @@ def visible_field_keys(
     if wizard:
         from app.forms import wizard as form_wizard
 
-        return {
-            key
-            for page in form_wizard.active_pages(layout, condition_values)
-            for key in page.field_keys
-        }
+        active_pages = form_wizard.active_pages(
+            layout, values, external_state=dict(external_state or {}),
+        )
+        visible = {key for page in active_pages for key in page.field_keys}
+        visible.update(
+            field.key
+            for page in active_pages
+            for field in page.display_fields
+            if field.kind == "calculated" and field.input_visible
+        )
+        condition_values = {**values, "_is_cancelled": bool((external_state or {}).get("cancelled"))}
+        page_groups = {page.key for page in form_wizard.pages(layout)}
+        for section in layout.sections:
+            for group in section.groups:
+                if group.key in page_groups and not group.header:
+                    continue
+                if group.visible_when is not None and not group.visible_when(condition_values):
+                    continue
+                visible.update(
+                    field.key
+                    for field in group.fields
+                    if field.kind == "calculated"
+                    and field.input_visible
+                    and (field.visible_when is None or field.visible_when(condition_values))
+                )
+        return visible
 
     visible: set[str] = set()
     for section in layout.sections:
@@ -153,7 +175,7 @@ def bind_input(
         validation_values = dict(values)
         for key in hidden:
             definition = form.schema.all_fields.get(key)
-            if definition is not None:
+            if definition is not None and definition.kind != "calculated":
                 validation_values[key] = _empty_value(definition.kind)
         validation_errors = form.validate(validation_values)
         for key in visible:
