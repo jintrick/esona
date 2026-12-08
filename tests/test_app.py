@@ -2832,18 +2832,31 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
     assert active.status_code == 200
     assert 'data-wizard-page="transport"' in active.text
     assert 'name="cancel_reason"' not in active.text
-    assert 'data-external-guidance="application-cancellation"' in active.text
-    assert 'data-external-guidance="deletion"' in active.text
+    assert 'data-external-guidance=' not in active.text
 
     record["is_cancelled"] = True
     cancelled = client.get(path)
     assert cancelled.status_code == 200
-    review_url, review, wizard_id = _calendar_wizard_review(client, path, cancelled, {
+    notice = FORM_DEFINITIONS["admission"].build_copy_message_view(
+        {}, {"cancelled": True}, has_saved_record=False,
+    ).notice
+    assert notice
+    assert notice not in html.unescape(cancelled.text)
+    review_url, review_without_reason, wizard_id = _calendar_wizard_review(client, path, cancelled, {
         "transport": {"admission_transport": "家族", "discharge_transport": "家族"},
         "medication": {}, "notes": {}, "heavy-care": {},
         "written": {"written_on": "2026-11-27"},
-        "cancellation": {"cancel_reason": "ご本人の都合"},
+        "cancellation": {},
     })
+    assert notice in html.unescape(review_without_reason.text)
+    changed = client.post(review_url, data={"_wizard_id": wizard_id, "_wizard_action": "change:cancellation"})
+    assert changed.status_code == 200, changed.text
+    reason_page = client.get(changed.json()["next_url"])
+    assert 'data-wizard-page="cancellation"' in reason_page.text
+    assert notice not in html.unescape(reason_page.text)
+    review_url, review = _calendar_wizard_advance(
+        client, changed.json()["next_url"], wizard_id, cancel_reason="ご本人の都合",
+    )
     assert 'data-wizard-review' in review.text
     assert store.by_external_key("admission", ptid, record_id) is None
     summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
@@ -2872,6 +2885,8 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
             "medication": {}, "notes": {}, "written": {"written_on": "2026-11-27"},
         },
     )
+    assert 'data-external-guidance="application-cancellation"' in active_review.text
+    assert 'data-external-guidance="deletion"' in active_review.text
     active_id = _calendar_wizard_confirm(client, active_url, active_wizard_id)["summary_id"]
     cleanup.append(active_id)
     assert store.get(active_id)["field_values"]["cancel_reason"] is None
@@ -3475,6 +3490,7 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     first_page = client.get(path)
     assert first_page.status_code == 200
     assert "data-copy-panel" not in first_page.text
+    assert "data-external-guidance=" not in first_page.text
     review_url, _review, wizard_id = _calendar_wizard_review(client, path, first_page, {
         "transport": {"admission_transport": "家族", "arrival_time": "09:10"},
         "medication": {"medication": "保存済みの薬"},
@@ -3497,17 +3513,23 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     for value in (str(ptid), "保存済みの薬", "医療機関（協力）", "保存済みの備考"):
         assert value in saved_copy
     assert re.search(r'<button[^>]*data-copy-trigger(?![^>]*disabled)[^>]*>', reopened.text)
+    assert "data-external-guidance=" in reopened.text
 
     wizard_id = _wizard_session_id(reopened)
     edited_note = "確定前だけの変更備考"
     changed = client.post(path, data={"_wizard_id": wizard_id, "_wizard_action": "change:notes",
                                      "_external_summary_id": str(summary_id)})
     assert changed.status_code == 200
+    editing_page = client.get(changed.json()["next_url"])
+    assert 'data-wizard-page="notes"' in editing_page.text
+    assert "data-copy-panel" not in editing_page.text
+    assert "data-external-guidance=" not in editing_page.text
     review_url, review_page = _calendar_wizard_advance(
         client, changed.json()["next_url"], wizard_id, summary_id=summary_id,
         notes=edited_note,
     )
     assert 'data-wizard-review' in review_page.text
+    assert "data-external-guidance=" in review_page.text
     saved_copy = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', review_page.text, re.S)
     assert saved_copy is not None
     preconfirmation_copy = html.unescape(saved_copy.group(1))
