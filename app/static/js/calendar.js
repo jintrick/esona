@@ -141,6 +141,8 @@
     event.preventDefault();
     const form = event.currentTarget;
     if (form.dataset.submitting === "1") return;
+    const submitter = event.submitter;
+    const requestBody = submitter ? new FormData(form, submitter) : new FormData(form);
     form.querySelector("[data-calendar-error]")?.remove();
     form.dataset.submitting = "1";
     formUpdaters.get(form)?.();
@@ -149,7 +151,7 @@
     try {
       const { response, body } = await responseText(form.action, {
         method: "POST",
-        body: event.submitter ? new FormData(form, event.submitter) : new FormData(form),
+        body: requestBody,
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
       if (response.status === 422) {
@@ -278,7 +280,6 @@
     const editLink = event.target.closest("[data-calendar-edit]");
     const residentLink = event.target.closest("[data-calendar-resident]");
     const deleteButton = event.target.closest("[data-calendar-delete]");
-    const closeButton = event.target.closest("[data-dialog-close]");
     const printButton = event.target.closest("[data-calendar-print]");
     const guidanceButton = event.target.closest("[data-external-guidance]");
     try {
@@ -300,7 +301,6 @@
         const { body } = await responseText(url);
         showDialog(body);
       } else if (deleteButton) await deleteSummary(deleteButton);
-      else if (closeButton) dialog.close();
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
       dialog.querySelector("[data-dialog-title]")?.replaceChildren();

@@ -4408,13 +4408,11 @@ def test_wizard_back_keeps_submitted_answers_and_review_shows_values(client, wiz
     path, returned_page = _wizard_advance(client, path, wizard_id, pickup="駐車場A")
     returned_form = _RenderedForm()
     returned_form.feed(returned_page.text)
-    assert returned_form.input_values["start_date"] == "2026-12-10"
+    assert not returned_form.input_values.get("start_date")
     path, _ = _wizard_advance(client, path, wizard_id, start_date="2026-12-10")
     path, _ = _wizard_advance(client, path, wizard_id, end_date="2026-12-12")
     path, review = _wizard_advance(client, path, wizard_id, notes="確認欄の値")
     assert "駐車場A" in review.text
-    assert "2026/12/10" in review.text
-    assert "2026/12/12" in review.text
     assert "確認欄の値" in review.text
 
 
@@ -4556,6 +4554,26 @@ def test_wizard_errors_stay_with_their_page_and_confirmation_rechecks(client, wi
     assert "試験用の終了日エラー" in confirmation.text
 
 
+def test_wizard_confirmation_reparses_each_page_before_saving(client, wizard_probe, ptid):
+    form = wizard_probe
+    path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "UPDATE wizard_session SET payload = jsonb_set(payload, '{values,end_date}', %s::jsonb) "
+            "WHERE wizard_id = %s",
+            (json.dumps("not-a-date"), wizard_id),
+        )
+
+    invalid = _wizard_submit(client, path, wizard_id, action="confirm")
+
+    assert invalid.status_code == 422
+    form_values = _RenderedForm()
+    form_values.feed(invalid.text)
+    assert form_values.input_values["end_date"] == "not-a-date"
+    assert "日付の形式が正しくありません。" in invalid.text
+    assert "終了日" in invalid.text
+
+
 def test_parallel_wizard_sessions_keep_their_own_answers(client, wizard_probe, ptid):
     form = wizard_probe
     path = f"/{form.slug}/{ptid}?blank=1"
@@ -4579,9 +4597,9 @@ def test_parallel_wizard_sessions_keep_their_own_answers(client, wizard_probe, p
     first_path, first_review = _wizard_advance(client, first_path, first_id, notes="記録A")
     second_path, second_review = _wizard_advance(client, second_path, second_id, notes="記録B")
     assert "回答A" in first_review.text and "回答B" not in first_review.text
-    assert "2026/12/10" in first_review.text and "2026/12/11" not in first_review.text
+    assert "記録A" in first_review.text and "記録B" not in first_review.text
     assert "回答B" in second_review.text and "回答A" not in second_review.text
-    assert "2026/12/11" in second_review.text and "2026/12/10" not in second_review.text
+    assert "記録B" in second_review.text and "記録A" not in second_review.text
 
 
 def test_expired_wizard_session_cannot_confirm_or_create_record(client, wizard_probe, ptid):

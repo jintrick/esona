@@ -11,6 +11,11 @@ async function loadCalendarScript() {
   await import("../../app/static/js/calendar.js");
 }
 
+async function loadWizardScript() {
+  vi.resetModules();
+  await import("../../app/static/js/wizard.js");
+}
+
 async function loadFormScript() {
   vi.resetModules();
   await import("../../app/static/js/form.js");
@@ -164,6 +169,61 @@ describe("calendar dialog", () => {
     expect(dialog.open).toBe(true);
     expect(dialog.showModal).toHaveBeenCalledOnce();
     expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull();
+  });
+
+  it("includes the clicked action when the calendar disables its submitter", async () => {
+    const dialog = calendarPage();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
+        <form data-calendar-form action="/visit/421?calendar_dialog=1">
+          <input name="notes" value="">
+          <button type="submit" name="_wizard_action" value="back">戻る</button>
+        </form>` })
+      .mockResolvedValueOnce({ ok: false, status: 500, text: async () => "再試行してください" });
+    vi.stubGlobal("fetch", fetchMock);
+    await loadCalendarScript();
+
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
+    const form = dialog.querySelector("form[data-calendar-form]");
+    const submitter = form.querySelector('button[name="_wizard_action"]');
+    const notes = form.querySelector('[name="notes"]');
+    notes.value = "変更した入力";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(submitter.disabled).toBe(false);
+
+    const submitEvent = new Event("submit", { bubbles: true, cancelable: true });
+    Object.defineProperty(submitEvent, "submitter", { value: submitter });
+    form.dispatchEvent(submitEvent);
+
+    await vi.waitFor(() => expect(form.querySelector("[data-calendar-error]")).not.toBeNull());
+    expect(fetchMock.mock.calls[1][1].body.get("_wizard_action")).toBe("back");
+  });
+
+  it("keeps the dialog open when its close request is cancelled", async () => {
+    const dialog = calendarPage();
+    dialog.querySelector("#calendar-dialog-content").innerHTML = `
+      <form data-wizard data-calendar-form data-wizard-persisted-dirty>
+        <button type="button" data-confirm-moves-focus>別のフォーカス先</button>
+        <button type="button" data-dialog-close>閉じる</button>
+      </form>`;
+    const closeButton = dialog.querySelector("[data-dialog-close]");
+    const otherFocusTarget = dialog.querySelector("[data-confirm-moves-focus]");
+    vi.stubGlobal("confirm", vi.fn(() => {
+      otherFocusTarget.focus();
+      return false;
+    }));
+    await loadWizardScript();
+    window.FormWizard.initialize(dialog);
+    await loadCalendarScript();
+    window.FormWizard.guardDialog(dialog);
+    dialog.showModal();
+
+    closeButton.focus();
+    closeButton.click();
+
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(closeButton);
   });
 
   it("opens each saved form step in the same dialog", async () => {

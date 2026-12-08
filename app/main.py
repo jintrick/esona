@@ -1367,18 +1367,6 @@ def _wizard_post(
                 if page is None or current_index is None:
                     return _wizard_conflict()
                 if current_index > 0:
-                    posted_values, _ = _parse(
-                        form,
-                        data,
-                        include_validation=False,
-                        only_keys=set(page.field_keys),
-                        prepare_input=False,
-                        retain_invalid_values=True,
-                    )
-                    values = dict(payload["values"])
-                    values.update(posted_values)
-                    payload["values"] = values
-                    payload["modified"] = values != payload.get("baseline_values", {})
                     payload["current_page"] = active[current_index - 1].key
                 payload["invalid_values"] = {}
                 wizard_store.save(cur, wizard_id, browser_id, payload)
@@ -1460,12 +1448,10 @@ def _wizard_post(
                     payload["current_page"] = next_page.key if next_page else None
                     wizard_store.save(cur, wizard_id, browser_id, payload)
             elif action == "confirm" and payload.get("stage") == "review":
-                values = dict(payload["values"])
+                saved_values = dict(payload["values"])
                 summary = store.get(summary_id) if summary_id is not None else None
                 if summary_id is not None and summary is None:
                     return _wizard_conflict()
-                values = form.prepare_input(values)
-                values = form.prepare_external_input(values, payload.get("external_state", {}))
                 imported_context = payload.get("import", {})
                 imported = importer.Imported(
                     basic=imported_context.get("basic", {}),
@@ -1474,64 +1460,112 @@ def _wizard_post(
                     basic_warnings=imported_context.get("basic_warnings", {}),
                     disease_warnings=imported_context.get("disease_warnings", {}),
                 ) if summary is None else None
-                trusted_provenance = _restore_calculated_fields(form, values, imp=imported, summary=summary)
-                active = form_wizard.active_pages(layout, values)
-                values = form_wizard.active_values(layout, values, active)
-                confirm_errors = form.validate(values)
-                first_error_page = next((
-                    (index, page) for index, page in enumerate(active)
-                    if set(confirm_errors.field_errors).intersection(page.field_keys)
-                ), None)
-                if first_error_page is not None:
-                    index, page = first_error_page
-                    payload["values"] = values
-                    payload["stage"] = "page"
-                    payload["current_page"] = page.key
-                    payload["flow"] = "normal"
-                    payload["invalid_values"] = {}
-                    wizard_store.save(cur, wizard_id, browser_id, payload)
-                    render_errors = form_wizard.errors_for_page(
-                        confirm_errors, page, tuple(active[index + 1:]),
+                page_field_keys = {key for page in form_wizard.pages(layout) for key in page.all_keys}
+                values = {key: value for key, value in saved_values.items() if key not in page_field_keys}
+                answers = form_wizard.form_data(layout, form_wizard.raw_values(layout, saved_values))
+                trusted_provenance: dict[str, Any] = {}
+                confirm_errors = FormErrors()
+                first_error_page = None
+                for original_page in form_wizard.pages(layout):
+                    active_before = form_wizard.active_pages(layout, values)
+                    page = next((item for item in active_before if item.key == original_page.key), None)
+                    if page is None:
+                        continue
+                    parsed_values, parse_errors = _parse(
+                        form, answers, include_validation=False,
+                        only_keys=set(page.field_keys), prepare_input=False,
+                        retain_invalid_values=True,
                     )
-                elif confirm_errors:
-                    payload["values"] = values
-                    wizard_store.save(cur, wizard_id, browser_id, payload)
-                    render_errors = confirm_errors
-                else:
-                    active_values = form_wizard.active_values(layout, values, active)
-                    if summary is None:
-                        provenance = _matching_provenance(
-                            form, active_values, payload.get("provenance_state", {}),
-                            recorded_on=active_values.get("written_on"),
+                    candidate_values = dict(values)
+                    candidate_values.update(parsed_values)
+                    candidate_values = form.prepare_input(candidate_values)
+                    candidate_values = form.prepare_external_input(
+                        candidate_values, payload.get("external_state", {}),
+                    )
+                    trusted_provenance.update(_restore_calculated_fields(
+                        form, candidate_values, imp=imported, summary=summary,
+                    ))
+                    page_errors = parse_errors
+                    page_errors.extend(form.validate(candidate_values))
+                    active_after = form_wizard.active_pages(layout, candidate_values)
+                    page_index = next((
+                        index for index, item in enumerate(active_after) if item.key == page.key
+                    ), None)
+                    if page_index is None:
+                        return _wizard_conflict()
+                    owner_index = next((
+                        index for index, item in enumerate(active_after[:page_index + 1])
+                        if set(page_errors.field_errors).intersection(item.field_keys)
+                    ), None)
+                    if owner_index is not None or page_errors.non_field_errors:
+                        error_index = page_index if owner_index is None else owner_index
+                        error_page = active_after[error_index]
+                        current_values = dict(saved_values)
+                        current_values.update(candidate_values)
+                        current_active = form_wizard.active_pages(layout, current_values)
+                        payload["values"] = form_wizard.active_values(
+                            layout, current_values, current_active,
                         )
-                        snapshot = payload["snapshot"]
+                        payload["stage"] = "page"
+                        payload["current_page"] = error_page.key
+                        payload["flow"] = "normal"
+                        payload["invalid_values"] = (
+                            parsed_values if error_page.key == page.key and parse_errors else {}
+                        )
+                        wizard_store.save(cur, wizard_id, browser_id, payload)
+                        error_index = next(
+                            index for index, item in enumerate(current_active) if item.key == error_page.key
+                        )
+                        render_errors = form_wizard.errors_for_page(
+                            page_errors, error_page, tuple(current_active[error_index + 1:]),
+                        )
+                        first_error_page = error_page
+                        confirm_errors = page_errors
+                        break
+                    values = form_wizard.active_values(layout, candidate_values, active_after)
+                    confirm_errors = page_errors
+
+                if first_error_page is None:
+                    active = form_wizard.active_pages(layout, values)
+                    if confirm_errors:
+                        payload["values"] = values
+                        wizard_store.save(cur, wizard_id, browser_id, payload)
+                        render_errors = confirm_errors
                     else:
-                        provenance = _saved_provenance(form, active_values, summary)
-                        snapshot = summary["imedic_snapshot"]
-                    provenance.update(trusted_provenance)
-                    baseline_values = payload.get("baseline_values", {}) if summary is None else summary["field_values"]
-                    active_keys = set(active_values)
-                    provenance = {key: item for key, item in provenance.items() if key in active_keys}
-                    _preserve_unknown_checks(form, active_values, provenance, baseline_values)
-                    if demo:
-                        demo_answers = [
-                            (field.label, _wizard_display_value(field, active_values.get(field.key)))
-                            for page in active
-                            for field in page.group.fields if field.key in page.field_keys
-                        ]
-                    else:
-                        try:
-                            saved_id = _persist_form_record(
-                                form, ptid, active_values, snapshot, provenance,
-                                summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
+                        active_values = form_wizard.active_values(layout, values, active)
+                        if summary is None:
+                            provenance = _matching_provenance(
+                                form, active_values, payload.get("provenance_state", {}),
+                                recorded_on=active_values.get("written_on"),
                             )
-                        except store.ExternalRecordExists:
-                            return PlainTextResponse(
-                                "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
-                                status_code=409,
-                            )
-                    wizard_store.delete(cur, wizard_id, browser_id)
-                    was_saved = True
+                            snapshot = payload["snapshot"]
+                        else:
+                            provenance = _saved_provenance(form, active_values, summary)
+                            snapshot = summary["imedic_snapshot"]
+                        provenance.update(trusted_provenance)
+                        baseline_values = payload.get("baseline_values", {}) if summary is None else summary["field_values"]
+                        active_keys = set(active_values)
+                        provenance = {key: item for key, item in provenance.items() if key in active_keys}
+                        _preserve_unknown_checks(form, active_values, provenance, baseline_values)
+                        if demo:
+                            demo_answers = [
+                                (field.label, _wizard_display_value(field, active_values.get(field.key)))
+                                for page in active
+                                for field in page.group.fields if field.key in page.field_keys
+                            ]
+                        else:
+                            try:
+                                saved_id = _persist_form_record(
+                                    form, ptid, active_values, snapshot, provenance,
+                                    summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
+                                )
+                            except store.ExternalRecordExists:
+                                return PlainTextResponse(
+                                    "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
+                                    status_code=409,
+                                )
+                        wizard_store.delete(cur, wizard_id, browser_id)
+                        was_saved = True
             else:
                 return _wizard_conflict()
     except LookupError:

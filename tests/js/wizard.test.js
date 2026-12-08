@@ -17,6 +17,7 @@ function wizardDialog() {
       <div data-wizard-demo-content>
         <form data-wizard data-calendar-form data-wizard-persisted-dirty>
           <label>回答 <input name="answer" value="入力済み"></label>
+          <button type="button" data-confirm-moves-focus>別のフォーカス先</button>
           <button type="button" data-dialog-close>閉じる</button>
         </form>
       </div>
@@ -33,7 +34,11 @@ describe("form wizard dialog", () => {
     const dialog = wizardDialog();
     const closeButton = dialog.querySelector("[data-dialog-close]");
     const answer = dialog.querySelector("[name=answer]");
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    const otherFocusTarget = dialog.querySelector("[data-confirm-moves-focus]");
+    vi.stubGlobal("confirm", vi.fn(() => {
+      otherFocusTarget.focus();
+      return false;
+    }));
     await loadWizardScript();
 
     answer.focus();
@@ -59,5 +64,38 @@ describe("form wizard dialog", () => {
     closeButton.click();
     expect(dialog.open).toBe(false);
     expect(dialog.close).toHaveBeenCalledOnce();
+  });
+
+  it("includes the clicked action when it disables the wizard submitter", async () => {
+    const dialog = wizardDialog();
+    const form = dialog.querySelector("form");
+    form.action = "/wizard-demo";
+    const submitter = document.createElement("button");
+    submitter.type = "submit";
+    submitter.name = "_wizard_action";
+    submitter.value = "confirm";
+    form.append(submitter);
+    let submittedAction = "";
+    let disabledAtSend = false;
+    const fetchMock = vi.fn(async (_url, options) => {
+      submittedAction = options.body.get("_wizard_action");
+      disabledAtSend = submitter.disabled;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/html" },
+        text: async () => "<p>完了</p>",
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await loadWizardScript();
+
+    const submitEvent = new Event("submit", { bubbles: true, cancelable: true });
+    Object.defineProperty(submitEvent, "submitter", { value: submitter });
+    form.dispatchEvent(submitEvent);
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(submittedAction).toBe("confirm");
+    expect(disabledAtSend).toBe(true);
   });
 });

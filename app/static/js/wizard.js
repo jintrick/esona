@@ -46,40 +46,44 @@
     trackBeforeUnload(form, changed);
   }
 
-  function confirmClose(form, returnFocus = document.activeElement) {
-    if (form && isDirty(form) && !window.confirm("入力した答えは保存されず失われます。閉じますか？")) {
-      if (returnFocus?.isConnected && typeof returnFocus.focus === "function") {
-        returnFocus.focus({ preventScroll: true });
-      }
-      return false;
-    }
-    return true;
+  function confirmClose(form) {
+    return !form || !isDirty(form) || window.confirm("入力した答えは保存されず失われます。閉じますか？");
   }
 
-  function requestClose(dialog, returnFocus = document.activeElement) {
-    const form = dialog.querySelector("form[data-wizard]");
-    if (!confirmClose(form, returnFocus)) return false;
-    if (dialog.open) dialog.close();
-    return true;
+  function requestClose(dialog) {
+    if (!dialog?.open) return false;
+    if (typeof dialog.requestClose === "function") {
+      dialog.requestClose();
+      return true;
+    }
+    const event = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(event);
+    if (!event.defaultPrevented && dialog.open) dialog.close();
+    return !event.defaultPrevented;
   }
 
   function guardDialog(dialog) {
     if (!dialog || guardedDialogs.has(dialog)) return;
     guardedDialogs.add(dialog);
     dialog.addEventListener("cancel", (event) => {
+      const returnFocus = document.activeElement;
+      const form = dialog.querySelector("form[data-wizard]");
+      if (confirmClose(form)) return;
       event.preventDefault();
-      requestClose(dialog, document.activeElement);
+      if (returnFocus?.isConnected && typeof returnFocus.focus === "function") {
+        returnFocus.focus({ preventScroll: true });
+      }
     });
     dialog.addEventListener("click", (event) => {
       const closeButton = event.target.closest?.("[data-dialog-close]");
       if (!closeButton || !dialog.contains(closeButton)) return;
       event.preventDefault();
-      requestClose(dialog, document.activeElement);
+      requestClose(dialog);
     });
     dialog.addEventListener("submit", (event) => {
       if (!event.target.matches?.('form[method="dialog"]')) return;
       event.preventDefault();
-      requestClose(dialog, event.submitter || document.activeElement);
+      requestClose(dialog);
     });
   }
 
@@ -153,15 +157,16 @@
       if (!form.matches?.("form[data-wizard][data-calendar-form]")) return;
       event.preventDefault();
       if (form.dataset.submitting === "1") return;
+      const submitter = event.submitter;
+      const formData = submitter ? new FormData(form, submitter) : new FormData(form);
       form.dataset.submitting = "1";
       prepareSubmit(form);
-      const submitter = event.submitter;
       for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
       try {
         const response = await fetch(form.action, {
           method: "POST",
           credentials: "same-origin",
-          body: submitter ? new FormData(form, submitter) : new FormData(form),
+          body: formData,
           headers: { Accept: "application/json" },
         });
         const body = await response.text();
