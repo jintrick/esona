@@ -2749,6 +2749,21 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
     rendered.feed(reopened.text)
     assert rendered.input_values["pickup_destination"] == "保存済みの迎え先"
 
+    returned = client.post(f"{path}/{summary_id}", data={
+        "admission_transport": "公用車",
+        "pickup_departure_date": "2026-12-10",
+        "pickup_departure_time": "09:00",
+        "pickup_destination": rendered.input_values["pickup_destination"],
+    }, follow_redirects=False)
+    assert returned.status_code == 303, returned.text
+    public_form = client.get(f"{path}/{summary_id}")
+    rendered = _RenderedForm()
+    rendered.feed(public_form.text)
+    assert rendered.input_values["pickup_departure_date"] == "2026-12-10"
+    assert rendered.input_values["pickup_destination"] == "保存済みの迎え先"
+    pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>(.*?)</select>', public_form.text, re.S)
+    assert pickup_time and 'value="09:00" selected' in pickup_time.group(1)
+
     fresh = client.post(path, data={
         "admission_transport": "家族",
         "pickup_departure_date": "not-a-date",
@@ -2757,6 +2772,21 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
     fresh_id = int(fresh.headers["location"].rsplit("/", 1)[1])
     cleanup.append(fresh_id)
     assert store.get(fresh_id)["field_values"].get("pickup_departure_date") is None
+
+    long_hidden_destination = "あ" * 256
+    hidden_create = client.post(path, data={
+        "admission_transport": "家族",
+        "pickup_destination": long_hidden_destination,
+    }, follow_redirects=False)
+    assert hidden_create.status_code == 303, hidden_create.text
+    hidden_summary_id = int(hidden_create.headers["location"].rsplit("/", 1)[1])
+    cleanup.append(hidden_summary_id)
+    assert store.get(hidden_summary_id)["field_values"]["pickup_destination"] == long_hidden_destination
+
+    hidden_form = client.get(f"{path}/{hidden_summary_id}")
+    rendered = _RenderedForm()
+    rendered.feed(hidden_form.text)
+    assert rendered.input_values["pickup_destination"] == long_hidden_destination
 
 
 def test_hidden_admission_values_survive_calendar_step_edit(client, admission_input_probe, ptid, cleanup):
@@ -2790,6 +2820,21 @@ def test_hidden_admission_values_survive_calendar_step_edit(client, admission_in
     rendered = _RenderedForm()
     rendered.feed(reopened.text)
     assert rendered.input_values["pickup_destination"] == "段階入力の迎え先"
+
+    returned = client.post(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1", data={
+        "admission_transport": "公用車",
+        "pickup_departure_date": "2026-12-10",
+        "pickup_departure_time": "09:00",
+        "pickup_destination": rendered.input_values["pickup_destination"],
+    })
+    assert returned.status_code == 200, returned.text
+    public_form = client.get(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1")
+    rendered = _RenderedForm()
+    rendered.feed(public_form.text)
+    assert rendered.input_values["pickup_departure_date"] == "2026-12-10"
+    assert rendered.input_values["pickup_destination"] == "段階入力の迎え先"
+    pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>(.*?)</select>', public_form.text, re.S)
+    assert pickup_time and 'value="09:00" selected' in pickup_time.group(1)
 
 
 def test_wizard_keeps_hidden_admission_values_and_restores_them_when_reselected(

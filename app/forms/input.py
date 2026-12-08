@@ -102,7 +102,7 @@ def bind_input(
     errors = FormErrors()
     invalid_values: dict[str, Any] = {}
     submitted_keys: set[str] = set()
-    invalid_keys: set[str] = set()
+    conversion_failed_keys: set[str] = set()
     allowed_keys = input_keys if input_keys is not None else set(form.schema.all_fields)
     excluded = excluded_keys or set()
 
@@ -116,13 +116,14 @@ def bind_input(
         submitted = _field_was_submitted(key, definition, data)
         if submitted:
             submitted_keys.add(key)
-        converted, message, raw_value = _read_value(definition, data)
+        converted, message, raw_value, conversion_failed = _read_value(definition, data)
         if message is not None:
             errors.add_error(key, message)
-            invalid_keys.add(key)
             if retain_invalid_for_display:
                 invalid_values[key] = raw_value
-            continue
+            if conversion_failed:
+                conversion_failed_keys.add(key)
+                continue
         values[key] = converted
 
     prepared_values = form.prepare_input(values)
@@ -139,7 +140,7 @@ def bind_input(
         definition = form.schema.all_fields.get(key)
         if definition is None or definition.kind == "calculated":
             continue
-        if key in invalid_keys or key not in submitted_keys:
+        if key in conversion_failed_keys or key not in submitted_keys:
             values[key] = saved_values.get(key, _empty_value(definition.kind))
         elif key in prepared_values:
             if prepared_values.get(key) != external_values.get(key):
@@ -164,15 +165,15 @@ def bind_input(
     return BoundInput(values, filtered_errors, invalid_values, trusted_provenance)
 
 
-def _read_value(definition, data) -> tuple[Any, str | None, Any]:
+def _read_value(definition, data) -> tuple[Any, str | None, Any, bool]:
     key = definition.key
     kind = definition.kind
     if kind == "multi":
-        return [item for item in data.getlist(key) if item in definition.options], None, None
+        return [item for item in data.getlist(key) if item in definition.options], None, None, False
     if kind == "check":
-        return data.get(key) == "1", None, None
+        return data.get(key) == "1", None, None, False
     if kind == "time" and definition.time_toggle_label and data.get(f"{key}_enabled") != "1":
-        return None, None, None
+        return None, None, None, False
 
     raw = (data.get(key) or "").replace("\r\n", "\n").strip()
     if kind == "choice" and definition.allow_custom_choice and raw == "__custom__":
@@ -180,41 +181,41 @@ def _read_value(definition, data) -> tuple[Any, str | None, Any]:
         if definition.maxlen and len(custom) > definition.maxlen:
             return custom or None, (
                 f"{definition.maxlen}字以内で入力してください（現在 {len(custom)}字）。"
-            ), custom
-        return custom or None, None, None
+            ), custom, False
+        return custom or None, None, None, False
     if raw == "":
-        return None, None, None
+        return None, None, None, False
     if kind == "choice":
         if raw not in definition.options:
-            return None, "選択肢にない値です。", raw
-        return raw, None, None
+            return None, "選択肢にない値です。", raw, True
+        return raw, None, None, False
     if kind == "number":
         try:
             number = float(raw)
             if not math.isfinite(number):
                 raise ValueError
         except ValueError:
-            return None, "数値で入力してください。", raw
-        return (int(number) if number.is_integer() else number), None, None
+            return None, "数値で入力してください。", raw, True
+        return (int(number) if number.is_integer() else number), None, None, False
     if kind == "date":
         try:
-            return dt.date.fromisoformat(raw).isoformat(), None, None
+            return dt.date.fromisoformat(raw).isoformat(), None, None, False
         except ValueError:
-            return None, "日付の形式が正しくありません。", raw
+            return None, "日付の形式が正しくありません。", raw, True
     if kind == "month":
         try:
             parsed = dt.date.fromisoformat(f"{raw}-01")
-            return parsed.strftime("%Y-%m"), None, None
+            return parsed.strftime("%Y-%m"), None, None, False
         except ValueError:
-            return None, "年月の形式が正しくありません。", raw
+            return None, "年月の形式が正しくありません。", raw, True
     if kind == "time":
         try:
-            return dt.time.fromisoformat(raw).strftime("%H:%M"), None, None
+            return dt.time.fromisoformat(raw).strftime("%H:%M"), None, None, False
         except ValueError:
-            return None, "時刻の形式が正しくありません。", raw
+            return None, "時刻の形式が正しくありません。", raw, True
     if definition.maxlen and len(raw) > definition.maxlen:
-        return raw, f"{definition.maxlen}字以内で入力してください（現在 {len(raw)}字）。", raw
-    return raw, None, None
+        return raw, f"{definition.maxlen}字以内で入力してください（現在 {len(raw)}字）。", raw, False
+    return raw, None, None, False
 
 
 def _visible_errors(errors: FormErrors, visible: set[str]) -> FormErrors:
