@@ -13,7 +13,8 @@ from starlette.datastructures import FormData
 from app import db, importer, store
 from app.doctype import FORM_DEFINITIONS
 from app.forms import population
-from app.main import _matching_provenance, _parse, app
+from app.forms.input import bind_input
+from app.main import _matching_provenance, app
 
 
 def test_registered_forms_only_use_published_import_values():
@@ -279,7 +280,8 @@ def test_cleared_imported_value_becomes_a_dated_previous_empty():
     imported = importer.normalize_import(
         {"ptid": 42}, {"bt": 37.0, "bt_date": dt.date(2026, 11, 20), "bt_present": True}, [],
     )
-    values, errors = _parse(form, FormData([("written_on", "2026-11-24")]))
+    bound = bind_input(form, FormData([("written_on", "2026-11-24")]))
+    values, errors = bound.values, bound.errors
     assert values["vital_bt"] is None
     assert not errors
     provenance = _matching_provenance(
@@ -936,9 +938,12 @@ def test_unreadable_dates_keep_previous_values_and_render_field_warnings(monkeyp
 def test_blood_pressure_inputs_reject_non_numeric_and_non_finite_values():
     form = FORM_DEFINITIONS["kango"]
 
-    invalid, invalid_errors = _parse(form, FormData([("vital_bp_systolic", "120/80")]))
-    finite, finite_errors = _parse(form, FormData([("vital_bp_systolic", "120")]))
-    infinite, infinite_errors = _parse(form, FormData([("vital_bp_diastolic", "inf")]))
+    invalid_result = bind_input(form, FormData([("vital_bp_systolic", "120/80")]))
+    finite_result = bind_input(form, FormData([("vital_bp_systolic", "120")]))
+    infinite_result = bind_input(form, FormData([("vital_bp_diastolic", "inf")]))
+    invalid, invalid_errors = invalid_result.values, invalid_result.errors
+    finite, finite_errors = finite_result.values, finite_result.errors
+    infinite, infinite_errors = infinite_result.values, infinite_result.errors
 
     assert invalid.get("vital_bp_systolic") is None
     assert "vital_bp_systolic" in invalid_errors

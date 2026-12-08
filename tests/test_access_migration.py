@@ -123,6 +123,8 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
         "キャンセル": True,
         "到着時刻": "10:20",
         "抗原検査": "10:25",
+        "入所時送迎": "家族",
+        "退所時送迎": "家族",
     }
     for column in FORM_DEFINITIONS["admission"].fields:
         admission.setdefault(column.key, None)
@@ -132,14 +134,14 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
         "last_update": dt.datetime(2026, 11, 24, 16, 35),
         "出発日時_迎": None,
         "出発日時_送": None,
-        "車椅子_迎": None,
-        "車椅子_送": None,
-        "行き先_迎": None,
-        "行き先_送": None,
+        "車椅子_迎": "普通",
+        "車椅子_送": "リクライニング",
+        "行き先_迎": "移行後の迎え先",
+        "行き先_送": "移行後の送り先",
         "同乗者_迎": None,
         "同乗者_送": None,
-        "備考_迎": None,
-        "備考_送": None,
+        "備考_迎": "移行後の迎え備考",
+        "備考_送": "移行後の送り備考",
     }
     rows_by_table = {"受診予定": [visit], "入所": [admission], "送迎": [ride]}
     read_calls = []
@@ -202,6 +204,15 @@ def test_one_read_imports_each_form_with_a_mapping_and_omits_unmapped_forms(monk
     ]
     assert writes[0][1][0]["source_id"] == "legacy:受診予定:FICTIONAL-VISIT-01"
     assert writes[1][1][0]["source_id"] == "legacy:入所:702"
+    migrated_admission = writes[1][1][0]["values"]
+    assert migrated_admission["admission_transport"] == "家族"
+    assert migrated_admission["discharge_transport"] == "家族"
+    assert migrated_admission["pickup_destination"] == "移行後の迎え先"
+    assert migrated_admission["pickup_wheelchair"] == "普通"
+    assert migrated_admission["pickup_notes"] == "移行後の迎え備考"
+    assert migrated_admission["dropoff_destination"] == "移行後の送り先"
+    assert migrated_admission["dropoff_wheelchair"] == "リクライニング"
+    assert migrated_admission["dropoff_notes"] == "移行後の送り備考"
     capsys.readouterr()
 
     writes.clear()
