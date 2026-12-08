@@ -156,7 +156,7 @@
     };
 
     for (const block of root.querySelectorAll("[data-visible-when]")) {
-      // A step can omit a condition's controls; keep the server-checked visibility in that case.
+      // Keep the server decision when a condition uses values outside this page.
       if (block.hasAttribute("data-server-visible")) continue;
       const conditions = JSON.parse(block.dataset.visibleWhen);
       const update = () => {

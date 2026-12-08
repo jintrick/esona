@@ -69,6 +69,7 @@ class FormDefinition:
     copy_message_byte_limit: int | None = None
     input_sections: tuple[Section, ...] | None = None
     wizard: bool = False
+    wizard_review_fields: tuple[str, ...] = ()
     print_sections: tuple[PrintSection, ...] | None = None
     print_structure: tuple[PrintNode, ...] = ()
     print_document_identifier: str = ""

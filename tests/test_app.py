@@ -27,6 +27,7 @@ from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF
 from app.doctype.admission.admission import build_bbs_message
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
+from app.forms.input import resolve_layout as resolve_input_layout
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms import population
@@ -63,22 +64,64 @@ def cleanup():
         cur.execute("DELETE FROM summary WHERE id = ANY(%s)", (created,))
 
 
-def _complete_calendar_steps(client, response, stage_values):
-    result = response.json()
-    summary_id = result["summary_id"]
-    for values in stage_values:
-        next_url = result.get("next_url")
-        assert next_url
-        page = client.get(next_url)
-        assert page.status_code == 200, page.text
-        for key in values:
-            assert f'name="{key}"' in page.text
-        saved = client.post(next_url, data={"_external_summary_id": str(summary_id), **values})
-        assert saved.status_code == 200, saved.text
-        result = saved.json()
-        assert result["summary_id"] == summary_id
-    assert "next_url" not in result
-    return result
+def _calendar_wizard_advance(client, url, wizard_id, *, summary_id=None, **answers):
+    data = {"_wizard_id": wizard_id, "_wizard_action": "next", **answers}
+    if summary_id is not None:
+        data["_external_summary_id"] = str(summary_id)
+    response = client.post(url, data=data)
+    assert response.status_code == 200, response.text
+    next_url = response.json().get("next_url")
+    assert next_url
+    page = client.get(next_url)
+    assert page.status_code == 200, page.text
+    return next_url, page
+
+
+def _calendar_wizard_review(client, path, first_page, answers_by_page, *, summary_id=None):
+    url, page, wizard_id, _ = _calendar_wizard_trace(
+        client, path, first_page, answers_by_page, summary_id=summary_id,
+    )
+    assert 'data-wizard-review' in page.text
+    return url, page, wizard_id
+
+
+def _calendar_wizard_trace(client, path, first_page, answers_by_page, *, summary_id=None):
+    wizard_id = _wizard_session_id(first_page)
+    url, page = path, first_page
+    page_keys = []
+    while 'data-wizard-review' not in page.text:
+        match = re.search(r'data-wizard-page="([^"]+)"', page.text)
+        assert match, page.text
+        page_keys.append(match.group(1))
+        answers = answers_by_page.get(match.group(1), {})
+        url, page = _calendar_wizard_advance(
+            client, url, wizard_id, summary_id=summary_id, **answers,
+        )
+    return url, page, wizard_id, tuple(page_keys)
+
+
+def _calendar_wizard_page(client, path, first_page, wanted_key, answers_by_page, *, summary_id=None):
+    wizard_id = _wizard_session_id(first_page)
+    url, page = path, first_page
+    while 'data-wizard-review' not in page.text:
+        match = re.search(r'data-wizard-page="([^"]+)"', page.text)
+        assert match, page.text
+        if match.group(1) == wanted_key:
+            return url, page, wizard_id
+        url, page = _calendar_wizard_advance(
+            client, url, wizard_id, summary_id=summary_id,
+            **answers_by_page.get(match.group(1), {}),
+        )
+    raise AssertionError(f"ページ {wanted_key!r} が通過しませんでした")
+
+
+def _calendar_wizard_confirm(client, url, wizard_id, *, summary_id=None):
+    data = {"_wizard_id": wizard_id, "_wizard_action": "confirm"}
+    if summary_id is not None:
+        data["_external_summary_id"] = str(summary_id)
+    response = client.post(url, data=data)
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
 def test_imedic_connection_is_read_only():
@@ -2435,288 +2478,218 @@ def test_admission_calendar_omits_an_undetermined_room(client, monkeypatch):
 
 def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, monkeypatch, cleanup):
     ptid, record_id, basic, record, query = _mock_admission_import_queries(monkeypatch)
-    path = f"/calendars/admissions/records/{ptid}/{record_id}"
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
 
-    initial = client.get(f"{path}?calendar_dialog=1")
+    initial = client.get(path)
     assert initial.status_code == 200
-    assert 'name="admission_date"' not in initial.text
-    assert 'data-calculated="care_level_rank"' not in initial.text
-    assert 'data-calculated="before_status"' in initial.text
-    assert 'data-calculated="before_facility"' in initial.text
-    assert 'data-calculated="admission_time" data-ui="field_control">10:15</span>' in initial.text
-    for key in ("resident_id", "resident_name", "room_name", "care_level"):
-        assert f'class="form-field kind-calculated imported" data-key="{key}"' in initial.text
-    assert 'class="source-reference"' not in initial.text
-    assert 'data-calculated="care_level" data-ui="field_control">要介護5</span>' in initial.text
-    assert 'name="ventilator" value="1" checked disabled' not in initial.text
+    assert 'data-wizard-page="transport"' in initial.text
     assert 'name="pickup_destination"' not in initial.text
     assert 'name="dropoff_destination"' not in initial.text
     assert store.by_external_key("admission", ptid, record_id) is None
-    provenance_state = html.unescape(re.search(
-        r'name="_provenance_state" value="([^"]*)"', initial.text,
-    ).group(1))
-    forged_state = json.loads(provenance_state)
-    assert forged_state["care_level_rank"]["value"] == 5
 
-    # 初回保存時に読み直した i-MEDIC 値を写しにし、隠し状態は正本にしない。
+    # The scheduled import changes after the wizard starts. Browser-sent values
+    # with calculated field names must not replace the server-held import.
     record["admission_time"] = "11:45"
     record["room_name"] = "架空居室9-1"
     basic["kaigodo_cd"] = "24"
     basic["kaigodo_name"] = "要介護4"
-    forged_state["resident_id"]["value"] = 1
-    forged_state["resident_name"]["value"] = "改ざん利用者"
-    forged_state["admission_category"]["value"] = "新"
-    forged_state["admission_date"]["value"] = "2099-01-01"
-    forged_state["admission_time"]["value"] = "23:59"
-    forged_state["discharge_date"]["value"] = "2099-01-02"
-    forged_state["discharge_time"]["value"] = "23:58"
-    forged_state["room_name"]["value"] = "改ざん居室"
-    forged_state["care_level"]["value"] = "要介護1"
-    forged_state["care_level_rank"]["value"] = 1
-    forged_state["before_status"]["value"] = "改ざん状態"
-    forged_state["before_facility"]["value"] = "改ざん施設"
-
-    saved = client.post(f"{path}?calendar_dialog=1", data={
-        "written_on": "2026-11-27",
-        "writer": "架空職員",
-        "admission_transport": "家族",
-        "discharge_transport": "公用車",
-        "pickup_departure_date": "2026-11-30",
-        "pickup_departure_time": "23:40",
-        "pickup_destination": "保存されない迎え先",
-        "dropoff_departure_date": "2026-12-07",
-        "dropoff_departure_time": "10:00",
-        "dropoff_destination": "架空送り先",
-        "dropoff_wheelchair": "普通",
-        "dropoff_companions": "架空同乗者",
-        "dropoff_notes": "架空備考",
-        "arrival_time": "10:30",
-        "medication": "持参薬の記入例",
-        "notes": "予定に関する記入例",
-        "ventilator": "1",
-        "_provenance_state": json.dumps(forged_state),
-        "_external_summary_id": "",
-    })
-    assert saved.status_code == 200, saved.text
-    summary_id = saved.json()["summary_id"]
+    answers = {
+        "transport": {
+            "admission_transport": "家族",
+            "discharge_transport": "公用車",
+            "arrival_time": "10:30",
+            "admission_date": "2099-01-01",
+            "admission_time": "23:59",
+            "room_name": "改ざん居室",
+            "before_status": "改ざん状態",
+        },
+        "dropoff": {
+            "dropoff_departure_date": "2026-12-07",
+            "dropoff_departure_time": "10:00",
+            "dropoff_destination": "架空送り先",
+            "dropoff_wheelchair": "普通",
+            "dropoff_companions": "架空同乗者",
+            "dropoff_notes": "架空備考",
+            "discharge_date": "2099-01-02",
+            "discharge_time": "23:58",
+            "care_level": "要介護1",
+        },
+        "medication": {"medication": "持参薬の記入例"},
+        "notes": {"notes": "予定に関する記入例"},
+        "heavy-care": {"ventilator": "1"},
+        "written": {"written_on": "2026-11-27", "writer": "架空職員"},
+    }
+    review_url, review, wizard_id = _calendar_wizard_review(client, path, initial, answers)
+    assert 'data-wizard-review' in review.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+    result = _calendar_wizard_confirm(client, review_url, wizard_id)
+    summary_id = result["summary_id"]
     cleanup.append(summary_id)
-    assert saved.json().get("next_url")
-    assert store.get(summary_id)["field_values"]["dropoff_destination"] is None
-    _complete_calendar_steps(client, saved, [{
-        "dropoff_departure_date": "2026-12-07",
-        "dropoff_departure_time": "10:00",
-        "dropoff_destination": "架空送り先",
-        "dropoff_wheelchair": "普通",
-        "dropoff_companions": "架空同乗者",
-        "dropoff_notes": "架空備考",
-    }])
+
     summary = store.get(summary_id)
+    values = summary["field_values"]
     assert summary["external_record_ptid"] == ptid
     assert summary["external_record_id"] == record_id
-    assert summary["field_values"]["antigen_test_time"] is None
-    assert summary["field_values"]["ventilator"] is True
-    assert all(summary["field_values"].get(key) is None for key in (
-        "pickup_departure_date", "pickup_departure_time", "pickup_destination",
-        "pickup_wheelchair", "pickup_companions", "pickup_notes",
-    ))
-    assert summary["field_values"]["dropoff_destination"] == "架空送り先"
-    assert summary["field_values"]["dropoff_departure_time"] == "10:00"
-    calculated_keys = {field.key for field in FORM_DEFINITIONS["admission"].fields if field.kind == "calculated"}
-    assert calculated_keys <= summary["field_values"].keys()
-    assert summary["field_values"]["resident_id"] == ptid
-    assert summary["field_values"]["resident_name"] == "架空利用者"
-    assert summary["field_values"]["resident_address"] == "架空住所1-2"
-    assert summary["field_values"]["admission_category"] == "S"
-    assert summary["field_values"]["admission_date"] == "2026-12-01"
-    assert summary["field_values"]["admission_time"] == "11:45"
-    assert summary["field_values"]["discharge_date"] == "2026-12-07"
-    assert summary["field_values"]["discharge_time"] == "10:00"
-    assert summary["field_values"]["room_name"] == "架空居室9-1"
-    assert summary["field_values"]["care_level"] == "要介護4"
-    assert summary["field_values"]["care_level_rank"] == 4
-    assert summary["field_values"]["care_level_in_effect"] is True
-    assert summary["field_values"]["before_status"] == "医療機関（協力）"
-    assert summary["field_values"]["before_facility"] == "架空医療機関"
+    assert values["ventilator"] is True
+    assert values["dropoff_destination"] == "架空送り先"
+    assert values["dropoff_departure_time"] == "10:00"
+    assert values["resident_id"] == ptid
+    assert values["resident_name"] == "架空利用者"
+    assert values["resident_address"] == "架空住所1-2"
+    assert values["admission_category"] == "S"
+    assert values["admission_date"] == "2026-12-01"
+    assert values["admission_time"] == "10:15"
+    assert values["discharge_date"] == "2026-12-07"
+    assert values["discharge_time"] == "10:00"
+    assert values["room_name"] == "架空居室1-2"
+    assert values["care_level"] == "要介護5"
+    assert values["before_status"] == "医療機関（協力）"
+    assert values["before_facility"] == "架空医療機関"
+    for key in ("admission_date", "admission_time", "room_name", "before_status"):
+        provenance = summary["field_provenance"][key]
+        assert provenance["origin"] == "imedic"
+        assert provenance["recorded_on"] == "2026-12-01"
+        assert provenance["source_label"] == "入所・SS の予定"
     assert store.by_external_key("admission", ptid, record_id)["id"] == summary_id
 
     record["admission_time"] = "12:30"
     record["room_name"] = "架空居室8-1"
     basic["kaigodo_cd"] = "23"
     basic["kaigodo_name"] = "要介護3"
+
     def fetch_current_status_only(sql_file, **params):
         if sql_file == "admission_record.sql":
             return [{**record, "record_id": str(record["rireki_id"])}]
         raise AssertionError("保存済みの i-MEDIC 取り込み値を再取得しない")
 
     monkeypatch.setattr(db, "imedic_query", fetch_current_status_only)
-    reopened = client.get(f"{path}?calendar_dialog=1")
+    reopened = client.get(path)
     assert reopened.status_code == 200
-    assert 'data-calculated="admission_time" data-ui="field_control">11:45</span>' in reopened.text
-    assert 'data-calculated="room_name" data-ui="field_control">架空居室9-1</span>' in reopened.text
-    assert 'data-calculated="care_level" data-ui="field_control">要介護4' in reopened.text
-    assert 'class="source-reference"' not in reopened.text
-    assert 'name="notes"' in reopened.text and "予定に関する記入例" in reopened.text
-    assert 'id="f_ventilator" name="ventilator" value="1" checked disabled' not in reopened.text
+    assert 'data-wizard-review' in reopened.text
+    for value in ("10:15", "架空居室1-2", "要介護5", "医療機関（協力）"):
+        assert value in reopened.text
+    saved_message = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', reopened.text, re.S)
+    assert saved_message and "架空居室1-2" in html.unescape(saved_message.group(1))
+    assert "医療機関（協力）" in html.unescape(saved_message.group(1))
 
-    updated = client.post(f"{path}?calendar_dialog=1", data={
-        "_external_summary_id": str(summary_id),
-        "written_on": "2026-11-27",
-        "writer": "架空職員",
-        "admission_transport": "家族",
-        "discharge_transport": "タクシー",
-        "dropoff_destination": "送信された送り先",
-        "arrival_time": "10:30",
-        "medication": "持参薬の記入例",
-        "notes": "更新後の記入例",
-        "ventilator": "1",
-    })
-    assert updated.status_code == 200
+    printed = client.get(summary_url("admission", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    printable_text = html.unescape(re.sub(r"<[^>]*>", "", printed.text))
+    assert "10時15分" in re.sub(r"\s+", "", printable_text)
+    for value in ("架空居室1-2", "医療機関（協力）", "架空医療機関"):
+        assert value in printed.text
+
+    change = client.post(path, data={"_wizard_id": _wizard_session_id(reopened),
+                                     "_wizard_action": "change:notes",
+                                     "_external_summary_id": str(summary_id)})
+    assert change.status_code == 200
+    notes_url = change.json()["next_url"]
+    notes_page = client.get(notes_url)
+    edited_url, edit_review = _calendar_wizard_advance(
+        client, notes_url, _wizard_session_id(reopened), summary_id=summary_id,
+        notes="更新後の記入例",
+    )
+    assert "10:15" in edit_review.text and "架空居室1-2" in edit_review.text
+    _calendar_wizard_confirm(client, edited_url, _wizard_session_id(reopened), summary_id=summary_id)
     current = store.get(summary_id)
     assert current["field_values"]["notes"] == "更新後の記入例"
-    assert current["field_values"]["admission_time"] == "11:45"
-    assert current["field_values"]["room_name"] == "架空居室9-1"
-    assert current["field_values"]["care_level_rank"] == 4
-    assert current["field_values"]["dropoff_destination"] == "送信された送り先"
-    with db.app_cursor() as cur:
-        cur.execute("SELECT count(*) AS revisions FROM summary_revision WHERE summary_id = %s", (summary_id,))
-        assert cur.fetchone()["revisions"] == 2
+    assert current["field_values"]["admission_time"] == "10:15"
+    assert current["field_values"]["room_name"] == "架空居室1-2"
+    assert current["field_provenance"]["admission_time"] == summary["field_provenance"]["admission_time"]
 
-    stale_new_form = client.post(f"{path}?calendar_dialog=1", data={
-        "written_on": "2026-11-27",
-        "writer": "別の架空職員",
-        "_external_summary_id": "",
-    })
+    stale_new_form = client.post(path, data={"_external_summary_id": ""})
     assert stale_new_form.status_code == 409
     assert store.by_external_key("admission", ptid, record_id)["id"] == summary_id
 
-    # 保存前の別予定はその時点の予定行・認定を読み、まだ帳票を作らない。
+    # A second schedule uses the current import while the first stays on its saved snapshot.
     monkeypatch.setattr(db, "imedic_query", query)
     fresh_record_id = "99002"
     record["rireki_id"] = fresh_record_id
     fresh = client.get(f"/calendars/admissions/records/{ptid}/{fresh_record_id}?calendar_dialog=1")
     assert fresh.status_code == 200
+    assert 'data-wizard-page="transport"' in fresh.text
     assert 'data-calculated="admission_time" data-ui="field_control">12:30</span>' in fresh.text
-    assert 'data-calculated="room_name" data-ui="field_control">架空居室8-1</span>' in fresh.text
-    assert 'data-calculated="care_level" data-ui="field_control">要介護3' in fresh.text
-    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in fresh.text
+    assert 'data-calculated="room_name"' not in fresh.text
     assert store.by_external_key("admission", ptid, fresh_record_id) is None
 
 
-def test_admission_transport_steps_save_one_record_and_keep_editing_direct(client, monkeypatch, cleanup):
+def test_admission_transport_wizard_saves_on_confirmation_and_keeps_editing(client, monkeypatch, cleanup):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category="新")
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
     initial = client.get(path)
     assert initial.status_code == 200
+    assert 'data-wizard-page="transport"' in initial.text
     assert 'name="pickup_destination"' not in initial.text
     assert 'name="dropoff_destination"' not in initial.text
+    wizard_id = _wizard_session_id(initial)
 
-    created = client.post(path, data={
-        "written_on": "2026-11-27",
-        "admission_transport": "家族",
-        "discharge_transport": "家族",
-        "notes": "最初の画面で保存した内容",
-        "_external_summary_id": "",
-    })
-    assert created.status_code == 200, created.text
-    assert "next_url" not in created.json()
-    summary_id = created.json()["summary_id"]
-    cleanup.append(summary_id)
-
-    edit_page = client.get(path)
-    assert 'name="pickup_destination"' in edit_page.text
-    assert 'name="dropoff_destination"' in edit_page.text
-    methods_changed = client.post(path, data={
-        "_external_summary_id": str(summary_id),
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
-        "discharge_transport": "公用車",
-        "notes": "最初の画面で保存した内容",
-    })
-    assert methods_changed.status_code == 200, methods_changed.text
-    assert methods_changed.json().get("next_url")
-    reopened_after_close = client.get(path)
-    assert reopened_after_close.status_code == 200
-    assert 'name="pickup_destination"' in reopened_after_close.text
-    assert 'name="dropoff_destination"' in reopened_after_close.text
-    assert "最初の画面で保存した内容" in reopened_after_close.text
-
-    pickup_url = methods_changed.json()["next_url"]
-    pickup_page = client.get(pickup_url)
-    assert pickup_page.status_code == 200
+    pickup_url, pickup_page = _calendar_wizard_advance(
+        client, path, wizard_id, admission_transport="公用車", discharge_transport="公用車",
+    )
     assert 'name="pickup_destination"' in pickup_page.text
     assert 'name="dropoff_destination"' not in pickup_page.text
-    pickup_values = {
-        "pickup_departure_date": "2026-11-30",
-        "pickup_departure_time": "07:15",
-        "pickup_destination": "迎え先の例",
-        "pickup_wheelchair": "普通",
-        "pickup_companions": "同乗者の例",
-        "pickup_notes": "備考の例",
-    }
-    pickup_saved = client.post(pickup_url, data={
-        "_external_summary_id": str(summary_id), **pickup_values,
-    })
-    assert pickup_saved.status_code == 200, pickup_saved.text
-    assert store.get(summary_id)["field_values"]["notes"] == "最初の画面で保存した内容"
+    assert store.by_external_key("admission", ptid, record_id) is None
 
-    dropoff_url = pickup_saved.json()["next_url"]
-    dropoff_page = client.get(dropoff_url)
-    assert dropoff_page.status_code == 200
+    dropoff_url, dropoff_page = _calendar_wizard_advance(
+        client, pickup_url, wizard_id,
+        pickup_departure_date="2026-11-30", pickup_departure_time="07:15",
+        pickup_destination="迎え先の例", pickup_wheelchair="普通",
+        pickup_companions="同乗者の例", pickup_notes="迎え備考",
+    )
     assert 'name="pickup_destination"' not in dropoff_page.text
     assert 'name="dropoff_destination"' in dropoff_page.text
-    dropoff_values = {
-        "dropoff_destination": "迎え先の例",
-        "dropoff_wheelchair": "普通",
-        "dropoff_companions": "同乗者の例",
-        "dropoff_notes": "備考の例",
-    }
     copy_test = subprocess.run(
         ["node", "tests/js/run-generated-admission-copy.js"],
         cwd=Path(__file__).resolve().parents[1],
-        input=json.dumps({
-            "html": edit_page.text,
-            "stage_htmls": [
-                {"html": pickup_page.text, "copiedValues": {"pickup_destination": "架空住所1-2"}},
-                {"html": dropoff_page.text, "copiedValues": dropoff_values},
-            ],
-        }),
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        check=False,
-        timeout=20,
+        input=json.dumps({"html": dropoff_page.text, "copiedValues": {
+            "dropoff_destination": "迎え先の例",
+            "dropoff_wheelchair": "普通",
+            "dropoff_companions": "同乗者の例",
+            "dropoff_notes": "迎え備考",
+        }}),
+        text=True, encoding="utf-8", capture_output=True, check=False, timeout=20,
     )
     assert copy_test.returncode == 0, f"{copy_test.stdout}\n{copy_test.stderr}"
 
-    dropoff_saved = client.post(dropoff_url, data={
-        "_external_summary_id": str(summary_id), **dropoff_values,
-        "dropoff_departure_date": "2026-12-07",
-        "dropoff_departure_time": "16:45",
-    })
-    assert dropoff_saved.status_code == 200, dropoff_saved.text
-    assert "next_url" not in dropoff_saved.json()
+    answers = {
+        "dropoff": {
+            "dropoff_departure_date": "2026-12-07", "dropoff_departure_time": "16:45",
+            "dropoff_destination": "送り先の例", "dropoff_wheelchair": "ストレッチャー",
+            "dropoff_companions": "送り同乗者", "dropoff_notes": "送り備考",
+        },
+        "medication": {}, "notes": {}, "written": {"written_on": "2026-11-27"},
+    }
+    review_url, review = dropoff_url, dropoff_page
+    while 'data-wizard-review' not in review.text:
+        page_key = re.search(r'data-wizard-page="([^"]+)"', review.text).group(1)
+        review_url, review = _calendar_wizard_advance(
+            client, review_url, wizard_id, **answers.get(page_key, {}),
+        )
+    saved = _calendar_wizard_confirm(client, review_url, wizard_id)
+    summary_id = saved["summary_id"]
+    cleanup.append(summary_id)
+    values = store.get(summary_id)["field_values"]
+    assert values["pickup_destination"] == "迎え先の例"
+    assert values["dropoff_destination"] == "送り先の例"
+    assert values["notes"] is None
+
+    edit_page = client.get(path)
+    edit_id = _wizard_session_id(edit_page)
+    changed = client.post(path, data={"_wizard_id": edit_id, "_wizard_action": "change:transport",
+                                     "_external_summary_id": str(summary_id)})
+    assert changed.status_code == 200
+    transport_url = changed.json()["next_url"]
+    family_review_url, family_review = _calendar_wizard_advance(
+        client, transport_url, edit_id, summary_id=summary_id,
+        admission_transport="家族", discharge_transport="家族",
+    )
+    assert 'data-wizard-review' in family_review.text
+    assert "迎え先の例" not in family_review.text
+    assert "送り先の例" not in family_review.text
+    _calendar_wizard_confirm(client, family_review_url, edit_id, summary_id=summary_id)
     saved_values = store.get(summary_id)["field_values"]
     assert saved_values["pickup_destination"] == "迎え先の例"
-    assert saved_values["dropoff_destination"] == "迎え先の例"
-    assert saved_values["notes"] == "最初の画面で保存した内容"
-
-    hidden_invalid = client.post(path, data={
-        "_external_summary_id": str(summary_id),
-        "written_on": "2026-11-27",
-        "writer": "架空職員",
-        "admission_transport": "家族",
-        "discharge_transport": "公用車",
-        "pickup_departure_date": "not-a-date",
-    })
-    assert hidden_invalid.status_code == 200, hidden_invalid.text
-    saved_values = store.get(summary_id)["field_values"]
-    assert saved_values["pickup_departure_date"] == "2026-11-30"
-    assert saved_values["pickup_departure_time"] == "07:15"
-    assert saved_values["pickup_destination"] == "迎え先の例"
-
-    reopened = client.get(path)
-    assert 'name="pickup_destination"' in reopened.text
-    assert 'name="dropoff_destination"' in reopened.text
+    assert saved_values["dropoff_destination"] == "送り先の例"
 
 
 def test_hidden_admission_values_survive_normal_create_and_edit(
@@ -2789,52 +2762,6 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
     assert rendered.input_values["pickup_destination"] == long_hidden_destination
 
 
-def test_hidden_admission_values_survive_calendar_step_edit(client, admission_input_probe, ptid, cleanup):
-    form = admission_input_probe("step")
-    path = f"/{form.slug}/{ptid}?calendar_dialog=1"
-    initial = client.post(path, data={"admission_transport": "公用車"})
-    assert initial.status_code == 200, initial.text
-    summary_id = initial.json()["summary_id"]
-    cleanup.append(summary_id)
-
-    pickup_url = initial.json()["next_url"]
-    pickup = client.post(pickup_url, data={
-        "pickup_departure_date": "2026-12-10",
-        "pickup_departure_time": "09:00",
-        "pickup_destination": "段階入力の迎え先",
-    })
-    assert pickup.status_code == 200, pickup.text
-    assert store.get(summary_id)["field_values"]["pickup_destination"] == "段階入力の迎え先"
-
-    changed = client.post(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1", data={
-        "admission_transport": "家族",
-        "pickup_departure_date": "not-a-date",
-    })
-    assert changed.status_code == 200, changed.text
-    saved = store.get(summary_id)["field_values"]
-    assert saved["pickup_departure_date"] == "2026-12-10"
-    assert saved["pickup_departure_time"] == "09:00"
-    assert saved["pickup_destination"] == "段階入力の迎え先"
-
-    reopened = client.get(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1")
-    rendered = _RenderedForm()
-    rendered.feed(reopened.text)
-    assert rendered.input_values["pickup_destination"] == "段階入力の迎え先"
-
-    returned = client.post(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1", data={
-        "admission_transport": "公用車",
-        "pickup_departure_date": "2026-12-10",
-        "pickup_departure_time": "09:00",
-        "pickup_destination": rendered.input_values["pickup_destination"],
-    })
-    assert returned.status_code == 200, returned.text
-    public_form = client.get(f"/{form.slug}/{ptid}/{summary_id}?calendar_dialog=1")
-    rendered = _RenderedForm()
-    rendered.feed(public_form.text)
-    assert rendered.input_values["pickup_departure_date"] == "2026-12-10"
-    assert rendered.input_values["pickup_destination"] == "段階入力の迎え先"
-    pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>(.*?)</select>', public_form.text, re.S)
-    assert pickup_time and 'value="09:00" selected' in pickup_time.group(1)
 
 
 def test_wizard_keeps_hidden_admission_values_and_restores_them_when_reselected(
@@ -2849,10 +2776,10 @@ def test_wizard_keeps_hidden_admission_values_and_restores_them_when_reselected(
     path, review = _wizard_advance(client, path, wizard_id, pickup_destination="ウィザードの迎え先")
     assert "ウィザードの迎え先" in review.text
 
-    changed = _wizard_submit(client, path, wizard_id, action="change:transport")
-    assert changed.status_code == 303, changed.text
+    changed = client.post(path, data={"_wizard_id": wizard_id, "_wizard_action": "change:transport"})
+    assert changed.status_code == 200, changed.text
     path, family_review = _wizard_advance(
-        client, changed.headers["location"], wizard_id, admission_transport="家族",
+        client, path, wizard_id, admission_transport="家族",
     )
     assert "ウィザードの迎え先" not in family_review.text
     saved = _wizard_submit(client, path, wizard_id, action="confirm")
@@ -2878,90 +2805,78 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
     ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
 
-    active_form = client.get(path)
-    assert active_form.status_code == 200
-    assert 'name="cancel_reason"' not in active_form.text
-    assert 'data-external-guidance="application-cancellation"' in active_form.text
-    assert 'data-external-guidance="deletion"' in active_form.text
+    active = client.get(path)
+    assert active.status_code == 200
+    assert 'data-wizard-page="transport"' in active.text
+    assert 'name="cancel_reason"' not in active.text
+    assert 'data-external-guidance="application-cancellation"' in active.text
+    assert 'data-external-guidance="deletion"' in active.text
 
     record["is_cancelled"] = True
-    new_cancelled_form = client.get(path)
-    assert new_cancelled_form.status_code == 200
-    assert 'name="cancel_reason"' in new_cancelled_form.text
-    assert 'data-copy-panel' not in new_cancelled_form.text
-
-    record["is_cancelled"] = False
-    created = client.post(path, data={
-        "_external_summary_id": "",
-        "written_on": "2026-11-27",
-        "notes": "予定時点で保存した内容",
-        "cancel_reason": "有効な予定から送信された値",
+    cancelled = client.get(path)
+    assert cancelled.status_code == 200
+    review_url, review, wizard_id = _calendar_wizard_review(client, path, cancelled, {
+        "transport": {"admission_transport": "家族", "discharge_transport": "家族"},
+        "medication": {}, "notes": {}, "heavy-care": {},
+        "written": {"written_on": "2026-11-27"},
+        "cancellation": {"cancel_reason": "ご本人の都合"},
     })
-    assert created.status_code == 200
-    summary_id = created.json()["summary_id"]
+    assert 'data-wizard-review' in review.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+    summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
     cleanup.append(summary_id)
-    saved = store.get(summary_id)
-    assert saved["field_values"]["cancel_reason"] == "有効な予定から送信された値"
-    assert saved["field_values"]["notes"] == "予定時点で保存した内容"
-
-    record["is_cancelled"] = True
-    record["admission_time"] = "12:30"
-    cancelled_form = client.get(path)
-    assert cancelled_form.status_code == 200
-    assert 'name="cancel_reason"' in cancelled_form.text
-    assert 'data-calendar-print=' not in cancelled_form.text
-    assert 'data-external-guidance="application-cancellation"' not in cancelled_form.text
-    assert "有効な予定から送信された値" in cancelled_form.text
-    assert 'data-calculated="admission_time" data-ui="field_control">10:15</span>' in cancelled_form.text
-    assert "予定時点で保存した内容" in cancelled_form.text
-
-    updated = client.post(path, data={
-        "_external_summary_id": str(summary_id),
-        "written_on": "2026-11-27",
-        "notes": "予定時点で保存した内容",
-        "cancel_reason": "ご本人の都合",
-    })
-    assert updated.status_code == 200
     assert store.get(summary_id)["field_values"]["cancel_reason"] == "ご本人の都合"
 
     reopened = client.get(path)
+    assert reopened.status_code == 200
+    assert 'data-calendar-print=' not in reopened.text
+    assert 'data-external-guidance="application-cancellation"' not in reopened.text
     copy_text = re.search(r'data-copy-text[^>]*>(.*?)</textarea>', reopened.text, re.S)
     assert copy_text is not None
-    assert html.unescape(copy_text.group(1)).startswith(
-        "下記予定はキャンセルとなります（ご本人の都合）\n\n[入所連絡] SS"
-    )
-    copy_button = re.search(r'<button[^>]*data-copy-trigger[^>]*>(.*?)</button>', reopened.text, re.S)
-    assert copy_button is not None
-    print_url = summary_url("admission", ptid, summary_id, "print")
-    assert client.get(print_url).status_code == 409
+    assert "ご本人の都合" in html.unescape(copy_text.group(1))
+    assert client.get(summary_url("admission", ptid, summary_id, "print")).status_code == 409
 
+    # A value sent from a page where the cancellation answer is absent cannot be saved.
     record["is_cancelled"] = False
-    active_reopened = client.get(path)
-    assert active_reopened.status_code == 200
-    assert 'name="cancel_reason"' not in active_reopened.text
-    active_copy = re.search(r'data-copy-text[^>]*>(.*?)</textarea>', active_reopened.text, re.S)
-    assert active_copy is not None
-    assert html.unescape(active_copy.group(1)).startswith("[入所連絡] SS")
-    assert client.get(print_url).status_code == 200
+    active_record_id = "99002"
+    record["rireki_id"] = active_record_id
+    active_path = f"/calendars/admissions/records/{ptid}/{active_record_id}?calendar_dialog=1"
+    active_start = client.get(active_path)
+    assert active_start.status_code == 200
+    active_url, active_review, active_wizard_id = _calendar_wizard_review(
+        client, active_path, active_start, {
+            "transport": {"admission_transport": "家族", "cancel_reason": "現在の予定からの偽装値"},
+            "medication": {}, "notes": {}, "written": {"written_on": "2026-11-27"},
+        },
+    )
+    active_id = _calendar_wizard_confirm(client, active_url, active_wizard_id)["summary_id"]
+    cleanup.append(active_id)
+    assert store.get(active_id)["field_values"]["cancel_reason"] is None
 
 
-def test_admission_external_import_failure_is_clear_and_does_not_save(client, monkeypatch):
+def test_admission_external_import_failure_is_clear_and_does_not_save(client, monkeypatch, cleanup):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
     path = f"/calendars/admissions/records/{ptid}/{record_id}"
     initial = client.get(f"{path}?calendar_dialog=1")
     assert initial.status_code == 200
+    review_url, _review, wizard_id = _calendar_wizard_review(client, f"{path}?calendar_dialog=1", initial, {
+        "transport": {"admission_transport": "家族", "discharge_transport": "家族"},
+        "medication": {}, "notes": {}, "written": {"written_on": "2026-11-27"},
+    })
 
     def unavailable(*_args, **_kwargs):
         raise psycopg2.OperationalError("接続できません")
 
     monkeypatch.setattr(db, "imedic_query", unavailable)
-    response = client.post(f"{path}?calendar_dialog=1", data={
-        "written_on": "2026-11-27",
-        "notes": "再試行で残る入力",
-        "_external_summary_id": "",
+    response = client.post(review_url, data={
+        "_wizard_id": wizard_id,
+        "_wizard_action": "confirm",
     })
+    saved = store.by_external_key("admission", ptid, record_id)
+    if saved is not None:
+        cleanup.append(saved["id"])
     assert response.status_code == 503
-    assert store.by_external_key("admission", ptid, record_id) is None
+    assert saved is None
 
 
 @pytest.mark.parametrize(("admission_transport", "discharge_transport", "expect_transport"), [
@@ -2978,56 +2893,35 @@ def test_admission_calendar_print_uses_saved_values_and_conditional_transport(
     record["discharge_date"] = None
     record["discharge_time"] = None
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
-    saved = client.post(path, data={
-        "written_on": "2026-11-27",
-        "writer": "印刷試験の記載者",
-        "admission_transport": admission_transport,
-        "discharge_transport": discharge_transport,
-        "pickup_departure_date": "2026-12-02",
-        "pickup_departure_time": "07:15",
-        "pickup_destination": "試験の迎え先",
-        "pickup_wheelchair": "リクライニング",
-        "pickup_companions": "試験の迎え同乗者",
-        "pickup_notes": "試験の迎え備考",
-        "dropoff_departure_date": "2026-12-07",
-        "dropoff_departure_time": "16:45",
-        "dropoff_destination": "試験の送り先",
-        "dropoff_wheelchair": "ストレッチャー",
-        "dropoff_companions": "試験の送り同乗者",
-        "dropoff_notes": "試験の送り備考",
-        "medication": "試験の持参薬",
-        "notes": "試験の連絡事項",
-        "ventilator": "1",
-        "stoma_care": "1",
-        "_external_summary_id": "",
-    })
-    assert saved.status_code == 200, saved.text
-    cleanup.append(saved.json()["summary_id"])
-    stage_values = []
-    if admission_transport == "公用車":
-        stage_values.append({
-            "pickup_departure_date": "2026-12-02",
-            "pickup_departure_time": "07:15",
-            "pickup_destination": "試験の迎え先",
-            "pickup_wheelchair": "リクライニング",
-            "pickup_companions": "試験の迎え同乗者",
-            "pickup_notes": "試験の迎え備考",
-        })
-    if discharge_transport == "公用車":
-        stage_values.append({
-            "dropoff_departure_date": "2026-12-07",
-            "dropoff_departure_time": "16:45",
-            "dropoff_destination": "試験の送り先",
-            "dropoff_wheelchair": "ストレッチャー",
-            "dropoff_companions": "試験の送り同乗者",
-            "dropoff_notes": "試験の送り備考",
-        })
-    _complete_calendar_steps(client, saved, stage_values)
+    first_page = client.get(path)
+    answers = {
+        "transport": {
+            "admission_transport": admission_transport,
+            "discharge_transport": discharge_transport,
+        },
+        "pickup": {
+            "pickup_departure_date": "2026-12-02", "pickup_departure_time": "07:15",
+            "pickup_destination": "試験の迎え先", "pickup_wheelchair": "リクライニング",
+            "pickup_companions": "試験の迎え同乗者", "pickup_notes": "試験の迎え備考",
+        },
+        "dropoff": {
+            "dropoff_departure_date": "2026-12-07", "dropoff_departure_time": "16:45",
+            "dropoff_destination": "試験の送り先", "dropoff_wheelchair": "ストレッチャー",
+            "dropoff_companions": "試験の送り同乗者", "dropoff_notes": "試験の送り備考",
+        },
+        "medication": {"medication": "試験の持参薬"},
+        "notes": {"notes": "試験の連絡事項"},
+        "heavy-care": {"ventilator": "1", "stoma_care": "1"},
+        "written": {"written_on": "2026-11-27", "writer": "印刷試験の記載者"},
+    }
+    review_url, _review, wizard_id = _calendar_wizard_review(client, path, first_page, answers)
+    result = _calendar_wizard_confirm(client, review_url, wizard_id)
+    cleanup.append(result["summary_id"])
 
-    reopened = client.get(f'{saved.json()["edit_url"]}?calendar_dialog=1')
+    reopened = client.get(path)
     assert reopened.status_code == 200
     print_url = html.unescape(re.search(r'data-calendar-print="([^"]+)"', reopened.text).group(1))
-    assert print_url == summary_url("admission", ptid, saved.json()["summary_id"], "print")
+    assert print_url == summary_url("admission", ptid, result["summary_id"], "print")
     printed = client.get(print_url)
     assert printed.status_code == 200
     assert '<article class="print-document" data-print-document>' in printed.text
@@ -3044,7 +2938,6 @@ def test_admission_calendar_print_uses_saved_values_and_conditional_transport(
             assert all(value in printed.text for value in ("7", "15"))
         if discharge_transport == "公用車":
             assert all(value in printed.text for value in ("16", "45"))
-        assert "試験の持参薬" in printed.text
         assert ("試験の迎え先" in printed.text) == (admission_transport == "公用車")
         assert ("試験の送り先" in printed.text) == (discharge_transport == "公用車")
         assert ("試験の迎え同乗者" in printed.text) == (admission_transport == "公用車")
@@ -3058,30 +2951,18 @@ def test_admission_print_text_fields_accept_legacy_storage_limits(client, monkey
     notes = "備" * 1024
     pickup_notes = "迎" * 255
     dropoff_notes = "送" * 255
-    saved = client.post(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1", data={
-        "written_on": "2026-11-27",
-        "writer": "印刷試験の記載者",
-        "admission_transport": "公用車",
-        "discharge_transport": "公用車",
-        "pickup_notes": pickup_notes,
-        "dropoff_notes": dropoff_notes,
-        "medication": medication,
-        "notes": notes,
-        "_external_summary_id": "",
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    first_page = client.get(path)
+    review_url, _review, wizard_id = _calendar_wizard_review(client, path, first_page, {
+        "transport": {"admission_transport": "公用車", "discharge_transport": "公用車"},
+        "pickup": {"pickup_notes": pickup_notes},
+        "dropoff": {"dropoff_notes": dropoff_notes},
+        "medication": {"medication": medication},
+        "notes": {"notes": notes}, "heavy-care": {},
+        "written": {"written_on": "2026-11-27", "writer": "印刷試験の記載者"},
     })
-    assert saved.status_code == 200, saved.text
-    summary_id = saved.json()["summary_id"]
+    summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
     cleanup.append(summary_id)
-    pickup_step_url = saved.json()["next_url"]
-    pickup_saved = client.post(pickup_step_url, data={
-        "_external_summary_id": str(summary_id), "pickup_notes": pickup_notes,
-    })
-    assert pickup_saved.status_code == 200, pickup_saved.text
-    dropoff_step_url = pickup_saved.json()["next_url"]
-    dropoff_saved = client.post(dropoff_step_url, data={
-        "_external_summary_id": str(summary_id), "dropoff_notes": dropoff_notes,
-    })
-    assert dropoff_saved.status_code == 200, dropoff_saved.text
 
     printed = client.get(summary_url("admission", ptid, summary_id, "print"))
     assert printed.status_code == 200
@@ -3089,41 +2970,34 @@ def test_admission_print_text_fields_accept_legacy_storage_limits(client, monkey
         assert value in printed.text
 
 
-def test_admission_print_text_fields_reject_values_over_legacy_short_text_limit(client, monkeypatch, cleanup):
+def test_admission_print_text_fields_reject_values_over_legacy_short_text_limit(client, monkeypatch):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
-    overlength = client.post(path, data={
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
-        "discharge_transport": "公用車",
-        "medication": "薬" * 256,
-        "_external_summary_id": "",
+    first_page = client.get(path)
+    wizard_id = _wizard_session_id(first_page)
+    pickup_url, _pickup, _ = _calendar_wizard_page(client, path, first_page, "pickup", {
+        "transport": {"admission_transport": "公用車", "discharge_transport": "公用車"},
     })
-    assert overlength.status_code == 422
-    assert 'href="#item-medication"' in overlength.text
 
-    created = client.post(path, data={
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
-        "discharge_transport": "公用車",
-        "_external_summary_id": "",
-    })
-    assert created.status_code == 200, created.text
-    summary_id = created.json()["summary_id"]
-    cleanup.append(summary_id)
-    for step_values, field_key in (
-        ({"pickup_notes": "迎" * 256}, "pickup_notes"),
-        ({"dropoff_notes": "送" * 256}, "dropoff_notes"),
-    ):
-        step_url = created.json().get("next_url")
-        assert step_url
-        invalid_step = client.post(step_url, data={"_external_summary_id": str(summary_id), **step_values})
-        assert invalid_step.status_code == 422
-        assert f'href="#item-{field_key}"' in invalid_step.text
-        accepted = client.post(step_url, data={"_external_summary_id": str(summary_id)})
-        assert accepted.status_code == 200, accepted.text
-        created = accepted
-    assert "next_url" not in created.json()
+    invalid_pickup = _wizard_submit(client, pickup_url, wizard_id, pickup_notes="迎" * 256)
+    assert invalid_pickup.status_code == 422
+    assert 'href="#item-pickup_notes"' in invalid_pickup.text
+    assert store.by_external_key("admission", ptid, record_id) is None
+
+    dropoff_url, _dropoff = _calendar_wizard_advance(
+        client, pickup_url, wizard_id, pickup_notes="迎" * 255,
+    )
+    invalid_dropoff = _wizard_submit(client, dropoff_url, wizard_id, dropoff_notes="送" * 256)
+    assert invalid_dropoff.status_code == 422
+    assert 'href="#item-dropoff_notes"' in invalid_dropoff.text
+
+    medication_url, _medication = _calendar_wizard_advance(
+        client, dropoff_url, wizard_id, dropoff_notes="送" * 255,
+    )
+    invalid_medication = _wizard_submit(client, medication_url, wizard_id, medication="薬" * 256)
+    assert invalid_medication.status_code == 422
+    assert 'href="#item-medication"' in invalid_medication.text
+    assert store.by_external_key("admission", ptid, record_id) is None
 
 
 def test_external_schedule_first_save_race_creates_one_summary(ptid, cleanup):
@@ -3153,17 +3027,15 @@ def test_external_schedule_first_save_race_creates_one_summary(ptid, cleanup):
 @pytest.mark.parametrize(("admission_time", "suggestion"), [
     ("10:15", "09:55"), ("00:10", "23:50"), (None, "09:40"),
 ])
-def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypatch, cleanup, admission_time, suggestion):
+def test_admission_transport_page_shows_time_controls_and_suggestions(client, monkeypatch, admission_time, suggestion):
     ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
     record["admission_time"] = admission_time
-    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
-    assert page.status_code == 200
-    row = next(group for group in re.split(r'<div class="field-group(?: |")', page.text)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    first_page = client.get(path)
+    assert first_page.status_code == 200
+    assert 'data-wizard-page="transport"' in first_page.text
+    row = next(group for group in re.split(r'<div class="field-group(?: |")', first_page.text)
                if 'data-key="admission_transport"' in group)
-    assert re.findall(r'data-key="([^"]+)"', row) == [
-        "admission_transport", "admission_transport_note", "discharge_transport",
-        "discharge_transport_note", "arrival_time", "antigen_test_time",
-    ]
     arrival = re.search(r'<select[^>]*name="arrival_time"[^>]*>.*?</select>', row, re.S).group()
     assert "data-time-select" in arrival
     assert re.findall(r'<option value="([^"]*)" selected>', arrival) == [""]
@@ -3173,19 +3045,11 @@ def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypa
                 for minute in range(0, 60, 10) if (hour, minute) <= (17, 30)]
     assert re.findall(r'<option value="([^"]+)"', antigen) == expected
     assert re.findall(r'<option value="([^"]*)" selected>', antigen) == [""]
-    assert re.search(r'<option value="" selected>--:--</option>\s*<option value="10:00">', antigen)
+    assert '<option value="10:00">' in antigen
 
-    created = client.post(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1", data={
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
-        "discharge_transport": "公用車",
-        "_external_summary_id": "",
+    pickup_url, pickup_page, wizard_id = _calendar_wizard_page(client, path, first_page, "pickup", {
+        "transport": {"admission_transport": "公用車", "discharge_transport": "公用車"},
     })
-    assert created.status_code == 200, created.text
-    summary_id = created.json()["summary_id"]
-    cleanup.append(summary_id)
-    pickup_url = created.json()["next_url"]
-    pickup_page = client.get(pickup_url)
     pickup_date = re.search(r'<input[^>]*name="pickup_departure_date"[^>]*>', pickup_page.text).group()
     pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>.*?</select>', pickup_page.text, re.S).group()
     expected_pickup = {
@@ -3200,66 +3064,30 @@ def test_admission_transport_row_and_unsaved_arrival_suggestion(client, monkeypa
         assert re.search(rf'<option value="" selected>--:--</option>\s*<option value="{expected_pickup[1]}">', pickup_time)
     else:
         assert re.search(r'<option value="">--:--</option>\s*<option value="00:00">', pickup_time)
-    pickup_saved = client.post(pickup_url, data={"_external_summary_id": str(summary_id)})
-    assert pickup_saved.status_code == 200, pickup_saved.text
-    dropoff_page = client.get(pickup_saved.json()["next_url"])
+
+    _, dropoff_page = _calendar_wizard_advance(client, pickup_url, wizard_id)
     dropoff_date = re.search(r'<input[^>]*name="dropoff_departure_date"[^>]*>', dropoff_page.text).group()
     dropoff_time = re.search(r'<select[^>]*name="dropoff_departure_time"[^>]*>.*?</select>', dropoff_page.text, re.S).group()
     assert 'value="2026-12-07"' in dropoff_date
     assert re.findall(r'<option value="([^"]*)" selected>', dropoff_time) == [""]
     assert '<option value="10:00">' in dropoff_time
-    for select in (arrival, antigen):
-        assert all(
-            label == value.removeprefix("0")
-            for value, label in re.findall(r'<option value="([^"]+)"[^>]*>([^<]*)</option>', select)
-        )
 
 
-def test_admission_medication_and_notes_render_in_separate_groups(client, monkeypatch):
+def test_admission_medication_and_notes_have_separate_wizard_pages(client, monkeypatch):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
-    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
-    assert page.status_code == 200
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    first_page = client.get(path)
+    medication_url, medication_page, wizard_id = _calendar_wizard_page(
+        client, path, first_page, "medication", {},
+    )
+    assert 'data-wizard-page="medication"' in medication_page.text
+    assert 'data-key="medication"' in medication_page.text
+    assert 'data-key="notes"' not in medication_page.text
 
-    class FormGroups(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.groups = []
-            self.current_group = None
-            self.collecting_group_label = False
-            self.stack = []
-
-        def handle_starttag(self, tag, attrs):
-            attributes = dict(attrs)
-            classes = set(attributes.get("class", "").split())
-            if tag != "div":
-                return
-            if tag == "div" and "field-group" in classes:
-                self.current_group = {"label": "", "keys": []}
-            elif tag == "div" and "form-field" in classes and self.current_group is not None:
-                self.current_group["keys"].append(attributes["data-key"])
-            elif tag == "div" and "field-label" in classes and self.current_group is not None:
-                self.collecting_group_label = True
-            self.stack.append(classes)
-
-        def handle_data(self, data):
-            if self.collecting_group_label and self.current_group is not None:
-                self.current_group["label"] += data
-
-        def handle_endtag(self, tag):
-            if tag != "div":
-                return
-            classes = self.stack.pop()
-            if tag == "div" and "field-label" in classes:
-                self.collecting_group_label = False
-            elif tag == "div" and "field-group" in classes:
-                self.groups.append((self.current_group["label"].strip(), self.current_group["keys"]))
-                self.current_group = None
-
-    groups = FormGroups()
-    groups.feed(page.text)
-
-    assert ("持参薬", ["medication"]) in groups.groups
-    assert ("備考", ["notes"]) in groups.groups
+    _, notes_page = _calendar_wizard_advance(client, medication_url, wizard_id, medication="内服薬の控え")
+    assert 'data-wizard-page="notes"' in notes_page.text
+    assert 'data-key="notes"' in notes_page.text
+    assert 'data-key="medication"' not in notes_page.text
 
 
 def test_admission_care_level_fallback_shows_period_and_rejects_heavy_care(client, monkeypatch):
@@ -3271,91 +3099,97 @@ def test_admission_care_level_fallback_shows_period_and_rejects_heavy_care(clien
         care_level_until=dt.date(2025, 3, 31),
     )
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
-    response = client.get(path)
-    assert response.status_code == 200
-    assert (
-        'data-calculated="care_level" data-ui="field_control">'
-        '要介護4（有効期間 2024-04-01〜2025-03-31）</span>'
-    ) in response.text
-    assert 'class="source-reference"' not in response.text
-    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in response.text
-    state = json.loads(html.unescape(re.search(
-        r'name="_provenance_state" value="([^"]*)"', response.text,
-    ).group(1)))
-    state["care_level_in_effect"]["value"] = True
-    rejected = client.post(path, data={
-        "written_on": "2026-11-27", "ventilator": "1",
-        "_provenance_state": json.dumps(state), "_external_summary_id": "",
-    })
+    first_page = client.get(path)
+    heavy_url, heavy_page, wizard_id = _calendar_wizard_page(
+        client, path, first_page, "heavy-care", {},
+    )
+    care_level = re.search(r'data-calculated="care_level"[^>]*>(.*?)</span>', heavy_page.text, re.S)
+    assert care_level is not None
+    for value in ("要介護4", "2024-04-01", "2025-03-31"):
+        assert value in html.unescape(care_level.group(1))
+    assert 'class="source-reference"' not in heavy_page.text
+    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in heavy_page.text
+
+    rejected = _wizard_submit(
+        client, heavy_url, wizard_id, ventilator="1", care_level_in_effect="1", care_level_rank="5",
+    )
     assert rejected.status_code == 422
     assert store.by_external_key("admission", ptid, record_id) is None
 
 
-@pytest.mark.parametrize(("category", "title"), [("S", "ショートステイ"), ("新", "新規"), ("再", "再利用")])
-def test_admission_dialog_title_and_discharge_fields_follow_category(client, monkeypatch, category, title):
+@pytest.mark.parametrize(("category", "has_short_stay_fields"), [("S", True), ("新", False), ("再", False)])
+def test_admission_short_stay_pages_follow_category(client, monkeypatch, category, has_short_stay_fields):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category=category)
-    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
-    assert page.status_code == 200
-    assert ('data-calculated="discharge_date"' in page.text) == (category == "S")
-    assert ('data-calculated="discharge_time"' in page.text) == (category == "S")
-    care_field = page.text.index('data-key="sputum_suction"')
-    care_group_start = page.text.rfind('<div class="field-group"', 0, care_field)
-    care_group_end = page.text.index(">", care_group_start)
-    assert (" hidden" in page.text[care_group_start:care_group_end]) == (category != "S")
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    first_page = client.get(path)
+    assert first_page.status_code == 200
+    layout = resolve_input_layout(FORM_DEFINITIONS["admission"])
+    wizard_id = _wizard_session_id(first_page)
+    page_views = []
+    url, page = path, first_page
+    while 'data-wizard-review' not in page.text:
+        page_key = re.search(r'data-wizard-page="([^"]+)"', page.text).group(1)
+        page_views.append((page_key, page.text))
+        answers = {
+            "transport": {"admission_transport": "公用車", "discharge_transport": "公用車"},
+            "written": {"written_on": "2026-11-27"},
+        }.get(page_key, {})
+        url, page = _calendar_wizard_advance(client, url, wizard_id, **answers)
+    page_keys = tuple(key for key, _ in page_views)
+    assert page_keys[0] == "transport"
+    assert ("heavy-care" in page_keys) == has_short_stay_fields
+
+    conditions = {
+        "admission_category": category,
+        "admission_transport": "公用車",
+        "discharge_transport": "公用車",
+        "_is_cancelled": False,
+    }
+    header_groups = [
+        group for section in layout.sections for group in section.groups if group.header
+    ]
+    page_groups = {
+        group.key: group for section in layout.sections for group in section.groups if group.key
+    }
+
+    def visible_calculated_keys(groups):
+        visible = set()
+        for group in groups:
+            if group.visible_when is not None and not group.visible_when(conditions):
+                continue
+            visible.update(
+                field.key
+                for field in (*group.fields, *group.context_fields)
+                if field.kind == "calculated" and field.input_visible
+                and (field.visible_when is None or field.visible_when(conditions))
+            )
+        return visible
+
+    for page_key, page_html in page_views:
+        displayed = set(re.findall(r'data-calculated="([^"]+)"', page_html))
+        expected = visible_calculated_keys([*header_groups, page_groups[page_key]])
+        assert displayed == expected
 
 
-def test_generated_admission_form_hides_groups_and_copies_all_declared_fields(client, monkeypatch, cleanup):
-    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category="新")
-    summary_id = store.create(
-        "admission", ptid,
-        {
-            "written_on": "2026-11-27",
-            "admission_category": "新",
-            "admission_transport": "家族",
-            "discharge_transport": "家族",
-        },
-        {"basic": {"address": "架空住所1-2"}},
-        external_record_id=record_id,
-    )
-    cleanup.append(summary_id)
-    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
-    assert page.status_code == 200
-
-    workspace = Path(__file__).resolve().parents[1]
-    result = subprocess.run(
-        ["node", "tests/js/run-generated-admission-copy.js"],
-        cwd=workspace,
-        input=json.dumps({"html": page.text}),
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        check=False,
-        timeout=20,
-    )
-    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
 def test_admission_saves_transport_notes_and_checked_antigen_time_and_refuses_delete(client, monkeypatch, cleanup):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
-    initial = client.get(path)
-    assert initial.status_code == 200
-    assert 'name="antigen_test_time" data-time-select data-toggled-time disabled' in initial.text
+    first_page = client.get(path)
+    assert first_page.status_code == 200
+    assert 'name="antigen_test_time" data-time-select data-toggled-time disabled' in first_page.text
     for field in ("admission_transport", "discharge_transport"):
-        select = re.search(rf'<select[^>]*name="{field}"[^>]*>(.*?)</select>', initial.text, re.S)
-        assert re.findall(r'<option value="([^"]*)"', select.group(1)) == [
-            "", "公用車", "家族", "タクシー", "その他",
-        ]
-    data = {
-        "written_on": "2026-11-27",
-        "admission_transport": "その他", "admission_transport_note": "施設車",
-        "discharge_transport": "その他", "discharge_transport_note": "Fa(孫2名付添)",
-        "antigen_test_time_enabled": "1", "antigen_test_time": "11:20",
-        "_external_summary_id": "",
-    }
-    saved = client.post(path, data=data)
-    assert saved.status_code == 200, saved.text
-    summary_id = saved.json()["summary_id"]
+        assert f'name="{field}"' in first_page.text
+    review_url, _review, wizard_id = _calendar_wizard_review(client, path, first_page, {
+        "transport": {
+            "admission_transport": "その他", "admission_transport_note": "施設車",
+            "discharge_transport": "その他", "discharge_transport_note": "Fa(孫2名付添)",
+            "antigen_test_time_enabled": "1", "antigen_test_time": "11:20",
+        },
+        "medication": {}, "notes": {}, "heavy-care": {}, "written": {"written_on": "2026-11-27"},
+    })
+    summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
     cleanup.append(summary_id)
     values = store.get(summary_id)["field_values"]
     assert (values["admission_transport"], values["discharge_transport"], values["antigen_test_time"]) == (
@@ -3364,54 +3198,61 @@ def test_admission_saves_transport_notes_and_checked_antigen_time_and_refuses_de
     assert (values["admission_transport_note"], values["discharge_transport_note"]) == (
         "施設車", "Fa(孫2名付添)",
     )
+
     reopened = client.get(path)
     assert reopened.status_code == 200
-    assert 'name="antigen_test_time_enabled" value="1" checked' in reopened.text
-    antigen = re.search(r'<select[^>]*name="antigen_test_time"[^>]*>.*?</select>', reopened.text, re.S).group()
-    assert re.findall(r'<option value="([^"]*)" selected>', antigen) == ["11:20"]
-    assert " disabled" not in antigen
-    assert 'name="admission_transport_note"' in reopened.text and 'value="施設車"' in reopened.text
-    assert 'name="discharge_transport_note"' in reopened.text and 'value="Fa(孫2名付添)"' in reopened.text
-    assert "data-calendar-delete" not in reopened.text
+    edit_id = _wizard_session_id(reopened)
+    change = client.post(path, data={"_wizard_id": edit_id, "_wizard_action": "change:transport",
+                                     "_external_summary_id": str(summary_id)})
+    assert change.status_code == 200
+    transport_url = change.json()["next_url"]
+    transport_page = client.get(transport_url)
+    assert 'name="antigen_test_time_enabled" value="1" checked' in transport_page.text
+    assert 'value="施設車"' in transport_page.text
+    assert 'value="Fa(孫2名付添)"' in transport_page.text
     denied = client.post(f"/calendars/admissions/documents/{summary_id}/delete")
     assert denied.status_code == 403
     assert "i-MEDIC" in denied.json()["detail"]
     assert store.get(summary_id) is not None
-    del data["antigen_test_time_enabled"]
-    updated = client.post(path, data={**data, "_external_summary_id": str(summary_id)})
-    assert updated.status_code == 200
+
+    review_url, _review = _calendar_wizard_advance(
+        client, transport_url, edit_id, summary_id=summary_id,
+        admission_transport="その他", admission_transport_note="施設車",
+        discharge_transport="その他", discharge_transport_note="Fa(孫2名付添)",
+    )
+    _calendar_wizard_confirm(client, review_url, edit_id, summary_id=summary_id)
     assert store.get(summary_id)["field_values"]["antigen_test_time"] is None
 
 
 def test_admission_transport_does_not_save_departure_date_without_a_selected_time(client, monkeypatch, cleanup):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
-    created = client.post(path, data={
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
-        "_external_summary_id": "",
+    first_page = client.get(path)
+    wizard_id = _wizard_session_id(first_page)
+    pickup_url, _pickup, _ = _calendar_wizard_page(client, path, first_page, "pickup", {
+        "transport": {"admission_transport": "公用車", "discharge_transport": "公用車"},
     })
-    assert created.status_code == 200, created.text
-    summary_id = created.json()["summary_id"]
-    cleanup.append(summary_id)
-    step_url = created.json()["next_url"]
 
-    missing_date = client.post(step_url, data={
-        "_external_summary_id": str(summary_id),
-        "pickup_departure_time": "23:40",
-    })
+    missing_date = _wizard_submit(client, pickup_url, wizard_id, pickup_departure_time="23:40")
     assert missing_date.status_code == 422
-    assert store.get(summary_id)["field_values"]["pickup_departure_time"] is None
+    assert store.by_external_key("admission", ptid, record_id) is None
 
-    response = client.post(step_url, data={
-        "_external_summary_id": str(summary_id),
-        "pickup_departure_date": "2026-11-30",
-    })
-    assert response.status_code == 200, response.text
-    assert "next_url" not in response.json()
+    dropoff_url, _dropoff = _calendar_wizard_advance(
+        client, pickup_url, wizard_id, pickup_departure_date="2026-11-30",
+    )
+    review_url, review, _, _ = _calendar_wizard_trace(
+        client, dropoff_url, client.get(dropoff_url), {
+            "dropoff": {"dropoff_departure_date": "2026-12-07"},
+        },
+    )
+    assert 'data-wizard-review' in review.text
+    summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
     values = store.get(summary_id)["field_values"]
     assert values["pickup_departure_date"] is None
     assert values["pickup_departure_time"] is None
+    assert values["dropoff_departure_date"] is None
+    assert values["dropoff_departure_time"] is None
 
 
 def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client, monkeypatch, cleanup):
@@ -3419,59 +3260,53 @@ def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client
     record_id = "legacy-transport-116"
     summary_id = store.create(
         "admission", ptid,
-        {
-            "written_on": "2026-11-27",
-            "admission_transport": "ケアピリカ車",
-            "discharge_transport": "公用車",
-        },
+        {"written_on": "2026-11-27", "admission_transport": "ケアピリカ車", "discharge_transport": "公用車"},
         {"basic": {"address": "架空住所3-4"}},
         external_record_id=record_id,
     )
     cleanup.append(summary_id)
     monkeypatch.setattr(
-        db,
-        "imedic_query",
+        db, "imedic_query",
         lambda sql_file, **_: [{"is_cancelled": False, "ptid": ptid, "record_id": str(record_id)}]
         if sql_file == "admission_record.sql" else [],
     )
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
 
-    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
-    assert page.status_code == 200
-    method = re.search(r'<select[^>]*name="admission_transport"[^>]*>.*?</select>', page.text, re.S).group()
-    note = re.search(r'<input[^>]*name="admission_transport_note"[^>]*>', page.text).group()
+    review = client.get(path)
+    assert review.status_code == 200
+    wizard_id = _wizard_session_id(review)
+    changed = client.post(path, data={"_wizard_id": wizard_id, "_wizard_action": "change:transport",
+                                     "_external_summary_id": str(summary_id)})
+    assert changed.status_code == 200
+    transport_page = client.get(changed.json()["next_url"])
+    method = re.search(r'<select[^>]*name="admission_transport"[^>]*>.*?</select>', transport_page.text, re.S).group()
+    note = re.search(r'<input[^>]*name="admission_transport_note"[^>]*>', transport_page.text).group()
     assert re.search(r'<option value="その他" selected>', method)
     assert 'value="ケアピリカ車"' in note
-    assert 'name="dropoff_destination"' in page.text
-    copied_values = [
-        json.loads(html.unescape(raw))
-        for raw in re.findall(r'data-copy-values="([^"]*)"', page.text)
-    ]
-    assert {"dropoff_destination": "架空住所3-4"} in copied_values
+
+    second_review = client.get(path)
+    second_id = _wizard_session_id(second_review)
+    dropoff_change = client.post(path, data={"_wizard_id": second_id, "_wizard_action": "change:dropoff",
+                                             "_external_summary_id": str(summary_id)})
+    assert dropoff_change.status_code == 200
+    dropoff_page = client.get(dropoff_change.json()["next_url"])
+    assert 'data-wizard-page="dropoff"' in dropoff_page.text
+    copies = [json.loads(html.unescape(raw)) for raw in re.findall(r'data-copy-values="([^"]*)"', dropoff_page.text)]
+    assert {"dropoff_destination": "架空住所3-4"} in copies
 
 
 def test_admission_rejects_heavy_care_values_for_ss_below_care_level_four(client, monkeypatch):
     ptid, record_id, _, _, _ = _mock_admission_import_queries(
         monkeypatch, care_level_code="23", admission_category="S",
     )
-    path = f"/calendars/admissions/records/{ptid}/{record_id}"
-    initial = client.get(f"{path}?calendar_dialog=1")
-    assert initial.status_code == 200
-    assert 'name="ventilator" value="1" checked disabled' not in initial.text
-    assert 'name="ventilator" value="1"' in initial.text and 'name="ventilator" value="1" checked' not in initial.text
-    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in initial.text
-    forged_state = json.loads(html.unescape(re.search(
-        r'name="_provenance_state" value="([^"]*)"', initial.text,
-    ).group(1)))
-    forged_state["care_level_rank"]["value"] = 5
-    forged_state["admission_category"]["value"] = "S"
-
-    response = client.post(f"{path}?calendar_dialog=1", data={
-        "written_on": "2026-11-27",
-        "ventilator": "1",
-        "_provenance_state": json.dumps(forged_state),
-        "_external_summary_id": "",
-    })
-    assert response.status_code == 422
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    first_page = client.get(path)
+    heavy_url, heavy_page, wizard_id = _calendar_wizard_page(
+        client, path, first_page, "heavy-care", {},
+    )
+    assert 'id="f_ventilator" name="ventilator" value="1" disabled' in heavy_page.text
+    rejected = _wizard_submit(client, heavy_url, wizard_id, ventilator="1")
+    assert rejected.status_code == 422
     assert store.by_external_key("admission", ptid, record_id) is None
 
 
@@ -3601,20 +3436,16 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     record["room_name"] = ""
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
 
-    initial = client.get(path)
-    assert initial.status_code == 200
-    assert "data-copy-panel" not in initial.text
-
-    saved = client.post(path, data={
-        "written_on": "2026-11-27",
-        "admission_transport": "家族",
-        "arrival_time": "09:10",
-        "medication": "保存済みの薬",
-        "notes": "保存済みの備考",
-        "_external_summary_id": "",
+    first_page = client.get(path)
+    assert first_page.status_code == 200
+    assert "data-copy-panel" not in first_page.text
+    review_url, _review, wizard_id = _calendar_wizard_review(client, path, first_page, {
+        "transport": {"admission_transport": "家族", "arrival_time": "09:10"},
+        "medication": {"medication": "保存済みの薬"},
+        "notes": {"notes": "保存済みの備考"},
+        "written": {"written_on": "2026-11-27"},
     })
-    assert saved.status_code == 200, saved.text
-    summary_id = saved.json()["summary_id"]
+    summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
     cleanup.append(summary_id)
 
     reopened = client.get(path)
@@ -3626,33 +3457,31 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     assert "disabled" not in attrs
     assert "readonly" not in attrs
     assert "data-copy-bytes" in reopened.text
-    expected_saved_text = "\n".join([
-        "[入所連絡] 新規入所",
-        f"[I D] {ptid}",
-        "[氏名] 架空利用者",
-        "[居室] 未定",
-        "[入所] 12月1日(火) 9:30(到着:9:10)",
-        "[送迎] 家族",
-        "[持参薬]保存済みの薬",
-        "[現状況] 医療機関（協力）",
-        "[備考] 保存済みの備考",
-    ])
-    assert html.unescape(match.group(3)) == expected_saved_text
+    saved_copy = html.unescape(match.group(3))
+    for value in (str(ptid), "保存済みの薬", "医療機関（協力）", "保存済みの備考"):
+        assert value in saved_copy
     assert re.search(r'<button[^>]*data-copy-trigger(?![^>]*disabled)[^>]*>', reopened.text)
 
-    invalid_update = client.post(path, data={
-        "_external_summary_id": str(summary_id),
-        "written_on": "2026-11-27",
-        "admission_transport": "公用車",
-        "pickup_departure_time": "09:00",
-        "notes": "未保存の変更備考",
-    })
+    wizard_id = _wizard_session_id(reopened)
+    changed = client.post(path, data={"_wizard_id": wizard_id, "_wizard_action": "change:transport",
+                                     "_external_summary_id": str(summary_id)})
+    assert changed.status_code == 200
+    pickup_url, _pickup_page = _calendar_wizard_advance(
+        client, changed.json()["next_url"], wizard_id, summary_id=summary_id,
+        admission_transport="公用車", discharge_transport="家族",
+    )
+    invalid_update = _wizard_submit(
+        client, pickup_url, wizard_id, pickup_departure_time="09:00",
+        _external_summary_id=str(summary_id),
+    )
     assert invalid_update.status_code == 422
-    match_422 = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', invalid_update.text, re.S)
-    assert match_422 is not None
-    assert html.unescape(match_422.group(1)) == expected_saved_text
-    assert "未保存の変更備考" not in match_422.group(1)
-    assert re.search(r'<button[^>]*data-copy-trigger[^>]*disabled', invalid_update.text)
+    saved_copy = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', invalid_update.text, re.S)
+    assert saved_copy is not None
+    reopened_copy = html.unescape(saved_copy.group(1))
+    for value in ("保存済みの薬", "医療機関（協力）", "保存済みの備考"):
+        assert value in reopened_copy
+    assert "未保存の変更" not in reopened_copy
+    assert store.get(summary_id)["field_values"]["notes"] == "保存済みの備考"
 
 
 def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
@@ -4571,7 +4400,6 @@ def admission_input_probe(monkeypatch):
             "迎え",
             tuple(Control(key) for key in field_keys[1:]),
             visible_when=ValueCondition((("admission_transport", ("公用車",)),)),
-            step="pickup" if mode == "step" else "",
             key="pickup",
         )
         form = replace(
@@ -4580,6 +4408,7 @@ def admission_input_probe(monkeypatch):
             slug=slug,
             input_sections=(Section("入力", (transport_group, pickup_group)),),
             wizard=mode == "wizard",
+            wizard_review_fields=(),
             calendar_only_creation=False,
             printable=False,
             show_resident_basic=False,

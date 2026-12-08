@@ -46,9 +46,9 @@ function setFrameBody(frame, html) {
 }
 
 describe("calendar dialog", () => {
-  it("keeps server-approved transport groups and actions visible in a saved step", async () => {
+  it("keeps server-approved transport groups and actions visible on the rendered page", async () => {
     document.body.innerHTML = `
-      <form data-calendar-form data-calendar-step>
+      <form data-calendar-form data-wizard>
         <div class="field-group" data-visible-when='{"admission_transport":["公用車"]}' data-server-visible>
           <input name="pickup_destination">
         </div>
@@ -226,44 +226,33 @@ describe("calendar dialog", () => {
     expect(document.activeElement).toBe(closeButton);
   });
 
-  it("opens each saved form step in the same dialog", async () => {
+  it("keeps page navigation in the dialog and refreshes the calendar after confirmation", async () => {
     const dialog = calendarPage();
-    const nextUrl = "/visit/421/501?calendar_dialog=1&form_step=pickup&form_steps=pickup&form_step_flow=initial";
+    const nextUrl = "/visit/421?calendar_dialog=1&wizard_id=wizard-1";
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        text: async () => '<form data-calendar-form action="/visit/421?calendar_dialog=1"><input name="transport"><button type="submit" disabled>保存する</button></form>',
+        ok: true, status: 200,
+        text: async () => '<div class="calendar-dialog__form"><form data-wizard data-calendar-form action="/visit/421?calendar_dialog=1"><input name="transport"><button type="submit">次へ</button></form></div>',
       })
       .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({ summary_id: 501, edit_url: "/visit/421/501", next_url: nextUrl }),
+        ok: true, status: 200,
+        text: async () => JSON.stringify({ next_url: nextUrl }),
       })
       .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        text: async () => `<form data-calendar-form data-calendar-step action="${nextUrl}"><input name="pickup"><button type="submit" disabled>保存する</button></form>`,
+        ok: true, status: 200,
+        text: async () => `<div class="calendar-dialog__form"><form data-wizard data-calendar-form action="${nextUrl}"><input name="pickup"><button type="submit">次へ</button></form></div>`,
       })
       .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        text: async () => '<div class="calendar" data-month-value="2026-11"></div>',
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
+        ok: true, status: 200,
         text: async () => JSON.stringify({ summary_id: 501, edit_url: "/visit/421/501" }),
       })
       .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        text: async () => '<form data-calendar-form action="/visit/421/501?calendar_dialog=1"><input name="pickup"></form>',
+        ok: true, status: 200,
+        text: async () => '<div class="calendar-dialog__form"><form data-wizard data-calendar-form><div data-review></div><button type="submit">確定して保存する</button></form></div>',
       })
       .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        text: async () => '<div class="calendar" data-month-value="2026-11"></div>',
+        ok: true, status: 200,
+        text: async () => '<div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div>',
       });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -271,19 +260,19 @@ describe("calendar dialog", () => {
     document.querySelector("[data-calendar-create]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     dialog.querySelector("form[data-calendar-form]").dispatchEvent(new Event("submit", {
-      bubbles: true,
-      cancelable: true,
+      bubbles: true, cancelable: true,
     }));
     await vi.waitFor(() => expect(dialog.querySelector("[name=pickup]")).not.toBeNull());
     expect(String(fetchMock.mock.calls[2][0])).toContain(nextUrl);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
 
-    const stepForm = dialog.querySelector("form[data-calendar-form]");
-    expect(stepForm.querySelector('button[type="submit"]').disabled).toBe(false);
-    stepForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(
-      dialog.querySelector("form[data-calendar-form]")?.getAttribute("action"),
-    ).toBe("/visit/421/501?calendar_dialog=1"));
-    expect(String(fetchMock.mock.calls[5][0])).toContain("/visit/421/501?calendar_dialog=1");
+    dialog.querySelector("form[data-calendar-form]").dispatchEvent(new Event("submit", {
+      bubbles: true, cancelable: true,
+    }));
+    await vi.waitFor(() => expect(dialog.querySelector("[data-review]")).not.toBeNull());
+    expect(String(fetchMock.mock.calls[4][0])).toContain("/visit/421/501?calendar_dialog=1");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+    expect(String(fetchMock.mock.calls[5][0])).toContain("/calendars/visits/month?month=2026-11");
     expect(dialog.open).toBe(true);
   });
 
