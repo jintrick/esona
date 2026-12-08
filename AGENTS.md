@@ -46,6 +46,7 @@
 理由と経緯: docs/adr/0010-calendar-lists-forms.md
 理由と経緯: docs/adr/0012-calendar-lists-imedic-records.md
 理由と経緯: docs/adr/0015-one-migration-mechanism.md
+理由と経緯: docs/adr/0018-keep-hidden-field-values.md
 
 ### 2.2 アーキテクチャ・非機能要件
 1. **運用形態**:
