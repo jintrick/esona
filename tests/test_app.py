@@ -27,7 +27,6 @@ from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF
 from app.doctype.admission.admission import build_bbs_message
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
-from app.forms.input import resolve_layout as resolve_input_layout
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms import population
@@ -122,6 +121,30 @@ def _calendar_wizard_confirm(client, url, wizard_id, *, summary_id=None):
     response = client.post(url, data=data)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+class _WizardReviewText(HTMLParser):
+    _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+    def __init__(self):
+        super().__init__()
+        self._depth = 0
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if self._depth:
+            if tag not in self._VOID_TAGS:
+                self._depth += 1
+        elif "data-wizard-review" in dict(attrs):
+            self._depth = 1
+
+    def handle_endtag(self, tag):
+        if self._depth:
+            self._depth -= 1
+
+    def handle_data(self, data):
+        if self._depth:
+            self.text.append(data)
 
 
 def test_imedic_connection_is_read_only():
@@ -3119,11 +3142,21 @@ def test_admission_care_level_fallback_shows_period_and_rejects_heavy_care(clien
 
 @pytest.mark.parametrize(("category", "has_short_stay_fields"), [("S", True), ("新", False), ("再", False)])
 def test_admission_short_stay_pages_follow_category(client, monkeypatch, category, has_short_stay_fields):
-    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch, admission_category=category)
+    ptid, record_id, basic, record, _ = _mock_admission_import_queries(monkeypatch, admission_category=category)
+    basic["pt_name"] = "全ページ照合利用者"
+    basic["kaigodo_name"] = "要介護5（加算ページ照合）"
+    record.update({
+        "date_s": dt.date(2026, 12, 3),
+        "admission_time": "13:47",
+        "discharge_date": dt.date(2026, 12, 23),
+        "discharge_time": "17:26",
+        "room_name": "見直し照合居室",
+        "before_kbn": "91",
+        "before_kkn_name": "迎えページ専用施設名",
+    })
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
     first_page = client.get(path)
     assert first_page.status_code == 200
-    layout = resolve_input_layout(FORM_DEFINITIONS["admission"])
     wizard_id = _wizard_session_id(first_page)
     page_views = []
     url, page = path, first_page
@@ -3138,37 +3171,40 @@ def test_admission_short_stay_pages_follow_category(client, monkeypatch, categor
     page_keys = tuple(key for key, _ in page_views)
     assert page_keys[0] == "transport"
     assert ("heavy-care" in page_keys) == has_short_stay_fields
+    page_views.append(("review", page.text))
 
-    conditions = {
+    def calculated_value(page_html, key):
+        match = re.search(rf'data-calculated="{re.escape(key)}"[^>]*>(.*?)</span>', page_html, re.S)
+        assert match is not None, f"{key} の取り込み値がページに表示される"
+        return html.unescape(re.sub(r"<[^>]+>", "", match.group(1)))
+
+    shared_values = {
+        "resident_id": str(ptid),
+        "resident_name": "全ページ照合利用者",
         "admission_category": category,
-        "admission_transport": "公用車",
-        "discharge_transport": "公用車",
-        "_is_cancelled": False,
+        "admission_date": "2026-12-03",
     }
-    header_groups = [
-        group for section in layout.sections for group in section.groups if group.header
-    ]
-    page_groups = {
-        group.key: group for section in layout.sections for group in section.groups if group.key
-    }
-
-    def visible_calculated_keys(groups):
-        visible = set()
-        for group in groups:
-            if group.visible_when is not None and not group.visible_when(conditions):
-                continue
-            visible.update(
-                field.key
-                for field in (*group.fields, *group.context_fields)
-                if field.kind == "calculated" and field.input_visible
-                and (field.visible_when is None or field.visible_when(conditions))
-            )
-        return visible
-
     for page_key, page_html in page_views:
-        displayed = set(re.findall(r'data-calculated="([^"]+)"', page_html))
-        expected = visible_calculated_keys([*header_groups, page_groups[page_key]])
-        assert displayed == expected
+        for field, expected in shared_values.items():
+            assert expected in calculated_value(page_html, field)
+        if page_key == "transport":
+            assert "13:47" in calculated_value(page_html, "admission_time")
+            if has_short_stay_fields:
+                assert "2026-12-23" in calculated_value(page_html, "discharge_date")
+                assert "17:26" in calculated_value(page_html, "discharge_time")
+        elif page_key == "pickup":
+            assert "13:47" in calculated_value(page_html, "admission_time")
+            assert "未確認（コード 91）" in calculated_value(page_html, "before_status")
+            assert "迎えページ専用施設名" in calculated_value(page_html, "before_facility")
+        elif page_key == "dropoff" and has_short_stay_fields:
+            assert "2026-12-23" in calculated_value(page_html, "discharge_date")
+            assert "17:26" in calculated_value(page_html, "discharge_time")
+        elif page_key == "heavy-care":
+            assert "要介護5（加算ページ照合）" in calculated_value(page_html, "care_level")
+        elif page_key == "review":
+            review_text = _WizardReviewText()
+            review_text.feed(page_html)
+            assert "見直し照合居室" in "".join(review_text.text)
 
 
 
@@ -3463,25 +3499,24 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     assert re.search(r'<button[^>]*data-copy-trigger(?![^>]*disabled)[^>]*>', reopened.text)
 
     wizard_id = _wizard_session_id(reopened)
-    changed = client.post(path, data={"_wizard_id": wizard_id, "_wizard_action": "change:transport",
+    edited_note = "確定前だけの変更備考"
+    changed = client.post(path, data={"_wizard_id": wizard_id, "_wizard_action": "change:notes",
                                      "_external_summary_id": str(summary_id)})
     assert changed.status_code == 200
-    pickup_url, _pickup_page = _calendar_wizard_advance(
+    review_url, review_page = _calendar_wizard_advance(
         client, changed.json()["next_url"], wizard_id, summary_id=summary_id,
-        admission_transport="公用車", discharge_transport="家族",
+        notes=edited_note,
     )
-    invalid_update = _wizard_submit(
-        client, pickup_url, wizard_id, pickup_departure_time="09:00",
-        _external_summary_id=str(summary_id),
-    )
-    assert invalid_update.status_code == 422
-    saved_copy = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', invalid_update.text, re.S)
+    assert 'data-wizard-review' in review_page.text
+    saved_copy = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', review_page.text, re.S)
     assert saved_copy is not None
-    reopened_copy = html.unescape(saved_copy.group(1))
+    preconfirmation_copy = html.unescape(saved_copy.group(1))
     for value in ("保存済みの薬", "医療機関（協力）", "保存済みの備考"):
-        assert value in reopened_copy
-    assert "未保存の変更" not in reopened_copy
+        assert value in preconfirmation_copy
+    assert edited_note not in preconfirmation_copy
     assert store.get(summary_id)["field_values"]["notes"] == "保存済みの備考"
+    _calendar_wizard_confirm(client, review_url, wizard_id, summary_id=summary_id)
+    assert store.get(summary_id)["field_values"]["notes"] == edited_note
 
 
 def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):

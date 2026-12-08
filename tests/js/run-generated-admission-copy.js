@@ -10,16 +10,34 @@ dom.window.document.dispatchEvent(new dom.window.Event("DOMContentLoaded", { bub
 
 const form = dom.window.document.querySelector("form[data-calendar-form]");
 assert.ok(form, "ウィザードの入力ページが生成される");
+const action = Array.from(form.querySelectorAll("[data-copy-values]"))
+  .find((button) => {
+    const values = JSON.parse(button.dataset.copyValues);
+    return Object.entries(copiedValues).every(([name, expected]) => values[name] === expected);
+  });
+assert.ok(action, "迎えの回答を送りへまとめて複写する操作が生成される");
+
+function controlsFor(name) {
+  return Array.from(form.elements).filter((element) => element.name === name && element.type !== "hidden");
+}
+
+function valueFor(name) {
+  const controls = controlsFor(name);
+  const selected = controls.find((element) =>
+    (element.type === "radio" || element.type === "checkbox") && element.checked);
+  return selected ? selected.value : controls[0]?.value ?? "";
+}
+
 for (const [name, expected] of Object.entries(copiedValues)) {
-  const target = Array.from(form.elements).find((element) => element.name === name);
-  assert.ok(target, `${name} の入力欄がある`);
-  const group = target.closest(".field-group");
+  const controls = controlsFor(name);
+  assert.ok(controls.length > 0, `${name} の入力欄がある`);
+  const group = controls[0].closest(".field-group");
   assert.equal(group.hidden, false, `${name} が入力対象ページに表示される`);
-  const action = Array.from(form.querySelectorAll("[data-copy-values]"))
-    .find((button) => JSON.parse(button.dataset.copyValues)[name] === expected);
-  assert.ok(action, `${name} へページ外の保存済み回答を写す操作が生成される`);
-  action.click();
-  assert.equal(target.value, expected, `${name} に保存済みの迎えの回答が写る`);
+  assert.notEqual(valueFor(name), expected, `${name} は複写前には迎えの値と異なる`);
+}
+action.click();
+for (const [name, expected] of Object.entries(copiedValues)) {
+  assert.equal(valueFor(name), expected, `${name} に迎えの回答が一度の操作で写る`);
 }
 
 dom.window.close();
