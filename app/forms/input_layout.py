@@ -207,6 +207,7 @@ def resolve(
                 group.visible_when, group.actions, group.step, group.key,
             ))
             if wizard and not group.header:
+                require_value_condition(group.visible_when, group.key)
                 if not group.key or not re.fullmatch(r"[a-z][a-z0-9_-]*", group.key):
                     raise ValueError(f"ウィザードページのキーが不正です: {schema.key}.{group.key}")
                 if group.key in page_keys:

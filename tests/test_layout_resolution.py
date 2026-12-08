@@ -567,30 +567,23 @@ def test_registering_wizard_rejects_invalid_page_condition_references(source_key
         register_form_definitions((form,))
 
 
-def test_wizard_page_callable_receives_only_values_from_preceding_pages():
+def test_registering_wizard_rejects_callable_page_conditions():
     schema = FormSchema(
         key="wizard_page_callable",
         title="ページ分岐の確認",
         revised="2026年12月",
         fields=(FieldDefinition("first", "先行"), FieldDefinition("later", "後続")),
     )
-    observed = []
-
-    def show_later(values):
-        observed.append(dict(values))
-        return values.get("first") == "表示"
+    def show_later(_values):
+        return True
 
     sections = (Section("", (
         Group("先行", (Control("first"),), key="first"),
         Group("後続", (Control("later"),), visible_when=show_later, key="later"),
     )),)
     form = FormDefinition(schema=schema, input_sections=sections, wizard=True)
-    assert register_form_definitions((form,))[schema.key] is form
-    layout = main.input_layout.resolve(schema, sections, wizard=True)
-    pages = main.form_wizard.active_pages(layout, {"first": "表示", "later": "古い値"})
-
-    assert [page.key for page in pages] == ["first", "later"]
-    assert observed == [{"first": "表示"}]
+    with pytest.raises(ValueError):
+        register_form_definitions((form,))
 
 
 def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
