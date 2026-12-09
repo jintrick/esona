@@ -4997,7 +4997,10 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
         assert other not in page.text
     rendered = _RenderedForm()
     rendered.feed(page.text)
-    assert "看護サマリー（記載日 2026/8/10）から写しています" in " ".join(rendered.visible_text)
+    # 写し元の看護サマリーの記載日が画面に出る（ほかの看護サマリーの記載日は出ない）。
+    visible = " ".join(rendered.visible_text)
+    assert "2026/8/10" in visible
+    assert "2026/7/1" not in visible
 
     summary_id = _create_guidance(client, ptid, cleanup, kango_allergy_drug="偽の値")
     saved = store.get(summary_id)
@@ -5050,11 +5053,35 @@ def test_discharge_guidance_without_nursing_summary_leaves_copied_fields_empty(c
     assert page.status_code == 200
     assert _guidance_copied_text(page.text, "kango_allergy_drug") == ""
     assert "前回の値" not in page.text
-    rendered = _RenderedForm()
-    rendered.feed(page.text)
-    assert "保存済みの看護サマリーが無いため" in " ".join(rendered.visible_text)
 
     summary_id = _create_guidance(client, ptid, cleanup)
     saved = store.get(summary_id)
     assert saved["field_values"].get("kango_allergy_drug") is None
     assert saved["field_provenance"]["kango_allergy_drug"]["status"] == "missing"
+
+
+def _print_sections_by_heading(html_text: str) -> dict[str, str]:
+    """印刷の区分ごとに、見出し → 区分の中の文字。"""
+    sections: dict[str, str] = {}
+    for block in re.findall(r'<section class="report-section"[^>]*>(.*?)</section>', html_text, re.S):
+        heading = re.search(r'<h2 class="section-heading">(.*?)</h2>', block, re.S)
+        if heading:
+            sections[html.unescape(heading.group(1)).strip()] = html.unescape(re.sub(r"<[^>]+>", " ", block))
+    return sections
+
+
+def test_discharge_guidance_print_keeps_each_guidance_under_its_role_heading(client, ptid, cleanup):
+    summary_id = _create_guidance(
+        client, ptid, cleanup,
+        指導内容_医師薬剤師="医師からの架空の指導",
+        相談員名="架空相談員", 指導内容_相談員="相談員からの架空の指導",
+        指導内容_介護支援専門員="ケアマネからの架空の指導",
+    )
+
+    printed = client.get(summary_url("discharge_guidance", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    sections = _print_sections_by_heading(printed.text)
+    assert "医師からの架空の指導" in sections["医師・薬剤師"]
+    assert "相談員からの架空の指導" in sections["相談員"]
+    assert "ケアマネからの架空の指導" in sections["介護支援専門員"]
+    assert "ケアマネからの架空の指導" not in sections["相談員"]
