@@ -13,22 +13,5 @@
 {% endcall %}
 
 <h2>作成済みのサマリー</h2>
-{% if summaries %}
-<table class="data-table">
-  <thead><tr><th>種類</th><th>記載日</th><th>記載者</th><th>最終更新</th><th data-sort="off">操作</th></tr></thead>
-  <tbody>
-  {% for s in summaries %}
-    <tr>
-      <td>{{ summary_forms[s.form_type].title }}</td>
-      <td data-sort-value="{{ s.written_on or '' }}">{{ s.written_on|ymd }}</td>
-      <td>{{ s.writer }}</td>
-      <td data-sort-value="{{ s.updated_at.isoformat() }}">{{ s.updated_at.strftime("%Y/%m/%d %H:%M") }}{% if s.revisions %} {{ ui.badge("修正 " ~ s.revisions ~ "回") }}{% endif %}</td>
-      <td>{% if summary_forms[s.form_type].printable %}<a href="{{ summary_url(s.form_type, ptid, s.id, 'print') }}">表示・印刷</a>　{% endif %}<a href="{{ summary_url(s.form_type, ptid, s.id) }}">修正</a>{% if summary_forms[s.form_type].show_in_resident %}　<a href="{{ summary_url(s.form_type, ptid) }}?base={{ s.id }}">これを元に新規作成</a>{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="text-note">まだありません。</p>
-{% endif %}
+{{ ui.summary_table(summaries, ptid, summary_forms) }}
 {% endblock %}

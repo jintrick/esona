@@ -159,7 +159,8 @@
     {% if calendar_delete_url %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% else %}
     {{ ui.button("保存して印刷イメージを表示" if form_printable else "保存する", type="submit") }}
-    <a href="/residents/{{ ptid }}">保存せずに戻る</a>
+    {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票は利用者のページ。 #}
+    <a href="{{ form_records_url(form.key, ptid) or '/residents/' ~ ptid }}">保存せずに戻る</a>
   {% endif %}
 </div>
 </form>

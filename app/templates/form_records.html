@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{# その利用者のその帳票の一覧。帳票の画面（入力・印刷）の1つ上の階層で、「戻る」の行き先（docs/adr/0019）。 #}
+{% block title %}{{ form.title }} {{ basic.name or "" }} 様{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name or ""), "/residents/" ~ ptid), (form.title, none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title(form.title, (basic.name or "") ~ " 様　ID " ~ ptid) }}
+{% if form.show_in_resident %}
+{% call ui.toolbar(print=false) %}
+  {{ ui.button("新規作成", href=summary_url(form.key, ptid)) }}
+{% endcall %}
+{% endif %}
+{{ ui.summary_table(summaries, ptid, summary_forms, show_form=false, empty="この方の" ~ form.title ~ "はまだありません。") }}
+{% endblock %}

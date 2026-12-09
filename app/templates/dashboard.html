@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}ダッシュボード{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("ダッシュボード", none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title("ダッシュボード") }}
 {% call ui.panel("カレンダー") %}
@@ -8,9 +10,10 @@
     {% for calendar in calendars %}{{ ui.button(calendar.title, href="/calendars/" ~ calendar.key, kind="secondary") }}{% endfor %}
   {% endcall %}
 {% endcall %}
-{% call ui.panel("帳票を新規作成する") %}
+{# 帳票のボタンは、ページを移らずに利用者を選ぶポップアップを開く。選ぶと、その利用者のその帳票の一覧へ移る（docs/adr/0019）。 #}
+{% call ui.panel("帳票") %}
   {% call ui.toolbar(print=false) %}
-    {% for form in entry_forms %}{{ ui.button(form.title, href=form.href, kind="secondary") }}{% endfor %}
+    {% for form in entry_forms %}{{ ui.button(form.title, kind="secondary", attrs='data-picker-url="' ~ form.picker_url ~ '"') }}{% endfor %}
   {% endcall %}
 {% endcall %}
 {% call ui.panel("利用者") %}
@@ -18,4 +21,9 @@
     {{ ui.button("利用者一覧", href="/residents/", kind="secondary") }}
   {% endcall %}
 {% endcall %}
+<dialog class="dialog dashboard-picker" data-picker-dialog aria-labelledby="picker-dialog-title">
+  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="picker-dialog-title" data-dialog-title></h2><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
+  <div class="dialog__content" id="picker-dialog-content" data-picker-dialog-content></div>
+</dialog>
+<script src="{{ static('js/dashboard.js') }}" defer></script>
 {% endblock %}

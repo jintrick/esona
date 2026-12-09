@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, db
+from app.doctype import FORM_DEFINITIONS
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries
 
@@ -59,15 +60,20 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         pages.append({"name": name, "html": response.text})
         return response.text
 
-    get_page("dashboard", "/")
+    dashboard = get_page("dashboard", "/")
+    # ダッシュボードのポップアップに利用者選択の断片を入れた状態も検査する
+    picker = client.get("/ns_summary/pick")
+    assert picker.status_code == 200
+    slot_start, slot_end = _find_element_content_span(dashboard, "picker-dialog-content")
+    pages.append({"name": "dashboard-picker-dialog", "html": dashboard[:slot_start] + picker.text + dashboard[slot_end:]})
     get_page("calendars-index", "/calendars/")
     get_page("calendars-admissions", "/calendars/admissions")
     get_page("calendars-visits", "/calendars/visits")
     get_page("resident-detail", f"/residents/{ptid}")
     get_page("resident-picker", "/residents/")
-    get_page("nursing-picker", "/ns_summary/")
-    get_page("care-picker", "/cw_summary/")
-    get_page("disease-picker", "/specified_disease/")
+    get_page("nursing-records-empty", f"/residents/{ptid}/ns_summary")
+    get_page("care-records-empty", f"/residents/{ptid}/cw_summary")
+    get_page("disease-records-empty", f"/residents/{ptid}/specified_disease")
     get_page("styleguide", "/styleguide")
 
     for key in ("kango", "kaigo", "specified_disease", "discharge_info"):
@@ -92,6 +98,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         summary_id = int(match.group(1))
         cleanup.append(summary_id)
         get_page(f"{key}-edit", summary_url(key, ptid, summary_id))
+        get_page(f"{key}-records", f"/residents/{ptid}/{FORM_DEFINITIONS[key].slug}")
         printed_html = get_page(f"{key}-print", summary_url(key, ptid, summary_id, "print"))
         if key == "discharge_info":
             assert 'data-print-form="discharge-info"' in printed_html
@@ -119,6 +126,10 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     )
     assert invalid.status_code == 422, "看護サマリーの検証エラー画面が返りません"
     pages.append({"name": "nursing-validation-error", "html": invalid.text})
+    # 帳票ごとの利用者選択のページ（/<帳票>/）へのリンクは、どの画面にも残っていない
+    for page in pages:
+        for form in FORM_DEFINITIONS.values():
+            assert f'href="/{form.slug}/"' not in page["html"], f"{page['name']} に /{form.slug}/ へのリンクがあります"
     _validate_rendered_pages(pages)
 
 

@@ -1080,9 +1080,14 @@ def test_floor_is_prefilled_only_on_new(client, ptid, cleanup, monkeypatch):
 
 def test_dashboard_links_to_every_entry_page(client):
     page = client.get("/").text
-    for href in ("/calendars/visits", "/ns_summary/", "/cw_summary/", "/specified_disease/", "/residents/"):
+    for href in ("/calendars/visits", "/residents/"):
         assert f'href="{href}"' in page
-    assert 'href="/visit/"' not in page                            # 受診予定はカレンダーから入力する
+    # 帳票のボタンは、ページを移らずに利用者選択のポップアップを開く
+    for url in ("/ns_summary/pick", "/cw_summary/pick", "/specified_disease/pick"):
+        assert f'data-picker-url="{url}"' in page
+    assert "/visit/pick" not in page                               # 受診予定はカレンダーから入力する
+    assert "<dialog" in page
+    assert re.search(r'aria-current="page">ダッシュボード<', page)    # ダッシュボードにもパンくずを出す
 
 
 def test_calendar_index_lists_every_registered_calendar(client):
@@ -3610,13 +3615,14 @@ def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
 # ---------------------------------------------------------------------------
 # 利用者選択と、帳票ごとのURL
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("path, href_base, has_extra", [
-    ("/residents/", "/residents/", False),
-    ("/ns_summary/", "/ns_summary/", True),
-    ("/cw_summary/", "/cw_summary/", True),
-    ("/specified_disease/", "/specified_disease/", True),
+@pytest.mark.parametrize("path, href", [
+    ("/residents/", "/residents/{}"),
+    # 帳票の入口（ダッシュボードのポップアップ）は、選ぶとその利用者のその帳票の一覧へ移る
+    ("/ns_summary/pick", "/residents/{}/ns_summary"),
+    ("/cw_summary/pick", "/residents/{}/cw_summary"),
+    ("/specified_disease/pick", "/residents/{}/specified_disease"),
 ])
-def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, path, href_base, has_extra):
+def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, path, href):
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → フロアは「すべて」
     page = client.get(path)
     assert page.status_code == 200
@@ -3625,7 +3631,7 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d+)"[^>]*data-in="([01])"( hidden)?>', html)
     directory = db.imedic_query("resident_directory.sql")
     assert len(rows) == len(directory)                              # 台帳の全員が入っている
-    assert all(href == f"{href_base}{pid}" for _, href, pid, _, _ in rows)
+    assert all(row_href == href.format(pid) for _, row_href, pid, _, _ in rows)
     # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
     assert all(hidden == "" for _, _, _, inres, hidden in rows if inres == "1")
     assert all(hidden == " hidden" and "is-muted" in cls for cls, _, _, inres, hidden in rows if inres == "0")
@@ -3640,15 +3646,17 @@ def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
     cleanup.append(int(re.search(r"/\d+/(\d+)/print$", disease.headers["location"]).group(1)))
     row = lambda html: re.search(rf'<tr [^>]*data-id="{ptid}".*?</tr>', html, flags=re.S).group(0)
-    assert "2026/10/3" in row(client.get("/ns_summary/").text)       # 看護サマリーの入口には出る
-    assert "2026/10/3" not in row(client.get("/cw_summary/").text)   # 介護サマリーの入口には出ない
-    assert "2026/10/4" in row(client.get("/specified_disease/").text)
-    assert "2026/10/4" not in row(client.get("/ns_summary/").text)
+    assert "2026/10/3" in row(client.get("/ns_summary/pick").text)       # 看護サマリーの入口には出る
+    assert "2026/10/3" not in row(client.get("/cw_summary/pick").text)   # 介護サマリーの入口には出ない
+    assert "2026/10/4" in row(client.get("/specified_disease/pick").text)
+    assert "2026/10/4" not in row(client.get("/ns_summary/pick").text)
 
 
 def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, ptid, cleanup):
     assert client.get("/summaries/new", follow_redirects=False).status_code == 404   # 旧URLは廃止
-    assert client.get("/ns_summary", follow_redirects=False).status_code in (307, 308)   # 末尾の / が無くても入口へ
+    # 帳票ごとの利用者選択のページは無い（入口はダッシュボードのポップアップ）
+    for url in ("/ns_summary/", "/cw_summary/", "/ns_summary"):
+        assert client.get(url, follow_redirects=False).status_code == 404, url
 
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
     assert r.status_code == 303
@@ -3682,6 +3690,81 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
     page = client.get(f"/residents/{ptid}").text
     assert f'href="/specified_disease/{ptid}"' in page
     assert f'href="/specified_disease/{ptid}/{disease_id}/print"' in page
+
+
+def _crumbs(page: str) -> str:
+    return re.search(r'<nav aria-label="現在の場所".*?</nav>', page, flags=re.S).group(0)
+
+
+def _current_crumb(page: str) -> str:
+    return re.sub(r"<[^>]+>", "", re.search(r'aria-current="page">(.*?)</span>', _crumbs(page), flags=re.S).group(1)).strip()
+
+
+def test_form_records_page_lists_only_that_form_and_offers_new(client, ptid, cleanup):
+    """利用者ごとの帳票の一覧には、その帳票の記録だけが並び、新規作成と各記録の操作がある。"""
+    kango = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    kango_id = int(re.search(r"/(\d+)/print$", kango.headers["location"]).group(1))
+    cleanup.append(kango_id)
+    kaigo = client.post(summary_url("kaigo", ptid), data={"written_on": "2026-11-17"}, follow_redirects=False)
+    kaigo_id = int(re.search(r"/(\d+)/print$", kaigo.headers["location"]).group(1))
+    cleanup.append(kaigo_id)
+
+    r = client.get(f"/residents/{ptid}/ns_summary")
+    assert r.status_code == 200
+    page = r.text
+    for href in (summary_url("kango", ptid, kango_id, "print"), summary_url("kango", ptid, kango_id),
+                 f"{summary_url('kango', ptid)}?base={kango_id}", summary_url("kango", ptid)):
+        assert f'href="{href}"' in page, href
+    assert summary_url("kaigo", ptid, kaigo_id) not in page              # 別の帳票の記録は出さない
+    assert f'href="/residents/{ptid}"' in _crumbs(page)
+    assert _current_crumb(page) == FORM_DEFINITIONS["kango"].title
+
+
+def test_form_records_page_without_records_shows_new(client, ptid):
+    """記録が無い利用者でも一覧を出し、表の代わりに記録が無いことと、新規作成を示す。"""
+    r = client.get(f"/residents/{ptid}/cw_summary")
+    assert r.status_code == 200
+    main_part = r.text.split("<main", 1)[1]
+    assert "<table" not in main_part
+    assert 'class="text-note"' in main_part
+    assert f'href="{summary_url("kaigo", ptid)}"' in main_part
+
+
+def test_form_records_page_is_not_for_external_or_unknown(client, ptid):
+    assert client.get(f"/residents/{ptid}/admission").status_code == 404     # i-MEDIC の予定から作る帳票はカレンダーで扱う
+    assert client.get("/residents/999999999/ns_summary").status_code == 404
+
+
+def test_form_screens_point_back_to_the_form_records(client, ptid, cleanup):
+    """帳票の入力・印刷は、どこから入っても、パンくずと「戻る」がその利用者のその帳票の一覧を指す。"""
+    r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    summary_id = int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    records = f'href="/residents/{ptid}/ns_summary"'
+
+    new = client.get(summary_url("kango", ptid) + "?blank=1").text
+    edit = client.get(summary_url("kango", ptid, summary_id)).text
+    printed = client.get(summary_url("kango", ptid, summary_id, "print")).text
+    for page in (new, edit, printed):
+        assert records in _crumbs(page)
+    assert _current_crumb(new) == "新規作成"
+    assert _current_crumb(edit) == "2026/11/16"
+    assert _current_crumb(printed) == "2026/11/16"
+    assert re.search(rf'<a href="/residents/{ptid}/ns_summary">保存せずに戻る</a>', new)
+    assert re.search(rf'<a href="/residents/{ptid}/ns_summary">戻る</a>', printed)
+
+
+def test_resident_page_links_each_row_to_its_form_records(client, ptid, cleanup):
+    r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    cleanup.append(int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1)))
+    page = client.get(f"/residents/{ptid}").text
+    assert f'href="/residents/{ptid}/ns_summary"' in page
+
+
+def test_calendar_crumbs_start_from_the_calendar_index(client):
+    crumbs = _crumbs(client.get("/calendars/visits").text)
+    assert 'href="/calendars/"' in crumbs
+    assert 'href="/residents/"' not in crumbs
 
 
 @pytest.mark.parametrize(("data", "error_key", "text"), [

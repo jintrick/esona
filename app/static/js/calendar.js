@@ -9,21 +9,11 @@
   let selectedDate = "";
   const formUpdaters = new WeakMap();
 
-  async function responseText(url, options = {}) {
-    const response = await fetch(url, { credentials: "same-origin", ...options });
-    const body = await response.text();
-    if (!response.ok && response.status !== 422) throw new Error(body || "画面を読み込めませんでした。");
-    return { response, body };
-  }
+  // 断片の読み込みと、ダイアログへの表示は共有の dialog-content.js（window.DialogContent）。
+  const responseText = (url, options) => window.DialogContent.fetchHtml(url, options);
 
-  function initializePicker() {
-    window.DataTable?.initialize(dialogContent);
-    window.Switcher?.initialize(dialogContent);
-    window.ResidentPicker?.initialize(dialogContent);
-  }
-
-  function initializeDialogForm() {
-    initializePicker();
+  // カレンダーのフォームだけの初期化。一覧表・切り替え・利用者選択・ウィザードの初期化は DialogContent.show が行う。
+  function initializeCalendarForm() {
     window.SummaryForm?.initialize(dialogContent);
     window.CopyPanel?.initialize(dialogContent);
     const form = dialogContent.querySelector("form[data-calendar-form]");
@@ -69,27 +59,8 @@
     update();
   }
 
-  // 見出し（「受診予定 修正」「利用者を選ぶ」など）は、「閉じる」と同じ行に出す。
-  function moveHeading() {
-    const title = dialog.querySelector("[data-dialog-title]");
-    if (!title) return;
-    const heading = dialogContent.querySelector(".page-title, .calendar-dialog__title");
-    title.replaceChildren(...(heading ? heading.childNodes : []));
-    heading?.remove();
-    // 利用者の情報など、見出しの行に出す項目（data-dialog-header）も同じ行へ移す。
-    dialog.querySelector("[data-dialog-info]")?.replaceChildren(...dialogContent.querySelectorAll("[data-dialog-header]"));
-  }
-
   function showDialog(html) {
-    dialogContent.innerHTML = html;
-    moveHeading();
-    if (!dialog.open) dialog.showModal();
-    // 閉じているあいだは位置を戻せないので、開いた後に、上から表示する。
-    dialogContent.scrollTop = 0;
-    initializeDialogForm();
-    window.FormWizard?.initialize(dialogContent);
-    window.FormWizard?.guardDialog(dialog);
-    dialogContent.querySelector("input, button, a")?.focus();
+    window.DialogContent.show(dialog, dialogContent, html, { initialize: initializeCalendarForm });
   }
 
   async function openNewPicker(date) {
@@ -306,10 +277,7 @@
       } else if (deleteButton) await deleteSummary(deleteButton);
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
-      dialog.querySelector("[data-dialog-title]")?.replaceChildren();
-      dialog.querySelector("[data-dialog-info]")?.replaceChildren();
-      dialogContent.textContent = error.message;
-      if (!dialog.open) dialog.showModal();
+      window.DialogContent.showError(dialog, dialogContent, error.message);
     }
   });
 
