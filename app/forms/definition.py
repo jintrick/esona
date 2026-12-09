@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from app.forms.form_schema import FormSchema
 from app.forms.errors import FormErrors
@@ -14,6 +14,9 @@ from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSec
 from app.forms.printing import (
     build_print_sections, display, format_callout_value, format_header_value,
 )
+
+if TYPE_CHECKING:
+    from app.forms.saved_form_copy import SavedFormCopy
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,8 @@ class FormDefinition:
     fetch_external_state: Callable[[int, str], dict[str, Any]] | None = None
     external_record_guidance: tuple[ExternalRecordGuidance, ...] = ()
     access_migration: AccessMigration | None = None
+    # 新規作成のときに、ほかの帳票の最新の保存済みの記録から写す項目の宣言。
+    saved_form_copy: SavedFormCopy | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.schema, name)

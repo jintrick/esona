@@ -26,11 +26,11 @@ ACCESS_FORM_INVENTORY = {
     "specified_disease": None,
     "waiting_list": None,
     "discharge_info": ("退所時情報提供書",),
+    "discharge_guidance": ("退所時指導書",),
 }
 
 # Access tables known to contain records whose esona forms have not been added.
 UNIMPLEMENTED_ACCESS_REPORTS = (
-    "退所時指導書",
     "看護師情報提供書",
     "看護処置状況",
     "看護処置状況_月",
@@ -338,6 +338,45 @@ def test_nursing_summary_keeps_access_diseases_vitals_and_measurements():
             "onset_unknown": False, "onset_text": "2017/8",
         },
     ]
+
+
+def test_discharge_guidance_migration_moves_staff_input_and_leaves_nursing_copy_empty():
+    db.init_app_db()
+    nursing_summary = store.create(
+        "kango", 9001, {"written_on": "2025-07-01", "allergy_drug": "移行で写してはいけない値"},
+        {"basic": {}, "diseases": []},
+    )
+    try:
+        form = FORM_DEFINITIONS["discharge_guidance"]
+        migration = form.access_migration
+        source_row = {
+            "ID": 31,
+            "last_update": dt.datetime(2025, 7, 12, 8, 30),
+            "利用者ID": 421,
+            "記載日": dt.datetime(2025, 7, 12),
+            "記載者": "架空職員",
+            "医師名": "架空医師",
+            "薬剤師名": None,
+            "指導内容_医師薬剤師": "架空の指導",
+            "相談員名": None,
+            "指導内容_相談員": None,
+            "指導内容_介護支援専門員": None,
+        }
+        normalized = access_migration.normalize_row(form, migration, source_row)
+        normalized["ptid"] = 9001
+        normalized["imported"] = SimpleNamespace(
+            basic={"ptid": 9001, "name": "架空利用者"}, diseases=[], items={},
+        )
+        saved = access_migration._build_saved_rows(form, migration, {"rows": [normalized]})[0]
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary WHERE id = %s", (nursing_summary,))
+
+    assert saved["values"]["written_on"] == "2025-07-12"
+    assert saved["values"]["医師名"] == "架空医師"
+    assert saved["values"]["指導内容_医師薬剤師"] == "架空の指導"
+    assert saved["values"].get("kango_allergy_drug") is None
+    assert saved["provenance"]["kango_allergy_drug"]["origin"] != "saved_form"
 
 
 def test_care_summary_checkbox_groups_restore_single_and_multiple_choices():

@@ -29,7 +29,7 @@ from app import (
 from app.calendars import CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month
 from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, SLUG_OF
 from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRESSURE_RAW_KEY
-from app.forms import input_layout, population, print_layout
+from app.forms import input_layout, population, print_layout, saved_form_copy
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
 from app.forms.input import bind_input, resolve_layout as _resolved_input_layout, visible_values
@@ -375,6 +375,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "origin": origin or {}, "offers": offers or {}, "base": base, "has_previous": has_previous,
         "provenance": provenance,
         "provenance_state": _provenance_state(form, values, provenance, provenance_baseline),
+        "saved_form_copy_notice": saved_form_copy.saved_form_copy_notice(form, provenance, FORM_DEFINITIONS),
         "labels": {key: f.label for key, f in form.schema.all_fields.items()},   # 誤りのまとめに出す項目名
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
@@ -1031,6 +1032,9 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
         if base_summary and (base_summary["ptid"] != ptid or base_summary["form_type"] != f.key):
             base_summary = latest          # 他の方・他の帳票のものは元にしない
     values, origin, offers, provenance = population.initial_values(f, imp, base_summary)
+    copied_provenance = saved_form_copy.copy_latest_saved_values(f, ptid, values, FORM_DEFINITIONS)
+    provenance.update(copied_provenance)
+    origin.update({key: saved_form_copy.ORIGIN for key in copied_provenance})
     if calendar_date and calendar_date_field in f.schema.all_fields:
         values[calendar_date_field] = calendar_date
     operator = _OPERATOR_UNSET
@@ -1471,7 +1475,11 @@ async def _create_form_record(
     bound = bind_input(
         form, data, layout=resolved_form,
         external_state=external_state,
-        restore_calculated=lambda values: _restore_calculated_fields(form, values, imp=imp),
+        restore_calculated=lambda values: {
+            **_restore_calculated_fields(form, values, imp=imp),
+            # 写す値は送信値ではなく、保存の時点の最新の保存済み記録から読み直す。
+            **saved_form_copy.copy_latest_saved_values(form, ptid, values, FORM_DEFINITIONS),
+        },
         retain_invalid_for_display=True,
     )
     values, errors = bound.values, bound.errors
