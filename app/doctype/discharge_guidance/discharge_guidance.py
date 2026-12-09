@@ -166,7 +166,7 @@ INPUT_LAYOUT = (
 )
 
 # 区分の見出しは、値が空でも印刷に残る（共通の印刷処理は区分ごとに見出しを出す）。
-# 長い文章は値だけの段落（paragraph）で出し、何の指導内容かは区分の見出しで示す。
+# 長い文章は値だけの段落（paragraph）で出す。何の指導内容かは区分の見出しで分かるので、まとまりの名前は空にする。
 PRINT_LAYOUT = (
     PrintSection("医師・薬剤師", (
         PrintGroup("医師", (PrintControl("医師名"),)),
@@ -179,10 +179,10 @@ PRINT_LAYOUT = (
     )),
     PrintSection("相談員", (
         PrintGroup("相談員", (PrintControl("相談員名"),)),
-        PrintGroup("指導内容", (PrintControl("指導内容_相談員"),), layout="paragraph"),
+        PrintGroup("", (PrintControl("指導内容_相談員"),), layout="paragraph"),
     )),
     PrintSection("介護支援専門員", (
-        PrintGroup("指導内容", (PrintControl("指導内容_介護支援専門員"),), layout="paragraph"),
+        PrintGroup("", (PrintControl("指導内容_介護支援専門員"),), layout="paragraph"),
     )),
     PrintSection(
         "看護サマリーより",
@@ -210,7 +210,7 @@ PRINT_LAYOUT = (
                 PrintControl("kango_fukuyaku", short="方法"),
                 PrintControl("kango_fukuyaku_other", short="その他の内容"),
             )),
-            PrintGroup("処置内容", (PrintControl("kango_shochi"),), layout="paragraph"),
+            PrintGroup("", (PrintControl("kango_shochi"),), layout="paragraph"),
             *(
                 PrintGroup(f"使用下剤 {name}", tuple(PrintControl(key, short=label) for key, label in controls))
                 for name, controls in _GEZAI

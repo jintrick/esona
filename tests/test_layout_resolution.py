@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from html.parser import HTMLParser
+import re
+
 from fastapi import Request
 from fastapi.testclient import TestClient
 import pytest
@@ -363,9 +366,9 @@ def test_common_print_sections_support_when_subheading_and_section_pair_list():
         PrintSection(
             "横並びまとめ",
             (
-                PrintGroup("日時", (PrintControl("when_text"),), layout="value-only"),
+                PrintGroup("", (PrintControl("when_text"),), layout="value-only"),
                 PrintGroup(
-                    "値",
+                    "",
                     (PrintControl("val_a"),),
                     formatter=lambda values, _fields: [("重さ", f"{values['val_a']}kg")]
                     if values.get("val_a")
@@ -378,7 +381,7 @@ def test_common_print_sections_support_when_subheading_and_section_pair_list():
             "小見出し付き",
             (
                 PrintGroup(
-                    "メモ群",
+                    "",
                     (PrintControl("flag"),),
                     layout="paragraph",
                     subheading="小見出し",
@@ -600,3 +603,239 @@ def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
     with pytest.raises(ValueError):
         main.input_layout.resolve(schema, sections, wizard=True)
 
+
+
+# --- まとまりの名前は宣言だけで決まる（Issue #114） ---
+
+class _PrintedText(HTMLParser):
+    """描いた印刷 HTML の文字を、要素の種類に依らず、出てくる順に取り出す。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.texts: list[str] = []
+
+    def handle_data(self, data):
+        if text := data.strip():
+            self.texts.append(text)
+
+
+def _printed_texts(
+    fields: tuple[FieldDefinition, ...],
+    groups: tuple[PrintGroup, ...],
+    values: dict,
+    provenance: dict | None = None,
+    source_keys: dict[str, str] | None = None,
+    **section_options,
+) -> list[str]:
+    """架空の帳票の1区分を、共通の印刷処理とテンプレートで描き、区分の見出しより後の文字を取り出す。"""
+    from app.forms import print_layout
+
+    schema = FormSchema(key="label_probe", title="名前確認帳票", revised="2026年1月1日", fields=fields)
+    sections = (PrintSection("架空区分", groups, **section_options),)
+    form = FormDefinition(schema=schema, print_sections=sections, source_keys=source_keys or {})
+    resolved = print_layout.resolve(schema, sections)
+    document = form.build_print_document(resolved, values, provenance)
+    report_section = main.templates.env.get_template("_ui.html").module.report_section
+    parser = _PrintedText()
+    for section in document.sections:
+        if section.title == "架空区分":
+            parser.feed(str(report_section(section.title, section.blocks)))
+    assert parser.texts[0] == "架空区分"
+    return parser.texts[1:]
+
+
+def _after(texts: list[str], text: str) -> str:
+    """ある文字（名前）のすぐ後に出る文字（その名前の値）。"""
+    return texts[texts.index(text) + 1]
+
+
+def _date_numbers(iso: str) -> set[int]:
+    """年月日の数字。表記（区切りや「年」「月」）に依らず、日付が出ているかを確かめるのに使う。"""
+    return {int(part) for part in iso.split("-")}
+
+
+def _numbers_in(text: str) -> set[int]:
+    return {int(number) for number in re.findall(r"\d+", text)}
+
+
+def _imedic_source(recorded_on: str, **extra) -> dict:
+    return {"origin": "imedic", "recorded_on": recorded_on, "source_label": "架空記録",
+            "date_kind": "記録日", "status": "present", **extra}
+
+
+def _pairs_of_memo(values, _fields):
+    return [PrintPair("甲", values.get("memo") or ""), PrintPair("乙", "固定の値")]
+
+
+_NAME_SHAPES = {
+    "paragraph": (
+        (FieldDefinition("memo", "項目の名前", kind="textarea"),),
+        {"layout": "paragraph"}, {"memo": "長い文章"}, "長い文章",
+    ),
+    "value-only": (
+        (FieldDefinition("memo", "項目の名前"),),
+        {"layout": "value-only"}, {"memo": "短い値"}, "短い値",
+    ),
+    "text-list": (
+        (FieldDefinition("memo", "項目の名前"),),
+        {"formatter": lambda values, _fields: ["一行目", "二行目"] if values.get("memo") else []},
+        {"memo": "x"}, "一行目",
+    ),
+    "pairs": (
+        (FieldDefinition("memo", "項目の名前"),),
+        {"formatter": _pairs_of_memo}, {"memo": "組の値"}, "組の値",
+    ),
+    "pair-list": (
+        (FieldDefinition("memo", "項目の名前"),),
+        {"layout": "pair-list", "formatter": _pairs_of_memo}, {"memo": "組の値"}, "組の値",
+    ),
+    "group-pair-list-layout": (
+        (FieldDefinition("memo", "項目の名前"),),
+        {"pair_list_layout": "vitals", "formatter": _pairs_of_memo}, {"memo": "組の値"}, "組の値",
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_NAME_SHAPES))
+def test_named_print_group_shows_its_name_whatever_the_layout_or_formatter_shape(shape):
+    fields, options, values, value_text = _NAME_SHAPES[shape]
+    controls = tuple(PrintControl(field.key) for field in fields)
+
+    named = _printed_texts(fields, (PrintGroup("架空名", controls, **options),), values)
+    unnamed = _printed_texts(fields, (PrintGroup("", controls, **options),), values)
+
+    assert named.count("架空名") == 1
+    assert named.index("架空名") < named.index(value_text)
+    assert [text for text in named if text != "架空名"] == unnamed
+
+
+def test_named_groups_in_a_section_pair_list_keep_their_names_and_pairs():
+    fields = (FieldDefinition("memo", "項目の名前"), FieldDefinition("when", "日時"))
+    groups = (
+        PrintGroup("", (PrintControl("when"),)),
+        PrintGroup("架空の測定", (PrintControl("memo"),), formatter=_pairs_of_memo),
+        PrintGroup("架空の組", (PrintControl("memo"),), layout="pair-list", formatter=_pairs_of_memo),
+    )
+
+    texts = _printed_texts(
+        fields, groups, {"memo": "組の値", "when": "朝"}, pair_list_layout="vitals", repeat_fields=True,
+    )
+    measured = texts.index("架空の測定")
+    listed = texts.index("架空の組")
+
+    assert texts[:measured] == ["朝"]
+    assert texts[measured + 1:listed] == ["甲", "組の値", "乙", "固定の値"]
+    assert texts[listed + 1:] == ["甲", "組の値", "乙", "固定の値"]
+
+
+_PARALYSIS_FIELDS = (
+    FieldDefinition("mahi_x", "架空の麻痺 あり", kind="check"),
+    FieldDefinition("mahi_x_note", "架空の麻痺 備考"),
+)
+_PARALYSIS_GROUP = PrintGroup(
+    "架空の麻痺",
+    (PrintControl("mahi_x", short="あり"), PrintControl("mahi_x_note", short="備考")),
+)
+
+
+def _dated_source_keys() -> dict[str, str]:
+    from app.importer import DATED_SOURCE_KEYS
+
+    dated = sorted(DATED_SOURCE_KEYS)
+    return {"mahi_x": dated[0], "mahi_x_note": dated[1]}
+
+
+def test_group_with_different_record_dates_keeps_its_name_above_each_items_date():
+    texts = _printed_texts(
+        _PARALYSIS_FIELDS, (_PARALYSIS_GROUP,),
+        {"mahi_x": True, "mahi_x_note": "右上肢"},
+        {"mahi_x": _imedic_source("2025-04-17"), "mahi_x_note": _imedic_source("2026-09-23")},
+        _dated_source_keys(),
+    )
+
+    assert texts.count("架空の麻痺") == 1
+    assert texts.index("架空の麻痺") < texts.index("あり") < texts.index("備考")
+    checked = _numbers_in(_after(texts, "あり"))
+    note = _after(texts, "備考")
+    assert "右上肢" in note
+    assert _date_numbers("2025-04-17") <= checked
+    assert not _date_numbers("2026-09-23") & checked
+    assert _date_numbers("2026-09-23") <= _numbers_in(note)
+    assert not _date_numbers("2025-04-17") & _numbers_in(note)
+
+
+def test_group_with_one_record_date_stays_one_named_row():
+    texts = _printed_texts(
+        _PARALYSIS_FIELDS, (_PARALYSIS_GROUP,),
+        {"mahi_x": True, "mahi_x_note": "右上肢"},
+        {"mahi_x": _imedic_source("2025-04-17"), "mahi_x_note": _imedic_source("2025-04-17")},
+        _dated_source_keys(),
+    )
+
+    assert texts[0] == "架空の麻痺"
+    assert "備考" not in texts
+    value = _after(texts, "架空の麻痺")
+    assert "右上肢" in value
+    assert _date_numbers("2025-04-17") <= _numbers_in(value)
+
+
+def test_access_migrated_record_prints_like_a_record_without_sources():
+    values = {"mahi_x": True, "mahi_x_note": None}
+    access = {
+        key: {"origin": "access", "recorded_on": "2026-01-01", "source_label": "Access 架空表",
+              "date_kind": "記録日", "status": "empty" if values[key] is None else "present", "note": ""}
+        for key in values
+    }
+
+    migrated = _printed_texts(_PARALYSIS_FIELDS, (_PARALYSIS_GROUP,), values, access, _dated_source_keys())
+    plain = _printed_texts(_PARALYSIS_FIELDS, (_PARALYSIS_GROUP,), values)
+
+    assert migrated == plain
+    assert plain[0] == "架空の麻痺"
+
+
+def test_empty_value_with_only_a_source_keeps_the_group_name():
+    from app.importer import DATED_SOURCE_KEYS
+
+    fields = (FieldDefinition("measured_on", "項目側の名前", kind="date"),)
+    texts = _printed_texts(
+        fields,
+        (PrintGroup("架空日時", (PrintControl("measured_on"),)),),
+        {"measured_on": None},
+        {"measured_on": _imedic_source("2025-04-17", status="missing")},
+        {"measured_on": sorted(DATED_SOURCE_KEYS)[0]},
+    )
+
+    assert texts[0] == "架空日時"
+    assert _date_numbers("2025-04-17") <= _numbers_in(_after(texts, "架空日時"))
+    assert all("項目側の名前" not in text for text in texts)
+
+
+def test_reference_value_from_an_undated_source_prints_under_the_group_name():
+    fields = (FieldDefinition("tooth", "項目側の名前", kind="choice", options=("上", "下")),)
+    texts = _printed_texts(
+        fields,
+        (PrintGroup("架空の歯", (PrintControl("tooth"),)),),
+        {"tooth": None},
+        {"tooth": _imedic_source("2025-04-17", status="reference_only", reference_value="部分床")},
+        {"tooth": "fictional_undated_source"},
+    )
+
+    assert texts == ["架空の歯", "部分床"]
+
+
+@pytest.mark.parametrize("checked", [False, True])
+def test_joined_group_prints_a_check_short_only_when_it_is_checked(checked):
+    fields = (
+        FieldDefinition("trouble", "架空の障害 あり", kind="check"),
+        FieldDefinition("trouble_note", "架空の障害 備考"),
+    )
+    texts = _printed_texts(
+        fields,
+        (PrintGroup("架空の障害", (PrintControl("trouble", short="あり"), PrintControl("trouble_note", short="備考"))),),
+        {"trouble": checked, "trouble_note": "軽度"},
+    )
+
+    value = _after(texts, "架空の障害")
+    assert "軽度" in value
+    assert ("あり" in value) is checked

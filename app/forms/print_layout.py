@@ -36,6 +36,12 @@ class PrintControl:
 
 @dataclass(frozen=True)
 class PrintGroup:
+    """印刷のまとまり。
+
+    label は印刷に出す名前で、空でなければ必ず出し、空なら出さない。layout・formatter の
+    結果の形・値の有無・出どころの有無は、名前を出すかどうかを変えない。
+    """
+
     label: str
     fields: tuple[PrintControl, ...]
     layout: str = ""
@@ -197,11 +203,14 @@ class PrintRow:
     """印刷セクション内の1行。
 
     layout:
-      - "inline" / "wide" / "multiline" / "value-only": field_pair_dl 内の項目ペア
+      - "inline" / "wide" / "multiline" / "value-only": field_pair_dl 内の項目ペア（label が空なら名前の無いペア）
       - "pair-list": 専用の field_pair_dl にまとめるペア群
       - "paragraph": 値だけの独立段落
       - "subheading": セクション内の小見出し
       - "notes": 参照用の箇条書きリスト
+
+    label を出すのは項目ペアの行だけである。"pair-list"・"paragraph" の行は label を持たず、
+    まとまりの名前は印刷処理（app/forms/printing.py）が "subheading" の行として前に置く。
     """
 
     label: str = ""
@@ -230,16 +239,24 @@ class PrintBlock:
 class RenderedPrintSection:
     title: str
     rows: tuple[PrintRow, ...] = ()
+    # 区分の項目ペアをまとめる定義リストの配置（ResolvedPrintSection.pair_list_layout）。
+    pair_list_layout: str = ""
 
     @property
     def blocks(self) -> tuple[PrintBlock, ...]:
-        """連続する項目ペアを 1 つの定義リストへ束ねて描画単位にする。"""
+        """連続する項目ペアを 1 つの定義リストへ束ねて描画単位にする。
+
+        区分の pair_list_layout は、その定義リストに付けるだけで、見出し・段落・
+        まとまりの組の一覧など、ほかの種類の行は変えない。
+        """
         result: list[PrintBlock] = []
         pending_pairs: list[PrintRow] = []
 
         def flush_pairs() -> None:
             if pending_pairs:
-                result.append(PrintBlock(kind="pair_list", rows=tuple(pending_pairs)))
+                result.append(PrintBlock(
+                    kind="pair_list", rows=tuple(pending_pairs), pair_list_layout=self.pair_list_layout,
+                ))
                 pending_pairs.clear()
 
         for row in self.rows:

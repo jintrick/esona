@@ -982,7 +982,7 @@ PRINT_LAYOUT = (
             "感染症・アレルギー",
             (
                 PrintGroup(
-                    "感染症",
+                    "",
                     (
                         PrintControl("inf_hbs", short="HBs抗原"),
                         PrintControl("inf_hcv", short="HCV"),
@@ -1009,7 +1009,7 @@ PRINT_LAYOUT = (
                     formatter=format_field_summary,
                 ),
                 PrintGroup(
-                    "身長・体重",
+                    "",
                     (
                         PrintControl("height", short="身長"),
                         PrintControl("weight", short="体重"),
@@ -1056,14 +1056,14 @@ PRINT_LAYOUT = (
         PrintSection(
             "入所中の経過",
             (
-                PrintGroup("入所中の経過", (PrintControl("keika"),), layout="paragraph"),
+                PrintGroup("", (PrintControl("keika"),), layout="paragraph"),
             ),
         ),
         PrintSection(
             "次回受診予定",
             (
                 PrintGroup(
-                    "次回受診①",
+                    "",
                     (
                         PrintControl("jushin_1_date", short="日付"),
                         PrintControl("jushin_1_hospital", short="病院名"),
@@ -1074,7 +1074,7 @@ PRINT_LAYOUT = (
                     formatter=_format_appointment,
                 ),
                 PrintGroup(
-                    "次回受診②",
+                    "",
                     (
                         PrintControl("jushin_2_date", short="日付"),
                         PrintControl("jushin_2_hospital", short="病院名"),
@@ -1085,7 +1085,7 @@ PRINT_LAYOUT = (
                     formatter=_format_appointment,
                 ),
                 PrintGroup(
-                    "次回受診③",
+                    "",
                     (
                         PrintControl("jushin_3_date", short="日付"),
                         PrintControl("jushin_3_hospital", short="病院名"),
@@ -1096,7 +1096,7 @@ PRINT_LAYOUT = (
                     formatter=_format_appointment,
                 ),
                 PrintGroup(
-                    "次回受診④",
+                    "",
                     (
                         PrintControl("jushin_4_date", short="日付"),
                         PrintControl("jushin_4_hospital", short="病院名"),
@@ -1112,7 +1112,7 @@ PRINT_LAYOUT = (
             "最終バイタル",
             (
                 PrintGroup(
-                    "測定日時",
+                    "",
                     (
                         PrintControl("vital_date", short="測定日"),
                         PrintControl("vital_time", short="時刻"),
@@ -1121,7 +1121,7 @@ PRINT_LAYOUT = (
                     formatter=format_field_summary,
                 ),
                 PrintGroup(
-                    "測定値",
+                    "",
                     (
                         PrintControl("vital_bt", short="BT"),
                         PrintControl("vital_bp_systolic", short="最高血圧"),
@@ -1185,7 +1185,7 @@ PRINT_LAYOUT = (
                     formatter=format_other_choice,
                 ),
                 PrintGroup("摂取量", (PrintControl("sesshu"),)),
-                PrintGroup("摂取量 備考", (PrintControl("sesshu_note"),), layout="paragraph"),
+                PrintGroup("", (PrintControl("sesshu_note"),), layout="paragraph"),
                 PrintGroup("とろみ", (PrintControl("toromi"),)),
                 PrintGroup("補食", (PrintControl("hoshoku"),)),
                 PrintGroup("禁食", (PrintControl("kinshoku"),)),
@@ -1212,7 +1212,7 @@ PRINT_LAYOUT = (
                     formatter=format_date_only,
                 ),
                 PrintGroup(
-                    "種類",
+                    "",
                     (
                         PrintControl("irou_type", short="外部ストッパー"),
                         PrintControl("irou_fix", short="内部バンパー"),
@@ -1316,7 +1316,7 @@ PRINT_LAYOUT = (
                     formatter=format_date_only,
                 ),
                 PrintGroup(
-                    "下剤",
+                    "",
                     (
                         PrintControl("gezai_pico", short="使用"),
                         PrintControl("gezai_pico_drops", short="量"),

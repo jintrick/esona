@@ -3964,9 +3964,10 @@ def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | 
         for section in form.sections:
             reordered_groups = []
             for group in section.groups:
-                if group.label in {"感染症", "測定値"}:
+                keys = {field.key for field in group.fields}
+                if keys & {"inf_hbs", "vital_bt"}:
                     fields = tuple(reversed(group.fields))
-                    if group.label == "感染症" and unmapped_infection_key:
+                    if "inf_hbs" in keys and unmapped_infection_key:
                         fields += (form.all_fields[unmapped_infection_key],)
                     group = replace(group, fields=fields)
                 reordered_groups.append(group)
