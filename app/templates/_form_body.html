@@ -146,12 +146,14 @@
   {% if wizard_enabled and wizard_review %}
     {{ ui.button("確定して保存する", type="submit", attrs='name="_wizard_action" value="confirm"') }}
     {% if calendar_dialog %}{{ ui.button("キャンセル", kind="secondary", type="button", attrs="data-dialog-close") }}{% endif %}
+    {% if not calendar_dialog %}<a href="{{ form_records_url(form.key, ptid) or '/residents/' ~ ptid }}">保存せずに戻る</a>{% endif %}
     {% if calendar_can_print and summary %}{{ ui.button("印刷する", kind="secondary", type="button", attrs='data-calendar-print="' ~ summary_url(form.key, ptid, summary.id, "print") ~ '" disabled') }}{% endif %}
     {% if calendar_delete_url %}{{ ui.button("削除する", kind="danger", type="button", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% elif wizard_enabled %}
     {% if wizard_current_page and wizard_current_page.key != first_wizard_page_key %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='name="_wizard_action" value="back"') }}{% endif %}
     {{ ui.button("次へ", type="submit", attrs='name="_wizard_action" value="next"') }}
     {% if calendar_dialog %}{{ ui.button("キャンセル", kind="secondary", type="button", attrs="data-dialog-close") }}{% endif %}
+    {% if not calendar_dialog %}<a href="{{ form_records_url(form.key, ptid) or '/residents/' ~ ptid }}">保存せずに戻る</a>{% endif %}
   {% elif calendar_dialog %}
     {{ ui.button("保存する", type="submit", attrs="disabled") }}
     {% if calendar_can_print %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '" disabled') }}{% endif %}
@@ -159,7 +161,8 @@
     {% if calendar_delete_url %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% else %}
     {{ ui.button("保存して印刷イメージを表示" if form_printable else "保存する", type="submit") }}
-    {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票は利用者のページ。 #}
+    {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票（見本）は利用者のページ。
+        全画面のウィザードの段と確認ページにも同じリンクを出す（ダイアログは「キャンセル」）。 #}
     <a href="{{ form_records_url(form.key, ptid) or '/residents/' ~ ptid }}">保存せずに戻る</a>
   {% endif %}
 </div>

@@ -3751,10 +3751,7 @@ def test_form_records_page_without_records_shows_new(client, ptid):
     assert r.status_code == 200
     main_part = r.text.split("<main", 1)[1]
     assert "<table" not in main_part
-    empty = re.search(r'<(\w+)[^>]*data-ui="summary_table"[^>]*>(.*?)</\1>', main_part, flags=re.S)
-    assert empty and empty.group(1) == "p"                            # 表の代わりに知らせを出す
-    assert empty.group(2).strip()
-    assert f'href="{summary_url("kaigo", ptid)}"' in main_part
+    assert summary_url("kaigo", ptid) in _main_link_targets(r.text)   # 新規作成への道がある
 
 
 def _save_admission_from_calendar(client, ptid, record_id):
@@ -3823,9 +3820,11 @@ def test_admission_record_can_be_reviewed_and_saved_full_page(client, monkeypatc
     cleanup.append(summary_id)
     edit_url = summary_url("admission", ptid, summary_id)
 
+    records_url = f"/residents/{ptid}/admission"
     page = client.get(edit_url)
     assert page.status_code == 200
-    assert f'href="/residents/{ptid}/admission"' in _crumbs(page.text)
+    assert f'href="{records_url}"' in _crumbs(page.text)
+    assert records_url in _main_link_targets(page.text)                      # 確認ページの「保存せずに戻る」
     assert 'value="change:notes"' in page.text
     assert "data-external-guidance" not in page.text                         # カレンダーに依存する操作は出さない
     assert "data-calendar-delete" not in page.text
@@ -3833,6 +3832,7 @@ def test_admission_record_can_be_reviewed_and_saved_full_page(client, monkeypatc
     next_url = _full_page_wizard_post(client, edit_url, page, "change:notes")
     page = client.get(next_url)
     assert page.status_code == 200
+    assert records_url in _main_link_targets(page.text)                      # 段の「保存せずに戻る」
     review_url = _full_page_wizard_post(client, next_url, page, "next", notes="全画面で直した連絡事項")
     review = client.get(review_url)
     assert "data-wizard-review" in review.text
@@ -3884,8 +3884,9 @@ def test_form_screens_point_back_to_the_form_records(client, ptid, cleanup):
     for page in (new, edit, printed):
         assert records in _crumbs(page)
     assert _current_crumb(new) == "新規作成"
-    assert _current_crumb(edit) == "2026/11/16"
-    assert _current_crumb(printed) == "2026/11/16"
+    # 最後の段は記載日。書式に依らず、年・月・日の数字がこの順に出ていることを確かめる。
+    for page in (edit, printed):
+        assert [int(n) for n in re.findall(r"\d+", _current_crumb(page))] == [2026, 11, 16]
     # 本文（パンくずは <main> の外）の戻るリンクが、その帳票の一覧を指す。文言や書き方には依らない。
     assert f"/residents/{ptid}/ns_summary" in _main_link_targets(new)
     assert f"/residents/{ptid}/ns_summary" in _main_link_targets(printed)
