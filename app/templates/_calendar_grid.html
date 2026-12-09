@@ -13,7 +13,7 @@
       </header>
       {% if cell.in_month %}<ul class="calendar-day__entries">
         {% for summary in cell.summaries %}
-        <li class="calendar-entry{% if summary.is_cancelled %} no-print{% endif %}">
+        <li class="calendar-entry{% if summary.is_unsaved %} calendar-entry--unsaved{% endif %}{% if summary.is_cancelled %} no-print{% endif %}">
           {% if summary.calendar_edit_url %}<a class="calendar-entry__label" href="{{ summary.calendar_edit_url }}" data-calendar-edit>{{ summary.calendar_parts|join(" ") }}</a>{% else %}<span class="calendar-entry__label">{{ summary.calendar_parts|join(" ") }}</span>{% endif %}
           {% if summary.is_cancelled %}{{ ui.badge("取消") }}{% endif %}
         </li>

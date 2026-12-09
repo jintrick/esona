@@ -828,6 +828,13 @@ def _calendar_data(
             row["calendar_edit_url"] = calendar_record_url(
                 definition.key, int(row["ptid"]), row[definition.record_id_field],
             ) if definition.form_key else None
+        if definition.form_key:
+            keys = [(int(row["ptid"]), str(row[definition.record_id_field])) for row in rows]
+            saved = store.existing_external_record_keys(
+                definition.form_key, keys, include_deleted=False,
+            )
+            for row, key in zip(rows, keys, strict=True):
+                row["is_unsaved"] = key not in saved
     waiting_list_rows: list[dict[str, Any]] = []
     if isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:
         records = store.list_waiting_list(definition.waiting_list_form_key)

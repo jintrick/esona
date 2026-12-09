@@ -18,6 +18,7 @@
 .calendar-day__entries { display: grid; gap: var(--space-1); }
 .calendar-entry { display: flex; align-items: baseline; gap: var(--space-1-5); min-width: 0; }
 .calendar-entry__label { min-width: 0; overflow-wrap: anywhere; }
+.calendar-entry--unsaved .calendar-entry__label { font-weight: 700; }
 .calendar-undated { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border: var(--border-width-thin) solid var(--color-line); background: var(--color-surface); }
 .calendar-undated h2 { margin: 0; font-size: var(--font-lg); }
 .calendar-undated__entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--space-1) var(--space-3); }
