@@ -3676,7 +3676,6 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
 
     # 利用者のページから、新しいURLへ進める
     page = client.get(f"/residents/{ptid}").text
-    assert f'href="/ns_summary/{ptid}"' in page and f'href="/cw_summary/{ptid}"' in page
     assert f'href="/ns_summary/{ptid}/{summary_id}/print"' in page
 
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
@@ -3688,7 +3687,6 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
     mismatch = client.get(f"/ns_summary/{ptid}/{disease_id}", follow_redirects=False)
     assert mismatch.status_code == 303 and mismatch.headers["location"] == f"/residents/{ptid}"
     page = client.get(f"/residents/{ptid}").text
-    assert f'href="/specified_disease/{ptid}"' in page
     assert f'href="/specified_disease/{ptid}/{disease_id}/print"' in page
 
 
@@ -3897,6 +3895,17 @@ def test_resident_page_links_each_row_to_its_form_records(client, ptid, cleanup)
     cleanup.append(int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1)))
     page = client.get(f"/residents/{ptid}").text
     assert f'href="/residents/{ptid}/ns_summary"' in page
+
+
+def test_resident_page_buttons_open_each_form_records_page(client, ptid):
+    """利用者のページの帳票ごとのボタンは、新規作成の画面ではなく、その利用者のその帳票の一覧へ移る。"""
+    targets = _main_link_targets(client.get(f"/residents/{ptid}").text)
+    shown = [form for form in FORM_DEFINITIONS.values()
+             if form.show_in_resident and form.fetch_external_import is None]
+    assert shown
+    for form in shown:
+        assert f"/residents/{ptid}/{form.slug}" in targets, form.slug
+        assert summary_url(form.key, ptid) not in targets, form.slug
 
 
 def test_calendar_crumbs_start_from_the_calendar_index(client):

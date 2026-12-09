@@ -8,7 +8,8 @@
 
 {% call ui.toolbar() %}
   {% for key, f in forms.items() if f.show_in_resident %}
-    {{ ui.button(f.title ~ "を新規作成", href=summary_url(key, ptid), kind="secondary") }}
+    {#- 帳票ごとの一覧へ移る（新規作成も既存の記録もそこから。記録が無い帳票でも同じ）。 #}
+    {{ ui.button(f.title, href=form_records_url(key, ptid), kind="secondary") }}
   {% endfor %}
 {% endcall %}
 
