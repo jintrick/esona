@@ -487,9 +487,6 @@ def print_rows(section: Section, values: dict[str, Any],
     ]
     for g in section.groups:
         rows.extend(print_group_rows(g, values, provenance))
-    if section.pair_list_layout and rows:
-        pairs = tuple(PrintPair(r.label, r.text) for r in rows if r.text)
-        return [PrintRow(layout="pair-list", pairs=pairs, pair_list_layout=section.pair_list_layout)] if pairs else []
     return rows
 
 
@@ -504,7 +501,9 @@ def build_print_sections(form: PrintForm, values: dict[str, Any],
             continue
         if section.hide_when is not None and values.get(section.hide_when[0]) == section.hide_when[1]:
             continue
-        sections.append(RenderedPrintSection(section.title, tuple(print_rows(section, values, provenance))))
+        sections.append(RenderedPrintSection(
+            section.title, tuple(print_rows(section, values, provenance)), section.pair_list_layout,
+        ))
     return tuple(sections)
 
 

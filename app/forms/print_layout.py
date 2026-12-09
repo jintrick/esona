@@ -239,16 +239,24 @@ class PrintBlock:
 class RenderedPrintSection:
     title: str
     rows: tuple[PrintRow, ...] = ()
+    # 区分の項目ペアをまとめる定義リストの配置（ResolvedPrintSection.pair_list_layout）。
+    pair_list_layout: str = ""
 
     @property
     def blocks(self) -> tuple[PrintBlock, ...]:
-        """連続する項目ペアを 1 つの定義リストへ束ねて描画単位にする。"""
+        """連続する項目ペアを 1 つの定義リストへ束ねて描画単位にする。
+
+        区分の pair_list_layout は、その定義リストに付けるだけで、見出し・段落・
+        まとまりの組の一覧など、ほかの種類の行は変えない。
+        """
         result: list[PrintBlock] = []
         pending_pairs: list[PrintRow] = []
 
         def flush_pairs() -> None:
             if pending_pairs:
-                result.append(PrintBlock(kind="pair_list", rows=tuple(pending_pairs)))
+                result.append(PrintBlock(
+                    kind="pair_list", rows=tuple(pending_pairs), pair_list_layout=self.pair_list_layout,
+                ))
                 pending_pairs.clear()
 
         for row in self.rows:
