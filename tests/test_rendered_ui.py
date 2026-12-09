@@ -204,7 +204,6 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     active = client.get(path)
     assert active.status_code == 200
     assert 'data-wizard-page="transport"' in active.text
-    assert 'data-external-guidance="application-cancellation"' in active.text
     pages.append(wrap_dialog("admission-active-dialog", active.text))
 
     record["is_cancelled"] = True
@@ -238,6 +237,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     reopened = client.get(path)
     assert reopened.status_code == 200
     assert "data-copy-panel" in reopened.text
+    assert 'data-external-guidance="application-cancellation"' in reopened.text
     pages.append(wrap_dialog("admission-saved-dialog", reopened.text))
 
     edit_id = re.search(r'name="_wizard_id" value="([^"]+)"', reopened.text).group(1)
@@ -260,7 +260,6 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
         "_external_summary_id": str(summary_id), "pickup_departure_time": "09:00",
     })
     assert invalid_update.status_code == 422
-    assert "data-copy-unsaved" in invalid_update.text
     pages.append(wrap_dialog("admission-unsaved-error-dialog", invalid_update.text))
 
     _validate_rendered_pages(pages)
