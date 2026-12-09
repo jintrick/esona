@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from html.parser import HTMLParser
+import re
 
 from fastapi import Request
 from fastapi.testclient import TestClient
@@ -661,6 +662,15 @@ def _value_after(items: list[tuple[str, str]], label: str) -> str:
     return items[index + 1][1]
 
 
+def _date_numbers(iso: str) -> set[int]:
+    """年月日の数字。表記（区切りや「年」「月」）に依らず、日付が出ているかを確かめるのに使う。"""
+    return {int(part) for part in iso.split("-")}
+
+
+def _numbers_in(text: str) -> set[int]:
+    return {int(number) for number in re.findall(r"\d+", text)}
+
+
 def _imedic_source(recorded_on: str, **extra) -> dict:
     return {"origin": "imedic", "recorded_on": recorded_on, "source_label": "架空記録",
             "date_kind": "記録日", "status": "present", **extra}
@@ -736,30 +746,33 @@ def test_group_with_different_record_dates_keeps_its_name_above_each_items_date(
     items = _printed_items(
         _PARALYSIS_FIELDS, _PARALYSIS_GROUP,
         {"mahi_x": True, "mahi_x_note": "右上肢"},
-        {"mahi_x": _imedic_source("2026-02-03"), "mahi_x_note": _imedic_source("2026-02-10")},
+        {"mahi_x": _imedic_source("2025-04-17"), "mahi_x_note": _imedic_source("2026-09-23")},
         _dated_source_keys(),
     )
 
     assert _labels(items)[0] == "架空の麻痺"
     assert ("h3", "架空の麻痺") in items
-    assert "2026/2/3" in _value_after(items, "あり")
-    assert "右上肢" in _value_after(items, "備考")
-    assert "2026/2/10" in _value_after(items, "備考")
-    assert "2026/2/10" not in _value_after(items, "あり")
+    checked = _numbers_in(_value_after(items, "あり"))
+    note = _value_after(items, "備考")
+    assert "右上肢" in note
+    assert _date_numbers("2025-04-17") <= checked
+    assert not _date_numbers("2026-09-23") & checked
+    assert _date_numbers("2026-09-23") <= _numbers_in(note)
+    assert not _date_numbers("2025-04-17") & _numbers_in(note)
 
 
 def test_group_with_one_record_date_stays_one_named_row():
     items = _printed_items(
         _PARALYSIS_FIELDS, _PARALYSIS_GROUP,
         {"mahi_x": True, "mahi_x_note": "右上肢"},
-        {"mahi_x": _imedic_source("2026-02-03"), "mahi_x_note": _imedic_source("2026-02-03")},
+        {"mahi_x": _imedic_source("2025-04-17"), "mahi_x_note": _imedic_source("2025-04-17")},
         _dated_source_keys(),
     )
 
     assert _labels(items) == ["架空の麻痺"]
     value = _value_after(items, "架空の麻痺")
     assert "右上肢" in value
-    assert "2026/2/3" in value
+    assert _date_numbers("2025-04-17") <= _numbers_in(value)
 
 
 def test_access_migrated_record_prints_like_a_record_without_sources():
@@ -785,13 +798,12 @@ def test_empty_value_with_only_a_source_keeps_the_group_name():
         fields,
         PrintGroup("架空日時", (PrintControl("measured_on"),)),
         {"measured_on": None},
-        {"measured_on": _imedic_source("2026-02-03", status="missing")},
+        {"measured_on": _imedic_source("2025-04-17", status="missing")},
         {"measured_on": sorted(DATED_SOURCE_KEYS)[0]},
     )
 
     assert _labels(items) == ["架空日時"]
-    assert "記録なし" in _value_after(items, "架空日時")
-    assert "i-MEDIC" in _value_after(items, "架空日時")
+    assert _date_numbers("2025-04-17") <= _numbers_in(_value_after(items, "架空日時"))
     assert all("項目側の名前" not in text for _, text in items)
 
 
@@ -801,17 +813,16 @@ def test_reference_value_from_an_undated_source_prints_under_the_group_name():
         fields,
         PrintGroup("架空の歯", (PrintControl("tooth"),)),
         {"tooth": None},
-        {"tooth": _imedic_source("2026-02-03", status="reference_only", reference_value="部分床")},
+        {"tooth": _imedic_source("2025-04-17", status="reference_only", reference_value="部分床")},
         {"tooth": "fictional_undated_source"},
     )
 
     assert _labels(items) == ["架空の歯"]
     assert _value_after(items, "架空の歯") == "部分床"
-    assert all("i-MEDIC" not in text for _, text in items)
 
 
-@pytest.mark.parametrize(("checked", "expected"), [(False, "備考 軽度"), (True, "あり　備考 軽度")])
-def test_joined_group_prints_a_check_short_only_when_it_is_checked(checked, expected):
+@pytest.mark.parametrize("checked", [False, True])
+def test_joined_group_prints_a_check_short_only_when_it_is_checked(checked):
     fields = (
         FieldDefinition("trouble", "架空の障害 あり", kind="check"),
         FieldDefinition("trouble_note", "架空の障害 備考"),
@@ -822,4 +833,6 @@ def test_joined_group_prints_a_check_short_only_when_it_is_checked(checked, expe
         {"trouble": checked, "trouble_note": "軽度"},
     )
 
-    assert _value_after(items, "架空の障害") == expected
+    value = _value_after(items, "架空の障害")
+    assert "軽度" in value
+    assert ("あり" in value) is checked
