@@ -8,6 +8,8 @@ afterEach(() => {
 
 async function loadCalendarScript() {
   vi.resetModules();
+  // calendar.js は、断片の読み込みと表示を共有の dialog-content.js（base.html が先に読み込む）に任せる。
+  await import("../../app/static/js/dialog-content.js");
   await import("../../app/static/js/calendar.js");
 }
 
@@ -365,7 +367,7 @@ describe("calendar dialog", () => {
 
   it("shows the form heading on the same row as the close button", async () => {
     const dialog = calendarPage();
-    dialog.insertAdjacentHTML("afterbegin", '<form method="dialog" class="calendar-dialog__bar"><h2 class="page-title" data-dialog-title></h2><div data-dialog-info></div><button type="submit">閉じる</button></form>');
+    dialog.insertAdjacentHTML("afterbegin", '<form method="dialog" class="dialog__bar"><h2 class="page-title" data-dialog-title></h2><div data-dialog-info></div><button type="submit">閉じる</button></form>');
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
       <div><h1 class="page-title">受診予定 <small>修正</small></h1>
       <form data-calendar-form action="/visit/421/501?calendar_dialog=1">
@@ -380,6 +382,23 @@ describe("calendar dialog", () => {
     expect(dialog.querySelector("#calendar-dialog-content .page-title")).toBeNull();
     expect(dialog.querySelector("[data-dialog-info]").textContent).toContain("利用者の氏名");
     expect(dialog.querySelector("#calendar-dialog-content [data-dialog-header]")).toBeNull();
+  });
+
+  it("opens the resident picker in the dialog and focuses its search field", async () => {
+    const dialog = calendarPage();
+    const content = dialog.querySelector("#calendar-dialog-content");
+    const initialize = vi.fn();
+    vi.stubGlobal("ResidentPicker", { initialize });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
+      <h2 class="dialog__title">利用者を選ぶ</h2>
+      <div class="picker" data-picker><input type="text" data-picker-query></div>` }));
+    await loadCalendarScript();
+
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalledWith(content));
+
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(content.querySelector("[data-picker-query]"));
   });
 
   it("starts at the top every time the dialog content is replaced", async () => {

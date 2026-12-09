@@ -1080,9 +1080,14 @@ def test_floor_is_prefilled_only_on_new(client, ptid, cleanup, monkeypatch):
 
 def test_dashboard_links_to_every_entry_page(client):
     page = client.get("/").text
-    for href in ("/calendars/visits", "/ns_summary/", "/cw_summary/", "/specified_disease/", "/residents/"):
+    for href in ("/calendars/visits", "/residents/"):
         assert f'href="{href}"' in page
-    assert 'href="/visit/"' not in page                            # 受診予定はカレンダーから入力する
+    # 帳票のボタンは、ページを移らずに利用者選択のポップアップを開く
+    for url in ("/ns_summary/pick", "/cw_summary/pick", "/specified_disease/pick"):
+        assert f'data-picker-url="{url}"' in page
+    assert "/visit/pick" not in page                               # 受診予定はカレンダーから入力する
+    assert "<dialog" in page
+    assert re.search(r'aria-current="page">ダッシュボード<', page)    # ダッシュボードにもパンくずを出す
 
 
 def test_calendar_index_lists_every_registered_calendar(client):
@@ -3610,13 +3615,14 @@ def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
 # ---------------------------------------------------------------------------
 # 利用者選択と、帳票ごとのURL
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("path, href_base, has_extra", [
-    ("/residents/", "/residents/", False),
-    ("/ns_summary/", "/ns_summary/", True),
-    ("/cw_summary/", "/cw_summary/", True),
-    ("/specified_disease/", "/specified_disease/", True),
+@pytest.mark.parametrize("path, href", [
+    ("/residents/", "/residents/{}"),
+    # 帳票の入口（ダッシュボードのポップアップ）は、選ぶとその利用者のその帳票の一覧へ移る
+    ("/ns_summary/pick", "/residents/{}/ns_summary"),
+    ("/cw_summary/pick", "/residents/{}/cw_summary"),
+    ("/specified_disease/pick", "/residents/{}/specified_disease"),
 ])
-def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, path, href_base, has_extra):
+def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, path, href):
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → フロアは「すべて」
     page = client.get(path)
     assert page.status_code == 200
@@ -3625,7 +3631,7 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d+)"[^>]*data-in="([01])"( hidden)?>', html)
     directory = db.imedic_query("resident_directory.sql")
     assert len(rows) == len(directory)                              # 台帳の全員が入っている
-    assert all(href == f"{href_base}{pid}" for _, href, pid, _, _ in rows)
+    assert all(row_href == href.format(pid) for _, row_href, pid, _, _ in rows)
     # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
     assert all(hidden == "" for _, _, _, inres, hidden in rows if inres == "1")
     assert all(hidden == " hidden" and "is-muted" in cls for cls, _, _, inres, hidden in rows if inres == "0")
@@ -3640,15 +3646,17 @@ def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
     cleanup.append(int(re.search(r"/\d+/(\d+)/print$", disease.headers["location"]).group(1)))
     row = lambda html: re.search(rf'<tr [^>]*data-id="{ptid}".*?</tr>', html, flags=re.S).group(0)
-    assert "2026/10/3" in row(client.get("/ns_summary/").text)       # 看護サマリーの入口には出る
-    assert "2026/10/3" not in row(client.get("/cw_summary/").text)   # 介護サマリーの入口には出ない
-    assert "2026/10/4" in row(client.get("/specified_disease/").text)
-    assert "2026/10/4" not in row(client.get("/ns_summary/").text)
+    assert "2026/10/3" in row(client.get("/ns_summary/pick").text)       # 看護サマリーの入口には出る
+    assert "2026/10/3" not in row(client.get("/cw_summary/pick").text)   # 介護サマリーの入口には出ない
+    assert "2026/10/4" in row(client.get("/specified_disease/pick").text)
+    assert "2026/10/4" not in row(client.get("/ns_summary/pick").text)
 
 
 def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, ptid, cleanup):
     assert client.get("/summaries/new", follow_redirects=False).status_code == 404   # 旧URLは廃止
-    assert client.get("/ns_summary", follow_redirects=False).status_code in (307, 308)   # 末尾の / が無くても入口へ
+    # 帳票ごとの利用者選択のページは無い（入口はダッシュボードのポップアップ）
+    for url in ("/ns_summary/", "/cw_summary/", "/ns_summary"):
+        assert client.get(url, follow_redirects=False).status_code == 404, url
 
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
     assert r.status_code == 303
@@ -3668,7 +3676,6 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
 
     # 利用者のページから、新しいURLへ進める
     page = client.get(f"/residents/{ptid}").text
-    assert f'href="/ns_summary/{ptid}"' in page and f'href="/cw_summary/{ptid}"' in page
     assert f'href="/ns_summary/{ptid}/{summary_id}/print"' in page
 
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
@@ -3680,8 +3687,231 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
     mismatch = client.get(f"/ns_summary/{ptid}/{disease_id}", follow_redirects=False)
     assert mismatch.status_code == 303 and mismatch.headers["location"] == f"/residents/{ptid}"
     page = client.get(f"/residents/{ptid}").text
-    assert f'href="/specified_disease/{ptid}"' in page
     assert f'href="/specified_disease/{ptid}/{disease_id}/print"' in page
+
+
+def _crumbs(page: str) -> str:
+    return re.search(r'<nav aria-label="現在の場所".*?</nav>', page, flags=re.S).group(0)
+
+
+class _MainLinkTargets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self._in_main = 0
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "main":
+            self._in_main += 1
+        elif tag == "a" and self._in_main:
+            href = dict(attrs).get("href")
+            if href:
+                self.targets.append(href)
+
+    def handle_endtag(self, tag):
+        if tag == "main" and self._in_main:
+            self._in_main -= 1
+
+
+def _main_link_targets(page: str) -> list[str]:
+    parser = _MainLinkTargets()
+    parser.feed(page)
+    return parser.targets
+
+
+def _current_crumb(page: str) -> str:
+    return re.sub(r"<[^>]+>", "", re.search(r'aria-current="page">(.*?)</span>', _crumbs(page), flags=re.S).group(1)).strip()
+
+
+def test_form_records_page_lists_only_that_form_and_offers_new(client, ptid, cleanup):
+    """利用者ごとの帳票の一覧には、その帳票の記録だけが並び、新規作成と各記録の操作がある。"""
+    kango = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    kango_id = int(re.search(r"/(\d+)/print$", kango.headers["location"]).group(1))
+    cleanup.append(kango_id)
+    kaigo = client.post(summary_url("kaigo", ptid), data={"written_on": "2026-11-17"}, follow_redirects=False)
+    kaigo_id = int(re.search(r"/(\d+)/print$", kaigo.headers["location"]).group(1))
+    cleanup.append(kaigo_id)
+
+    r = client.get(f"/residents/{ptid}/ns_summary")
+    assert r.status_code == 200
+    page = r.text
+    for href in (summary_url("kango", ptid, kango_id, "print"), summary_url("kango", ptid, kango_id),
+                 f"{summary_url('kango', ptid)}?base={kango_id}", summary_url("kango", ptid)):
+        assert f'href="{href}"' in page, href
+    assert summary_url("kaigo", ptid, kaigo_id) not in page              # 別の帳票の記録は出さない
+    assert f'href="/residents/{ptid}"' in _crumbs(page)
+    assert _current_crumb(page) == FORM_DEFINITIONS["kango"].title
+
+
+def test_form_records_page_without_records_shows_new(client, ptid):
+    """記録が無い利用者でも一覧を出し、表の代わりに記録が無いことと、新規作成を示す。"""
+    r = client.get(f"/residents/{ptid}/cw_summary")
+    assert r.status_code == 200
+    main_part = r.text.split("<main", 1)[1]
+    assert "<table" not in main_part
+    assert summary_url("kaigo", ptid) in _main_link_targets(r.text)   # 新規作成への道がある
+
+
+def _save_admission_from_calendar(client, ptid, record_id):
+    """入所連絡票の記録を、カレンダーのポップアップから保存する（作るのはカレンダーからだけ）。"""
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    review_url, _review, wizard_id = _calendar_wizard_review(client, path, client.get(path), {
+        "transport": {"admission_transport": "公用車", "discharge_transport": "公用車"},
+        "pickup": {"pickup_notes": "試験の迎え備考"},
+        "dropoff": {"dropoff_notes": "試験の送り備考"},
+        "medication": {"medication": "試験の持参薬"},
+        "notes": {"notes": "試験の連絡事項"}, "heavy-care": {},
+        "written": {"written_on": "2026-11-27", "writer": "試験の記載者"},
+    })
+    return _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
+
+
+def _copy_text(page: str) -> str | None:
+    panel = re.search(r'data-ui="copy_panel".*?<textarea[^>]*>(.*?)</textarea>', page, flags=re.S)
+    return html.unescape(panel.group(1)) if panel else None
+
+
+def _full_page_wizard_post(client, url, page, action, **answers):
+    """全画面のウィザードで1つ操作する。全画面では 303 で次の画面へ移る。"""
+    response = client.post(url, data={"_wizard_id": _wizard_session_id(page), "_wizard_action": action, **answers},
+                           follow_redirects=False)
+    assert response.status_code == 303, response.text
+    return response.headers["location"]
+
+
+def test_form_records_page_for_calendar_forms_has_no_create_actions(client, ptid, monkeypatch, cleanup):
+    """カレンダーからだけ作る帳票の一覧は開けるが、作る操作は出さない。記録の表示・印刷・修正は出す。"""
+    admission_ptid, record_id, basic, _, query = _mock_admission_import_queries(monkeypatch)
+    # 一覧のページは利用者の基本情報（summary_basic.sql）も読むので、同じ架空の利用者を返す。
+    monkeypatch.setattr(db, "imedic_query", lambda sql_file, **params: (
+        [basic] if sql_file == "summary_basic.sql" else query(sql_file, **params)))
+    summary_id = _save_admission_from_calendar(client, admission_ptid, record_id)
+    cleanup.append(summary_id)
+
+    r = client.get(f"/residents/{admission_ptid}/admission")
+    assert r.status_code == 200
+    targets = _main_link_targets(r.text)
+    assert summary_url("admission", admission_ptid, summary_id, "print") in targets
+    assert summary_url("admission", admission_ptid, summary_id) in targets
+    assert summary_url("admission", admission_ptid) not in targets           # 新規作成が無い
+    assert not any("?base=" in href for href in targets)                     # これを元に新規作成が無い
+
+    printed = client.get(summary_url("admission", admission_ptid, summary_id, "print")).text
+    assert f'href="/residents/{admission_ptid}/admission"' in _crumbs(printed)
+    assert f"/residents/{admission_ptid}/admission" in _main_link_targets(printed)
+
+
+def test_waiting_list_records_page_has_no_create_actions(client, ptid):
+    r = client.get(f"/residents/{ptid}/waiting_list")
+    assert r.status_code == 200
+    assert f"/waiting_list/{ptid}" not in _main_link_targets(r.text)
+
+
+def test_form_records_page_for_unknown_resident_is_not_found(client):
+    assert client.get("/residents/999999999/ns_summary").status_code == 404
+
+
+def test_admission_record_can_be_reviewed_and_saved_full_page(client, monkeypatch, cleanup):
+    """入所連絡票の保存済みの記録は、全画面でも確認から開いて直し、保存すると印刷へ移る。"""
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    summary_id = _save_admission_from_calendar(client, ptid, record_id)
+    cleanup.append(summary_id)
+    edit_url = summary_url("admission", ptid, summary_id)
+
+    records_url = f"/residents/{ptid}/admission"
+    page = client.get(edit_url)
+    assert page.status_code == 200
+    assert f'href="{records_url}"' in _crumbs(page.text)
+    assert records_url in _main_link_targets(page.text)                      # 確認ページの「保存せずに戻る」
+    assert 'value="change:notes"' in page.text
+    assert "data-external-guidance" not in page.text                         # カレンダーに依存する操作は出さない
+    assert "data-calendar-delete" not in page.text
+
+    next_url = _full_page_wizard_post(client, edit_url, page, "change:notes")
+    page = client.get(next_url)
+    assert page.status_code == 200
+    assert records_url in _main_link_targets(page.text)                      # 段の「保存せずに戻る」
+    review_url = _full_page_wizard_post(client, next_url, page, "next", notes="全画面で直した連絡事項")
+    review = client.get(review_url)
+    assert "data-wizard-review" in review.text
+    location = _full_page_wizard_post(client, review_url, review, "confirm")
+    assert location == summary_url("admission", ptid, summary_id, "print")
+    assert store.get(summary_id)["field_values"]["notes"] == "全画面で直した連絡事項"
+
+
+def test_full_page_admission_matches_the_dialog_for_a_cancelled_schedule(client, monkeypatch, cleanup):
+    """取り消された予定の記録は、全画面でもカレンダーのポップアップと同じ状態で開き、同じ連絡文になる。
+    保存した後は、印刷できない（409）ので修正の画面へ移る。"""
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
+    summary_id = _save_admission_from_calendar(client, ptid, record_id)
+    cleanup.append(summary_id)
+    edit_url = summary_url("admission", ptid, summary_id)
+    dialog_url = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    before = _copy_text(client.get(edit_url).text)
+    assert before
+
+    record["is_cancelled"] = True
+    page = client.get(edit_url)
+    dialog = client.get(dialog_url)
+    # 取消の理由の段の出し分けと、連絡文の有無がポップアップと同じ
+    assert ('value="change:cancellation"' in page.text) == ('value="change:cancellation"' in dialog.text) is True
+    assert _copy_text(page.text) == _copy_text(dialog.text)
+
+    next_url = _full_page_wizard_post(client, edit_url, page, "change:cancellation")
+    page = client.get(next_url)
+    review_url = _full_page_wizard_post(client, next_url, page, "next", cancel_reason="試験の理由")
+    review = client.get(review_url)
+    location = _full_page_wizard_post(client, review_url, review, "confirm")
+    assert location == edit_url                                              # 印刷ではなく修正の画面へ
+
+    full_text = _copy_text(client.get(edit_url).text)
+    assert full_text and full_text == _copy_text(client.get(dialog_url).text)
+    assert full_text != before                                               # 取消を反映した連絡文
+
+
+def test_form_screens_point_back_to_the_form_records(client, ptid, cleanup):
+    """帳票の入力・印刷は、どこから入っても、パンくずと「戻る」がその利用者のその帳票の一覧を指す。"""
+    r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    summary_id = int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    records = f'href="/residents/{ptid}/ns_summary"'
+
+    new = client.get(summary_url("kango", ptid) + "?blank=1").text
+    edit = client.get(summary_url("kango", ptid, summary_id)).text
+    printed = client.get(summary_url("kango", ptid, summary_id, "print")).text
+    for page in (new, edit, printed):
+        assert records in _crumbs(page)
+    assert _current_crumb(new) == "新規作成"
+    # 最後の段は記載日。書式に依らず、年・月・日の数字がこの順に出ていることを確かめる。
+    for page in (edit, printed):
+        assert [int(n) for n in re.findall(r"\d+", _current_crumb(page))] == [2026, 11, 16]
+    # 本文（パンくずは <main> の外）の戻るリンクが、その帳票の一覧を指す。文言や書き方には依らない。
+    assert f"/residents/{ptid}/ns_summary" in _main_link_targets(new)
+    assert f"/residents/{ptid}/ns_summary" in _main_link_targets(printed)
+
+
+def test_resident_page_links_each_row_to_its_form_records(client, ptid, cleanup):
+    r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
+    cleanup.append(int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1)))
+    page = client.get(f"/residents/{ptid}").text
+    assert f'href="/residents/{ptid}/ns_summary"' in page
+
+
+def test_resident_page_buttons_open_each_form_records_page(client, ptid):
+    """利用者のページの帳票ごとのボタンは、新規作成の画面ではなく、その利用者のその帳票の一覧へ移る。"""
+    targets = _main_link_targets(client.get(f"/residents/{ptid}").text)
+    shown = [form for form in FORM_DEFINITIONS.values()
+             if form.show_in_resident and form.fetch_external_import is None]
+    assert shown
+    for form in shown:
+        assert f"/residents/{ptid}/{form.slug}" in targets, form.slug
+        assert summary_url(form.key, ptid) not in targets, form.slug
+
+
+def test_calendar_crumbs_start_from_the_calendar_index(client):
+    crumbs = _crumbs(client.get("/calendars/visits").text)
+    assert 'href="/calendars/"' in crumbs
+    assert 'href="/residents/"' not in crumbs
 
 
 @pytest.mark.parametrize(("data", "error_key", "text"), [

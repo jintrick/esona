@@ -94,6 +94,14 @@
 .incremental__clear:hover { background: var(--color-danger); color: var(--color-on-danger); }
 .incremental__clear:focus-visible { outline: var(--border-width-medium) solid var(--color-danger); outline-offset: 1px; }
 
+/* --- ダイアログ（HTML 断片を読み込むポップアップ。動きは static/js/dialog-content.js） --- */
+.dialog { width: min(64rem, calc(100% - var(--space-4))); max-height: calc(100% - var(--space-4)); padding: var(--space-3); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); }
+.dialog::backdrop { background: var(--surface-backdrop); }
+.dialog__bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-2); }
+.dialog__bar .page-title { margin: 0; white-space: nowrap; }
+.dialog__title { margin: 0 0 var(--space-2); font-size: var(--font-lg); }
+.dialog__content { max-height: calc(100vh - 8rem); overflow: auto; }
+
 /* --- 利用者選択（ui.resident_picker） --- */
 .picker { margin: var(--space-3) 0; }
 .picker--searching .choices { opacity: .4; pointer-events: none; }   /* 打って探している間、フロアの切り替えは効かない */

@@ -1,0 +1,5 @@
+{% import "_ui.html" as ui %}
+{# ダッシュボードのポップアップに入れる利用者選択（HTML 断片。ページではない）。
+   見出しは DialogContent.show が「閉じる」の行へ移す。選ぶと、その利用者のこの帳票の一覧へ移る。 #}
+<h2 class="dialog__title">{{ form.title }}：利用者を選ぶ</h2>
+{{ ui.resident_picker(people, wards, default_ward, "/residents/", extra_label="前回の記載日", extra=extra, href_suffix=href_suffix) }}

@@ -2,12 +2,13 @@
 {% import "_ui.html" as ui %}
 {% block title %}{{ form.title }} {{ basic.name or "" }} 様{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/print.css') }}">{% for stylesheet in form.stylesheets %}<link rel="stylesheet" href="{{ static(stylesheet) }}">{% endfor %}{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(summary.ptid, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(summary.ptid, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, form_records_url(form.key, summary.ptid)), ((summary.written_on or summary.created_at)|ymd, none)]) }}{% endblock %}
 {% block main %}
 {% call ui.toolbar(print=false) %}
   {{ ui.button("印刷", attrs='onclick="window.print()"') }}
   {{ ui.button("修正", href=summary_url(form.key, summary.ptid, summary.id), kind="secondary") }}
-  <a href="/residents/{{ summary.ptid }}">戻る</a>
+  {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票は利用者のページ。 #}
+  <a href="{{ form_records_url(form.key, summary.ptid) or '/residents/' ~ summary.ptid }}">戻る</a>
 {% endcall %}
 {% if print_doc.structure %}
 <article class="print-document" data-print-document{% if print_doc.identifier %} data-print-form="{{ print_doc.identifier }}"{% endif %}>

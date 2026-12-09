@@ -32,8 +32,8 @@
 {% call ui.panel("crumbs（パンくず）") %}
   <p>上部バーの左、アプリ名の直後に出ます（このページの一番上にある「見本」がそれです）。上の階層はリンクにして戻り道にし、最後がいまいるページです。</p>
   <p class="text-note">位置は変えません。上部バーの右上はログイン関係の情報のための場所で、利用者名・メニュー・操作ボタンなどは置きません。</p>
-  <p>形は「利用者一覧 › [ID + 利用者名] › [帳票名]」です。利用者の文言は resident_label で作ります: <span class="resident-label-example">{{ ui.resident_label(6080, "見本 太郎") }}</span></p>
-  <pre class="sg-code">{% raw %}{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name), "/residents/" ~ ptid), ("看護サマリー", none)]) }}{% endblock %}{% endraw %}</pre>
+  <p>パンくずは階層を示し、どの画面から来たかで変えません。帳票の画面の形は「利用者一覧 › [ID + 利用者名] › [帳票名] › [記載日 / 新規作成]」で、帳票名はその利用者のその帳票の一覧へのリンクです。利用者の文言は resident_label で作ります: <span class="resident-label-example">{{ ui.resident_label(6080, "見本 太郎") }}</span></p>
+  <pre class="sg-code">{% raw %}{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name), "/residents/" ~ ptid), (form.title, form_records_url(form.key, ptid)), ("新規作成", none)]) }}{% endblock %}{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("page_title（ページの見出し）") %}
@@ -219,7 +219,16 @@ FormMessages.clearAll("disease");            // 全項目から、その id の�
     {"ptid": 5021, "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05"},
   ] %}
   {{ ui.resident_picker(sg_people, [{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}], "", "#", extra_label="前回の記載日", extra={6080: "2026-10-03"}) }}
-  <pre class="sg-code">{% raw %}{{ ui.resident_picker(people, wards, default_ward, "/ns_summary/", extra_label="前回の記載日", extra=last_written) }}{% endraw %}</pre>
+  <pre class="sg-code">{% raw %}{{ ui.resident_picker(people, wards, default_ward, "/residents/", extra_label="前回の記載日", extra=last_written, href_suffix="/ns_summary") }}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("summary_table（保存済みの帳票の記録の表）") %}
+  <p>利用者のページの「作成済みのサマリー」と、利用者ごとの帳票の一覧で使います。各行に「表示・印刷」「修正」「これを元に新規作成」が付きます。
+     「種類」はその利用者のその帳票の一覧へのリンクです。記録が無いときは、表の代わりに文言を出します。</p>
+  {{ ui.summary_table(sg_summaries, 6080, sg_summary_forms) }}
+  {{ ui.summary_table([], 6080, sg_summary_forms, show_form=false, empty="この方の看護サマリーはまだありません。") }}
+  <pre class="sg-code">{% raw %}{{ ui.summary_table(summaries, ptid, summary_forms) }}
+{{ ui.summary_table(summaries, ptid, {form.key: form}, show_form=false, empty="この方の" ~ form.title ~ "はまだありません。") }}{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("kv-table（見出しと値の表）") %}
@@ -341,11 +350,11 @@ FormMessages.clearAll("disease");            // 全項目から、その id の�
 
 <script src="{{ static('js/form.js') }}" defer></script>
 <script src="{{ static('js/styleguide.js') }}" defer></script>
-<dialog class="calendar-dialog" data-wizard-demo-dialog aria-label="入力ウィザードの見本">
-  <form method="dialog" class="calendar-dialog__bar">
+<dialog class="dialog" data-wizard-demo-dialog aria-label="入力ウィザードの見本">
+  <form method="dialog" class="dialog__bar">
     <h2 class="page-title" data-dialog-title>入力ウィザードの見本</h2>
     <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
   </form>
-  <div class="calendar-dialog__content" data-wizard-demo-content></div>
+  <div class="dialog__content" data-wizard-demo-content></div>
 </dialog>
 {% endblock %}

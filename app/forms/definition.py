@@ -109,6 +109,15 @@ class FormDefinition:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.schema, name)
 
+    @property
+    def created_from_calendar(self) -> bool:
+        """カレンダーからだけ作る帳票か（入所連絡票・入所待機者）。
+
+        真なら、カレンダー以外（ダッシュボード・一覧・全画面）に作る操作や作る入口を出さない。
+        保存済みの記録の表示・印刷・修正は、どの帳票でも同じに出す。
+        """
+        return self.calendar_only_creation or self.fetch_external_import is not None
+
     def initialize(self, values: dict[str, Any], origin: dict[str, str], operator: dict[str, Any] | None) -> None:
         if self.hooks.initialize is not None:
             self.hooks.initialize(values, origin, operator)

@@ -1,0 +1,20 @@
+// ダッシュボードの帳票のボタン（data-picker-url）で、利用者を選ぶポップアップを開く。
+// 選んだ後の移動は resident-picker.js（行の data-href）。閉じてもダッシュボードは何も変わらない。
+(() => {
+  const dialog = document.querySelector("[data-picker-dialog]");
+  const content = dialog?.querySelector("[data-picker-dialog-content]");
+  if (!dialog || !content) return;
+  // 読み込みに失敗して showError だけで開いたときも、閉じる操作を requestClose に通す。
+  window.FormWizard?.guardDialog(dialog);
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest?.("[data-picker-url]");
+    if (!button) return;
+    try {
+      const { body } = await window.DialogContent.fetchHtml(button.dataset.pickerUrl);
+      window.DialogContent.show(dialog, content, body);
+    } catch (error) {
+      window.DialogContent.showError(dialog, content, error.message || "利用者の一覧を読み込めませんでした。");
+    }
+  });
+})();

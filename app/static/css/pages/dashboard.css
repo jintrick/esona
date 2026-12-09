@@ -1,0 +1,7 @@
+/* ダッシュボードだけで使う見た目。読み込みは dashboard.html の page_css。 */
+
+/* 利用者を選ぶポップアップ。約190行の一覧を中でスクロールできるよう、画面の大半を占める大きさにする。
+   枠・題と「閉じる」の行・中身のスクロールは共有の .dialog（components.css）。 */
+.dashboard-picker { width: calc(100% - var(--space-6)); max-width: none; height: calc(100% - var(--space-6)); max-height: none; }
+.dashboard-picker[open] { display: flex; flex-direction: column; }
+.dashboard-picker .dialog__content { flex: 1; min-height: 0; max-height: none; }

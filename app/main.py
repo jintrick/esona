@@ -395,9 +395,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         ),
         "external_record_id": external_record_id if external_form else None,
         "external_cancelled": external_cancelled,
+        # 予定の操作の案内は、開く処理が calendar.js にあり、文もカレンダーを前提にしているので、
+        # カレンダーのポップアップの中でだけ出す（全画面の修正では出さない）。
         "external_record_guidance": (
             form.external_record_guidance
-            if external_form and not external_cancelled else ()
+            if external_form and calendar_dialog and not external_cancelled else ()
         ),
         "inactive_fields": form.inactive_fields(values),
         "hidden_fields": hidden_fields,
@@ -469,9 +471,10 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     """総合案内。各画面への入口を並べる。"""
-    entry_forms = [{"title": form.schema.title, "href": f"/{form.slug}/"}
+    # 帳票のボタンは、利用者を選ぶポップアップ（/{slug}/pick の断片）を開く。
+    entry_forms = [{"title": form.schema.title, "picker_url": f"/{form.slug}/pick"}
                    for key, form in FORM_DEFINITIONS.items()
-                   if form.show_in_dashboard and form.fetch_external_import is None]
+                   if form.show_in_dashboard and not form.created_from_calendar]
     return templates.TemplateResponse(request, "dashboard.html", {
         "calendars": CALENDARS.values(), "entry_forms": entry_forms,
     })
@@ -753,7 +756,8 @@ def _start_wizard(
 
 # ---------------------------------------------------------------------------
 # 帳票ごとのURL
-#   /ns_summary/                      利用者を選ぶ（看護サマリーの新規作成用の入口）
+#   /residents/{利用者ID}/ns_summary  その利用者の看護サマリーの一覧（新規作成と、既存の記録への入口）
+#   /ns_summary/pick                  利用者選択の HTML 断片（ダッシュボードのポップアップに入れる。ページではない）
 #   /ns_summary/{利用者ID}            新規作成
 #   /ns_summary/{利用者ID}/{ID}       修正
 #   /ns_summary/{利用者ID}/{ID}/print 表示・印刷
@@ -769,6 +773,20 @@ def summary_url(form_key: str, ptid: int, summary_id: int | None = None, action:
 
 
 templates.env.globals["summary_url"] = summary_url
+
+
+def form_records_url(form_key: str, ptid: int) -> str | None:
+    """その利用者のその帳票の一覧のURL。帳票の画面のパンくずと「戻る」の行き先。
+
+    一覧は登録された全帳票にある。None になるのは、登録されていない見本の帳票（wizard_demo）だけ。
+    """
+    form = FORM_DEFINITIONS.get(form_key)
+    if form is None:
+        return None
+    return f"/residents/{ptid}/{form.slug}"
+
+
+templates.env.globals["form_records_url"] = form_records_url
 
 
 def calendar_record_url(calendar_key: str, ptid: int, record_id: str | int) -> str:
@@ -980,15 +998,13 @@ def delete_calendar_document(calendar_key: str, summary_id: int):
     return JSONResponse({"deleted": True})
 
 
-def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str,
-            extra_label: str = "", extra: dict[int, Any] | None = None) -> HTMLResponse:
-    """利用者選択のページ。入口ごとに、選んだ後の行き先（href_base）と、足す列（extra）だけが違う。"""
+def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str) -> HTMLResponse:
+    """利用者選択のページ（/residents/）。"""
     people = importer.fetch_resident_directory()
     wards, default_ward = _picker_values(request, people)
     return templates.TemplateResponse(request, "picker.html", {
         "title": title, "crumb": crumb, "lead": lead, "href_base": href_base,
         "people": people, "wards": wards, "default_ward": default_ward,
-        "extra_label": extra_label, "extra": extra or {},
     })
 
 
@@ -1116,6 +1132,7 @@ def _saved_record_response(
     *,
     external_calendar_key: str | None = None,
     external_record_id: str | None = None,
+    external_cancelled: bool = False,
 ):
     if request.query_params.get("calendar_dialog") == "1":
         edit_url = (
@@ -1131,7 +1148,8 @@ def _saved_record_response(
             "edit_url": edit_url,
             "print_url": print_url,
         })
-    destination = summary_url(form.key, ptid, summary_id, "print") if form.printable else summary_url(
+    # i-MEDIC で取り消された予定の記録は印刷できない（409）ので、修正の画面へ移る。
+    destination = summary_url(form.key, ptid, summary_id, "print") if form.printable and not external_cancelled else summary_url(
         form.key, ptid, summary_id,
     )
     return RedirectResponse(destination, status_code=303)
@@ -1419,6 +1437,7 @@ def _wizard_post(
             request, form, ptid, saved_id,
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
+            external_cancelled=bool(external_state.get("cancelled")),
         )
     if render_errors is not None or payload.get("invalid_values"):
         response = _render_wizard(
@@ -1619,6 +1638,7 @@ async def _update_form_record(
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,
+        external_cancelled=bool(external_state.get("cancelled")),
     )
 
 
@@ -1670,14 +1690,31 @@ def _register_form_routes(slug: str, form_key: str) -> None:
     f = FORM_DEFINITIONS[form_key]
 
     def pick(request: Request):
-        return _picker(request, title=f"{f.title} 新規作成", crumb=f.title, lead="利用者を選ぶと、入力画面を開きます",
-                       href_base=f"/{slug}/", extra_label="前回の記載日", extra=store.last_written(form_key))
+        """ダッシュボードのポップアップに入れる利用者選択（HTML 断片）。選ぶと、その利用者のこの帳票の一覧へ移る。"""
+        people = importer.fetch_resident_directory()
+        wards, default_ward = _picker_values(request, people)
+        return templates.TemplateResponse(request, "resident_picker_fragment.html", {
+            "form": f, "people": people, "wards": wards, "default_ward": default_ward,
+            "href_suffix": f"/{slug}", "extra": store.last_written(form_key),
+        })
+
+    def records(request: Request, ptid: int):
+        """その利用者のこの帳票の一覧。新規作成と、保存済みの記録（表示・印刷／修正／これを元に新規作成）への入口。"""
+        try:
+            basic = importer.fetch_basic(ptid)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        summaries = [row for row in store.list_for_resident(ptid) if row["form_type"] == form_key]
+        return templates.TemplateResponse(request, "form_records.html", {
+            "ptid": ptid, "basic": basic, "form": f, "summaries": summaries,
+            "summary_forms": {form_key: f},
+        })
 
     def new(request: Request, ptid: int, base: int | None = None, blank: bool = False):
         return _new_summary(request, f, ptid, base, blank)
 
     async def create(request: Request, ptid: int):
-        if f.calendar_only_creation and request.query_params.get("calendar_dialog") != "1":
+        if f.created_from_calendar and request.query_params.get("calendar_dialog") != "1":
             raise HTTPException(404, "この帳票はカレンダーから登録してください。")
         return await _create_form_record(request, f, ptid)
 
@@ -1710,7 +1747,41 @@ def _register_form_routes(slug: str, form_key: str) -> None:
         return _render_print(request, f, s, values, basic, snap.get("diseases", []),
                              s.get("field_provenance") or {})
 
+    def external_record_of(ptid: int, summary_id: int) -> tuple[dict[str, Any] | None, str | None]:
+        """i-MEDIC の予定に結びついた保存済みの記録と、その予定の ID。記録が無ければ (None, None)。"""
+        s = _owned(f, ptid, summary_id)
+        if not s:
+            return None, None
+        record_id = s.get("external_record_id")
+        if record_id is None:
+            raise HTTPException(404, "帳票が見つかりません。")
+        return s, str(record_id)
+
+    # 予定に結びついた記録の全画面の修正。予定の ID（external_record_id）を渡すので、記録と予定の一致の検査、
+    # i-MEDIC の予定の状態（取消など）の読み込み、連絡文・検証はカレンダーのポップアップと同じになる。
+    # カレンダーの印（external_calendar_key）だけを渡さないので、ポップアップの中だけの操作は出ない。
+    def edit_external(request: Request, ptid: int, summary_id: int):
+        s, record_id = external_record_of(ptid, summary_id)
+        if s is None:
+            return _to_resident(ptid)
+        external_state = _read_external_record_state(f, ptid, record_id)
+        return _edit_form_record(
+            request, f, ptid, summary_id, external_record_id=record_id, external_state=external_state,
+        )
+
+    async def update_external(request: Request, ptid: int, summary_id: int):
+        s, record_id = external_record_of(ptid, summary_id)
+        if s is None:
+            return _to_resident(ptid)
+        return await _update_form_record(request, f, ptid, summary_id, external_record_id=record_id)
+
+    app.add_api_route(f"/residents/{{ptid}}/{slug}", records, methods=["GET"], response_class=HTMLResponse,
+                      name=f"{slug}_records")
     if f.fetch_external_import is not None:
+        # 新しく作るのはカレンダーからだけ。保存済みの記録の修正と印刷は全画面でもできる。
+        app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", edit_external, methods=["GET"],
+                          response_class=HTMLResponse, name=f"{slug}_edit")
+        app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", update_external, methods=["POST"], name=f"{slug}_update")
         if f.printable:
             app.add_api_route(
                 f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"],
@@ -1718,8 +1789,9 @@ def _register_form_routes(slug: str, form_key: str) -> None:
             )
         return
 
-    if not f.calendar_only_creation:
-        app.add_api_route(f"/{slug}/", pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
+    if not f.created_from_calendar:
+        # /{slug}/{ptid} より先に登録する（後にすると "pick" が利用者IDとして扱われ 422 になる）。
+        app.add_api_route(f"/{slug}/pick", pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
         app.add_api_route(f"/{slug}/{{ptid}}", new, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_new")
     app.add_api_route(f"/{slug}/{{ptid}}", create, methods=["POST"], name=f"{slug}_create")
     app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", edit, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_edit")
@@ -1875,4 +1947,12 @@ def styleguide(request: Request):
         "tokens": _design_tokens(),
         "print_example": example,
         "print_example_values": {"notes": "印刷項目の値"},
+        # ui.summary_table の見本。最終更新は日時の値で描くので、テンプレートの中では作れない。
+        "sg_summaries": [
+            {"id": 1, "form_type": "kango", "written_on": dt.date(2026, 11, 16), "writer": "見本 記載者",
+             "updated_at": dt.datetime(2026, 11, 16, 15, 30), "revisions": 2},
+            {"id": 2, "form_type": "kango", "written_on": dt.date(2026, 8, 3), "writer": "見本 記載者",
+             "updated_at": dt.datetime(2026, 8, 3, 10, 5), "revisions": 0},
+        ],
+        "sg_summary_forms": {"kango": FORM_DEFINITIONS["kango"]},
     })

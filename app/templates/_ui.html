@@ -10,9 +10,12 @@
 {%- endmacro %}
 
 {# パンくず。上部バーの左（アプリ名の直後）に出る。base.html の crumbs ブロックの中で呼ぶ。
-   形は「利用者一覧 › [ID + 利用者名] › [帳票名]」。利用者の文言は ui.resident_label で作る。
-   items: [("利用者一覧", "/residents/"), (ui.resident_label(123, "○○"), "/residents/123"), ("看護サマリー", none)]
-          最後の要素がいまいるページ（リンクにしない）。上の階層はリンクにして、戻り道にする。 #}
+   階層を示す。どの画面から来たかで中身を変えない（docs/adr/0019）。
+   帳票の画面は「利用者一覧 › [ID + 利用者名] › [帳票名] › [記載日 / 新規作成]」。利用者の文言は ui.resident_label で作る。
+   items: [("利用者一覧", "/residents/"), (ui.resident_label(123, "○○"), "/residents/123"),
+           ("看護サマリー", "/residents/123/ns_summary"), ("新規作成", none)]
+          最後の要素がいまいるページ（リンクにしない）。上の階層はリンクにして、戻り道にする。
+          href が none の上の階層は、文字だけを出す。 #}
 {% macro crumbs(items) -%}
 <nav aria-label="現在の場所" data-ui="crumbs"><ol class="crumbs">
   {% for label, href in items %}
@@ -376,10 +379,11 @@
    people      : sql/resident_directory.sql の結果（台帳の全員。在所中 → 退所済みの順）
    wards       : [{"name": 病棟名, "count": 人数}, ...]
    default_ward: 最初に選んでおくフロア（空なら「すべて」）
-   href_base   : 選んだ後の行き先の前半（例: "/ns_summary/"）
+   href_base   : 選んだ後の行き先の前半（例: "/residents/"）
+   href_suffix : 選んだ後の行き先の、利用者IDより後ろ（例: "/ns_summary" → /residents/{ID}/ns_summary）。省略可
    extra_label / extra: 入口ごとに足す列の見出しと、利用者ID → 値（例: 前回の記載日）。省略可
    動きは static/js/resident-picker.js。表は1つで、打てば全フロアと退所済みの方から探す。 #}
-{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false) -%}
+{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="") -%}
 {%- set in_count = people|selectattr("in_residence")|list|length -%}
 {%- set options = [{"value": "", "label": "すべて", "count": in_count}] -%}
 {%- for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor -%}
@@ -395,7 +399,7 @@
     <tbody>
     {% for p in people %}
       {%- set ward = p.ward_name or "" -%}
-      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.ptid }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.ptid }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
           {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
         <td>{{ ward }}</td>
         {% if p.in_residence -%}
@@ -404,7 +408,7 @@
         <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
         {%- endif %}
         <td class="num">{{ p.ptid }}</td>
-        <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}">{{ p.name }}</a>{% endif %}</td>
+        <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}">{{ p.name }}</a>{% endif %}</td>
         <td>{{ p.kana or "" }}</td>
         <td class="num">{{ p.age if p.age is not none else "" }}</td>
         <td>{{ p.sex }}</td>
@@ -415,6 +419,34 @@
     </tbody>
   </table>
 </div>
+{%- endmacro %}
+
+{# 保存済みの帳票の記録の表（利用者のページの「作成済みのサマリー」と、利用者ごとの帳票の一覧）。
+   summaries: store.list_for_resident の行（記載日の新しい順）
+   forms    : 帳票キー → FormDefinition（行の帳票の名前と、出す操作の判定に使う）
+              カレンダーからだけ作る帳票（created_from_calendar）には「これを元に新規作成」を出さない
+   show_form: 「種類」の列を出す。種類はその利用者のその帳票の一覧へのリンク（一覧が無い帳票は文字だけ）
+   empty    : 記録が無いときに、表の代わりに出す文言 #}
+{% macro summary_table(summaries, ptid, forms, show_form=true, empty="まだありません。") -%}
+{% if summaries %}
+<table class="data-table" data-ui="summary_table">
+  <thead><tr>{% if show_form %}<th>種類</th>{% endif %}<th>記載日</th><th>記載者</th><th>最終更新</th><th data-sort="off">操作</th></tr></thead>
+  <tbody>
+  {% for s in summaries %}
+    {%- set f = forms[s.form_type] %}
+    <tr>
+      {% if show_form %}{% set records_url = form_records_url(s.form_type, ptid) %}<td>{% if records_url %}<a href="{{ records_url }}">{{ f.title }}</a>{% else %}{{ f.title }}{% endif %}</td>{% endif %}
+      <td data-sort-value="{{ s.written_on or '' }}">{{ s.written_on|ymd }}</td>
+      <td>{{ s.writer }}</td>
+      <td data-sort-value="{{ s.updated_at.isoformat() }}">{{ s.updated_at.strftime("%Y/%m/%d %H:%M") }}{% if s.revisions %} {{ badge("修正 " ~ s.revisions ~ "回") }}{% endif %}</td>
+      <td>{% if f.printable %}<a href="{{ summary_url(s.form_type, ptid, s.id, 'print') }}">表示・印刷</a>　{% endif %}<a href="{{ summary_url(s.form_type, ptid, s.id) }}">修正</a>{% if f.show_in_resident and not f.created_from_calendar %}　<a href="{{ summary_url(s.form_type, ptid) }}?base={{ s.id }}">これを元に新規作成</a>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="text-note" data-ui="summary_table">{{ empty }}</p>
+{% endif %}
 {%- endmacro %}
 
 {# データの出どころの凡例。色の意味はアプリ全体で固定（青 = i-MEDIC、黄 = 前回の記録） #}

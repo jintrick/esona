@@ -3,7 +3,7 @@
 {% block title %}{{ calendar.title }}{% endblock %}
 {% block page_class %} page--calendar{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calendar.css') }}">{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (calendar.title, none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("カレンダー", "/calendars/"), (calendar.title, none)]) }}{% endblock %}
 {% block main %}
 <div class="calendar-page" data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month"{% if calendar.can_add %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
   <div class="calendar-header">
@@ -21,9 +21,9 @@
   <div id="calendar-grid" aria-live="polite">
     {% include "_calendar_grid.html" %}
   </div>
-  <dialog class="calendar-dialog" id="calendar-dialog" aria-label="{{ calendar.title }}の入力">
-    <form method="dialog" class="calendar-dialog__bar"><h2 class="page-title" data-dialog-title></h2><div class="calendar-dialog__bar-info" data-dialog-info></div><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
-    <div class="calendar-dialog__content" id="calendar-dialog-content"></div>
+  <dialog class="dialog" id="calendar-dialog" aria-label="{{ calendar.title }}の入力">
+    <form method="dialog" class="dialog__bar"><h2 class="page-title" data-dialog-title></h2><div class="calendar-dialog__bar-info" data-dialog-info></div><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
+    <div class="dialog__content" id="calendar-dialog-content"></div>
   </dialog>
 </div>
 <script src="{{ static('js/calendar.js') }}" defer></script>
