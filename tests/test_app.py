@@ -1333,9 +1333,11 @@ class _CalendarGrid(HTMLParser):
         super().__init__()
         self.entries: dict[str, list[str]] = {}
         self.no_print_entries: list[str] = []
+        self.unsaved_entries: list[str] = []
         self._date = ""
         self._entry_chunks: list[str] | None = None
         self._entry_no_print = False
+        self._entry_unsaved = False
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
@@ -1346,6 +1348,7 @@ class _CalendarGrid(HTMLParser):
         elif tag == "li" and "calendar-entry" in classes and self._date:
             self._entry_chunks = []
             self._entry_no_print = "no-print" in classes
+            self._entry_unsaved = "calendar-entry--unsaved" in classes
 
     def handle_data(self, data):
         if self._entry_chunks is not None:
@@ -1357,8 +1360,11 @@ class _CalendarGrid(HTMLParser):
             self.entries[self._date].append(text)
             if self._entry_no_print:
                 self.no_print_entries.append(text)
+            if self._entry_unsaved:
+                self.unsaved_entries.append(text)
             self._entry_chunks = None
             self._entry_no_print = False
+            self._entry_unsaved = False
         elif tag == "section" and self._date:
             self._date = ""
 
@@ -2243,6 +2249,44 @@ def test_admission_calendar_includes_canceled_and_excludes_other_service_records
     expected_canceled = {_admission_display(row) for row in expected_rows if row["is_cancelled"]}
     assert expected_canceled
     assert set(rendered.no_print_entries) == expected_canceled
+
+
+def test_admission_calendar_marks_entries_without_saved_form_as_unsaved(client, monkeypatch, cleanup):
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
+    scheduled = {
+        "ptid": ptid, "rireki_id": record_id, "calendar_date": dt.date(2026, 12, 1),
+        "admission_category": "S", "is_cancelled": False,
+        "room_name": record["room_name"], "resident_name": "架空利用者",
+    }
+    canceled = {
+        **scheduled, "rireki_id": "99002", "calendar_date": dt.date(2026, 12, 3),
+        "is_cancelled": True, "resident_name": "架空取消者",
+    }
+    monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: [dict(scheduled), dict(canceled)])
+    monkeypatch.setattr(importer, "fetch_waiting_list_schedule_dates", lambda *_: {})
+
+    def unsaved_names() -> set[str]:
+        response = client.get("/calendars/admissions/month?month=2026-12")
+        assert response.status_code == 200
+        grid = _CalendarGrid()
+        grid.feed(response.text)
+        return {
+            name for name in ("架空利用者", "架空取消者")
+            if any(name in entry for entry in grid.unsaved_entries)
+        }
+
+    assert unsaved_names() == {"架空利用者", "架空取消者"}
+
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    review_url, _, wizard_id = _calendar_wizard_review(client, path, client.get(path), {
+        "written": {"written_on": "2026-11-27", "writer": "太字試験の記載者"},
+    })
+    summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
+    assert unsaved_names() == {"架空取消者"}
+
+    assert store.delete(summary_id, "admission")
+    assert unsaved_names() == {"架空利用者", "架空取消者"}
 
 
 def test_admission_calendar_fetch_returns_canceled_and_replacement_for_same_resident():

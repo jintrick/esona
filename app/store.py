@@ -228,6 +228,29 @@ def existing_external_record_keys(
         }
 
 
+def saved_external_record_keys(
+    form_type: str, record_keys: list[tuple[int, str]],
+) -> set[tuple[int, str]]:
+    """Return the record keys that have a form which has not been logically deleted."""
+    if not record_keys:
+        return set()
+    ptids, record_ids = zip(*record_keys, strict=True)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT s.external_record_ptid, s.external_record_id "
+            "FROM summary s "
+            "JOIN unnest(%s::bigint[], %s::text[]) AS requested(ptid, record_id) "
+            "ON requested.ptid = s.external_record_ptid "
+            "AND requested.record_id = s.external_record_id "
+            "WHERE s.form_type = %s AND s.deleted_at IS NULL",
+            (list(ptids), list(record_ids), form_type),
+        )
+        return {
+            (int(row["external_record_ptid"]), row["external_record_id"])
+            for row in cur.fetchall()
+        }
+
+
 def import_access_rows(
     rows: list[dict[str, Any]],
     form_type: str = "visit",
