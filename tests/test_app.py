@@ -4944,3 +4944,117 @@ def test_foreign_browser_cannot_submit_and_confirmation_replay_is_single_use(
         saved_ids = [int(row["id"]) for row in cur.fetchall()]
     cleanup.extend(saved_ids)
     assert len(saved_ids) == 1
+
+
+# ---- 退所時指導書: 看護サマリーから写す項目 ----------------------------------------
+
+def _guidance_copied_text(html_text: str, key: str) -> str:
+    """入力画面で、写した表示専用の項目に出ている文字。"""
+    match = re.search(rf'data-calculated="{re.escape(key)}"[^>]*>(.*?)</span>', html_text, re.S)
+    assert match, f"{key} の表示が見つからない"
+    return html.unescape(match.group(1)).strip()
+
+
+def _saved_kango(ptid: int, cleanup: list[int], **values) -> int:
+    summary_id = store.create("kango", ptid, values, {"basic": {}, "diseases": []})
+    cleanup.append(summary_id)
+    return summary_id
+
+
+def _create_guidance(client, ptid: int, cleanup: list[int], **extra) -> int:
+    response = client.post(
+        summary_url("discharge_guidance", ptid),
+        data={"written_on": "2026-12-01", "writer": "架空記載者", "医師名": "架空医師", **extra},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+    match = re.search(r"/(\d+)/print$", response.headers["location"])
+    assert match
+    summary_id = int(match.group(1))
+    cleanup.append(summary_id)
+    return summary_id
+
+
+def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_submitted_copy(client, ptid, cleanup):
+    chosen = _saved_kango(
+        ptid, cleanup, written_on="2026-08-10", allergy_drug="セフェム系", gezai_pico=True,
+        gezai_pico_drops=10, fukuyaku=["粉砕", "その他"], vac_corona_date="2026-03-04",
+    )
+    # 後に作ったが記載日が古い看護サマリーは選ばない。
+    _saved_kango(ptid, cleanup, written_on="2026-07-01", allergy_drug="卵")
+    deleted = _saved_kango(ptid, cleanup, written_on="2026-09-01", allergy_drug="ペニシリン")
+    assert store.delete(deleted, "kango")
+    _saved_kango(ptid + 1, cleanup, written_on="2026-10-01", allergy_drug="そば")
+
+    page = client.get(summary_url("discharge_guidance", ptid))
+    assert page.status_code == 200
+    assert _guidance_copied_text(page.text, "kango_allergy_drug") == "セフェム系"
+    assert _guidance_copied_text(page.text, "kango_gezai_pico") == "あり"
+    assert _guidance_copied_text(page.text, "kango_gezai_pico_drops") == "10 滴"
+    assert _guidance_copied_text(page.text, "kango_fukuyaku") == "粉砕、その他"
+    assert _guidance_copied_text(page.text, "kango_vac_corona_date") == "2026/3/4"
+    for other in ("卵", "ペニシリン", "そば"):
+        assert other not in page.text
+    rendered = _RenderedForm()
+    rendered.feed(page.text)
+    assert "看護サマリー（記載日 2026/8/10）から写しています" in " ".join(rendered.visible_text)
+
+    summary_id = _create_guidance(client, ptid, cleanup, kango_allergy_drug="偽の値")
+    saved = store.get(summary_id)
+    assert saved["field_values"]["kango_allergy_drug"] == "セフェム系"
+    assert saved["field_values"]["医師名"] == "架空医師"
+    assert saved["field_provenance"]["kango_allergy_drug"]["source_record_id"] == chosen
+    assert saved["field_provenance"]["kango_allergy_drug"]["recorded_on"] == "2026-08-10"
+
+
+def test_saved_discharge_guidance_keeps_copied_values_after_nursing_summary_changes(client, ptid, cleanup):
+    source = _saved_kango(ptid, cleanup, written_on="2026-08-10", allergy_drug="セフェム系")
+    summary_id = _create_guidance(client, ptid, cleanup)
+
+    store.update(source, {"written_on": "2026-08-10", "allergy_drug": "変更後"}, {"basic": {}, "diseases": []})
+    _saved_kango(ptid, cleanup, written_on="2026-11-01", allergy_drug="新しい値")
+
+    edit = client.get(summary_url("discharge_guidance", ptid, summary_id))
+    assert _guidance_copied_text(edit.text, "kango_allergy_drug") == "セフェム系"
+    printed = client.get(summary_url("discharge_guidance", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    assert "セフェム系" in printed.text
+    for later in ("変更後", "新しい値"):
+        assert later not in edit.text
+        assert later not in printed.text
+
+    updated = client.post(
+        summary_url("discharge_guidance", ptid, summary_id),
+        data={"written_on": "2026-12-01", "writer": "架空記載者", "医師名": "直した医師名"},
+        follow_redirects=False,
+    )
+    assert updated.status_code == 303, updated.text
+    saved = store.get(summary_id)
+    assert saved["field_values"]["医師名"] == "直した医師名"
+    assert saved["field_values"]["kango_allergy_drug"] == "セフェム系"
+    assert saved["field_provenance"]["kango_allergy_drug"]["source_record_id"] == source
+
+    fresh = client.get(summary_url("discharge_guidance", ptid))
+    assert _guidance_copied_text(fresh.text, "kango_allergy_drug") == "新しい値"
+
+
+def test_discharge_guidance_without_nursing_summary_leaves_copied_fields_empty(client, ptid, cleanup):
+    assert store.latest(ptid, "kango") is None
+    previous = store.create(
+        "discharge_guidance", ptid,
+        {"written_on": "2026-06-01", "kango_allergy_drug": "前回の値"}, {"basic": {}, "diseases": []},
+    )
+    cleanup.append(previous)
+
+    page = client.get(summary_url("discharge_guidance", ptid))
+    assert page.status_code == 200
+    assert _guidance_copied_text(page.text, "kango_allergy_drug") == ""
+    assert "前回の値" not in page.text
+    rendered = _RenderedForm()
+    rendered.feed(page.text)
+    assert "保存済みの看護サマリーが無いため" in " ".join(rendered.visible_text)
+
+    summary_id = _create_guidance(client, ptid, cleanup)
+    saved = store.get(summary_id)
+    assert saved["field_values"].get("kango_allergy_drug") is None
+    assert saved["field_provenance"]["kango_allergy_drug"]["status"] == "missing"

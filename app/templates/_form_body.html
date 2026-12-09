@@ -39,6 +39,7 @@
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
 {% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
 {{ ui.error_summary(errors, labels) }}
+{% if saved_form_copy_notice %}{% call ui.notice("info") %}{{ saved_form_copy_notice }}{% endcall %}{% endif %}
 {# 連絡文と予定の操作は、ウィザードでは見直すページにだけ出す（入力の途中のページでは使わない）。 #}
 {% set show_record_panels = not wizard_enabled or wizard_review %}
 {% if show_record_panels and external_record_guidance %}

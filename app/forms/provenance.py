@@ -19,7 +19,9 @@ def format_source(item: dict[str, Any], include_date: bool = True) -> str:
             ))
         ]
         return "、".join(rendered)
-    if item.get("origin") == "access":
+    if item.get("origin") in ("access", "saved_form"):
+        # esona 自身の DB から読んだ値には、項目ごとの取り込み元・記録日を書かない（ADR 0011）。
+        # ほかの帳票から写した値の写し元は、帳票ごとに1行で示す（app/forms/saved_form_copy.py）。
         return ""
     if item.get("origin") == "imedic" and item.get("show_source_text") is not True:
         return ""
