@@ -600,3 +600,32 @@ def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
     with pytest.raises(ValueError):
         main.input_layout.resolve(schema, sections, wizard=True)
 
+
+def _print_probe_form(*groups: PrintGroup) -> FormDefinition:
+    schema = FormSchema(
+        key="print_label_probe",
+        title="印刷の名前の確認",
+        revised="2026年12月",
+        fields=(FieldDefinition("memo", "備考"), FieldDefinition("other", "その他")),
+    )
+    return FormDefinition(schema=schema, print_sections=(PrintSection("区分", groups),))
+
+
+@pytest.mark.parametrize("layout", ["paragraph", "value-only"])
+def test_registering_rejects_named_print_group_whose_name_would_not_print(layout):
+    form = _print_probe_form(PrintGroup("名前の例", (PrintControl("memo"),), layout=layout))
+
+    with pytest.raises(ValueError) as error:
+        register_form_definitions((form,))
+
+    assert "print_label_probe" in str(error.value)
+    assert "名前の例" in str(error.value)
+
+
+def test_registering_accepts_print_groups_that_lose_no_name():
+    form = _print_probe_form(
+        PrintGroup("", (PrintControl("memo"),), layout="paragraph"),
+        PrintGroup("名前の例", (PrintControl("other"),), layout="multiline"),
+    )
+
+    assert register_form_definitions((form,)) == {"print_label_probe": form}

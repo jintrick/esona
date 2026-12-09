@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence
 
 if TYPE_CHECKING:
+    from app.forms.definition import FormDefinition
     from app.forms.form_schema import FormSchema, FieldDefinition
 
 
@@ -36,6 +37,8 @@ class PrintControl:
 
 @dataclass(frozen=True)
 class PrintGroup:
+    # layout が "paragraph" / "value-only" のまとまりは値だけを印刷し、label は
+    # 出ない。そのため label は空にする（validate_print_group_labels が検査する）。
     label: str
     fields: tuple[PrintControl, ...]
     layout: str = ""
@@ -151,6 +154,18 @@ class PrintSection:
     when: Callable[[dict[str, Any]], bool] | None = None
     hide_when: tuple[str, Any] | None = None
     repeat_fields: bool = False
+
+
+def validate_print_group_labels(definitions: Mapping[str, FormDefinition]) -> None:
+    """Reject named groups whose name would silently be left off the printout."""
+    for key, form in definitions.items():
+        for section in form.print_sections or ():
+            for group in section.groups:
+                if group.label and group.layout in ("paragraph", "value-only"):
+                    raise ValueError(
+                        f"印刷で名前が出ないまとまりに名前があります（layout={group.layout} は値だけを印刷します）。"
+                        f"名前を消してください: {form.schema.title}（{key}） 区分「{section.title}」 まとまり「{group.label}」"
+                    )
 
 
 @dataclass(frozen=True)

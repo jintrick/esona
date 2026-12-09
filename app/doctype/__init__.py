@@ -9,11 +9,12 @@ from app.doctype.waiting_list.waiting_list import FORM as WAITING_LIST_FORM
 from app.doctype.discharge_info.discharge_info import FORM as DISCHARGE_INFO_FORM
 from app.doctype.discharge_guidance.discharge_guidance import FORM as DISCHARGE_GUIDANCE_FORM
 from app.forms.input_layout import resolve as resolve_input_layout
+from app.forms.print_layout import validate_print_group_labels
 from app.forms.saved_form_copy import validate_saved_form_copies
 
 
 def register_form_definitions(forms):
-    """Validate wizard layouts before making their definitions available to routes."""
+    """Validate wizard layouts, form copies and print groups before routes use the definitions."""
     definitions = {}
     for form in forms:
         if form.wizard:
@@ -29,6 +30,7 @@ def register_form_definitions(forms):
             )
         definitions[form.key] = form
     validate_saved_form_copies(definitions)
+    validate_print_group_labels(definitions)
     return definitions
 
 FORM_DEFINITIONS = register_form_definitions(

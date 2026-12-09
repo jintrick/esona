@@ -626,7 +626,7 @@ PRINT_LAYOUT = (
                     formatter=_format_checked_note("blood_test", "blood_test_note", empty_text="実施"),
                 ),
                 PrintGroup(
-                    "その他検査",
+                    "",
                     (PrintControl("other_test"), PrintControl("other_test_note")),
                     layout="paragraph",
                     formatter=_format_checked_note("other_test", "other_test_note"),
@@ -682,7 +682,7 @@ PRINT_LAYOUT = (
                     formatter=_format_unasyn,
                 ),
                 PrintGroup(
-                    "点滴その他",
+                    "",
                     (
                         PrintControl("other_infusion_used", short="実施"),
                         PrintControl("other_infusion_note", short="内容"),
@@ -717,7 +717,7 @@ PRINT_LAYOUT = (
                     formatter=_format_nebulizer,
                 ),
                 PrintGroup(
-                    "処置その他",
+                    "",
                     (
                         PrintControl("other_procedure_used", short="実施"),
                         PrintControl("other_procedure_note", short="内容"),
