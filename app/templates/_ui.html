@@ -424,6 +424,7 @@
 {# 保存済みの帳票の記録の表（利用者のページの「作成済みのサマリー」と、利用者ごとの帳票の一覧）。
    summaries: store.list_for_resident の行（記載日の新しい順）
    forms    : 帳票キー → FormDefinition（行の帳票の名前と、出す操作の判定に使う）
+              カレンダーからだけ作る帳票（created_from_calendar）には「これを元に新規作成」を出さない
    show_form: 「種類」の列を出す。種類はその利用者のその帳票の一覧へのリンク（一覧が無い帳票は文字だけ）
    empty    : 記録が無いときに、表の代わりに出す文言 #}
 {% macro summary_table(summaries, ptid, forms, show_form=true, empty="まだありません。") -%}
@@ -438,7 +439,7 @@
       <td data-sort-value="{{ s.written_on or '' }}">{{ s.written_on|ymd }}</td>
       <td>{{ s.writer }}</td>
       <td data-sort-value="{{ s.updated_at.isoformat() }}">{{ s.updated_at.strftime("%Y/%m/%d %H:%M") }}{% if s.revisions %} {{ badge("修正 " ~ s.revisions ~ "回") }}{% endif %}</td>
-      <td>{% if f.printable %}<a href="{{ summary_url(s.form_type, ptid, s.id, 'print') }}">表示・印刷</a>　{% endif %}<a href="{{ summary_url(s.form_type, ptid, s.id) }}">修正</a>{% if f.show_in_resident %}　<a href="{{ summary_url(s.form_type, ptid) }}?base={{ s.id }}">これを元に新規作成</a>{% endif %}</td>
+      <td>{% if f.printable %}<a href="{{ summary_url(s.form_type, ptid, s.id, 'print') }}">表示・印刷</a>　{% endif %}<a href="{{ summary_url(s.form_type, ptid, s.id) }}">修正</a>{% if f.show_in_resident and not f.created_from_calendar %}　<a href="{{ summary_url(s.form_type, ptid) }}?base={{ s.id }}">これを元に新規作成</a>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

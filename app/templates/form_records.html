@@ -5,7 +5,8 @@
 {% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name or ""), "/residents/" ~ ptid), (form.title, none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title(form.title, (basic.name or "") ~ " 様　ID " ~ ptid) }}
-{% if form.show_in_resident %}
+{# カレンダーからだけ作る帳票（入所連絡票・入所待機者）には、作る操作を出さない。 #}
+{% if form.show_in_resident and not form.created_from_calendar %}
 {% call ui.toolbar(print=false) %}
   {{ ui.button("新規作成", href=summary_url(form.key, ptid)) }}
 {% endcall %}

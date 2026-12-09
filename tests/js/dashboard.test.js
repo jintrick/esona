@@ -72,8 +72,12 @@ describe("dashboard resident picker dialog", () => {
     document.querySelector("[data-picker-url]").click();
     await vi.waitFor(() => expect(dialog.open).toBe(true));
 
+    // requestClose を通ると cancel が発火する（docs/ui-guidelines.md 6.4）。直接 close() するだけでは発火しない。
+    const cancelled = vi.fn();
+    dialog.addEventListener("cancel", cancelled);
     dialog.querySelector('form[method="dialog"]').requestSubmit();
 
+    expect(cancelled).toHaveBeenCalledTimes(1);
     expect(dialog.close).toHaveBeenCalled();
     expect(dialog.open).toBe(false);
     expect(document.querySelector("[data-picker-url]")).not.toBeNull();
