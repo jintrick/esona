@@ -206,9 +206,13 @@ def access_source_ids(source_ids: list[str]) -> set[str]:
 
 
 def existing_external_record_keys(
-    form_type: str, record_keys: list[tuple[int, str]],
+    form_type: str, record_keys: list[tuple[int, str]], *, include_deleted: bool = True,
 ) -> set[tuple[int, str]]:
-    """Return linked records even when their form has been logically deleted."""
+    """Return the record keys that have a linked form.
+
+    include_deleted=True counts logically deleted forms too, so that migration does not
+    recreate them.
+    """
     if not record_keys:
         return set()
     ptids, record_ids = zip(*record_keys, strict=True)
@@ -219,31 +223,8 @@ def existing_external_record_keys(
             "JOIN unnest(%s::bigint[], %s::text[]) AS requested(ptid, record_id) "
             "ON requested.ptid = s.external_record_ptid "
             "AND requested.record_id = s.external_record_id "
-            "WHERE s.form_type = %s",
-            (list(ptids), list(record_ids), form_type),
-        )
-        return {
-            (row["external_record_ptid"], row["external_record_id"])
-            for row in cur.fetchall()
-        }
-
-
-def saved_external_record_keys(
-    form_type: str, record_keys: list[tuple[int, str]],
-) -> set[tuple[int, str]]:
-    """Return the record keys that have a form which has not been logically deleted."""
-    if not record_keys:
-        return set()
-    ptids, record_ids = zip(*record_keys, strict=True)
-    with db.app_cursor() as cur:
-        cur.execute(
-            "SELECT s.external_record_ptid, s.external_record_id "
-            "FROM summary s "
-            "JOIN unnest(%s::bigint[], %s::text[]) AS requested(ptid, record_id) "
-            "ON requested.ptid = s.external_record_ptid "
-            "AND requested.record_id = s.external_record_id "
-            "WHERE s.form_type = %s AND s.deleted_at IS NULL",
-            (list(ptids), list(record_ids), form_type),
+            "WHERE s.form_type = %s AND (%s OR s.deleted_at IS NULL)",
+            (list(ptids), list(record_ids), form_type, include_deleted),
         )
         return {
             (int(row["external_record_ptid"]), row["external_record_id"])

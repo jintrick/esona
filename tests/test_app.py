@@ -2265,17 +2265,19 @@ def test_admission_calendar_marks_entries_without_saved_form_as_unsaved(client, 
     monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: [dict(scheduled), dict(canceled)])
     monkeypatch.setattr(importer, "fetch_waiting_list_schedule_dates", lambda *_: {})
 
-    def unsaved_names() -> set[str]:
+    def drawn_unsaved_states() -> dict[str, bool]:
         response = client.get("/calendars/admissions/month?month=2026-12")
         assert response.status_code == 200
         grid = _CalendarGrid()
         grid.feed(response.text)
+        drawn = [entry for entries in grid.entries.values() for entry in entries]
         return {
-            name for name in ("架空利用者", "架空取消者")
-            if any(name in entry for entry in grid.unsaved_entries)
+            name: any(name in entry for entry in grid.unsaved_entries)
+            for name in ("架空利用者", "架空取消者")
+            if any(name in entry for entry in drawn)
         }
 
-    assert unsaved_names() == {"架空利用者", "架空取消者"}
+    assert drawn_unsaved_states() == {"架空利用者": True, "架空取消者": True}
 
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
     review_url, _, wizard_id = _calendar_wizard_review(client, path, client.get(path), {
@@ -2283,10 +2285,10 @@ def test_admission_calendar_marks_entries_without_saved_form_as_unsaved(client, 
     })
     summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
     cleanup.append(summary_id)
-    assert unsaved_names() == {"架空取消者"}
+    assert drawn_unsaved_states() == {"架空利用者": False, "架空取消者": True}
 
     assert store.delete(summary_id, "admission")
-    assert unsaved_names() == {"架空利用者", "架空取消者"}
+    assert drawn_unsaved_states() == {"架空利用者": True, "架空取消者": True}
 
 
 def test_admission_calendar_fetch_returns_canceled_and_replacement_for_same_resident():
