@@ -50,6 +50,7 @@
 
   /* --- 文字 --- */
   --font-family: "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-family-btn: "Meiryo UI", "Meiryo", sans-serif;
   --font-family-print-value: "Yu Mincho", "YuMincho", "MS PMincho", "MS Mincho", serif;
   --font-xs: 12px;
   --font-sm: 13px;
