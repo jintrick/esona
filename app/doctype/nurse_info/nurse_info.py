@@ -73,19 +73,18 @@ INPUT_LAYOUT = (
     Section("経過", (
         Group("経過", (Control("keika"),)),
     )),
+    # 様式の順（BT、BP、P、SPO₂、測定日時）。
     Section("最終バイタル", (
-        Group("測定日時", (
-            Control("vital_date", short="測定日"),
-            Control("vital_time", short="時刻"),
-        )),
-        Group("測定値", (
-            Control("vital_bt", short="BT"),
-            Control("vital_p", short="P"),
-            Control("vital_spo2", short="SPO₂"),
-        )),
+        Group("BT", (Control("vital_bt"),)),
         Group("BP", (
             Control("vital_bp_systolic", short="最高血圧", size="s"),
             Control("vital_bp_diastolic", short="最低血圧", size="s"),
+        )),
+        Group("P", (Control("vital_p"),)),
+        Group("SPO₂", (Control("vital_spo2"),)),
+        Group("測定日時", (
+            Control("vital_date", short="測定日"),
+            Control("vital_time", short="時刻"),
         )),
     )),
     Section("知覚・言語", tuple(
@@ -114,11 +113,8 @@ PRINT_LAYOUT = (
     )),
     PrintSection(
         "最終バイタル",
+        # 様式の順（BT、BP、P、SPO₂、測定日時）。
         (
-            PrintGroup("", (
-                PrintControl("vital_date", short="測定日"),
-                PrintControl("vital_time", short="時刻"),
-            ), layout="value-only", formatter=format_field_summary),
             PrintGroup("", (
                 PrintControl("vital_bt", short="BT"),
                 PrintControl("vital_bp_systolic", short="最高血圧"),
@@ -126,6 +122,10 @@ PRINT_LAYOUT = (
                 PrintControl("vital_p", short="P"),
                 PrintControl("vital_spo2", short="SPO₂"),
             ), formatter=format_field_pairs),
+            PrintGroup("測定日時", (
+                PrintControl("vital_date", short="測定日"),
+                PrintControl("vital_time", short="時刻"),
+            ), formatter=format_field_summary),
         ),
         pair_list_layout="vitals",
     ),

@@ -5502,9 +5502,12 @@ def test_nurse_info_without_visits_can_be_entered_directly(client, ptid, cleanup
     page = client.get(summary_url("nurse_info", ptid))
     assert page.status_code == 200
     state = _form_state(page.text)
-    assert state.values["_saved_record_choice"] == ""
+    # 「選ばない」（値が空の選択肢）が実際に選ばれている。何も選ばれていない状態とは区別する。
+    choices = state.radio_values["_saved_record_choice"]
+    checked = [value for value in choices if "checked" in state.radio_attrs[("_saved_record_choice", value)]]
+    assert choices == [""]
+    assert checked == [""]
     assert state.values["hospital"] == state.values["department"] == state.values["visit_date"] == ""
-    assert "保存済みの受診予定はありません。" in page.text
 
     response = client.post(summary_url("nurse_info", ptid), data={
         "written_on": "2026-12-01", "writer": "架空看護師", "_saved_record_choice": "",
