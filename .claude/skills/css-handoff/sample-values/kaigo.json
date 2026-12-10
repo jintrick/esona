@@ -1,0 +1,124 @@
+{
+  "facility": {
+    "name": "介護老人保健施設 あおばの郷",
+    "tel": "048-0000-0120",
+    "fax": "048-0000-0121"
+  },
+  "imedic": {
+    "basic": {
+      "ptid": 10248,
+      "pt_name": "中村 静江",
+      "pt_kana": "ﾅｶﾑﾗ ｼｽﾞｴ",
+      "pt_birthday": "1939-08-15",
+      "age": 87,
+      "sex_code": "2",
+      "address": "埼玉県さいたま市緑区東浦和3-14-8",
+      "kaigodo_name": "要介護3",
+      "kaigodo_cd": "23",
+      "kaigodo_from": "2026-04-01",
+      "kaigodo_until": "2027-03-31",
+      "care_application_date": "2026-02-10",
+      "kaigodo_in_effect": true,
+      "keyperson_name": "中村 正男",
+      "keyperson_relationship": "長男",
+      "keyperson_tel1": "090-0000-0134",
+      "keyperson_tel2": "048-0000-0134",
+      "keyperson_primary_caregiver": false,
+      "admission_date": "2026-05-10",
+      "discharge_date": "2026-12-03"
+    },
+    "diseases": []
+  },
+  "fields": {
+    "written_on": "2026-12-01",
+    "writer_floor": "3F",
+    "writer": "佐藤 美咲",
+    "shokuji_kaijo": "見守り",
+    "shokuyoku": "あり",
+    "musekomi": "あり",
+    "kenshoku": "生魚",
+    "shokuji_note": "とろみ水で内服",
+    "koku_kaijo": "一部介助",
+    "gishi": "部分義歯",
+    "gishi_pos": [
+      "上",
+      "下"
+    ],
+    "koku_note": "食後に義歯を洗浄する",
+    "nyoi": true,
+    "beni": true,
+    "shikkin": true,
+    "hai_day_wear": [
+      "布パンツ",
+      "リハビリパンツ",
+      "オムツ",
+      "パッド"
+    ],
+    "hai_day_size_riha": "M",
+    "hai_day_size_pad": "M",
+    "hai_day_size_omutsu": "L",
+    "hai_day_how": [
+      "トイレ",
+      "ポータブルトイレ",
+      "オムツ交換"
+    ],
+    "hai_night_wear": [
+      "布パンツ",
+      "リハビリパンツ",
+      "オムツ",
+      "パッド"
+    ],
+    "hai_night_size_riha": "L",
+    "hai_night_size_pad": "L",
+    "hai_night_size_omutsu": "L",
+    "hai_night_how": [
+      "トイレ",
+      "ポータブルトイレ",
+      "オムツ交換"
+    ],
+    "haisetsu_note": "夜間は2時間ごとに確認する",
+    "nyuyoku_kaijo": "一部介助",
+    "yokuso": "一般浴",
+    "nyuyoku_last": "2026-12-02",
+    "nyuyoku_note": "洗身は一部介助",
+    "ido_how": [
+      "歩行",
+      "車いす"
+    ],
+    "ido_hoko_kaijo": "見守り",
+    "ido_kuruma_kaijo": "一部介助",
+    "hojogu": [
+      "杖",
+      "歩行器",
+      "シルバーカー",
+      "その他"
+    ],
+    "hojogu_other": "手すり",
+    "ido_note": "屋内は歩行器を使用",
+    "negaeri": "自立",
+    "okiagari": "一部介助",
+    "tachiagari": "一部介助",
+    "zai": "自立",
+    "ritsui": "一部介助",
+    "kikyo_note": "立ち上がりは手すりを使用",
+    "koi_kaijo": "一部介助",
+    "pajama": "あり",
+    "koi_note": "上衣は自分で着る",
+    "suimin": "良眠",
+    "suimin_note": "夜間は良く眠れている",
+    "mahi": true,
+    "mahi_note": "左上肢に軽い麻痺",
+    "koshuku": true,
+    "koshuku_note": "右膝に軽い拘縮",
+    "gengo": true,
+    "gengo_note": "言葉が出にくい",
+    "shiryoku": true,
+    "shiryoku_note": "眼鏡を使用",
+    "choryoku": true,
+    "choryoku_note": "大きな声で話しかける",
+    "ninchi_shojo": true,
+    "ninchi_shojo_note": "日時の見当識が低下",
+    "mondai": "夕方に落ち着かなくなることがあり、声かけで落ち着く。",
+    "riha": "歩行器での歩行訓練を週3回行い、屋内の移動距離が伸びている。"
+  }
+}

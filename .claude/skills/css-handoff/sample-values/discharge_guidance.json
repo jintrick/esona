@@ -1,0 +1,42 @@
+{
+  "facility": {
+    "name": "介護老人保健施設 あおばの郷",
+    "tel": "048-0000-0120",
+    "fax": "048-0000-0121"
+  },
+  "imedic": {
+    "basic": {
+      "ptid": 10248,
+      "pt_name": "中村 静江",
+      "pt_kana": "ﾅｶﾑﾗ ｼｽﾞｴ",
+      "pt_birthday": "1939-08-15",
+      "age": 87,
+      "sex_code": "2",
+      "address": "埼玉県さいたま市緑区東浦和3-14-8",
+      "kaigodo_name": "要介護3",
+      "kaigodo_cd": "23",
+      "kaigodo_from": "2026-04-01",
+      "kaigodo_until": "2027-03-31",
+      "care_application_date": "2026-02-10",
+      "kaigodo_in_effect": true,
+      "keyperson_name": "中村 正男",
+      "keyperson_relationship": "長男",
+      "keyperson_tel1": "090-0000-0134",
+      "keyperson_tel2": "048-0000-0134",
+      "keyperson_primary_caregiver": false,
+      "admission_date": "2026-05-10",
+      "discharge_date": "2026-12-03"
+    },
+    "diseases": []
+  },
+  "fields": {
+    "written_on": "2026-12-03",
+    "writer": "佐藤 美咲",
+    "医師名": "山田 太郎",
+    "薬剤師名": "木村 恵子",
+    "指導内容_医師薬剤師": "心不全の状態は安定している。毎日の体重測定と、朝夕の降圧薬・利尿薬の服用を続けること。むくみや息切れが増えたら早めに受診すること。",
+    "相談員名": "高橋 健太",
+    "指導内容_相談員": "退所後の訪問看護と通所リハビリの利用について、手続きと連絡先を説明した。",
+    "指導内容_介護支援専門員": "居宅サービス計画の見直しと、福祉用具の貸与について、担当の介護支援専門員へ引き継いだ。"
+  }
+}
