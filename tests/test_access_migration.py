@@ -27,11 +27,11 @@ ACCESS_FORM_INVENTORY = {
     "waiting_list": None,
     "discharge_info": ("退所時情報提供書",),
     "discharge_guidance": ("退所時指導書",),
+    "nurse_info": ("看護師情報提供書",),
 }
 
 # Access tables known to contain records whose esona forms have not been added.
 UNIMPLEMENTED_ACCESS_REPORTS = (
-    "看護師情報提供書",
     "看護処置状況",
     "看護処置状況_月",
     "看護処置状況_火",

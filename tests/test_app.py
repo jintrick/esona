@@ -5316,3 +5316,233 @@ def test_discharge_guidance_print_keeps_each_guidance_under_its_role_heading(cli
     assert "相談員からの架空の指導" in sections["相談員"]
     assert "ケアマネからの架空の指導" in sections["介護支援専門員"]
     assert "ケアマネからの架空の指導" not in sections["相談員"]
+
+
+# ---- 看護師情報提供書: i-MEDIC からの取り込みと、受診予定から選んで写す項目 ----------------
+
+class _FormState(HTMLParser):
+    """入力画面の、送られる値（入力欄の値・選んだ選択肢・チェック）と、選択肢の属性。"""
+
+    def __init__(self):
+        super().__init__()
+        self.values: dict[str, str] = {}
+        self.checked: dict[str, bool] = {}
+        self.radio_values: dict[str, list[str]] = {}
+        self.radio_attrs: dict[tuple[str, str], dict[str, str | None]] = {}
+        self._select: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        name = attributes.get("name")
+        if tag == "select" and name:
+            self._select = name
+            self.values[name] = ""
+            return
+        if tag == "option" and self._select is not None and "selected" in attributes:
+            self.values[self._select] = attributes.get("value") or ""
+            return
+        if tag != "input" or not name:
+            return
+        kind = attributes.get("type")
+        value = attributes.get("value") or ""
+        if kind == "radio":
+            self.radio_values.setdefault(name, []).append(value)
+            self.radio_attrs[(name, value)] = attributes
+            if "checked" in attributes:
+                self.values[name] = value
+            else:
+                self.values.setdefault(name, "")
+        elif kind == "checkbox":
+            self.checked[name] = "checked" in attributes
+        elif kind != "hidden":
+            self.values[name] = value
+
+    def handle_endtag(self, tag):
+        if tag == "select":
+            self._select = None
+
+
+def _form_state(html_text: str) -> _FormState:
+    state = _FormState()
+    state.feed(html_text)
+    return state
+
+
+def _source_reference(html_text: str, key: str) -> str:
+    """入力画面で、その項目に添えた出どころ（取り込み元・測定日）の文字。"""
+    start = html_text.index(f'id="item-{key}"')
+    end = html_text.find('id="item-', start + 1)
+    block = html_text[start:end if end != -1 else None]
+    match = re.search(r'class="source-reference">(.*?)</span>', block, re.S)
+    return html.unescape(match.group(1)).strip() if match else ""
+
+
+def _resident_with_imported_values() -> int:
+    """身長・体重・最終バイタル・LIFE リハビリの言語障害の記録があり、帳票の記録が無い在所者。"""
+    with db.app_cursor() as cur:
+        cur.execute("SELECT DISTINCT ptid FROM summary")
+        used = {int(row["ptid"]) for row in cur.fetchall()}
+    for row in db.imedic_query("active_residents_roster.sql"):
+        candidate = int(row["ptid"])
+        if candidate in used:
+            continue
+        imported = importer.fetch(candidate).values
+        if all(imported.get(key) is not None for key in (
+            importer.ImportKey.HEIGHT, importer.ImportKey.WEIGHT, importer.ImportKey.VITAL_BT,
+            importer.ImportKey.VITAL_DATE, importer.ImportKey.GENGO_PRESENCE,
+        )):
+            return candidate
+    pytest.fail("身長・体重・最終バイタル・言語障害の記録がある在所者が imedic_dev にいない")
+
+
+def test_nurse_info_imports_the_same_latest_values_as_the_summaries(client):
+    resident = _resident_with_imported_values()
+    nurse_page = client.get(summary_url("nurse_info", resident))
+    kango_page = client.get(summary_url("kango", resident))
+    kaigo_page = client.get(summary_url("kaigo", resident))
+    assert nurse_page.status_code == kango_page.status_code == kaigo_page.status_code == 200
+    nurse, kango, kaigo = (_form_state(page.text) for page in (nurse_page, kango_page, kaigo_page))
+
+    for key in ("height", "weight", "vital_date", "vital_time", "vital_bt",
+                "vital_bp_systolic", "vital_bp_diastolic", "vital_p", "vital_spo2"):
+        assert nurse.values[key] == kango.values[key], key
+    assert nurse.values["height"]
+    # 測定日は、看護サマリーと同じ出どころの文字で項目に添えて出る。
+    for key in ("height", "weight", "vital_bt"):
+        reference = _source_reference(nurse_page.text, key)
+        assert "測定日" in reference, key
+        assert reference == _source_reference(kango_page.text, key), key
+    # 言語障害の あり／なし は、介護サマリーのチェック（あり）と同じ記録から読む。
+    assert nurse.values["gengo"] == ("あり" if kaigo.checked["gengo"] else "なし")
+
+
+def _saved_visit(ptid: int, cleanup: list[int], visit_date: str | None, hospital: str, department: str = "") -> int:
+    values = {"visit_date": visit_date, "hospital": hospital, "department": department or None}
+    summary_id = store.create("visit", ptid, values, {"basic": {}, "diseases": []})
+    cleanup.append(summary_id)
+    return summary_id
+
+
+def _visits_around_today(ptid: int, cleanup: list[int]) -> dict[str, int]:
+    today = dt.date.today()
+
+    def day(offset: int) -> str:
+        return (today + dt.timedelta(days=offset)).isoformat()
+
+    visits = {
+        "past": _saved_visit(ptid, cleanup, day(-5), "架空A病院", "眼科"),
+        "later": _saved_visit(ptid, cleanup, day(10), "架空B病院", "外科"),
+        "nearest": _saved_visit(ptid, cleanup, day(3), "架空C病院", "内科"),
+    }
+    _saved_visit(ptid + 1, cleanup, day(1), "他人の病院", "皮膚科")
+    deleted = _saved_visit(ptid, cleanup, day(2), "削除した病院", "耳鼻科")
+    assert store.delete(deleted, "visit")
+    return visits
+
+
+def test_nurse_info_starts_with_the_nearest_upcoming_visit_copied(client, ptid, cleanup):
+    visits = _visits_around_today(ptid, cleanup)
+    page = client.get(summary_url("nurse_info", ptid))
+    assert page.status_code == 200
+    state = _form_state(page.text)
+
+    assert state.values["_saved_record_choice"] == str(visits["nearest"])
+    assert state.values["visit_date"] == (dt.date.today() + dt.timedelta(days=3)).isoformat()
+    assert state.values["hospital"] == "架空C病院"
+    assert state.values["department"] == "内科"
+    # 過去の受診予定も選べる。他人の・削除した受診予定は出ない。
+    assert set(state.radio_values["_saved_record_choice"]) == {
+        str(visits["past"]), str(visits["later"]), str(visits["nearest"]), "",
+    }
+    assert "他人の病院" not in page.text
+    assert "削除した病院" not in page.text
+    # 選ぶと写る値は、その受診予定の値。
+    later = json.loads(state.radio_attrs[("_saved_record_choice", str(visits["later"]))]["data-copy-values"])
+    assert later == {
+        "visit_date": (dt.date.today() + dt.timedelta(days=10)).isoformat(),
+        "hospital": "架空B病院", "department": "外科",
+    }
+    none_choice = json.loads(state.radio_attrs[("_saved_record_choice", "")]["data-copy-values"])
+    assert none_choice == {"visit_date": "", "hospital": "", "department": ""}
+
+
+def test_nurse_info_keeps_corrected_copied_values_after_the_visit_changes(client, ptid, cleanup):
+    visits = _visits_around_today(ptid, cleanup)
+    later_date = (dt.date.today() + dt.timedelta(days=10)).isoformat()
+    response = client.post(summary_url("nurse_info", ptid), data={
+        "written_on": "2026-12-01", "writer": "架空看護師",
+        "_saved_record_choice": str(visits["later"]),
+        "visit_date": later_date, "hospital": "直した病院", "department": "外科",
+    }, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    summary_id = int(re.search(r"/(\d+)/print$", response.headers["location"]).group(1))
+    cleanup.append(summary_id)
+
+    saved = store.get(summary_id)
+    assert saved["field_values"]["hospital"] == "直した病院"
+    assert saved["field_values"]["visit_date"] == later_date
+    assert saved["field_provenance"]["visit_date"]["source_record_id"] == visits["later"]
+    assert saved["field_provenance"].get("hospital", {}).get("origin") != "saved_form"
+
+    store.update(visits["later"], {"visit_date": "2027-01-20", "hospital": "変えた病院", "department": "外科"},
+                 {"basic": {}, "diseases": []})
+    edit = client.get(summary_url("nurse_info", ptid, summary_id))
+    printed = client.get(summary_url("nurse_info", ptid, summary_id, "print"))
+    assert edit.status_code == printed.status_code == 200
+    assert _form_state(edit.text).values["hospital"] == "直した病院"
+    assert _form_state(edit.text).values["visit_date"] == later_date
+    assert "直した病院" in printed.text
+    for changed in ("変えた病院", "2027/1/20"):
+        assert changed not in edit.text
+        assert changed not in printed.text
+
+
+def test_nurse_info_without_visits_can_be_entered_directly(client, ptid, cleanup):
+    assert not [row for row in store.list_for_resident(ptid) if row["form_type"] == "visit"]
+    page = client.get(summary_url("nurse_info", ptid))
+    assert page.status_code == 200
+    state = _form_state(page.text)
+    assert state.values["_saved_record_choice"] == ""
+    assert state.values["hospital"] == state.values["department"] == state.values["visit_date"] == ""
+    assert "保存済みの受診予定はありません。" in page.text
+
+    response = client.post(summary_url("nurse_info", ptid), data={
+        "written_on": "2026-12-01", "writer": "架空看護師", "_saved_record_choice": "",
+        "hospital": "直接入れた病院",
+    }, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    summary_id = int(re.search(r"/(\d+)/print$", response.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    assert store.get(summary_id)["field_values"]["hospital"] == "直接入れた病院"
+
+
+def test_saved_record_choice_works_for_any_form_by_declaration(ptid, cleanup):
+    from app.forms.saved_form_copy import (
+        SavedFormCopy, SavedRecordChoice, copy_saved_values_for_new_form, saved_record_choice_view,
+        validate_saved_form_copies,
+    )
+
+    probe = FormDefinition(
+        schema=FormSchema("choice_probe", "選んで写す見本", "", (
+            FieldDefinition("written_on", "記載日", "date"),
+            FieldDefinition("memo", "メモ"),
+        )),
+        saved_form_copy=SavedFormCopy(
+            source_form="kango", fields=(("memo", "allergy_drug"),),
+            choice=SavedRecordChoice(date_field="written_on"),
+        ),
+    )
+    forms = {**FORM_DEFINITIONS, "choice_probe": probe}
+    validate_saved_form_copies(forms)
+    today = dt.date(2026, 12, 10)
+    older = _saved_kango(ptid, cleanup, written_on="2026-12-09", allergy_drug="値X")
+    nearest = _saved_kango(ptid, cleanup, written_on="2026-12-12", allergy_drug="値Y")
+    newest = _saved_kango(ptid, cleanup, written_on="2026-12-15", allergy_drug="値Z")
+
+    values: dict[str, Any] = {}
+    assert copy_saved_values_for_new_form(probe, ptid, values, forms, today=today) == {}
+    assert values["memo"] == "値Y"
+    view = saved_record_choice_view(probe, ptid, forms, today=today, selected=None)
+    assert [option["value"] for option in view["options"]] == [str(newest), str(nearest), str(older)]
+    assert [option["value"] for option in view["options"] if option["checked"]] == [str(nearest)]
+    assert not view["none_option"]["checked"]

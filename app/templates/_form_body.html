@@ -86,6 +86,7 @@
   {% endfor %}
 </div>
 {% endif %}
+{% set saved_record_choice_state = namespace(shown=false) %}
 {% if not wizard_enabled or not wizard_review or calendar_dialog %}
 {% for section in form.sections %}
 {% if not wizard_enabled or (wizard_current_page and wizard_current_page.group in section.groups) or (calendar_dialog and section.groups|selectattr("header")|list|length > 0) %}
@@ -100,6 +101,11 @@
   {% elif wizard_enabled %}{% set fields = [] %}
   {% else %}{% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}{% endif %}
   {% if fields %}
+  {# 写し先の欄を含む最初のまとまりの直前に、写し元の記録を選ぶ欄を1回だけ出す。 #}
+  {% if saved_record_choice and not saved_record_choice_state.shown and fields|map(attribute="key")|select("in", saved_record_choice.target_keys)|list %}
+  {{ ui.saved_record_choice(saved_record_choice) }}
+  {% set saved_record_choice_state.shown = true %}
+  {% endif %}
   {% set single = fields|length == 1 %}
   {% set visibility = namespace(missing=false) %}
   {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}

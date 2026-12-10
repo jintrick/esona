@@ -331,6 +331,20 @@ FormMessages.clearAll("disease");            // 全項目から、その id の�
   <pre class="sg-code">{% raw %}{{ ui.field_control(field, values.get(field.key)) }}{% endraw %}</pre>
 {% endcall %}
 
+{% call ui.panel("saved_record_choice（ほかの帳票の記録を選んで写す）") %}
+  {{ ui.saved_record_choice({
+    "name": "sg_saved_record_choice", "label": "受診予定から写す", "source_title": "受診予定",
+    "target_keys": ["sg_visit_date", "sg_hospital"], "target_labels": ["受診日", "病院名"],
+    "options": [
+      {"value": "2", "label": "2026/12/15 架空病院 内科", "copy_values": {"sg_visit_date": "2026-12-15", "sg_hospital": "架空病院"}, "checked": true},
+      {"value": "1", "label": "2026/11/20 架空総合病院 整形外科", "copy_values": {"sg_visit_date": "2026-11-20", "sg_hospital": "架空総合病院"}, "checked": false},
+    ],
+    "none_option": {"label": "選ばない", "copy_values": {"sg_visit_date": "", "sg_hospital": ""}, "checked": false},
+  }) }}
+  <p class="text-note">新規作成の画面で、ほかの帳票の保存済みの記録を1件選ぶと、写し先の入力欄に値が入ります（帳票定義の SavedFormCopy の choice で指定します）。写した値はその画面で直せます。</p>
+  <pre class="sg-code">{% raw %}{{ ui.saved_record_choice(saved_record_choice) }}{% endraw %}</pre>
+{% endcall %}
+
 {% call ui.panel("source_legend（データの出どころ）") %}
   {{ ui.source_legend() }}
   <p class="text-note">青は「i-MEDIC から取り込んだ値」、黄は「前回の記録から引き継いだ値」。この意味はアプリ全体で固定し、他の用途に使いません。</p>

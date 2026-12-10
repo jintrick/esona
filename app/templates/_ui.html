@@ -117,10 +117,10 @@
 {% endif %}
 {%- endmacro %}
 
-{# 印刷帳票のセクション。見出しと、行の種類（ペア群・小見出し・段落・参照用リスト）に応じた中身を描く。 #}
+{# 印刷帳票のセクション。見出し（空なら出さない）と、行の種類（ペア群・小見出し・段落・参照用リスト）に応じた中身を描く。 #}
 {% macro report_section(title, blocks=()) -%}
 <section class="report-section" data-ui="report_section">
-  <h2 class="section-heading">{{ title }}</h2>
+  {% if title %}<h2 class="section-heading">{{ title }}</h2>{% endif %}
   {% if blocks %}
     {% for block in blocks %}
       {% if block.kind == "pair_list" %}
@@ -214,6 +214,28 @@
 {# お知らせ。kind: info（情報） / caution（要確認） / danger（誤り） / ok（完了） #}
 {% macro notice(kind="info") -%}
 <div class="notice notice--{{ kind }}" data-ui="notice"{% if kind == "danger" %} role="alert"{% endif %}>{{ caller() }}</div>
+{%- endmacro %}
+
+{# ほかの帳票の保存済みの記録を選んで写す欄（新規作成の画面だけ）。
+   choice: app/forms/saved_form_copy.py の saved_record_choice_view が返す dict。
+   選ぶと、form.js の [data-copy-values] の処理が写し先の入力欄に値を入れる。写した値はその画面で直せる。 #}
+{% macro saved_record_choice(choice) -%}
+<div class="field-group" data-ui="saved_record_choice">
+  <div class="field-label">{{ choice.label }}</div>
+  <div class="field-group__fields">
+    <span class="choices" role="radiogroup" aria-label="{{ choice.label }}">
+    {% for o in choice.options %}
+      <label class="pill"><input type="radio" name="{{ choice.name }}" value="{{ o.value }}" data-copy-values="{{ o.copy_values|tojson|forceescape }}"{% if o.checked %} checked{% endif %}><span>{{ o.label }}</span></label>
+    {% endfor %}
+      <label class="pill pill--clear"><input type="radio" name="{{ choice.name }}" value="" data-copy-values="{{ choice.none_option.copy_values|tojson|forceescape }}"{% if choice.none_option.checked %} checked{% endif %}><span>{{ choice.none_option.label }}</span></label>
+    </span>
+    {% if choice.options %}
+    <span class="field-hint">選ぶと{{ choice.target_labels|join("・") }}が写ります。写した値はこの画面で直せます。</span>
+    {% else %}
+    <span class="field-hint">保存済みの{{ choice.source_title }}はありません。</span>
+    {% endif %}
+  </div>
+</div>
 {%- endmacro %}
 
 {# 帳票入力欄。帳票定義に従い、同じ選択肢・入力・計算表示を共通で描画する。 #}
