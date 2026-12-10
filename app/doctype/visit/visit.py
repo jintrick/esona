@@ -2,6 +2,7 @@
 
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema, TimeSlotRule, time_slots
+from app.forms.hospital_catalog import hospital_department_suggestions
 from app.forms.errors import FormErrors
 from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
@@ -30,16 +31,6 @@ def _validate_input(values):
     if values.get("transport") == OFFICIAL_CAR and departure and not "08:30" <= departure <= "17:00":
         errors.add_error("departure_time", "公用車の出発時間は 8:30〜17:00 にしてください。")
     return errors
-
-
-def _catalog_context():
-    from app import importer
-
-    hospitals, specialties = importer.fetch_visit_catalog()
-    return {
-        "suggestions": {"hospital": hospitals, "department": sorted({item for choices in specialties.values() for item in choices})},
-        "suggestion_maps": {"hospital": {"department": specialties}},
-    }
 
 
 # 受診予定の時刻は、15分間隔から選ぶ。
@@ -295,7 +286,7 @@ FORM = FormDefinition(
     hooks=FormHooks(
         validate=_validate_dates,
         validate_input=_validate_input,
-        input_context=_catalog_context,
+        input_context=lambda: hospital_department_suggestions("hospital", "department"),
         print_extras=_print_extras,
     ),
     show_writer=True,

@@ -261,8 +261,12 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  external_record_id: str | None = None,
                  external_state: dict[str, Any] | None = None,
                  wizard_state: dict[str, Any] | None = None,
-                 display_values: dict[str, Any] | None = None) -> HTMLResponse:
-    """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。"""
+                 display_values: dict[str, Any] | None = None,
+                 saved_record_choice: dict[str, Any] | None = None) -> HTMLResponse:
+    """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。
+
+    saved_record_choice は、ほかの帳票の保存済みの記録を選んで写す欄（新規作成の画面にだけ渡す）。
+    """
     if isinstance(errors, dict):
         errors = FormErrors.from_mapping(errors)
     resolved_form = _resolved_input_layout(form)
@@ -376,6 +380,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "provenance": provenance,
         "provenance_state": _provenance_state(form, values, provenance, provenance_baseline),
         "saved_form_copy_notice": saved_form_copy.saved_form_copy_notice(form, provenance, FORM_DEFINITIONS),
+        "saved_record_choice": saved_record_choice,
         "labels": {key: f.label for key, f in form.schema.all_fields.items()},   # 誤りのまとめに出す項目名
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
@@ -1048,7 +1053,11 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
         if base_summary and (base_summary["ptid"] != ptid or base_summary["form_type"] != f.key):
             base_summary = latest          # 他の方・他の帳票のものは元にしない
     values, origin, offers, provenance = population.initial_values(f, imp, base_summary)
-    copied_provenance = saved_form_copy.copy_latest_saved_values(f, ptid, values, FORM_DEFINITIONS)
+    # 新規作成の記載日（population.initial_values）と同じ「今日」で、最初に選ぶ記録を決める。
+    today = dt.date.today()
+    copied_provenance, saved_record_choice = saved_form_copy.copy_saved_values_for_new_form(
+        f, ptid, values, FORM_DEFINITIONS, today=today,
+    )
     provenance.update(copied_provenance)
     origin.update({key: saved_form_copy.ORIGIN for key in copied_provenance})
     if calendar_date and calendar_date_field in f.schema.all_fields:
@@ -1074,7 +1083,8 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
                         external_record_id=external_record_id,
                         external_state=_external_record_state(
                             f, ptid, external_record_id, imported=imp,
-                        ) if external_record_id is not None else None)
+                        ) if external_record_id is not None else None,
+                        saved_record_choice=saved_record_choice)
 
 
 def _owned(f: FormDefinition, ptid: int, summary_id: int) -> dict[str, Any] | None:
@@ -1496,8 +1506,11 @@ async def _create_form_record(
         external_state=external_state,
         restore_calculated=lambda values: {
             **_restore_calculated_fields(form, values, imp=imp),
-            # 写す値は送信値ではなく、保存の時点の最新の保存済み記録から読み直す。
-            **saved_form_copy.copy_latest_saved_values(form, ptid, values, FORM_DEFINITIONS),
+            # 表示専用の写す値は、送信値ではなく保存の時点の最新の保存済み記録から読み直す。
+            # 職員が選んで写す値は、送信値（職員が直した値）のまま保存する。
+            **saved_form_copy.restore_copied_values_on_save(
+                form, ptid, values, FORM_DEFINITIONS, data.get(saved_form_copy.CHOICE_INPUT_NAME),
+            ),
         },
         retain_invalid_for_display=True,
     )
@@ -1524,6 +1537,10 @@ async def _create_form_record(
             external_record_id=external_record_id,
             external_state=external_state,
             display_values=bound.invalid_values,
+            saved_record_choice=saved_form_copy.saved_record_choice_view(
+                form, ptid, FORM_DEFINITIONS, today=dt.date.today(),
+                selected=str(data.get(saved_form_copy.CHOICE_INPUT_NAME) or ""),
+            ),
         )
 
     try:

@@ -74,6 +74,8 @@ class ImportKey:
     KOSHUKU = "koshuku"
     KOSHUKU_NOTE = "koshuku_note"
     GENGO = "gengo"
+    # 言語障害を あり／なし の選択肢で受け取る帳票用（看護師情報提供書）。GENGO と同じ列。
+    GENGO_PRESENCE = "gengo_presence"
     GISHI = "gishi"
     TOROMI = "toromi"
     SHUSHOKU = "shushoku"
@@ -192,7 +194,8 @@ SOURCE_UNITS = (
      "haisetu_record_date", "haisetu_present", "排せつ支援計画", "評価日", "haisetu_eval_date", show_source_text=True),
     SourceUnit((ImportKey.NYUYOKU_LAST,), "bath_record_date", "bath_present", "入浴記録", "実施日", None, show_source_text=True),
     SourceUnit((ImportKey.HAIBEN_LAST, ImportKey.HAIBEN_FORM), "stool_record_date", "stool_present", "排便記録", "記録日", None, show_source_text=True),
-    SourceUnit((ImportKey.MAHI, ImportKey.MAHI_NOTE, ImportKey.KOSHUKU, ImportKey.KOSHUKU_NOTE, ImportKey.GENGO),
+    SourceUnit((ImportKey.MAHI, ImportKey.MAHI_NOTE, ImportKey.KOSHUKU, ImportKey.KOSHUKU_NOTE, ImportKey.GENGO,
+                ImportKey.GENGO_PRESENCE),
      "reha_record_date", "reha_present", "LIFE リハビリ", "評価日", None, show_source_text=True),
     SourceUnit((ImportKey.GISHI, ImportKey.TOROMI, ImportKey.SHUSHOKU), "kagaku_record_date", "kagaku_present", "LIFE 科学的介護", "評価日", None, show_source_text=True),
     SourceUnit((ImportKey.DISCHARGE_THICKEN, ImportKey.DISCHARGE_COMMUNICATION,
@@ -282,6 +285,8 @@ VALUE_RULES = (
     {"key": ImportKey.MAHI, "column": "paralysis", "kind": "boolean"},
     {"key": ImportKey.KOSHUKU, "column": "contracture", "kind": "boolean"},
     {"key": ImportKey.GENGO, "column": "speech_disorder", "kind": "boolean"},
+    {"key": ImportKey.GENGO_PRESENCE, "column": "speech_disorder", "kind": "coded",
+     "mapping": {0: "なし", 1: "あり"}, "valid_codes": frozenset((0, 1))},
     {"key": ImportKey.MAHI_NOTE, "column": "paralysis_note", "kind": "raw"},
     {"key": ImportKey.KOSHUKU_NOTE, "column": "contracture_note", "kind": "raw"},
     {"key": ImportKey.GISHI, "column": "denture", "kind": "coded", "mapping": {0: "なし"},

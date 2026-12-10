@@ -520,4 +520,24 @@ describe("form entry interactions", () => {
     opt2.dispatchEvent(new Event("change", { bubbles: true }));
     expect([opt1.checked, opt2.checked, none.checked]).toEqual([true, true, false]);
   });
+
+  it("fills the target fields from the saved record picked with a radio, and empties them for none", async () => {
+    await loadFormScript();
+    document.body.innerHTML = `
+      <form>
+        <span class="choices" role="radiogroup">
+          <label class="pill"><input type="radio" name="_saved_record_choice" value="12" data-copy-values='{"visit_date":"2026-12-15","hospital":"架空病院"}'><span>2026/12/15 架空病院</span></label>
+          <label class="pill pill--clear"><input type="radio" name="_saved_record_choice" value="" data-copy-values='{"visit_date":"","hospital":""}'><span>選ばない</span></label>
+        </span>
+        <input type="date" name="visit_date" value="">
+        <input type="text" name="hospital" value="">
+      </form>`;
+    window.SummaryForm.initialize();
+    const [record, none] = document.querySelectorAll("input[name=_saved_record_choice]");
+    const form = document.querySelector("form");
+    record.click();
+    expect([form.elements.visit_date.value, form.elements.hospital.value]).toEqual(["2026-12-15", "架空病院"]);
+    none.click();
+    expect([form.elements.visit_date.value, form.elements.hospital.value]).toEqual(["", ""]);
+  });
 });

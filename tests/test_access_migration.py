@@ -27,11 +27,11 @@ ACCESS_FORM_INVENTORY = {
     "waiting_list": None,
     "discharge_info": ("退所時情報提供書",),
     "discharge_guidance": ("退所時指導書",),
+    "nurse_info": ("看護師情報提供書",),
 }
 
 # Access tables known to contain records whose esona forms have not been added.
 UNIMPLEMENTED_ACCESS_REPORTS = (
-    "看護師情報提供書",
     "看護処置状況",
     "看護処置状況_月",
     "看護処置状況_火",
@@ -406,6 +406,69 @@ def test_nursing_summary_migration_skips_zero_disease_names_and_converts_excel_o
         past(6, "2017/8"),
         past(7, "不明"),
     ]
+
+
+def test_nurse_info_migration_saves_split_vitals_and_single_presence_choices(monkeypatch, tmp_path):
+    mdb_path = tmp_path / "fictional.mdb"
+    mdb_path.write_bytes(b"placeholder")
+    base = {
+        "last_update": dt.datetime(2025, 2, 10, 9, 0),
+        "利用者ID": 421,
+        "記載日": "2025/2/10",
+        "記載者": "架空看護師",
+        "最終バイタル_BT": "36.4",
+        "最終バイタル_BP": "128/76",
+        "最終バイタル_P": "68",
+        "最終バイタル_SPO2": "97",
+        "最終バイタル_測定日": dt.datetime(2025, 2, 9),
+        "最終バイタル_測定時": 7,
+        "最終バイタル_測定分": 5,
+    }
+    one_side = {
+        **base, "ID": 81, "記載者_フロア_3F": True,
+        "視覚障害_あり": True, "視覚障害_なし": False,
+        "聴覚障害_あり": False, "聴覚障害_なし": True,
+        "言語障害_あり": False, "言語障害_なし": False,
+    }
+    neither = {**base, "ID": 82, "最終バイタル_BP": None, "最終バイタル_測定時": None, "最終バイタル_測定分": None}
+    # 数を文字で持つ列に、数として読めない文字がある行は、その欄だけ空にして移す。
+    unreadable = {**base, "ID": 83, "最終バイタル_BT": "36.4℃", "最終バイタル_P": "", "最終バイタル_SPO2": " ９７ "}
+    monkeypatch.setattr(
+        access_reader, "read_tables",
+        lambda _path, specs, **_kwargs: [[one_side, neither, unreadable] for _ in specs],
+    )
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(
+        importer, "fetch_visit_residents",
+        lambda _ptids: {9001: SimpleNamespace(basic={"ptid": 9001, "name": "架空利用者"}, diseases=[], items={})},
+    )
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())
+    monkeypatch.setattr(store, "existing_external_record_keys", lambda *_args: set())
+    writes = []
+    monkeypatch.setattr(
+        store, "import_access_rows",
+        lambda rows, form_type, **kwargs: writes.append((form_type, rows)) or len(rows),
+    )
+    monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {"nurse_info": FORM_DEFINITIONS["nurse_info"]})
+
+    assert access_migration.run(mdb_path) == 0
+
+    assert [form_type for form_type, _ in writes] == ["nurse_info"]
+    saved = {row["source_id"].rsplit(":", 1)[-1]: row["values"] for row in writes[0][1]}
+    first, second, third = saved["81"], saved["82"], saved["83"]
+    assert (first["vital_bp_systolic"], first["vital_bp_diastolic"]) == (128, 76)
+    assert (first["vital_date"], first["vital_time"]) == ("2025-02-09", "07:05")
+    assert (first["vital_bt"], first["vital_p"], first["vital_spo2"]) == (36.4, 68, 97)
+    assert first["writer_floor"] == "3F"
+    assert (first["shiryoku"], first["choryoku"]) == ("あり", "なし")
+    # あり／なし のどちらも立っていない欄・記載者のフロアは空。
+    assert first.get("gengo") is None
+    assert all(second.get(key) is None for key in ("shiryoku", "choryoku", "gengo", "writer_floor"))
+    assert second.get("vital_bp_systolic") is None and second.get("vital_time") is None
+    assert second["vital_date"] == "2025-02-09"
+    assert third.get("vital_bt") is None and third.get("vital_p") is None
+    assert third["vital_spo2"] == 97
 
 
 def test_discharge_guidance_migration_moves_staff_input_and_leaves_nursing_copy_empty():

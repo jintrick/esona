@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
@@ -281,9 +282,24 @@ def _clean_text(raw: Any, label: str, max_length: int | None) -> str | None:
     return value
 
 
+# 数として読む文字（符号・小数点つきの10進数だけ。指数表記や桁区切りは読まない）。
+_NUMBER_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+
+
 def _number_value(raw: Any, label: str) -> int | float | None:
+    """Access の数の値。数の型のほか、数を文字で持つ列（VARCHAR）の、数として読める文字も受け付ける。
+
+    文字は全角を半角にし、前後の空白を除く。空なら値なし。単位付きなど数として読めない文字は形式不正。
+    """
     if raw is None:
         return None
+    if isinstance(raw, str):
+        text = unicodedata.normalize("NFKC", raw).strip()
+        if not text:
+            return None
+        if not _NUMBER_TEXT.fullmatch(text):
+            raise RowRejected(f"{label}の形式不正")
+        raw = Decimal(text)
     if isinstance(raw, bool) or not isinstance(raw, (int, float, Decimal)):
         raise RowRejected(f"{label}の形式不正")
     try:
