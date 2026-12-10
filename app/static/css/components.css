@@ -114,9 +114,9 @@
 
 /* --- 印刷帳票の項目ペア --- */
 .field-pair-list { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); width: 100%; margin: 0; padding: 0 0 0 var(--space-2); }
-.field-pair { display: flex; gap: var(--space-1); min-width: 0; }
+.field-pair { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; }
 .field-pair--wide { flex-basis: 100%; }
-.field-pair--multiline { flex-basis: 100%; flex-direction: column; gap: 0; }
+.field-pair--multiline { flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 0; }
 .field-pair--value-only { align-items: baseline; }
 .field-pair > .field-label { font-family: var(--font-family); font-size: var(--font-print-label); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
 .field-pair > .field-label::after { content: "："; }
@@ -132,10 +132,16 @@
 .resident-identity .resident-name { font-family: var(--font-family-print-value); font-size: var(--font-print-name); line-height: var(--font-print-name); font-weight: 700; }
 .resident-identity .resident-kana { font-family: var(--font-family-print-value); font-size: var(--font-print-sm); }
 .resident-keyperson {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-1) var(--space-4); align-items: start; margin: 0; padding-left: var(--space-2);
+  display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr);
+  gap: var(--space-1) var(--space-4); align-items: baseline; margin: 0; padding-left: var(--space-2);
 }
 .resident-keyperson > .field-pair { min-inline-size: 0; }
+.resident-keyperson > .field-pair > .field-value,
+.resident-basic-info > .resident-identity + .field-pair-list > .field-pair > .field-value {
+  min-width: 0;
+  white-space: nowrap;
+  text-fit: shrink;
+}
 :is(.resident-identity, .resident-keyperson, .field-pair-list) + :is(.resident-identity, .resident-keyperson, .field-pair-list) {
   margin-top: var(--space-1);
 }
@@ -158,8 +164,12 @@ section.report-section > :not(.section-heading) + :not(.section-heading) {
   border-top: var(--border-width-thin) solid var(--color-line-soft);
 }
 section.report-section .field-pair-list { gap: 0 var(--space-4); }
-section.report-section .field-pair-list > :is(.field-pair--wide, .field-pair--multiline) + .field-pair,
-section.report-section .field-pair-list > .field-pair + :is(.field-pair--wide, .field-pair--multiline) {
+section.report-section .field-pair-list > :is(.field-pair--wide, .field-pair--multiline):not(:last-child) {
+  margin-bottom: var(--space-1);
+  padding-bottom: var(--space-1);
+  border-bottom: var(--border-width-thin) solid var(--color-line-soft);
+}
+section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .field-pair--multiline) + :is(.field-pair--wide, .field-pair--multiline) {
   margin-top: var(--space-1);
   padding-top: var(--space-1);
   border-top: var(--border-width-thin) solid var(--color-line-soft);
