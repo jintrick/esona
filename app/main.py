@@ -1055,7 +1055,7 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
     values, origin, offers, provenance = population.initial_values(f, imp, base_summary)
     # 新規作成の記載日（population.initial_values）と同じ「今日」で、最初に選ぶ記録を決める。
     today = dt.date.today()
-    copied_provenance = saved_form_copy.copy_saved_values_for_new_form(
+    copied_provenance, saved_record_choice = saved_form_copy.copy_saved_values_for_new_form(
         f, ptid, values, FORM_DEFINITIONS, today=today,
     )
     provenance.update(copied_provenance)
@@ -1084,9 +1084,7 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
                         external_state=_external_record_state(
                             f, ptid, external_record_id, imported=imp,
                         ) if external_record_id is not None else None,
-                        saved_record_choice=saved_form_copy.saved_record_choice_view(
-                            f, ptid, FORM_DEFINITIONS, today=today, selected=None,
-                        ))
+                        saved_record_choice=saved_record_choice)
 
 
 def _owned(f: FormDefinition, ptid: int, summary_id: int) -> dict[str, Any] | None:

@@ -5377,6 +5377,14 @@ def _source_reference(html_text: str, key: str) -> str:
     return html.unescape(match.group(1)).strip() if match else ""
 
 
+def _dates_in(text: str) -> list[dt.date]:
+    """表示の文字から、年・月・日の並んだ日付を読み取る（区切りの書式には依らない）。"""
+    return [
+        dt.date(int(year), int(month), int(day))
+        for year, month, day in re.findall(r"(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})", text)
+    ]
+
+
 # 取り込みの1行（summary_import.sql の返す列）。測定日は単位ごとに変え、各欄に自分の測定日が出ることを見分ける。
 _NURSE_INFO_IMPORT_ROW = {
     "height_cm": 158.5, "height_date": "2026-08-03", "height_present": True,
@@ -5403,16 +5411,16 @@ def test_nurse_info_new_form_shows_imported_values_with_their_measured_dates(
     state = _form_state(page.text)
 
     expected = {
-        "height": (158.5, "2026/8/3"), "weight": (52.3, "2026/8/17"), "vital_bt": (36.7, "2026/9/2"),
-        "vital_bp_systolic": (132, "2026/9/4"), "vital_bp_diastolic": (78, "2026/9/5"),
-        "vital_p": (72, "2026/9/6"), "vital_spo2": (97, "2026/9/7"),
+        "height": (158.5, "height_date"), "weight": (52.3, "weight_date"), "vital_bt": (36.7, "bt_date"),
+        "vital_bp_systolic": (132, "bp_high_date"), "vital_bp_diastolic": (78, "bp_low_date"),
+        "vital_p": (72, "pulse_date"), "vital_spo2": (97, "spo2_date"),
     }
-    for key, (value, measured_on) in expected.items():
+    for key, (value, date_column) in expected.items():
         assert float(state.values[key]) == value, key
-        reference = _source_reference(page.text, key)
-        assert measured_on in reference, key
-        # ほかの単位の測定日は出ない。
-        assert all(other not in reference for _, other in expected.values() if other != measured_on), key
+        # 項目に添えた出どころに出る日付は、その単位に与えた測定日だけ（ほかの単位の測定日は出ない）。
+        assert _dates_in(_source_reference(page.text, key)) == [
+            dt.date.fromisoformat(row[date_column]),
+        ], key
     assert state.values["vital_date"] == "2026-09-02"
     assert state.values["vital_time"] == "09:30"
     assert state.values["gengo"] == presence
@@ -5479,6 +5487,33 @@ def test_nurse_info_starts_with_the_nearest_past_visit_when_none_is_upcoming(cli
     assert state.radio_values["_saved_record_choice"] == [str(nearest), ""]
 
 
+def test_nurse_info_copies_the_same_visit_it_selects_even_if_visits_change_while_opening(
+    client, ptid, cleanup, monkeypatch,
+):
+    today = dt.date.today()
+    _saved_visit(ptid, cleanup, (today + dt.timedelta(days=7)).isoformat(), "架空G病院", "内科")
+    real_list = store.list_for_resident
+    reads = []
+
+    def list_then_add_nearer_visit(requested):
+        rows = real_list(requested)
+        reads.append(requested)
+        if len(reads) == 1:
+            # 1回読んだ直後に、もっと近い受診予定が保存された。
+            _saved_visit(ptid, cleanup, (today + dt.timedelta(days=1)).isoformat(), "架空H病院", "外科")
+        return rows
+
+    monkeypatch.setattr(store, "list_for_resident", list_then_add_nearer_visit)
+    page = client.get(summary_url("nurse_info", ptid))
+    assert page.status_code == 200
+    state = _form_state(page.text)
+    selected = state.values["_saved_record_choice"]
+    copied = json.loads(state.radio_attrs[("_saved_record_choice", selected)]["data-copy-values"])
+    # 選ばれている受診予定と、入力欄に写した値が同じ記録のもの。
+    assert {key: state.values[key] for key in copied} == copied
+    assert copied["hospital"] == "架空G病院"
+
+
 def test_nurse_info_keeps_corrected_copied_values_after_the_visit_changes(client, ptid, cleanup):
     visits = _visits_around_today(ptid, cleanup)
     # 送る記録は、選択肢に出ない遠い受診予定（今日以降の2件目）。絞り込みの外でも誤りにしない。
@@ -5535,8 +5570,7 @@ def test_nurse_info_without_visits_can_be_entered_directly(client, ptid, cleanup
 
 def test_saved_record_choice_works_for_any_form_by_declaration(ptid, cleanup):
     from app.forms.saved_form_copy import (
-        SavedFormCopy, SavedRecordChoice, copy_saved_values_for_new_form, saved_record_choice_view,
-        validate_saved_form_copies,
+        SavedFormCopy, SavedRecordChoice, copy_saved_values_for_new_form, validate_saved_form_copies,
     )
 
     probe = FormDefinition(
@@ -5558,9 +5592,9 @@ def test_saved_record_choice_works_for_any_form_by_declaration(ptid, cleanup):
     newest = _saved_kango(ptid, cleanup, written_on="2026-12-15", allergy_drug="値Z")
 
     values: dict[str, Any] = {}
-    assert copy_saved_values_for_new_form(probe, ptid, values, forms, today=today) == {}
+    provenance, view = copy_saved_values_for_new_form(probe, ptid, values, forms, today=today)
+    assert provenance == {}
     assert values["memo"] == "値Y"
-    view = saved_record_choice_view(probe, ptid, forms, today=today, selected=None)
     # 遠い記録（値W・値Z）は選択肢に出ない。
     assert [option["value"] for option in view["options"]] == [str(nearest), str(past)]
     assert [option["value"] for option in view["options"] if option["checked"]] == [str(nearest)]
@@ -5569,8 +5603,7 @@ def test_saved_record_choice_works_for_any_form_by_declaration(ptid, cleanup):
     # 今日以降の記録が無い日には、今日より前でいちばん近い記録を最初に選ぶ。
     later_day = dt.date(2026, 12, 20)
     values = {}
-    copy_saved_values_for_new_form(probe, ptid, values, forms, today=later_day)
+    _provenance, view = copy_saved_values_for_new_form(probe, ptid, values, forms, today=later_day)
     assert values["memo"] == "値Z"
-    view = saved_record_choice_view(probe, ptid, forms, today=later_day, selected=None)
     assert [option["value"] for option in view["options"]] == [str(newest)]
     assert [option["value"] for option in view["options"] if option["checked"]] == [str(newest)]

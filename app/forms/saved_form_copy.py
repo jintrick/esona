@@ -180,23 +180,26 @@ def copy_saved_values_for_new_form(
     forms: Mapping[str, FormDefinition],
     *,
     today: dt.date,
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
     """Fill the declared target fields when a new form is opened.
 
-    Without ``choice`` this is ``copy_latest_saved_values``. With ``choice`` the target
-    fields get the saved values of the record selected first (or stay empty), and no
-    provenance is returned: they are ordinary input fields staff may change.
+    Returns (provenance of the copied fields, what the form shows for picking a record).
+    Without ``choice`` this is ``copy_latest_saved_values`` and there is nothing to pick.
+    With ``choice`` the source records are read once, and that one result gives both the
+    target fields (the saved values of the record selected first, or empty) and the
+    choices with the same record selected, so the two cannot disagree. No provenance is
+    returned: the targets are ordinary input fields staff may change.
     """
     copy = form.saved_form_copy
     if copy is None:
-        return {}
+        return {}, None
     if copy.choice is None:
-        return copy_latest_saved_values(form, ptid, values, forms)
-    _candidates, record = _choice_records(_source_records(ptid, copy.source_form), copy.choice, today)
+        return copy_latest_saved_values(form, ptid, values, forms), None
+    records, record = _choice_records(_source_records(ptid, copy.source_form), copy.choice, today)
     saved_values = (record.get("field_values") or {}) if record is not None else {}
     for target, source in copy.fields:
         values[target] = _copy_value(saved_values.get(source))
-    return {}
+    return {}, _choice_view(form, forms, records, str(record["id"]) if record is not None else "")
 
 
 def _same_input_value(submitted: Any, saved: Any) -> bool:
@@ -259,26 +262,35 @@ def saved_record_choice_view(
     forms: Mapping[str, FormDefinition],
     *,
     today: dt.date,
-    selected: str | None,
+    selected: str,
 ) -> dict[str, Any] | None:
-    """What the new form shows for picking a saved source record (None: the form has no choice).
+    """The choices shown again after a new form is submitted with an error (None: the form has no choice).
 
-    The records offered are narrowed by the declared ``candidates`` rule. ``selected`` is
-    None when the form is first opened (the rule's initial record) and the submitted text
-    when the form is shown again after an error (the matching offered record, or "選ばない"
-    for empty text or a record that is not offered).
+    The records offered are narrowed by the declared ``candidates`` rule. ``selected`` is the
+    submitted text: the matching offered record is selected, or "選ばない" for empty text or a
+    record that is not offered. The first display uses ``copy_saved_values_for_new_form``.
     """
     copy = form.saved_form_copy
     if copy is None or copy.choice is None:
         return None
+    records, _initial = _choice_records(_source_records(ptid, copy.source_form), copy.choice, today)
+    selected_id = selected if any(str(record["id"]) == selected for record in records) else ""
+    return _choice_view(form, forms, records, selected_id)
+
+
+def _choice_view(
+    form: FormDefinition,
+    forms: Mapping[str, FormDefinition],
+    records: list[dict[str, Any]],
+    selected_id: str,
+) -> dict[str, Any]:
+    """The choices for the given offered records, with ``selected_id`` (empty: "選ばない") selected."""
+    copy = form.saved_form_copy
+    if copy is None or copy.choice is None:
+        raise ValueError(f"職員が選んで写す宣言がない帳票です: {form.key}")
     source_form = forms[copy.source_form]
     source_fields = source_form.schema.all_fields
     date_field = copy.choice.date_field
-    records, initial = _choice_records(_source_records(ptid, copy.source_form), copy.choice, today)
-    if selected is None:
-        selected_id = str(initial["id"]) if initial is not None else ""
-    else:
-        selected_id = selected if any(str(record["id"]) == selected for record in records) else ""
     options = []
     for record in records:
         saved_values = record.get("field_values") or {}
