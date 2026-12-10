@@ -5,6 +5,8 @@
 print-<帳票キー>.html として書き出し、ファイルの無い帳票は書き出さずに名前を出す。
 CSS は <style> に埋め込み、スクリプトは外す。
 i-MEDIC の問い合わせはすべて見本ファイルの値に差し替え、独自データ用DBは使い捨てのものを作って最後に消す。
+別の帳票の保存済みの値を写す帳票（saved_form_copy）は、写し元の帳票の見本と同じ利用者IDにする。
+写し元を先に保存してから写し先を書き出すので、写し元の見本の値が写し先に写る。
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ import psycopg2  # noqa: E402
 import psycopg2.sql  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import config, db  # noqa: E402
+from app import config, db, wizard_store  # noqa: E402
 from app.doctype import FORM_DEFINITIONS  # noqa: E402
 from app.forms.definition import FormDefinition  # noqa: E402
 from app.main import app, summary_url  # noqa: E402
@@ -56,10 +58,22 @@ def fake_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
         hospitalizations = _CURRENT_IMEDIC.get("hospitalizations")
         return [dict(hospitalizations)] if hospitalizations else []
     if sql_file == "admission_record.sql":
+        # ptids と record_ids は同じ長さで、同じ位置どうしが1組。見本の予定の組があれば、その行を返す。
         record = _CURRENT_IMEDIC.get("record")
-        if record and str(params.get("record_id")) == str(record.get("rireki_id")):
-            return [dict(record)]
+        if not record:
+            return []
+        wanted = (str(record.get("ptid")), str(record.get("rireki_id")))
+        pairs = zip(params.get("ptids") or (), params.get("record_ids") or ())
+        if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
+            return [{**record, "record_id": str(record["rireki_id"])}]
         return []
+    if sql_file == "summary_basic_batch.sql":
+        # 利用者IDと基準日の組ごとに1行。見本の利用者の組だけ、基本情報の行に組の印を付けて返す。
+        rows = []
+        for ptid, as_of in zip(params.get("ptids") or (), params.get("as_of_dates") or ()):
+            if basic and int(ptid) == int(basic["ptid"]):
+                rows.append({**basic, "key_ptid": int(ptid), "key_as_of_date": as_of})
+        return rows
     if sql_file == "visit_resident.sql":
         visit = _CURRENT_IMEDIC.get("visit") or basic
         return [dict(visit)] if visit else []
@@ -165,6 +179,43 @@ def admin():
     return conn
 
 
+def _wizard_id_of(html: str) -> str | None:
+    match = re.search(r'name="_wizard_id" value="([^"]+)"', html)
+    return match.group(1) if match else None
+
+
+def _export_wizard_record(
+    client: TestClient, out_dir: Path, key: str, form: FormDefinition, ptid: int, record_id: str,
+    payload: dict[str, Any],
+):
+    """ウィザードで入力する予定の帳票を、画面と同じ順に1ページずつ答えて保存し、印刷画面を返す。失敗なら None。"""
+    base = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+
+    def fail(response) -> None:
+        (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")
+        print(f"[{key}] status {response.status_code}", file=sys.stderr)
+
+    opened = client.get(base)
+    wizard_id = _wizard_id_of(opened.text)
+    browser_id = client.cookies.get("esona_browser_session")
+    if opened.status_code != 200 or not wizard_id or not browser_id:
+        fail(opened)
+        return None
+    answers = {**payload, "_wizard_id": wizard_id, "_external_summary_id": ""}
+    while True:
+        session = wizard_store.get_readonly(wizard_id, browser_id, form.key)
+        if session is None:
+            print(f"[{key}] 入力の途中の状態が見つかりません", file=sys.stderr)
+            return None
+        action = "next" if session["payload"]["stage"] == "page" else "confirm"
+        response = client.post(base, data={**answers, "_wizard_action": action})
+        if response.status_code != 200:
+            fail(response)
+            return None
+        if action == "confirm":
+            return client.get(response.json()["print_url"] or summary_url(key, ptid, response.json()["summary_id"], "print"))
+
+
 def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefinition, sample: dict[str, Any]) -> str | None:
     _apply_facility_env(sample["facility"])
     _CURRENT_IMEDIC.clear()
@@ -177,16 +228,9 @@ def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefiniti
         record_id = record.get("rireki_id")
         if not record_id:
             raise ValueError(f"[{key}] imedic.record.rireki_id がありません")
-        payload["_external_summary_id"] = ""
-        response = client.post(
-            f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1",
-            data=payload,
-        )
-        if response.status_code != 200:
-            (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")
-            print(f"[{key}] status {response.status_code}", file=sys.stderr)
+        page = _export_wizard_record(client, out_dir, key, form, ptid, str(record_id), payload)
+        if page is None:
             return None
-        page = client.get(summary_url(key, ptid, response.json()["summary_id"], "print"))
     else:
         response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
         if response.status_code not in (302, 303):
@@ -221,6 +265,25 @@ def main() -> int:
         except ValueError as error:
             print(str(error), file=sys.stderr)
             return 1
+
+    for key, sample in samples.items():
+        copy = FORM_DEFINITIONS[key].saved_form_copy
+        if copy is None:
+            continue
+        source = samples.get(copy.source_form)
+        if source is None:
+            print(f"[{key}] 写し元の帳票 {copy.source_form} の見本ファイルがありません", file=sys.stderr)
+            return 1
+        if source["imedic"]["basic"]["ptid"] != sample["imedic"]["basic"]["ptid"]:
+            print(f"[{key}] imedic.basic.ptid を写し元の帳票 {copy.source_form} の見本と同じにしてください", file=sys.stderr)
+            return 1
+
+    # 写し元の帳票を写し先より先に保存する（写し先の作成時に、保存済みの写し元から値を写すため）。
+    def _order(key: str) -> int:
+        copy = FORM_DEFINITIONS[key].saved_form_copy
+        return 1 if copy is not None else 0
+
+    samples = dict(sorted(samples.items(), key=lambda item: _order(item[0])))
 
     written: list[str] = []
     if samples:
