@@ -544,6 +544,30 @@ def _time_parts_value(hour: Any, minute: Any) -> str | None:
     return f"{hour:02d}:{minute:02d}"
 
 
+# i-MEDIC の発症日不詳を表す番兵の日付（1910/12/31 以前）。app/importer.py の取り込みと揃える。
+_UNKNOWN_ONSET_LIMIT = dt.date(1910, 12, 31)
+_EXCEL_EPOCH = dt.date(1899, 12, 30)
+
+
+def _past_onset_text(raw: str) -> str:
+    """既往歴の発症日の文字を移す形にする。
+
+    旧 Excel から保存された日付の内部の数値（半角数字だけで、1900〜2100 の西暦の年ではないもの）は、
+    1900年基準の日付とみなして YYYY/M/D に直す。1910/12/31 以前は発症日不詳。
+    それ以外は書かれたとおり返す。
+    """
+    text = raw.strip()
+    if not re.fullmatch(r"[0-9]+", text) or 1900 <= int(text) <= 2100:
+        return raw
+    try:
+        date = _EXCEL_EPOCH + dt.timedelta(days=int(text))
+    except OverflowError:
+        return raw
+    if date <= _UNKNOWN_ONSET_LIMIT:
+        return "発症日不詳"
+    return f"{date.year}/{date.month}/{date.day}"
+
+
 def _disease_values(
     migration: AccessMigration,
     source_row: dict[str, Any],
@@ -560,6 +584,9 @@ def _disease_values(
             except RowRejected:
                 warnings[f"{name_column}を読めず空にした"] += 1
                 name = None
+            # Access で使っていない欄には「0」が入っている。病名が無い欄は発症日があっても移さない。
+            if name is None or name == "0":
+                continue
             raw_date = source_row.get(date_column)
             onset_date = None
             onset_text = None
@@ -570,15 +597,13 @@ def _disease_values(
                     warnings[f"{date_column}を読めず空にした"] += 1
             elif raw_date is not None and raw_date != "":
                 if isinstance(raw_date, str):
-                    onset_text = raw_date
+                    onset_text = _past_onset_text(raw_date)
                 elif isinstance(raw_date, dt.datetime):
                     onset_text = raw_date.isoformat(sep=" ")
                 elif isinstance(raw_date, dt.date):
                     onset_text = raw_date.isoformat()
                 else:
                     warnings[f"{date_column}を読めず空にした"] += 1
-            if name is None and onset_date is None and onset_text is None:
-                continue
             disease = {
                 "kind": group.kind,
                 "sequence": sequence,

@@ -340,6 +340,74 @@ def test_nursing_summary_keeps_access_diseases_vitals_and_measurements():
     ]
 
 
+def test_nursing_summary_migration_skips_zero_disease_names_and_converts_excel_onset_numbers(
+    monkeypatch, tmp_path,
+):
+    mdb_path = tmp_path / "fictional.mdb"
+    mdb_path.write_bytes(b"placeholder")
+    row = {
+        "ID": 72,
+        "last_update": dt.datetime(2025, 7, 12, 8, 30),
+        "利用者ID": 421,
+        "記載日": "2025/7/12",
+        "記載者": "架空職員",
+        "現病名1": "0", "現病名1_発症日": dt.date(2020, 1, 1),
+        "現病名2": " 0 ", "現病名2_発症日": None,
+        "現病名3": "架空の現病名", "現病名3_発症日": dt.date(2019, 6, 1),
+        "現病名4": None, "現病名4_発症日": dt.date(2018, 1, 1),
+        "既往歴1": "架空の脳幹出血", "既往歴1_発症日": "44465",
+        "既往歴2": "架空A", "既往歴2_発症日": "398",
+        "既往歴3": "架空B", "既往歴3_発症日": "3654",
+        "既往歴4": "架空C", "既往歴4_発症日": "1951",
+        "既往歴5": "架空D", "既往歴5_発症日": "2013.7",
+        "既往歴6": "架空E", "既往歴6_発症日": "2017/8",
+        "既往歴7": "架空F", "既往歴7_発症日": "不明",
+        "既往歴8": "0", "既往歴8_発症日": "44465",
+        "既往歴9": None, "既往歴9_発症日": "2017/8",
+    }
+    monkeypatch.setattr(access_reader, "read_tables", lambda _path, specs, **_kwargs: [[row] for _ in specs])
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(
+        importer, "fetch_visit_residents",
+        lambda _ptids: {9001: SimpleNamespace(basic={"ptid": 9001, "name": "架空利用者"}, diseases=[], items={})},
+    )
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())
+    monkeypatch.setattr(store, "existing_external_record_keys", lambda *_args: set())
+    writes = []
+    monkeypatch.setattr(
+        store, "import_access_rows",
+        lambda rows, form_type, **kwargs: writes.append((form_type, rows)) or len(rows),
+    )
+    monkeypatch.setattr(access_migration, "FORM_DEFINITIONS", {"kango": FORM_DEFINITIONS["kango"]})
+
+    assert access_migration.run(mdb_path) == 0
+
+    assert [form_type for form_type, _ in writes] == ["kango"]
+    diseases = writes[0][1][0]["snapshot"]["diseases"]
+
+    def past(sequence, onset_text):
+        return {
+            "kind": "past", "sequence": sequence, "primary": False,
+            "name": {1: "架空の脳幹出血", 2: "架空A", 3: "架空B", 4: "架空C", 5: "架空D", 6: "架空E", 7: "架空F"}[sequence],
+            "onset_date": None, "onset_unknown": False, "onset_text": onset_text,
+        }
+
+    assert diseases == [
+        {
+            "kind": "current", "sequence": 3, "primary": False, "name": "架空の現病名",
+            "onset_date": "2019-06-01", "onset_unknown": False, "onset_text": None,
+        },
+        past(1, "2021/9/26"),
+        past(2, "発症日不詳"),
+        past(3, "発症日不詳"),
+        past(4, "1951"),
+        past(5, "2013.7"),
+        past(6, "2017/8"),
+        past(7, "不明"),
+    ]
+
+
 def test_discharge_guidance_migration_moves_staff_input_and_leaves_nursing_copy_empty():
     db.init_app_db()
     nursing_summary = store.create(
