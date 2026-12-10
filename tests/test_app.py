@@ -5377,43 +5377,45 @@ def _source_reference(html_text: str, key: str) -> str:
     return html.unescape(match.group(1)).strip() if match else ""
 
 
-def _resident_with_imported_values() -> int:
-    """身長・体重・最終バイタル・LIFE リハビリの言語障害の記録があり、帳票の記録が無い在所者。"""
-    with db.app_cursor() as cur:
-        cur.execute("SELECT DISTINCT ptid FROM summary")
-        used = {int(row["ptid"]) for row in cur.fetchall()}
-    for row in db.imedic_query("active_residents_roster.sql"):
-        candidate = int(row["ptid"])
-        if candidate in used:
-            continue
-        imported = importer.fetch(candidate).values
-        if all(imported.get(key) is not None for key in (
-            importer.ImportKey.HEIGHT, importer.ImportKey.WEIGHT, importer.ImportKey.VITAL_BT,
-            importer.ImportKey.VITAL_DATE, importer.ImportKey.GENGO_PRESENCE,
-        )):
-            return candidate
-    pytest.fail("身長・体重・最終バイタル・言語障害の記録がある在所者が imedic_dev にいない")
+# 取り込みの1行（summary_import.sql の返す列）。測定日は単位ごとに変え、各欄に自分の測定日が出ることを見分ける。
+_NURSE_INFO_IMPORT_ROW = {
+    "height_cm": 158.5, "height_date": "2026-08-03", "height_present": True,
+    "weight_kg": 52.3, "weight_date": "2026-08-17", "weight_present": True,
+    "bt": 36.7, "bt_date": "2026-09-02", "bt_time": "09:30", "bt_present": True,
+    "bp_high": 132, "bp_high_date": "2026-09-04", "bp_high_present": True,
+    "bp_low": 78, "bp_low_date": "2026-09-05", "bp_low_present": True,
+    "pulse": 72, "pulse_date": "2026-09-06", "pulse_present": True,
+    "spo2": 97, "spo2_date": "2026-09-07", "spo2_present": True,
+    "reha_record_date": "2026-07-10", "reha_present": True,
+}
 
 
-def test_nurse_info_imports_the_same_latest_values_as_the_summaries(client):
-    resident = _resident_with_imported_values()
-    nurse_page = client.get(summary_url("nurse_info", resident))
-    kango_page = client.get(summary_url("kango", resident))
-    kaigo_page = client.get(summary_url("kaigo", resident))
-    assert nurse_page.status_code == kango_page.status_code == kaigo_page.status_code == 200
-    nurse, kango, kaigo = (_form_state(page.text) for page in (nurse_page, kango_page, kaigo_page))
+@pytest.mark.parametrize(("speech_disorder", "presence"), [(1, "あり"), (0, "なし")])
+def test_nurse_info_new_form_shows_imported_values_with_their_measured_dates(
+    client, ptid, monkeypatch, speech_disorder, presence,
+):
+    basic_row = importer._fetch_basic_row(ptid)
+    row = {**_NURSE_INFO_IMPORT_ROW, "speech_disorder": speech_disorder}
+    monkeypatch.setattr(importer, "fetch", lambda requested, **_kw: importer.normalize_import(basic_row, row, []))
 
-    for key in ("height", "weight", "vital_date", "vital_time", "vital_bt",
-                "vital_bp_systolic", "vital_bp_diastolic", "vital_p", "vital_spo2"):
-        assert nurse.values[key] == kango.values[key], key
-    assert nurse.values["height"]
-    # 測定日は、看護サマリーと同じ出どころの文字で項目に添えて出る。
-    for key in ("height", "weight", "vital_bt"):
-        reference = _source_reference(nurse_page.text, key)
-        assert "測定日" in reference, key
-        assert reference == _source_reference(kango_page.text, key), key
-    # 言語障害の あり／なし は、介護サマリーのチェック（あり）と同じ記録から読む。
-    assert nurse.values["gengo"] == ("あり" if kaigo.checked["gengo"] else "なし")
+    page = client.get(summary_url("nurse_info", ptid) + "?blank=1")
+    assert page.status_code == 200
+    state = _form_state(page.text)
+
+    expected = {
+        "height": (158.5, "2026/8/3"), "weight": (52.3, "2026/8/17"), "vital_bt": (36.7, "2026/9/2"),
+        "vital_bp_systolic": (132, "2026/9/4"), "vital_bp_diastolic": (78, "2026/9/5"),
+        "vital_p": (72, "2026/9/6"), "vital_spo2": (97, "2026/9/7"),
+    }
+    for key, (value, measured_on) in expected.items():
+        assert float(state.values[key]) == value, key
+        reference = _source_reference(page.text, key)
+        assert measured_on in reference, key
+        # ほかの単位の測定日は出ない。
+        assert all(other not in reference for _, other in expected.values() if other != measured_on), key
+    assert state.values["vital_date"] == "2026-09-02"
+    assert state.values["vital_time"] == "09:30"
+    assert state.values["gengo"] == presence
 
 
 def _saved_visit(ptid: int, cleanup: list[int], visit_date: str | None, hospital: str, department: str = "") -> int:
