@@ -38,10 +38,12 @@ CHOICE_INPUT_NAME = "_saved_record_choice"
 class SavedRecordChoice:
     """Staff pick the source record on the new form instead of always using the latest one."""
 
-    # 写し元の帳票の日付項目（kind="date"）。候補の並び・表示・最初に選ぶ記録の決め方に使う。
+    # 写し元の帳票の日付項目（kind="date"）。候補の絞り込み・並び・表示に使う。
     date_field: str
-    # 最初に選んでおく記録の決め方。今は「今日以降でいちばん近い日付の記録」だけ。
-    initial: Literal["nearest_on_or_after_today"] = "nearest_on_or_after_today"
+    # 選べる記録と、最初に選んでおく記録の決め方。今は次の1種類だけ:
+    # "nearest_before_and_after_today" … 今日以降でいちばん近い記録1件と、今日より前でいちばん近い記録1件
+    # （多くて2件。日付の無い記録は出さない）。最初は今日以降の方、無ければ今日より前の方、どちらも無ければ「選ばない」。
+    candidates: Literal["nearest_before_and_after_today"]
 
 
 @dataclass(frozen=True)
@@ -136,24 +138,30 @@ def _record_date(record: Mapping[str, Any], date_field: str) -> dt.date | None:
         return None
 
 
-def _ordered_choices(records: list[dict[str, Any]], date_field: str) -> list[dict[str, Any]]:
-    """Newest date first; records without a date last; the same date by the larger id first."""
-    dated = [record for record in records if _record_date(record, date_field) is not None]
-    undated = [record for record in records if _record_date(record, date_field) is None]
-    dated.sort(key=lambda record: (_record_date(record, date_field), record["id"]), reverse=True)
-    undated.sort(key=lambda record: record["id"], reverse=True)
-    return dated + undated
-
-
-def _initial_record(records: list[dict[str, Any]], choice: SavedRecordChoice, today: dt.date) -> dict[str, Any] | None:
-    """The record selected first: the nearest date on or after today (the same date: the larger id)."""
-    upcoming = [
-        record for record in records
-        if (date := _record_date(record, choice.date_field)) is not None and date >= today
+def _nearest_records(
+    records: list[dict[str, Any]], choice: SavedRecordChoice, today: dt.date,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """(the nearest record on or after today, the nearest record before today); the same date: the larger id."""
+    dated = [
+        (date, record) for record in records
+        if (date := _record_date(record, choice.date_field)) is not None
     ]
-    if not upcoming:
-        return None
-    return min(upcoming, key=lambda record: (_record_date(record, choice.date_field), -record["id"]))
+    upcoming = [(date, record) for date, record in dated if date >= today]
+    past = [(date, record) for date, record in dated if date < today]
+    nearest_upcoming = min(upcoming, key=lambda item: (item[0], -item[1]["id"]), default=None)
+    nearest_past = max(past, key=lambda item: (item[0], item[1]["id"]), default=None)
+    return (
+        nearest_upcoming[1] if nearest_upcoming is not None else None,
+        nearest_past[1] if nearest_past is not None else None,
+    )
+
+
+def _choice_records(
+    records: list[dict[str, Any]], choice: SavedRecordChoice, today: dt.date,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """(the records staff can pick, newest date first; the record selected first) by ``choice.candidates``."""
+    upcoming, past = _nearest_records(records, choice, today)
+    return [record for record in (upcoming, past) if record is not None], upcoming or past
 
 
 def _copy_value(value: Any) -> Any:
@@ -184,7 +192,7 @@ def copy_saved_values_for_new_form(
         return {}
     if copy.choice is None:
         return copy_latest_saved_values(form, ptid, values, forms)
-    record = _initial_record(_source_records(ptid, copy.source_form), copy.choice, today)
+    _candidates, record = _choice_records(_source_records(ptid, copy.source_form), copy.choice, today)
     saved_values = (record.get("field_values") or {}) if record is not None else {}
     for target, source in copy.fields:
         values[target] = _copy_value(saved_values.get(source))
@@ -255,9 +263,10 @@ def saved_record_choice_view(
 ) -> dict[str, Any] | None:
     """What the new form shows for picking a saved source record (None: the form has no choice).
 
-    ``selected`` is None when the form is first opened (the record is picked by the
-    declared ``initial`` rule) and the submitted text when the form is shown again after
-    an error (the matching record, or "選ばない" for empty or unknown text).
+    The records offered are narrowed by the declared ``candidates`` rule. ``selected`` is
+    None when the form is first opened (the rule's initial record) and the submitted text
+    when the form is shown again after an error (the matching offered record, or "選ばない"
+    for empty text or a record that is not offered).
     """
     copy = form.saved_form_copy
     if copy is None or copy.choice is None:
@@ -265,9 +274,8 @@ def saved_record_choice_view(
     source_form = forms[copy.source_form]
     source_fields = source_form.schema.all_fields
     date_field = copy.choice.date_field
-    records = _ordered_choices(_source_records(ptid, copy.source_form), date_field)
+    records, initial = _choice_records(_source_records(ptid, copy.source_form), copy.choice, today)
     if selected is None:
-        initial = _initial_record(records, copy.choice, today)
         selected_id = str(initial["id"]) if initial is not None else ""
     else:
         selected_id = selected if any(str(record["id"]) == selected for record in records) else ""
@@ -275,7 +283,7 @@ def saved_record_choice_view(
     for record in records:
         saved_values = record.get("field_values") or {}
         date_text = display(source_fields[date_field], saved_values.get(date_field))
-        parts = [date_text or f"{source_fields[date_field].label}未定"]
+        parts = [date_text]
         parts.extend(
             text for _target, source in copy.fields
             if source != date_field and (text := display(source_fields[source], saved_values.get(source)))

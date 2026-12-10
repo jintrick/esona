@@ -5433,6 +5433,7 @@ def _visits_around_today(ptid: int, cleanup: list[int]) -> dict[str, int]:
 
     visits = {
         "past": _saved_visit(ptid, cleanup, day(-5), "架空A病院", "眼科"),
+        "far_past": _saved_visit(ptid, cleanup, day(-20), "架空D病院", "整形外科"),
         "later": _saved_visit(ptid, cleanup, day(10), "架空B病院", "外科"),
         "nearest": _saved_visit(ptid, cleanup, day(3), "架空C病院", "内科"),
     }
@@ -5452,24 +5453,35 @@ def test_nurse_info_starts_with_the_nearest_upcoming_visit_copied(client, ptid, 
     assert state.values["visit_date"] == (dt.date.today() + dt.timedelta(days=3)).isoformat()
     assert state.values["hospital"] == "架空C病院"
     assert state.values["department"] == "内科"
-    # 過去の受診予定も選べる。他人の・削除した受診予定は出ない。
-    assert set(state.radio_values["_saved_record_choice"]) == {
-        str(visits["past"]), str(visits["later"]), str(visits["nearest"]), "",
-    }
-    assert "他人の病院" not in page.text
-    assert "削除した病院" not in page.text
+    # 選べるのは、今日以降でいちばん近いものと、今日より前でいちばん近いものだけ。
+    # 遠い受診予定（今日以降の2件目・今日より前の2件目）、他人の・削除した受診予定は出ない。
+    assert set(state.radio_values["_saved_record_choice"]) == {str(visits["nearest"]), str(visits["past"]), ""}
+    for hidden in ("架空B病院", "架空D病院", "他人の病院", "削除した病院"):
+        assert hidden not in page.text
     # 選ぶと写る値は、その受診予定の値。
-    later = json.loads(state.radio_attrs[("_saved_record_choice", str(visits["later"]))]["data-copy-values"])
-    assert later == {
-        "visit_date": (dt.date.today() + dt.timedelta(days=10)).isoformat(),
-        "hospital": "架空B病院", "department": "外科",
+    past = json.loads(state.radio_attrs[("_saved_record_choice", str(visits["past"]))]["data-copy-values"])
+    assert past == {
+        "visit_date": (dt.date.today() - dt.timedelta(days=5)).isoformat(),
+        "hospital": "架空A病院", "department": "眼科",
     }
     none_choice = json.loads(state.radio_attrs[("_saved_record_choice", "")]["data-copy-values"])
     assert none_choice == {"visit_date": "", "hospital": "", "department": ""}
 
 
+def test_nurse_info_starts_with_the_nearest_past_visit_when_none_is_upcoming(client, ptid, cleanup):
+    today = dt.date.today()
+    nearest = _saved_visit(ptid, cleanup, (today - dt.timedelta(days=1)).isoformat(), "架空E病院", "内科")
+    _saved_visit(ptid, cleanup, (today - dt.timedelta(days=30)).isoformat(), "架空F病院", "外科")
+    page = client.get(summary_url("nurse_info", ptid))
+    state = _form_state(page.text)
+    assert state.values["_saved_record_choice"] == str(nearest)
+    assert state.values["hospital"] == "架空E病院"
+    assert state.radio_values["_saved_record_choice"] == [str(nearest), ""]
+
+
 def test_nurse_info_keeps_corrected_copied_values_after_the_visit_changes(client, ptid, cleanup):
     visits = _visits_around_today(ptid, cleanup)
+    # 送る記録は、選択肢に出ない遠い受診予定（今日以降の2件目）。絞り込みの外でも誤りにしない。
     later_date = (dt.date.today() + dt.timedelta(days=10)).isoformat()
     response = client.post(summary_url("nurse_info", ptid), data={
         "written_on": "2026-12-01", "writer": "架空看護師",
@@ -5534,13 +5546,14 @@ def test_saved_record_choice_works_for_any_form_by_declaration(ptid, cleanup):
         )),
         saved_form_copy=SavedFormCopy(
             source_form="kango", fields=(("memo", "allergy_drug"),),
-            choice=SavedRecordChoice(date_field="written_on"),
+            choice=SavedRecordChoice(date_field="written_on", candidates="nearest_before_and_after_today"),
         ),
     )
     forms = {**FORM_DEFINITIONS, "choice_probe": probe}
     validate_saved_form_copies(forms)
     today = dt.date(2026, 12, 10)
-    older = _saved_kango(ptid, cleanup, written_on="2026-12-09", allergy_drug="値X")
+    _saved_kango(ptid, cleanup, written_on="2026-11-20", allergy_drug="値W")
+    past = _saved_kango(ptid, cleanup, written_on="2026-12-09", allergy_drug="値X")
     nearest = _saved_kango(ptid, cleanup, written_on="2026-12-12", allergy_drug="値Y")
     newest = _saved_kango(ptid, cleanup, written_on="2026-12-15", allergy_drug="値Z")
 
@@ -5548,6 +5561,16 @@ def test_saved_record_choice_works_for_any_form_by_declaration(ptid, cleanup):
     assert copy_saved_values_for_new_form(probe, ptid, values, forms, today=today) == {}
     assert values["memo"] == "値Y"
     view = saved_record_choice_view(probe, ptid, forms, today=today, selected=None)
-    assert [option["value"] for option in view["options"]] == [str(newest), str(nearest), str(older)]
+    # 遠い記録（値W・値Z）は選択肢に出ない。
+    assert [option["value"] for option in view["options"]] == [str(nearest), str(past)]
     assert [option["value"] for option in view["options"] if option["checked"]] == [str(nearest)]
     assert not view["none_option"]["checked"]
+
+    # 今日以降の記録が無い日には、今日より前でいちばん近い記録を最初に選ぶ。
+    later_day = dt.date(2026, 12, 20)
+    values = {}
+    copy_saved_values_for_new_form(probe, ptid, values, forms, today=later_day)
+    assert values["memo"] == "値Z"
+    view = saved_record_choice_view(probe, ptid, forms, today=later_day, selected=None)
+    assert [option["value"] for option in view["options"]] == [str(newest)]
+    assert [option["value"] for option in view["options"] if option["checked"]] == [str(newest)]

@@ -175,7 +175,7 @@ SAVED_FORM_COPY = SavedFormCopy(
         ("hospital", "hospital"),
         ("department", "department"),
     ),
-    choice=SavedRecordChoice(date_field="visit_date"),
+    choice=SavedRecordChoice(date_field="visit_date", candidates="nearest_before_and_after_today"),
 )
 
 FORM = FormDefinition(
