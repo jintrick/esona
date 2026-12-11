@@ -1,6 +1,14 @@
 -- 独自データ用DB（アプリ専用）のテーブル定義。
 -- i-MEDICのDBには一切作成しないこと。何度実行しても同じ結果になる。
 
+CREATE TABLE IF NOT EXISTS nursing_care_assignment (
+    weekday      smallint    NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+    ptid         bigint      NOT NULL,
+    procedure_id smallint    NOT NULL CHECK (procedure_id BETWEEN 1 AND 13),
+    saved_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (weekday, ptid, procedure_id)
+);
+
 CREATE TABLE IF NOT EXISTS summary (
     id              bigserial PRIMARY KEY,
     form_type       text        NOT NULL,

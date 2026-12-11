@@ -19,6 +19,7 @@
 {% call ui.panel("利用者") %}
   {% call ui.toolbar(print=false) %}
     {{ ui.button("利用者一覧", href="/residents/", kind="secondary") }}
+    {{ ui.button("看護処置状況", href=url_for("edit_nursing_care_schedule"), kind="secondary") }}
   {% endcall %}
 {% endcall %}
 <dialog class="dialog dashboard-picker" data-picker-dialog aria-labelledby="picker-dialog-title">

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}看護処置状況{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("ダッシュボード", "/"), ("看護処置状況", none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title("看護処置状況") }}
+<form method="get" action="{{ url_for('edit_nursing_care_schedule') }}">
+  {{ ui.switcher("weekday", weekday_options, selected=weekday, label="曜日") }}
+  {% if ward_options %}
+    {{ ui.switcher("ward", ward_options, selected=ward, label="フロア") }}
+    {{ ui.button("表示する", kind="secondary", type="submit") }}
+  {% endif %}
+</form>
+{% if ward %}
+  {% call ui.panel(weekday_name ~ "曜日・" ~ ward) %}
+    <form method="post" action="{{ url_for('save_nursing_care_schedule') }}">
+      <input type="hidden" name="weekday" value="{{ weekday }}">
+      <input type="hidden" name="ward" value="{{ ward }}">
+      {% for person in residents %}
+        <input type="hidden" name="resident" value="{{ person.ptid }}">
+      {% endfor %}
+      {% for ptid, procedure in assignments|sort %}
+        <input type="hidden" name="original" value="{{ ptid }}:{{ procedure }}">
+      {% endfor %}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">居室</th>
+            <th scope="col">利用者</th>
+            {% for label in procedures.values() %}<th scope="col" data-sort="off">{{ label }}</th>{% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for person in residents %}
+            <tr>
+              <td>{{ person.room or "" }}</td>
+              <th scope="row">{{ ui.resident_label(person.ptid, person.name) }}</th>
+              {% for procedure, label in procedures.items() %}
+                <td><input type="checkbox" name="selected" value="{{ person.ptid }}:{{ procedure }}"
+                           aria-label="{{ person.ptid }} {{ person.name }}様の{{ label }}"
+                           {% if (person.ptid, procedure) in assignments %}checked{% endif %}></td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" colspan="2">保存済み人数</th>
+            {% for procedure in procedures %}<td class="num">{{ counts[procedure] }}人</td>{% endfor %}
+          </tr>
+        </tfoot>
+      </table>
+      {% if residents %}
+        {{ ui.button("保存する", type="submit") }}
+      {% else %}
+        {% call ui.notice() %}このフロアに在所している利用者はいません。{% endcall %}
+      {% endif %}
+    </form>
+  {% endcall %}
+{% elif ward_options %}
+  {% call ui.notice() %}曜日とフロアを選び、「表示する」を押してください。{% endcall %}
+{% else %}
+  {% call ui.notice() %}フロアを確認できる在所者がいません。{% endcall %}
+{% endif %}
+{% endblock %}
