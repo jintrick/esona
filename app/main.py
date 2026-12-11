@@ -1021,6 +1021,7 @@ def save_nursing_care_schedule(
     request: Request,
     weekday: int = Form(),
     ward: str = Form(),
+    resident: list[int] = Form(),
     selected: list[str] | None = Form(None),
 ):
     if weekday not in nursing_care_schedule.WEEKDAYS or not ward.strip():
@@ -1028,8 +1029,9 @@ def save_nursing_care_schedule(
     selected_assignments = _parse_nursing_care_assignments(selected)
     people = importer.fetch_resident_directory()
     current_residents = {r["ptid"] for r in _nursing_care_residents(people, ward)}
-    current_selection = {pair for pair in selected_assignments if pair[0] in current_residents}
-    nursing_care_schedule.save_assignments(weekday, current_residents, current_selection)
+    target_residents = current_residents.intersection(resident)
+    target_selection = {pair for pair in selected_assignments if pair[0] in target_residents}
+    nursing_care_schedule.save_assignments(weekday, target_residents, target_selection)
     url = request.url_for("edit_nursing_care_schedule").path
     return RedirectResponse(f"{url}?{urlencode({'weekday': weekday, 'ward': ward})}", status_code=303)
 

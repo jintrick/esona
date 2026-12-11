@@ -192,6 +192,24 @@ def test_schedule_save_after_a_transfer_updates_only_current_residents(client, r
     assert _page(client, ward="B階").checked == {"901:10"}
 
 
+@pytest.mark.parametrize("discharged", [False, True], ids=["transfer", "readmission"])
+def test_schedule_save_preserves_assignments_for_residents_added_after_opening(client, roster, discharged):
+    _page(client, ward="B階").save(client, "903:10")
+    saved_at = _assignment_saved_at(1, 903, 10)
+    assert saved_at is not None
+    roster[2]["in_residence"] = not discharged
+    before_arrival = _page(client)
+    assert before_arrival.resident_ids == {901, 902}
+
+    roster[2].update(ward_name="A階", in_residence=True)
+    saved = before_arrival.save(client, "902:1")
+
+    assert saved.checked == {"902:1", "903:10"}
+    assert saved.counts[1] == 1
+    assert saved.counts[10] == 1
+    assert _assignment_saved_at(1, 903, 10) == saved_at
+
+
 def test_later_schedule_save_replaces_the_previous_selection(client, roster):
     first_screen = _page(client)
     second_screen = _page(client)

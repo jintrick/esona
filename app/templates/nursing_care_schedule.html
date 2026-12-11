@@ -27,7 +27,10 @@
           {% for person in residents %}
             <tr>
               <td>{{ person.room or "" }}</td>
-              <th scope="row">{{ ui.resident_label(person.ptid, person.name) }}</th>
+              <th scope="row">
+                {{ ui.resident_label(person.ptid, person.name) }}
+                <input type="hidden" name="resident" value="{{ person.ptid }}">
+              </th>
               {% for procedure, label in procedures.items() %}
                 <td><input type="checkbox" name="selected" value="{{ person.ptid }}:{{ procedure }}"
                            aria-label="{{ person.ptid }} {{ person.name }}様の{{ label }}"
