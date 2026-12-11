@@ -598,7 +598,7 @@ def test_stale_and_invalid_summary_updates_keep_saved_values_and_history(client,
         rejected = client.post(url, data={**submitted, "keika": draft}, follow_redirects=False)
         assert rejected.status_code == 409
         assert draft in rejected.text
-        assert f'href="{url}" target="_blank"' in rejected.text
+        assert url in _main_link_targets(rejected.text)
 
     assert store.get(summary_id)["field_values"]["keika"] == "先に保存した経過"
     with db.app_cursor() as cur:
@@ -5145,7 +5145,7 @@ def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(clien
     rejected = _wizard_submit(client, stale_path, stale_id, action="confirm")
     assert rejected.status_code == 409
     assert "競合した入力" in rejected.text
-    assert f'href="{edit_path}" target="_blank"' in rejected.text
+    assert edit_path in _main_link_targets(rejected.text)
     assert store.get(summary_id)["field_values"]["notes"] == "編集後の記録"
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) AS count FROM summary_revision WHERE summary_id = %s", (summary_id,))
