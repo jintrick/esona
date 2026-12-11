@@ -4,11 +4,10 @@
 {% block crumbs %}{{ ui.crumbs([("ダッシュボード", "/"), ("看護処置状況", none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title("看護処置状況") }}
-<form method="get" action="{{ url_for('edit_nursing_care_schedule') }}">
+<form method="get" action="{{ url_for('edit_nursing_care_schedule') }}" data-switch-submit>
   {{ ui.switcher("weekday", weekday_options, selected=weekday, label="曜日") }}
   {% if ward_options %}
     {{ ui.switcher("ward", ward_options, selected=ward, label="フロア") }}
-    {{ ui.button("表示する", kind="secondary", type="submit") }}
   {% endif %}
 </form>
 {% if ward %}
@@ -52,7 +51,7 @@
     </form>
   {% endcall %}
 {% elif ward_options %}
-  {% call ui.notice() %}曜日とフロアを選び、「表示する」を押してください。{% endcall %}
+  {% call ui.notice() %}曜日とフロアを選んでください。{% endcall %}
 {% else %}
   {% call ui.notice() %}フロアを確認できる在所者がいません。{% endcall %}
 {% endif %}

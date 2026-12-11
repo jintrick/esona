@@ -6,6 +6,7 @@
 //   - data-remember="名前" があれば、選んだ値をタブを閉じるまで覚えておき、同じ画面に戻ったときに復元する。
 //     覚えた値が無いときは、サーバーが選んだ初期値（checked）のまま。
 //   - 件数を出したい場所には data-switch-count="一覧表のセレクタ" を付ける。
+//   - 選択をURLに反映する場合は、GETフォームに data-switch-submit を付ける。
 (function () {
   'use strict';
 
@@ -50,6 +51,13 @@
     for (const group of groups) setUp(group, root);
   }
   window.Switcher = { initialize };
+  document.addEventListener('change', (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== 'radio' || !input.checked) return;
+    if (input.closest('[data-ui="switcher"]') && input.form?.matches('form[method="get"][data-switch-submit]')) {
+      input.form.requestSubmit();
+    }
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initialize());
   else initialize();
 })();

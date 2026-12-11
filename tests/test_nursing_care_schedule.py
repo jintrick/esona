@@ -14,6 +14,7 @@ class SchedulePage(HTMLParser):
     def __init__(self, response):
         super().__init__()
         assert response.status_code == 200, response.text
+        self.url = response.url
         self.links = []
         self.controls = defaultdict(list)
         self.checked = set()
@@ -136,8 +137,10 @@ def test_dashboard_schedule_saves_and_counts_only_the_selected_weekday_and_floor
     dashboard = SchedulePage(client.get("/"))
     [entry] = [href for href in dashboard.links if href.endswith("/nursing-care-schedule/")]
     monday = SchedulePage(client.get(entry, params={"weekday": 1, "ward": "A階"}))
-    _page(client, weekday=2).save(client, "902:10")
-    _page(client, ward="B階").save(client, "903:10")
+    tuesday = _page(client, weekday=2).save(client, "902:10")
+    assert dict(tuesday.url.params) == {"weekday": "2", "ward": "A階"}
+    ward_b = _page(client, ward="B階").save(client, "903:10")
+    assert dict(ward_b.url.params) == {"weekday": "1", "ward": "B階"}
 
     saved = monday.save(client, "901:10", "902:10", "901:1")
     assert saved.checked == {"901:10", "902:10", "901:1"}
@@ -146,8 +149,14 @@ def test_dashboard_schedule_saves_and_counts_only_the_selected_weekday_and_floor
     edited = _page(client).save(client, "901:10", "901:1")
     assert edited.checked == {"901:10", "901:1"}
     assert edited.counts[10] == 1
-    assert _page(client, weekday=2).checked == {"902:10"}
-    assert _page(client, ward="B階").checked == {"903:10"}
+    reopened_tuesday = SchedulePage(client.get(tuesday.url))
+    assert reopened_tuesday.resident_ids == {901, 902}
+    assert reopened_tuesday.checked == {"902:10"}
+    assert reopened_tuesday.counts[10] == 1
+    reopened_ward_b = SchedulePage(client.get(ward_b.url))
+    assert reopened_ward_b.resident_ids == {903}
+    assert reopened_ward_b.checked == {"903:10"}
+    assert reopened_ward_b.counts[10] == 1
 
 
 def test_schedule_preserves_assignments_through_discharge_readmission_and_transfer(client, roster):
