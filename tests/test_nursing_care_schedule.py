@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -18,15 +19,16 @@ class SchedulePage(HTMLParser):
         self.checked = set()
         self.resident_ids = set()
         self.save_url = None
-        self._sections = {"thead": {}, "tfoot": {}}
+        self._procedure_columns = {}
+        self._totals = {}
         self._section = None
         self._column = 0
         self._cell_width = 1
         self._cell_text = None
         self.feed(response.text)
         self.counts = {
-            self._sections["thead"][column]: int(text.removesuffix("人").strip())
-            for column, text in self._sections["tfoot"].items()
+            procedure: self._totals[column]
+            for procedure, column in self._procedure_columns.items()
         }
 
     def handle_starttag(self, tag, attrs):
@@ -39,27 +41,31 @@ class SchedulePage(HTMLParser):
             self.controls[attributes["name"]].append(attributes["value"])
         if tag == "input" and attributes.get("name") == "selected":
             value = attributes["value"]
-            self.resident_ids.add(int(value.split(":")[0]))
+            resident, procedure = map(int, value.split(":"))
+            self.resident_ids.add(resident)
+            self._procedure_columns[procedure] = self._column
             if "checked" in attributes:
                 self.checked.add(value)
-        if tag in self._sections:
+        if tag in {"tbody", "tfoot"}:
             self._section = tag
         if self._section and tag == "tr":
             self._column = 0
         if self._section and tag in {"th", "td"}:
-            self._cell_text = []
             self._cell_width = int(attributes.get("colspan", 1))
+            if self._section == "tfoot" and tag == "td":
+                self._cell_text = []
 
     def handle_data(self, data):
         if self._cell_text is not None:
             self._cell_text.append(data)
 
     def handle_endtag(self, tag):
-        if self._section and tag in {"th", "td"} and self._cell_text is not None:
-            if self._section == "thead" or tag == "td":
-                self._sections[self._section][self._column] = "".join(self._cell_text).strip()
+        if self._section and tag in {"th", "td"}:
+            if self._cell_text is not None:
+                [count] = re.findall(r"\d+", "".join(self._cell_text))
+                self._totals[self._column] = int(count)
+                self._cell_text = None
             self._column += self._cell_width
-            self._cell_text = None
         if tag == self._section:
             self._section = None
 
@@ -135,11 +141,11 @@ def test_dashboard_schedule_saves_and_counts_only_the_selected_weekday_and_floor
 
     saved = monday.save(client, "901:10", "902:10", "901:1")
     assert saved.checked == {"901:10", "902:10", "901:1"}
-    assert saved.counts["吸引"] == 2
-    assert saved.counts["点滴"] == 1
+    assert saved.counts[10] == 2
+    assert saved.counts[1] == 1
     edited = _page(client).save(client, "901:10", "901:1")
     assert edited.checked == {"901:10", "901:1"}
-    assert edited.counts["吸引"] == 1
+    assert edited.counts[10] == 1
     assert _page(client, weekday=2).checked == {"902:10"}
     assert _page(client, ward="B階").checked == {"903:10"}
 
@@ -152,21 +158,21 @@ def test_schedule_preserves_assignments_through_discharge_readmission_and_transf
     roster[0]["in_residence"] = False
     after_discharge = _page(client)
     assert after_discharge.resident_ids == {902}
-    assert after_discharge.counts["吸引"] == 1
+    assert after_discharge.counts[10] == 1
     after_discharge.save(client, "902:1")
     assert _assignment_saved_at(1, 901, 10) == saved_at
 
     roster[0]["in_residence"] = True
     readmitted = _page(client)
     assert readmitted.checked == {"901:10", "902:1"}
-    assert readmitted.counts["吸引"] == 1
+    assert readmitted.counts[10] == 1
 
     roster[0]["ward_name"] = "B階"
     assert _page(client).resident_ids == {902}
-    assert _page(client).counts["吸引"] == 0
+    assert _page(client).counts[10] == 0
     moved = _page(client, ward="B階")
     assert moved.checked == {"901:10"}
-    assert moved.counts["吸引"] == 1
+    assert moved.counts[10] == 1
 
 
 def test_schedule_save_after_a_transfer_updates_only_current_residents(client, roster):
@@ -199,7 +205,7 @@ def test_weekday_save_time_updates_after_partial_and_complete_removal(client, ro
     previous = _set_previous_save(1)
     cleared = partially_cleared.save(client)
     assert cleared.checked == set()
-    assert cleared.counts["吸引"] == 0
+    assert cleared.counts[10] == 0
     assert _weekday_saved_at(1) > previous
     assert _weekday_saved_at(2) == tuesday_saved_at
     assert _page(client, weekday=2).checked == {"901:1"}
