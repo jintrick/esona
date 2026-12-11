@@ -77,6 +77,7 @@ class FormDefinition:
     print_structure: tuple[PrintNode, ...] = ()
     print_document_identifier: str = ""
     print_complete_structure: bool = False
+    print_show_provenance: bool = True
     print_choice_groups: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = field(default_factory=dict)
     source_keys: dict[str, str] = field(default_factory=dict)
     # 以前の保存形式で項目がなければ、保存時の基本情報にある同じ値を使う。
@@ -194,7 +195,7 @@ class FormDefinition:
     def build_print_document(self, form: PrintForm, values: dict[str, Any],
                              provenance: dict[str, dict[str, Any]] | None = None,
                              print_context: dict[str, Any] | None = None) -> PrintDocument:
-        provenance = self.apply_source_display_policy(provenance)
+        print_provenance = self.apply_source_display_policy(provenance) if self.print_show_provenance else None
         print_values = dict(values)
         print_values.update(print_context or {})
         if self.hooks.print_extras is not None:
@@ -212,7 +213,7 @@ class FormDefinition:
         note_key = form.past_history_note_field
         past_history_note = display(form.all_fields[note_key], values.get(note_key)) if note_key else ""
         return PrintDocument(
-            sections=build_print_sections(form, values, provenance),
+            sections=build_print_sections(form, values, print_provenance),
             structure=visible_nodes(self.print_structure),
             values=print_values,
             identifier=self.print_document_identifier,

@@ -5722,6 +5722,26 @@ def test_nurse_info_keeps_corrected_copied_values_after_the_visit_changes(client
         assert changed not in printed.text
 
 
+def test_nurse_info_print_excludes_internal_import_notes(client, ptid, cleanup):
+    summary_id = store.create(
+        "nurse_info", ptid,
+        {"written_on": "2026-12-01", "weight": "53.4", "vital_date": "2026-11-29"},
+        {"basic": {}, "diseases": []},
+        {"weight": {
+            "origin": "imedic", "source_label": "体重測定記録",
+            "recorded_on": "2026-11-28", "date_kind": "測定日", "status": "present",
+        }},
+    )
+    cleanup.append(summary_id)
+
+    printed = client.get(summary_url("nurse_info", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    assert "53.4" in printed.text
+    assert "2026/11/29" in printed.text
+    assert "i-MEDIC（体重測定記録）" not in printed.text
+    assert "2026/11/28" not in printed.text
+
+
 def test_nurse_info_without_visits_can_be_entered_directly(client, ptid, cleanup):
     assert not [row for row in store.list_for_resident(ptid) if row["form_type"] == "visit"]
     page = client.get(summary_url("nurse_info", ptid))
