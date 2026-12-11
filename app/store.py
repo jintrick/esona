@@ -11,8 +11,9 @@ from typing import Any, Literal
 from psycopg2.extras import Json, execute_values
 
 from app import db
+from app.db.optimistic_lock import advance_version
 
-_COLS = "id, form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, origin, access_source_id, external_record_ptid, external_record_id, created_at, updated_at"
+_COLS = "id, form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, origin, access_source_id, external_record_ptid, external_record_id, created_at, updated_at, version"
 
 
 class ExternalRecordExists(Exception):
@@ -120,17 +121,17 @@ def create(form_type: str, ptid: int, values: dict[str, Any], snapshot: dict[str
 
 
 def update(summary_id: int, values: dict[str, Any], snapshot: dict[str, Any],
-           provenance: dict[str, Any] | None = None, *, cursor: Any | None = None) -> None:
+           provenance: dict[str, Any] | None = None, *,
+           expected_version: int | None, cursor: Any | None = None) -> None:
     """上書き保存。更新前の内容を控えに残してから書き換える（同一トランザクション）。"""
     with db.app_cursor(cursor) as cur:
+        advance_version(cur, "summary", {"id": summary_id, "deleted_at": None}, expected_version)
         cur.execute(
             "INSERT INTO summary_revision (summary_id, written_on, writer, field_values, field_provenance, imedic_snapshot, valid_from) "
             "SELECT id, written_on, writer, field_values, field_provenance, imedic_snapshot, updated_at "
-            "FROM summary WHERE id = %s AND deleted_at IS NULL FOR UPDATE",
+            "FROM summary WHERE id = %s",
             (summary_id,),
         )
-        if cur.rowcount != 1:
-            raise LookupError(f"サマリー {summary_id} が見つかりません。")
         cur.execute(
             "UPDATE summary SET written_on = %s, writer = %s, field_values = %s, field_provenance = %s, imedic_snapshot = %s, "
             "updated_at = now() WHERE id = %s",
@@ -179,9 +180,12 @@ def list_waiting_list(form_type: str) -> list[dict[str, Any]]:
         return [dict(row) for row in cur.fetchall()]
 
 
-def delete(summary_id: int, form_type: str) -> bool:
+def delete(summary_id: int, form_type: str, *, expected_version: int | None) -> bool:
     """帳票種別を確かめて論理削除する。移行元IDは行に残して再取込を防ぐ。"""
     with db.app_cursor() as cur:
+        advance_version(
+            cur, "summary", {"id": summary_id, "form_type": form_type, "deleted_at": None}, expected_version,
+        )
         cur.execute(
             "UPDATE summary SET deleted_at = now() "
             "WHERE id = %s AND form_type = %s AND deleted_at IS NULL",

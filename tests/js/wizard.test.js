@@ -66,6 +66,31 @@ describe("form wizard dialog", () => {
     expect(dialog.close).toHaveBeenCalledOnce();
   });
 
+  it("shows the user's answers and a link to the current record after a conflict", async () => {
+    const dialog = wizardDialog();
+    const form = dialog.querySelector("form");
+    const editUrl = "/admission/421/501";
+    const draft = "変更した回答";
+    form.action = editUrl;
+    form.querySelector("[name=answer]").value = draft;
+    vi.stubGlobal("fetch", vi.fn(async (_url, options) => ({
+      ok: false,
+      status: 409,
+      headers: new globalThis.Headers({ "X-Save-Conflict": "1" }),
+      text: async () => `<a href="${editUrl}" target="_blank">最新の内容を開く</a>
+        <p data-wizard-review>${options.body.get("answer")}</p>`,
+    })));
+    vi.resetModules();
+    await import("../../app/static/js/dialog-content.js");
+    await import("../../app/static/js/wizard.js");
+
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(dialog.querySelector("[data-wizard-review]")?.textContent).toBe(draft));
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector("a").getAttribute("href")).toBe(editUrl);
+  });
+
   it("includes the clicked action when it disables the wizard submitter", async () => {
     const dialog = wizardDialog();
     const form = dialog.querySelector("form");

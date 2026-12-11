@@ -556,7 +556,7 @@ def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatc
     imported = _resident()
     imported.basic["name"] = "開発用花子"
     saved = {
-        "id": 501, "ptid": 421, "form_type": "visit",
+        "id": 501, "ptid": 421, "form_type": "visit", "version": 1,
         "field_values": {
             "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2階",
             "visit_date": "2026-12-03", "planned_month": None, "written_on": "2026-10-09",
@@ -578,8 +578,12 @@ def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatc
     hospitals, _ = main.importer.fetch_visit_catalog()
     monkeypatch.setattr(main.store, "create", lambda *args: created.update({"args": args}) or saved["id"])
     monkeypatch.setattr(main.store, "get", lambda *_: saved)
-    monkeypatch.setattr(main.store, "update", lambda *args: updated.update({"args": args}))
-    monkeypatch.setattr(main.store, "delete", lambda *_: True)
+    def update(*args, expected_version, cursor=None):
+        updated["args"] = args
+        saved["version"] = expected_version + 1
+
+    monkeypatch.setattr(main.store, "update", update)
+    monkeypatch.setattr(main.store, "delete", lambda *_, expected_version: True)
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
@@ -622,10 +626,13 @@ def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatc
         edit_page = client.get("/visit/421/501?calendar_dialog=1")
         assert edit_page.status_code == 200
         payload["resident_name"] = "別の改ざん値"
+        payload["_save_version"] = re.search(r'name="_save_version" value="(\d+)"', edit_page.text).group(1)
         update_response = client.post("/visit/421/501?calendar_dialog=1", data=payload)
         assert update_response.status_code == 200
         assert updated["args"][1]["resident_name"] == "開発用花子"
-        removed = client.post("/calendars/visits/documents/501/delete")
+        reopened = client.get("/visit/421/501?calendar_dialog=1")
+        version = re.search(r'name="_save_version" value="(\d+)"', reopened.text).group(1)
+        removed = client.post("/calendars/visits/documents/501/delete", data={"_save_version": version})
         assert removed.status_code == 200 and removed.json() == {"deleted": True}
 
 
@@ -753,7 +760,7 @@ def test_report_footer_does_not_print_none_for_an_empty_writer():
 
 def test_dialog_form_prints_only_a_saved_visit_and_hides_the_source_of_access_values(monkeypatch):
     saved = {
-        "id": 501, "ptid": 421, "form_type": "visit",
+        "id": 501, "ptid": 421, "form_type": "visit", "version": 1,
         "field_values": {"visit_date": "2026-12-03", "hospital": "見本病院"},
         "field_provenance": {
             "hospital": {"origin": "access", "recorded_on": "2026-10-09",
@@ -839,7 +846,7 @@ def test_new_visit_does_not_carry_anything_over_from_the_previous_visit(monkeypa
 
 def test_visit_times_are_chosen_from_quarter_hours_and_saved_odd_times_are_kept(monkeypatch):
     saved = {
-        "id": 501, "ptid": 421, "form_type": "visit",
+        "id": 501, "ptid": 421, "form_type": "visit", "version": 1,
         "field_values": {"visit_date": "2026-12-03", "departure_time": "10:10", "appointment_time": "18:30"},
         "field_provenance": {}, "imedic_snapshot": {"basic": {"ptid": 421}, "diseases": []},
     }

@@ -170,7 +170,7 @@
           headers: { Accept: "application/json" },
         });
         const body = await response.text();
-        if (response.status === 422) {
+        if (response.status === 422 || window.DialogContent?.isSaveConflict(response)) {
           delete form.dataset.submitting;
           renderDemoResponse(content, body);
           return;

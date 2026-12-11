@@ -401,6 +401,11 @@ def test_new_source_field_uses_the_shared_population_and_print_paths(monkeypatch
     assert "2026/11/22" in empty_print_page.body.decode()
 
 
+def _edit_version(response):
+    assert response.status_code == 200, response.text
+    return re.search(r'name="_save_version" value="(\d+)"', response.text).group(1)
+
+
 def test_declared_added_fields_survive_post_print_edit_update_and_error_redisplay(monkeypatch):
     from app import main
     from app.forms.definition import FormDefinition
@@ -454,7 +459,7 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
 
     def create(form_type, ptid, values, snapshot, provenance):
         saved.update({
-            "id": 43, "form_type": form_type, "ptid": ptid,
+            "id": 43, "form_type": form_type, "ptid": ptid, "version": 1,
             "written_on": values.get("written_on"), "field_values": values,
             "field_provenance": provenance, "imedic_snapshot": snapshot,
         })
@@ -463,10 +468,10 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
     def get(summary_id):
         return saved if summary_id == 43 else None
 
-    def update(summary_id, values, snapshot, provenance):
+    def update(summary_id, values, snapshot, provenance, *, expected_version, cursor=None):
         saved.update(
             written_on=values.get("written_on"), field_values=values,
-            field_provenance=provenance,
+            field_provenance=provenance, version=expected_version + 1,
         )
 
     monkeypatch.setattr(store, "create", create)
@@ -517,6 +522,7 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
             assert edit.status_code == 200
             assert "2026/11/20" in edit.text
             updated = client.post("/test_summary/42/43", data={
+                "_save_version": _edit_version(edit),
                 "written_on": "2026-11-24", "new_test_field": "37",
                 "writer": "見本職員", "writer_floor": "1F",
             }, follow_redirects=False)
@@ -526,6 +532,7 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
             assert saved["field_provenance"]["new_missing_field"]["status"] == "missing"
 
             failed_update = client.post("/test_summary/42/43", data={
+                "_save_version": _edit_version(client.get("/test_summary/42/43")),
                 "written_on": "2026-11-24", "new_test_field": "not-a-number",
                 "writer": "見本職員", "writer_floor": "1F",
             })
@@ -669,7 +676,7 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
 
     def create(form_type, ptid, values, snapshot, provenance):
         saved.update({
-            "id": 43, "form_type": form_type, "ptid": ptid, "field_values": values,
+            "id": 43, "form_type": form_type, "ptid": ptid, "field_values": values, "version": 1,
             "field_provenance": provenance, "imedic_snapshot": snapshot,
         })
         return 43
@@ -677,8 +684,8 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
     def get(summary_id):
         return saved if summary_id == 43 else None
 
-    def update(summary_id, values, snapshot, provenance):
-        saved.update(field_values=values, field_provenance=provenance)
+    def update(summary_id, values, snapshot, provenance, *, expected_version, cursor=None):
+        saved.update(field_values=values, field_provenance=provenance, version=expected_version + 1)
 
     monkeypatch.setattr(store, "create", create)
     monkeypatch.setattr(store, "get", get)
@@ -701,6 +708,7 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
         assert "2026/11/20" in printed.text
 
         changed = client.post("/ns_summary/42/43", data={
+            "_save_version": _edit_version(client.get("/ns_summary/42/43")),
             "written_on": "2026-11-24", "vital_bt": "36.8",
         }, follow_redirects=False)
         assert changed.status_code == 303

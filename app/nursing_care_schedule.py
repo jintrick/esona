@@ -1,6 +1,7 @@
 """曜日ごとの看護処置の割り当てを独自DBに保存する。"""
 
 from app import db
+from app.db.optimistic_lock import advance_version
 
 # 保存済みのIDは、画面上の順序を変える場合も変更しない。
 PROCEDURES = {
@@ -34,17 +35,35 @@ def _read(cur, weekday: int, residents: set[int]) -> Assignments:
     return {(row["ptid"], row["procedure_id"]) for row in cur.fetchall()}
 
 
-def read_assignments(weekday: int, residents: set[int]) -> Assignments:
-    if not residents:
-        return set()
+def read_assignments(weekday: int, ward: str, residents: set[int]) -> tuple[int, Assignments]:
     with db.app_cursor() as cur:
-        return _read(cur, weekday, residents)
+        cur.execute(
+            """
+            SELECT COALESCE(v.version, 0) AS version, a.ptid, a.procedure_id
+            FROM (VALUES (%s, %s)) AS scope(weekday, ward)
+            LEFT JOIN nursing_care_schedule_version v USING (weekday, ward)
+            LEFT JOIN nursing_care_assignment a
+                ON a.weekday = scope.weekday AND a.ptid = ANY(%s)
+            """,
+            (weekday, ward, list(residents)),
+        )
+        rows = cur.fetchall()
+        return rows[0]["version"], {
+            (row["ptid"], row["procedure_id"]) for row in rows if row["ptid"] is not None
+        }
 
 
 def save_assignments(
-    weekday: int, residents: set[int], selected: Assignments,
+    weekday: int, ward: str, residents: set[int], selected: Assignments, *,
+    expected_version: int | None,
 ) -> None:
     with db.app_cursor() as cur:
+        cur.execute(
+            "INSERT INTO nursing_care_schedule_version (weekday, ward) VALUES (%s, %s) "
+            "ON CONFLICT (weekday, ward) DO NOTHING",
+            (weekday, ward),
+        )
+        advance_version(cur, "nursing_care_schedule_version", {"weekday": weekday, "ward": ward}, expected_version)
         # 曜日の記録を先に更新し、先行する保存の完了後に割り当ての差分を読む。
         cur.execute(
             """

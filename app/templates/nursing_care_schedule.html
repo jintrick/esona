@@ -4,6 +4,7 @@
 {% block crumbs %}{{ ui.crumbs([("ダッシュボード", "/"), ("看護処置状況", none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title("看護処置状況") }}
+{% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}
 <form method="get" action="{{ url_for('edit_nursing_care_schedule') }}" data-switch-submit>
   {{ ui.switcher("weekday", weekday_options, selected=weekday, label="曜日") }}
   {% if ward_options %}
@@ -15,6 +16,7 @@
     <form method="post" action="{{ url_for('save_nursing_care_schedule') }}">
       <input type="hidden" name="weekday" value="{{ weekday }}">
       <input type="hidden" name="ward" value="{{ ward }}">
+      <input type="hidden" name="_save_version" value="{{ save_version if save_version is not none else '' }}">
       <table class="data-table">
         <thead>
           <tr>
@@ -41,7 +43,7 @@
         </tbody>
         <tfoot>
           <tr>
-            <th scope="row" colspan="2">保存済み人数</th>
+            <th scope="row" colspan="2">{{ "入力した人数" if save_conflict_url else "保存済み人数" }}</th>
             {% for procedure in procedures %}<td class="num">{{ counts[procedure] }}人</td>{% endfor %}
           </tr>
         </tfoot>

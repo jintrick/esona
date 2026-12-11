@@ -11,9 +11,9 @@ from app.main import app
 
 
 class SchedulePage(HTMLParser):
-    def __init__(self, response):
+    def __init__(self, response, *, status=200):
         super().__init__()
-        assert response.status_code == 200, response.text
+        assert response.status_code == status, response.text
         self.url = response.url
         self.links = []
         self.controls = defaultdict(list)
@@ -79,6 +79,8 @@ class SchedulePage(HTMLParser):
         assert response.status_code == status, response.text
         if status == 303:
             return SchedulePage(client.get(response.headers["location"]))
+        if status == 409:
+            return SchedulePage(response, status=status)
 
 
 @pytest.fixture
@@ -94,6 +96,7 @@ def roster(monkeypatch):
     with db.app_cursor() as cur:
         cur.execute("DELETE FROM nursing_care_assignment WHERE ptid = ANY(%s)", ([901, 902, 903],))
         cur.execute("DELETE FROM nursing_care_schedule_save WHERE weekday IN (1, 2)")
+        cur.execute("DELETE FROM nursing_care_schedule_version WHERE ward IN ('A階', 'B階')")
 
 
 @pytest.fixture
@@ -210,12 +213,25 @@ def test_schedule_save_preserves_assignments_for_residents_added_after_opening(c
     assert _assignment_saved_at(1, 903, 10) == saved_at
 
 
-def test_later_schedule_save_replaces_the_previous_selection(client, roster):
+def test_later_schedule_save_is_rejected_even_when_the_first_save_keeps_the_selection(client, roster):
     first_screen = _page(client)
     second_screen = _page(client)
-    first_screen.save(client, "901:10")
-    second_screen.save(client, "902:1")
-    assert _page(client).checked == {"902:1"}
+    first_screen.save(client)
+    rejected = second_screen.save(client, "902:1", status=409)
+    assert rejected.checked == {"902:1"}
+    assert second_screen.url.raw_path.decode() in rejected.links
+    assert _page(client).checked == set()
+
+
+@pytest.mark.parametrize("invalid_version", [None, "not-a-version"])
+def test_invalid_version_cannot_replace_saved_schedule(client, roster, invalid_version):
+    saved = _page(client).save(client, "901:10")
+    if invalid_version is None:
+        del saved.controls["_save_version"]
+    else:
+        saved.controls["_save_version"] = invalid_version
+    assert saved.save(client, "902:1", status=409).checked == {"902:1"}
+    assert _page(client).checked == {"901:10"}
 
 
 def test_weekday_save_time_updates_after_partial_and_complete_removal(client, roster):

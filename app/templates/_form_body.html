@@ -39,6 +39,7 @@
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
 {% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
 {{ ui.error_summary(errors, labels) }}
+{% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}
 {% if saved_form_copy_notice %}{% call ui.notice("info") %}{{ saved_form_copy_notice }}{% endcall %}{% endif %}
 {# 連絡文と予定の操作は、ウィザードでは見直すページにだけ出す（入力の途中のページでは使わない）。 #}
 {% set show_record_panels = not wizard_enabled or wizard_review %}
@@ -69,7 +70,8 @@
   <ol>{% for section in form.sections if section.title %}<li><a href="#sec{{ loop.index }}">{{ section.title }}</a></li>{% endfor %}</ol>
 </nav>
 {% endif %}
-<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% if errors %} data-calendar-unsaved{% endif %}{% endif %}{% if wizard_enabled %} data-wizard{% if wizard_dirty %} data-wizard-persisted-dirty data-calendar-unsaved{% endif %}{% endif %}>
+<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% endif %}{% if wizard_enabled %} data-wizard{% if wizard_dirty %} data-wizard-persisted-dirty{% endif %}{% endif %}{% if wizard_dirty or (calendar_dialog and (errors or save_conflict_url)) %} data-calendar-unsaved{% endif %}>
+{% if summary %}<input type="hidden" name="_save_version" value="{{ save_version }}">{% endif %}
 {% if not wizard_enabled %}<input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">{% endif %}
 {% if wizard_enabled %}<input type="hidden" name="_wizard_id" value="{{ wizard_id }}">{% endif %}
 {% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}

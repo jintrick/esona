@@ -3,11 +3,17 @@
 // 閉じる操作は FormWizard.guardDialog（wizard.js）を通す（docs/ui-guidelines.md 6.4）。
 // 見た目は components.css の .dialog・.dialog__bar・.dialog__content。
 (() => {
-  // 断片を取ってくる。422（入力の誤り）は本文を表示するため、誤りとして扱わない。
+  function isSaveConflict(response) {
+    return response.status === 409 && response.headers?.get("X-Save-Conflict") === "1";
+  }
+
+  // フォームを再表示する応答は、呼び出し側が本文を表示する。
   async function fetchHtml(url, options = {}) {
     const response = await fetch(url, { credentials: "same-origin", ...options });
     const body = await response.text();
-    if (!response.ok && response.status !== 422) throw new Error(body || "画面を読み込めませんでした。");
+    if (!response.ok && response.status !== 422 && !isSaveConflict(response)) {
+      throw new Error(body || "画面を読み込めませんでした。");
+    }
     return { response, body };
   }
 
@@ -46,5 +52,5 @@
     if (!dialog.open) dialog.showModal();
   }
 
-  window.DialogContent = { fetchHtml, show, showError };
+  window.DialogContent = { fetchHtml, isSaveConflict, show, showError };
 })();

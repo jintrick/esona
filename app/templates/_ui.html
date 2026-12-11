@@ -211,6 +211,16 @@
 <section class="panel" data-ui="panel">{% if title %}<h2 class="panel__title">{{ title }}</h2>{% endif %}{{ caller() }}</section>
 {%- endmacro %}
 
+{% macro save_conflict(reopen_url, version_missing=false) -%}
+<div data-ui="save_conflict">
+  {% call notice("danger") %}
+    {% if version_missing %}画面を開いたときの版を確認できなかったため、保存できませんでした。
+    {% else %}ほかの職員が先に保存しました。この画面の内容は反映されていません。{% endif %}
+    <a href="{{ reopen_url }}" target="_blank" rel="noopener">最新の内容を別タブで開く</a>
+  {% endcall %}
+</div>
+{%- endmacro %}
+
 {# お知らせ。kind: info（情報） / caution（要確認） / danger（誤り） / ok（完了） #}
 {% macro notice(kind="info") -%}
 <div class="notice notice--{{ kind }}" data-ui="notice"{% if kind == "danger" %} role="alert"{% endif %}>{{ caller() }}</div>

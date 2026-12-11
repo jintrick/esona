@@ -12,6 +12,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+import re
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -31,6 +32,7 @@ from app import (
 from app.calendars import CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month
 from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, SLUG_OF
 from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRESSURE_RAW_KEY
+from app.db.optimistic_lock import SaveConflict
 from app.forms import input_layout, population, print_layout, saved_form_copy
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
@@ -252,6 +254,19 @@ def _saved_provenance(form: FormDefinition, values: dict[str, Any],
     )
 
 
+def _parse_save_version(value: Any) -> int | None:
+    if type(value) is int:
+        version = value
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,19}", value):
+        version = int(value)
+    else:
+        return None
+    return version if 0 <= version <= 2**63 - 1 else None
+
+
+_SAVE_CONFLICT_HEADER = {"X-Save-Conflict": "1"}
+
+
 def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict[str, Any], errors: FormErrors | dict[str, str], *,
                  imp: importer.Imported | None = None, summary: dict[str, Any] | None = None,
                  origin: dict[str, str] | None = None, offers: dict[str, str] | None = None,
@@ -264,7 +279,9 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  external_state: dict[str, Any] | None = None,
                  wizard_state: dict[str, Any] | None = None,
                  display_values: dict[str, Any] | None = None,
-                 saved_record_choice: dict[str, Any] | None = None) -> HTMLResponse:
+                 saved_record_choice: dict[str, Any] | None = None,
+                 submitted_version: str | None = None,
+                 save_conflict: bool = False) -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。
 
     saved_record_choice は、ほかの帳票の保存済みの記録を選んで写す欄（新規作成の画面にだけ渡す）。
@@ -387,6 +404,9 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
         "form_action": form_action,
+        "save_version": submitted_version if submitted_version is not None else summary["version"] if summary else None,
+        "save_conflict_url": summary_url(form.key, ptid, summary["id"]) if save_conflict and summary else "",
+        "save_version_missing": _parse_save_version(submitted_version) is None,
         "wizard_page_title": wizard_page_title,
         "rendered_field_keys": rendered_field_keys,
         "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
@@ -428,7 +448,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
             if imp is not None:
                 raise
     context["errors_by_field"] = errors.field_errors
-    return templates.TemplateResponse(request, template_name, context, status_code=422 if errors else 200)
+    return templates.TemplateResponse(
+        request, template_name, context,
+        status_code=409 if save_conflict else 422 if errors else 200,
+        headers=_SAVE_CONFLICT_HEADER if save_conflict else None,
+    )
 
 
 def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any], values: dict[str, Any],
@@ -634,6 +658,7 @@ def _render_wizard(
     errors: FormErrors | None = None,
     *,
     invalid_values: dict[str, Any] | None = None,
+    save_conflict: bool = False,
 ) -> HTMLResponse:
     layout = _resolved_input_layout(form)
     external_state = payload.get("external_state", {})
@@ -726,6 +751,8 @@ def _render_wizard(
         external_state=external_state,
         wizard_state=render_state,
         display_values=display_values,
+        submitted_version=str(payload.get("version") if payload.get("version") is not None else ""),
+        save_conflict=save_conflict,
     )
 
 
@@ -760,6 +787,7 @@ def _start_wizard(
         "target": _wizard_target(ptid, summary["id"] if summary else None,
                                  external_calendar_key, external_record_id, demo),
         "stage": "review" if saved else "page",
+        "version": summary["version"] if summary else None,
         "current_page": None if saved else active[0].key,
         "flow": "normal",
         "original_active": [page.key for page in active],
@@ -985,9 +1013,21 @@ def edit_nursing_care_schedule(request: Request, weekday: int | None = None, war
     people = importer.fetch_resident_directory()
     wards, default_ward = _picker_values(request, people)
     ward = default_ward if ward is None else ward
-    ward_options = [{"value": w["name"], "label": w["name"], "count": w["count"]} for w in wards]
     residents = _nursing_care_residents(people, ward) if ward else []
-    assignments = nursing_care_schedule.read_assignments(weekday, {r["ptid"] for r in residents})
+    version, assignments = nursing_care_schedule.read_assignments(weekday, ward or "", {r["ptid"] for r in residents})
+    return _render_nursing_care_schedule(request, weekday, ward, wards, residents, assignments, version)
+
+
+def _nursing_care_url(request: Request, weekday: int, ward: str) -> str:
+    url = request.url_for("edit_nursing_care_schedule").path
+    return f"{url}?{urlencode({'weekday': weekday, 'ward': ward})}"
+
+
+def _render_nursing_care_schedule(
+    request: Request, weekday: int, ward: str | None, wards: list[dict[str, Any]],
+    residents: list[dict[str, Any]], assignments: nursing_care_schedule.Assignments,
+    version: int | None, *, save_conflict: bool = False,
+):
     return templates.TemplateResponse(request, "nursing_care_schedule.html", {
         "weekday": weekday,
         "weekday_name": nursing_care_schedule.WEEKDAYS[weekday],
@@ -995,12 +1035,15 @@ def edit_nursing_care_schedule(request: Request, weekday: int | None = None, war
             {"value": day, "label": label} for day, label in nursing_care_schedule.WEEKDAYS.items()
         ],
         "ward": ward,
-        "ward_options": ward_options,
+        "ward_options": [{"value": w["name"], "label": w["name"], "count": w["count"]} for w in wards],
         "residents": residents,
         "procedures": nursing_care_schedule.PROCEDURES,
         "assignments": assignments,
         "counts": Counter(procedure for _, procedure in assignments),
-    })
+        "save_version": version,
+        "save_conflict_url": _nursing_care_url(request, weekday, ward or "") if save_conflict else "",
+        "save_version_missing": version is None,
+    }, status_code=409 if save_conflict else 200, headers=_SAVE_CONFLICT_HEADER if save_conflict else None)
 
 
 def _parse_nursing_care_assignments(values: list[str] | None) -> nursing_care_schedule.Assignments:
@@ -1023,6 +1066,7 @@ def save_nursing_care_schedule(
     ward: str = Form(),
     resident: list[int] = Form(),
     selected: list[str] | None = Form(None),
+    save_version: str | None = Form(None, alias="_save_version"),
 ):
     if weekday not in nursing_care_schedule.WEEKDAYS or not ward.strip():
         raise HTTPException(422, "曜日とフロアを選んでください。")
@@ -1031,9 +1075,22 @@ def save_nursing_care_schedule(
     current_residents = {r["ptid"] for r in _nursing_care_residents(people, ward)}
     target_residents = current_residents.intersection(resident)
     target_selection = {pair for pair in selected_assignments if pair[0] in target_residents}
-    nursing_care_schedule.save_assignments(weekday, target_residents, target_selection)
-    url = request.url_for("edit_nursing_care_schedule").path
-    return RedirectResponse(f"{url}?{urlencode({'weekday': weekday, 'ward': ward})}", status_code=303)
+    expected_version = _parse_save_version(save_version)
+    try:
+        nursing_care_schedule.save_assignments(
+            weekday, ward, target_residents, target_selection, expected_version=expected_version,
+        )
+    except SaveConflict:
+        wards, _ = _picker_values(request, people)
+        by_id = {person["ptid"]: person for person in people}
+        displayed = [by_id.get(ptid, {"ptid": ptid, "name": "", "room": ""}) for ptid in dict.fromkeys(resident)]
+        displayed_ids = set(resident)
+        return _render_nursing_care_schedule(
+            request, weekday, ward, wards, displayed,
+            {pair for pair in selected_assignments if pair[0] in displayed_ids},
+            expected_version, save_conflict=True,
+        )
+    return RedirectResponse(_nursing_care_url(request, weekday, ward), status_code=303)
 
 
 @app.get("/calendars/{calendar_key}/new", response_class=HTMLResponse)
@@ -1079,7 +1136,10 @@ def calendar_new_form(request: Request, calendar_key: str, ptid: int, on: str | 
 
 
 @app.post("/calendars/{calendar_key}/documents/{summary_id}/delete")
-def delete_calendar_document(calendar_key: str, summary_id: int):
+def delete_calendar_document(
+    calendar_key: str, summary_id: int,
+    save_version: str | None = Form(None, alias="_save_version"),
+):
     definition = _calendar_definition(calendar_key)
     if isinstance(definition, CalendarDefinition):
         form_key = definition.form_key
@@ -1093,9 +1153,15 @@ def delete_calendar_document(calendar_key: str, summary_id: int):
             raise HTTPException(403, "予定の取り消しは i-MEDIC から行ってください。")
     else:
         raise HTTPException(403, "予定の取り消しは i-MEDIC から行ってください。")
-    if not store.delete(summary_id, form_key):
-        message = "予定が見つかりません。" if isinstance(definition, CalendarDefinition) else "帳票が見つかりません。"
-        raise HTTPException(404, message)
+    expected_version = _parse_save_version(save_version)
+    try:
+        store.delete(summary_id, form_key, expected_version=expected_version)
+    except SaveConflict:
+        ui = templates.env.get_template("_ui.html").module
+        return HTMLResponse(
+            ui.save_conflict(summary_url(form_key, summary["ptid"], summary_id), expected_version is None),
+            status_code=409, headers=_SAVE_CONFLICT_HEADER,
+        )
     return JSONResponse({"deleted": True})
 
 
@@ -1213,6 +1279,7 @@ def _persist_form_record(
     provenance: dict[str, Any],
     *,
     summary_id: int | None = None,
+    expected_version: int | None = None,
     external_record_id: str | None = None,
     cursor: Any | None = None,
 ) -> int | None:
@@ -1223,10 +1290,7 @@ def _persist_form_record(
             form.key, ptid, values, snapshot, provenance,
             external_record_id=external_record_id, cursor=cursor,
         )
-    if cursor is None:
-        store.update(summary_id, values, snapshot, provenance)
-    else:
-        store.update(summary_id, values, snapshot, provenance, cursor=cursor)
+    store.update(summary_id, values, snapshot, provenance, expected_version=expected_version, cursor=cursor)
     return summary_id
 
 
@@ -1539,6 +1603,7 @@ def _wizard_post(
                                 saved_id = _persist_form_record(
                                     form, ptid, values, snapshot, provenance,
                                     summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
+                                    expected_version=_parse_save_version(payload.get("version")),
                                 )
                             except store.ExternalRecordExists:
                                 return PlainTextResponse(
@@ -1549,6 +1614,8 @@ def _wizard_post(
                         was_saved = True
             else:
                 return _wizard_conflict()
+    except SaveConflict:
+        return _render_wizard(request, form, wizard_id, payload, save_conflict=True)
     except LookupError:
         return _wizard_conflict()
 
@@ -1753,18 +1820,27 @@ async def _update_form_record(
     provenance.update(trusted_provenance)
     _preserve_unknown_checks(form, values, provenance, s["field_values"])
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
-    if errors:
+    expected_version = _parse_save_version(data.get("_save_version"))
+    save_conflict = expected_version is None
+    if not errors and not save_conflict:
+        try:
+            # 基本情報・病名・表示専用項目は作成時点の控えを保つ。
+            _persist_form_record(
+                form, ptid, values, s["imedic_snapshot"], provenance, summary_id=summary_id,
+                expected_version=expected_version,
+            )
+        except SaveConflict:
+            save_conflict = True
+
+    if errors or save_conflict:
         return _render_form(
             request, form, ptid, values, errors, summary=s, origin=origin,
             provenance=provenance, provenance_baseline=s["field_values"],
-            external_calendar_key=external_calendar_key,
-            external_record_id=external_record_id,
-            external_state=external_state,
-            display_values=bound.invalid_values,
+            external_calendar_key=external_calendar_key, external_record_id=external_record_id,
+            external_state=external_state, display_values=bound.invalid_values,
+            submitted_version=str(expected_version) if expected_version is not None else "",
+            save_conflict=save_conflict,
         )
-
-    # 基本情報・病名・表示専用項目は作成時点の控えを保つ。
-    _persist_form_record(form, ptid, values, s["imedic_snapshot"], provenance, summary_id=summary_id)
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,
