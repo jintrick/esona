@@ -128,7 +128,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     pages.append({"name": "nursing-validation-error", "html": invalid.text})
     # 帳票ごとの利用者選択のページ（/<帳票>/）へのリンクは、どの画面にも残っていない
     for page in pages:
-        for form in FORM_DEFINITIONS.values():
+        for form in (f for f in FORM_DEFINITIONS.values() if f.subject == "resident"):
             assert f'href="/{form.slug}/"' not in page["html"], f"{page['name']} に /{form.slug}/ へのリンクがあります"
     _validate_rendered_pages(pages)
 
@@ -189,6 +189,28 @@ def _find_element_content_span(html_text: str, element_id: str) -> tuple[int, in
     parser.close()
     assert parser.content_span is not None, f'id="{element_id}" の要素が見つかりません'
     return parser.content_span
+
+
+def test_rendered_daily_log_pages_follow_ui_rules(client, monkeypatch, cleanup):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"２Fフロア": ["２Fフロア"]}')
+    query = {"floor": "２Fフロア", "date": "2026-09-01"}
+    pages: list[dict[str, str]] = []
+
+    def get_page(name: str, path: str, **params):
+        response = client.get(path, params=params, follow_redirects=False)
+        assert response.status_code == 200, f"{name} の応答が想定外です"
+        pages.append({"name": name, "html": response.text})
+
+    get_page("daily-log-records-empty", "/daily_log/", month="2026-09")
+    get_page("daily-log-new", "/daily_log/new", **query)
+    created = client.post("/daily_log/new", params=query, data={"nurse_staff": "3"}, follow_redirects=False)
+    assert created.status_code == 303
+    summary_id = int(re.fullmatch(r"/daily_log/(\d+)/print", created.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    get_page("daily-log-records", "/daily_log/", month="2026-09")
+    get_page("daily-log-edit", f"/daily_log/{summary_id}")
+    get_page("daily-log-print", f"/daily_log/{summary_id}/print")
+    _validate_rendered_pages(pages)
 
 
 def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, cleanup):

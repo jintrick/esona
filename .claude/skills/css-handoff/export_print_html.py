@@ -74,6 +74,9 @@ def fake_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
             if basic and int(ptid) == int(basic["ptid"]):
                 rows.append({**basic, "key_ptid": int(ptid), "key_as_of_date": as_of})
         return rows
+    if sql_file == "daily_log_counts.sql":
+        counts = _CURRENT_IMEDIC.get("daily_log_counts")
+        return [dict(counts)] if counts else []
     if sql_file == "visit_resident.sql":
         visit = _CURRENT_IMEDIC.get("visit") or basic
         return [dict(visit)] if visit else []
@@ -107,9 +110,17 @@ def _load_sample(key: str, form: FormDefinition) -> dict[str, Any]:
         raise ValueError(f"[{key}] facility に値の無い項目があります: {', '.join(missing_facility)}")
 
     imedic = raw.get("imedic")
-    basic = imedic.get("basic") if isinstance(imedic, dict) else None
-    if not isinstance(basic, dict) or basic.get("ptid") is None:
-        raise ValueError(f"[{key}] imedic.basic.ptid がありません: {path}")
+    if form.subject == "floor_day":
+        # フロアと日付の帳票は利用者に結びつかない。フロアの設定・フロア・日付と、人数の行を見本に持つ。
+        target = raw.get("daily_log")
+        if not isinstance(target, dict) or not all(target.get(k) for k in ("floors", "floor", "date")):
+            raise ValueError(f"[{key}] daily_log の floors・floor・date がありません: {path}")
+        if not isinstance(imedic, dict) or not isinstance(imedic.get("daily_log_counts"), dict):
+            raise ValueError(f"[{key}] imedic.daily_log_counts がありません: {path}")
+    else:
+        basic = imedic.get("basic") if isinstance(imedic, dict) else None
+        if not isinstance(basic, dict) or basic.get("ptid") is None:
+            raise ValueError(f"[{key}] imedic.basic.ptid がありません: {path}")
 
     fields = raw.get("fields")
     if not isinstance(fields, dict):
@@ -220,8 +231,24 @@ def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefiniti
     _apply_facility_env(sample["facility"])
     _CURRENT_IMEDIC.clear()
     _CURRENT_IMEDIC.update(sample["imedic"])
-    ptid = int(sample["imedic"]["basic"]["ptid"])
     payload = _post_payload(form, sample["fields"])
+
+    if form.subject == "floor_day":
+        target = sample["daily_log"]
+        os.environ["DAILY_LOG_FLOORS"] = json.dumps(target["floors"], ensure_ascii=False)
+        response = client.post(
+            "/daily_log/new", params={"floor": target["floor"], "date": target["date"]},
+            data=payload, follow_redirects=False,
+        )
+        if response.status_code not in (302, 303):
+            (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")
+            print(f"[{key}] status {response.status_code}", file=sys.stderr)
+            return None
+        path = out_dir / f"print-{key}.html"
+        path.write_text(standalone(client.get(response.headers["location"]).text), encoding="utf-8")
+        return path.name
+
+    ptid = int(sample["imedic"]["basic"]["ptid"])
 
     if form.fetch_external_import is not None:
         record = sample["imedic"].get("record") or {}
@@ -274,7 +301,7 @@ def main() -> int:
         if source is None:
             print(f"[{key}] 写し元の帳票 {copy.source_form} の見本ファイルがありません", file=sys.stderr)
             return 1
-        if source["imedic"]["basic"]["ptid"] != sample["imedic"]["basic"]["ptid"]:
+        if source["imedic"].get("basic", {}).get("ptid") != sample["imedic"].get("basic", {}).get("ptid"):
             print(f"[{key}] imedic.basic.ptid を写し元の帳票 {copy.source_form} の見本と同じにしてください", file=sys.stderr)
             return 1
 

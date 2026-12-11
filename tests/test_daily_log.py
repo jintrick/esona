@@ -1,0 +1,225 @@
+"""施設業務日誌（フロアと日付ごとの帳票）。i-MEDIC は imedic_dev、独自データは実行ごとのテスト用 DB。"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access_migration, access_reader, config, db, importer, store
+from app.doctype import FORM_DEFINITIONS
+from app.doctype.daily_log import daily_log
+from app.doctype.daily_log.access_mapping import _SOURCE_COLUMNS
+from app.forms.printing import format_print_date
+from app.main import app
+
+FORM_KEY = "daily_log"
+DAY = dt.date(2026, 9, 1)
+FLOORS = '{"２Fフロア": ["２Fフロア"], "新館フロア": ["新館１Fフロア", "新館２Fフロア"], "３Fフロア": ["３Fフロア"]}'
+
+
+@pytest.fixture(autouse=True)
+def floors_and_cleanup(monkeypatch):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", FLOORS)
+    yield
+    with db.app_cursor() as cur:
+        cur.execute("DELETE FROM summary_revision WHERE summary_id IN (SELECT id FROM summary WHERE form_type = %s)", (FORM_KEY,))
+        cur.execute("DELETE FROM summary WHERE form_type = %s", (FORM_KEY,))
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def _create(client, floor="２Fフロア", day=DAY, data=None) -> int:
+    response = client.post("/daily_log/new", params={"floor": floor, "date": day.isoformat()},
+                           data=data or {}, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    return int(re.fullmatch(r"/daily_log/(\d+)/print", response.headers["location"]).group(1))
+
+
+# --- 設定 -------------------------------------------------------------------
+
+def test_floors_keep_configured_order_and_unset_means_empty(monkeypatch):
+    assert list(config.daily_log_floors()) == ["２Fフロア", "新館フロア", "３Fフロア"]
+    assert config.daily_log_floors()["新館フロア"] == ("新館１Fフロア", "新館２Fフロア")
+    monkeypatch.delenv("DAILY_LOG_FLOORS")
+    assert config.daily_log_floors() == {}
+
+
+@pytest.mark.parametrize("raw", ["not json", '["a"]', '{"a": []}', '{"a": ["w"], "b": ["w"]}'])
+def test_invalid_floor_settings_are_rejected(monkeypatch, raw):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", raw)
+    with pytest.raises(RuntimeError):
+        config.daily_log_floors()
+
+
+# --- 計算 -------------------------------------------------------------------
+
+def test_care_weighted_total_and_per_staff_round_half_up():
+    values = {"care_level1": 9, "care_level2": 15, "care_level3": 7, "care_level4": 12, "care_level5": 2,
+              "nurse_staff": 3, "care_staff": 0}
+    result = daily_log.calculate(values)
+    # 9*1 + 15*4 + 7*9 + 12*16 + 2*25 = 374。374/3 = 124.666…
+    assert result["care_weighted_total"] == 374
+    assert result["nurse_per_staff"] == 124.7
+    assert result["care_per_staff"] is None
+    assert daily_log.calculate({"care_level1": 1, "nurse_staff": 8})["nurse_per_staff"] == 0.1
+
+
+def test_visit_and_outing_counts_come_from_the_kind_columns():
+    result = daily_log.calculate({"visit_1_kind": "定期", "visit_2_kind": "臨時", "visit_3_kind": "臨時",
+                                  "outing_1_kind": "外泊"})
+    assert (result["visit_regular_count"], result["visit_temporary_count"]) == (1, 2)
+    assert (result["outing_count"], result["overnight_count"]) == (0, 1)
+
+
+def test_zero_counts_are_printed_as_a_value():
+    extras = daily_log.print_extras({"log_date": DAY, "care_level1": 0, "care_level2": None})
+    assert extras["care_level1"] == "0"
+    assert extras["care_level2"] == ""
+
+
+def test_print_date_uses_the_era_in_force_on_that_day():
+    assert format_print_date(dt.date(2019, 4, 30), "era_year") == "平成31年"
+    assert format_print_date(dt.date(2019, 5, 1), "era_year") == "令和1年"
+    assert format_print_date(dt.date(2026, 9, 1), "weekday_name") == "火"
+
+
+# --- i-MEDIC からの取り込み ---------------------------------------------------
+
+def test_counts_follow_the_floor_setting():
+    one = importer.fetch_daily_log_counts("２Fフロア", ("２Fフロア",), DAY)
+    assert one.items["daily_log_total"].value == 47
+    assert [one.items[f"daily_log_care_level{n}"].value for n in range(1, 6)] == [9, 15, 7, 12, 2]
+    both = importer.fetch_daily_log_counts("x", ("２Fフロア", "３Fフロア"), DAY)
+    assert both.items["daily_log_total"].value == 47 + 52
+    annex = importer.fetch_daily_log_counts("新館フロア", ("新館１Fフロア", "新館２Fフロア"), DAY)
+    assert annex.items["daily_log_total"].value == 45
+    assert annex.items["daily_log_admit_male"].value + annex.items["daily_log_admit_female"].value <= 45
+
+
+# --- 画面と保存 ---------------------------------------------------------------
+
+def test_open_creates_with_imported_counts_then_reopens_the_saved_record(client):
+    first = client.get("/daily_log/open", params={"floor": "２Fフロア", "date": DAY.isoformat()}, follow_redirects=False)
+    assert first.status_code == 303 and first.headers["location"].startswith("/daily_log/new")
+    page = client.get(first.headers["location"])
+    assert 'name="total"' in page.text and 'value="47"' in page.text
+
+    summary_id = _create(client, data={"total": "47", "nurse_staff": "3", "care_level3": "7"})
+    record = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
+    assert record["id"] == summary_id and record["ptid"] is None
+    assert record["field_values"]["care_level3"] == 7
+    assert record["field_values"]["written_on"] == DAY.isoformat()
+
+    again = client.get("/daily_log/open", params={"floor": "２Fフロア", "date": DAY.isoformat()}, follow_redirects=False)
+    assert again.headers["location"] == f"/daily_log/{summary_id}"
+    assert client.get(f"/daily_log/{summary_id}/print").status_code == 200
+
+
+def test_saved_values_are_not_read_again_from_imedic(client, monkeypatch):
+    summary_id = _create(client)
+    monkeypatch.setattr(importer, "fetch_daily_log_counts", lambda *_: pytest.fail("保存済みの日誌で i-MEDIC を読んだ"))
+    assert client.get(f"/daily_log/{summary_id}").status_code == 200
+    assert client.get(f"/daily_log/{summary_id}/print").status_code == 200
+
+
+def test_second_create_for_the_same_floor_and_day_is_refused(client):
+    _create(client)
+    again = client.post("/daily_log/new", params={"floor": "２Fフロア", "date": DAY.isoformat()}, data={})
+    assert again.status_code == 409
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM summary WHERE form_type = %s", (FORM_KEY,))
+        assert cur.fetchone()["n"] == 1
+
+
+def test_edit_keeps_history_and_refuses_a_stale_version(client):
+    summary_id = _create(client)
+    version = store.get(summary_id)["version"]
+    ok = client.post(f"/daily_log/{summary_id}", data={"_save_version": str(version), "care_staff": "5"},
+                     follow_redirects=False)
+    assert ok.status_code == 303
+    stale = client.post(f"/daily_log/{summary_id}", data={"_save_version": str(version), "care_staff": "9"})
+    assert stale.status_code == 409
+    assert store.get(summary_id)["field_values"]["care_staff"] == 5
+    with db.app_cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM summary_revision WHERE summary_id = %s", (summary_id,))
+        assert cur.fetchone()["n"] == 1
+
+
+def test_negative_count_is_refused_without_saving(client):
+    response = client.post("/daily_log/new", params={"floor": "２Fフロア", "date": DAY.isoformat()},
+                           data={"care_level1": "-1"})
+    assert response.status_code == 422
+    assert store.by_floor_day(FORM_KEY, "２Fフロア", DAY) is None
+
+
+def test_list_shows_only_the_month_asked_for(client):
+    september = _create(client)
+    october = _create(client, day=dt.date(2026, 10, 1))
+    in_september = client.get("/daily_log/", params={"month": "2026-09"}).text
+    assert f"/daily_log/{september}/print" in in_september
+    assert f"/daily_log/{october}/print" not in in_september
+
+
+def test_unknown_floor_bad_date_and_bad_month_are_refused(client):
+    assert client.get("/daily_log/new", params={"floor": "無いフロア", "date": "2026-09-01"}).status_code == 404
+    assert client.get("/daily_log/new", params={"floor": "２Fフロア", "date": "2026-13-01"}).status_code == 404
+    assert client.get("/daily_log/", params={"month": "2026-13"}).status_code == 400
+
+
+def test_daily_log_is_not_offered_as_a_resident_form():
+    from app.doctype import FORM_SLUGS
+    assert FORM_KEY in FORM_DEFINITIONS and "daily_log" not in FORM_SLUGS
+
+
+# --- Access からの移行 -------------------------------------------------------
+
+def _access_row(report_id, floor, day, **values):
+    row = dict.fromkeys(_SOURCE_COLUMNS)
+    row.update({"レポートID": report_id, "フロア": floor, "日付": day, **values})
+    return row
+
+
+def test_migration_moves_valid_rows_once_and_rejects_the_rest(monkeypatch):
+    app_only = store.create_floor_day(FORM_KEY, "３Fフロア", dt.date(2026, 9, 5), {"total": 1}, {})
+    rows = [
+        _access_row(1, "２Fフロア", dt.datetime(2026, 9, 1), **{"入所者総数": 47, "入所者数_要介護3": 7,
+                                                              "受診状況_1_定期臨時": "定期通院"}),
+        _access_row(2, "３Fフロア", dt.datetime(2026, 9, 1), **{"入所者総数": 52}),
+        _access_row(3, "", dt.datetime(2026, 9, 1)),
+        _access_row(4, "新館１Fフロア", dt.datetime(2026, 9, 1)),          # 設定に無いフロア名
+        _access_row(5, "２Fフロア", None),
+        _access_row(6, "２Fフロア", dt.datetime(2026, 9, 2)),
+        _access_row(7, "２Fフロア", dt.datetime(2026, 9, 2)),              # 同じフロア・日付が2行
+        _access_row(8, "３Fフロア", dt.datetime(2026, 9, 5), **{"入所者総数": 99}),   # アプリに既にある
+    ]
+    monkeypatch.setattr(access_reader, "read_tables", lambda _p, specs, **_k: [rows for _ in specs])
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda *_: pytest.fail("利用者の照合は不要"))
+    form = FORM_DEFINITIONS[FORM_KEY]
+
+    assert access_migration.run(Path("fictional.mdb"), forms=[form]) == 0
+    assert access_migration.run(Path("fictional.mdb"), forms=[form]) == 0       # 再実行しても増えない
+
+    moved = store.list_floor_day(FORM_KEY, dt.date(2026, 9, 1), dt.date(2026, 10, 1))
+    assert sorted((r["subject_floor"], r["subject_date"].day) for r in moved) == [
+        ("２Fフロア", 1), ("３Fフロア", 1), ("３Fフロア", 5)]
+    first = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
+    assert first["field_values"]["total"] == 47
+    assert first["field_values"]["visit_1_kind"] == "定期"
+    assert first["field_values"]["written_on"] == DAY.isoformat()
+    assert store.get(app_only)["field_values"]["total"] == 1                    # アプリ側の記録は上書きされない
+
+
+def test_migrated_record_opens_and_prints(client, monkeypatch):
+    monkeypatch.setattr(access_reader, "read_tables",
+                        lambda _p, specs, **_k: [[_access_row(1, "２Fフロア", dt.datetime(2026, 9, 1), **{"入所者総数": 47})] for _ in specs])
+    assert access_migration.run(Path("fictional.mdb"), forms=[FORM_DEFINITIONS[FORM_KEY]]) == 0
+    record = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
+    assert client.get(f"/daily_log/{record['id']}").status_code == 200
+    assert client.get(f"/daily_log/{record['id']}/print").status_code == 200

@@ -29,7 +29,10 @@ from app import (
     nursing_care_schedule,
     store,
 )
-from app.calendars import CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month
+from app.calendars import (
+    CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month, month_navigation, next_month_start,
+    parse_month, today_month,
+)
 from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, SLUG_OF
 from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRESSURE_RAW_KEY
 from app.db.optimistic_lock import SaveConflict
@@ -267,7 +270,7 @@ def _parse_save_version(value: Any) -> int | None:
 _SAVE_CONFLICT_HEADER = {"X-Save-Conflict": "1"}
 
 
-def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict[str, Any], errors: FormErrors | dict[str, str], *,
+def _render_form(request: Request, form: FormDefinition, ptid: int | None, values: dict[str, Any], errors: FormErrors | dict[str, str], *,
                  imp: importer.Imported | None = None, summary: dict[str, Any] | None = None,
                  origin: dict[str, str] | None = None, offers: dict[str, str] | None = None,
                  provenance: dict[str, dict[str, Any]] | None = None,
@@ -281,10 +284,12 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
                  display_values: dict[str, Any] | None = None,
                  saved_record_choice: dict[str, Any] | None = None,
                  submitted_version: str | None = None,
-                 save_conflict: bool = False) -> HTMLResponse:
+                 save_conflict: bool = False,
+                 floor_day: dict[str, Any] | None = None) -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。
 
     saved_record_choice は、ほかの帳票の保存済みの記録を選んで写す欄（新規作成の画面にだけ渡す）。
+    floor_day は、フロアと日付の帳票（利用者に結びつかない）の画面の枠（フロア・日付・一覧のURL）。
     """
     if isinstance(errors, dict):
         errors = FormErrors.from_mapping(errors)
@@ -405,7 +410,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
         "form_action": form_action,
         "save_version": submitted_version if submitted_version is not None else summary["version"] if summary else None,
-        "save_conflict_url": summary_url(form.key, ptid, summary["id"]) if save_conflict and summary else "",
+        "floor_day": floor_day,
+        "save_conflict_url": (
+            (daily_log_url(summary["id"]) if floor_day else summary_url(form.key, ptid, summary["id"]))
+            if save_conflict and summary else ""
+        ),
         "save_version_missing": _parse_save_version(submitted_version) is None,
         "wizard_page_title": wizard_page_title,
         "rendered_field_keys": rendered_field_keys,
@@ -457,7 +466,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
 
 def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any], values: dict[str, Any],
                   basic: dict[str, Any], diseases: list[dict[str, Any]],
-                  provenance: dict[str, dict[str, Any]] | None = None) -> HTMLResponse:
+                  provenance: dict[str, dict[str, Any]] | None = None, *,
+                  floor_day: dict[str, Any] | None = None) -> HTMLResponse:
     """帳票の印刷配置と内容を解決して共通の印刷テンプレートで表示する。"""
     input_form = _resolved_input_layout(form)
     values = visible_values(input_form, values, wizard=form.wizard)
@@ -493,7 +503,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
     return templates.TemplateResponse(request, "print.html", {
         "form": resolved_form, "summary": summary, "values": values,
         "basic": basic, "diseases": diseases,
-        "print_doc": print_doc,
+        "print_doc": print_doc, "floor_day": floor_day,
     })
 
 
@@ -540,6 +550,15 @@ def _operator(request: Request) -> dict[str, Any] | None:
         return importer.current_operator(client_ip, config.operator_max_age_hours())
     except Exception:
         return None
+
+
+def _operator_ward_match(request: Request, candidates: list[str]) -> str | None:
+    """アクセス元の職員の初期表示フロアに（全角半角の違いを無視して）合う候補。無ければ None。"""
+    operator = _operator(request)
+    if not operator or not operator.get("default_ward"):
+        return None
+    wanted = unicodedata.normalize("NFKC", operator["default_ward"])
+    return next((name for name in candidates if unicodedata.normalize("NFKC", name) == wanted), None)
 
 
 _OPERATOR_UNSET = object()
@@ -878,12 +897,10 @@ def _calendar_data(
     month_text: str,
 ) -> dict[str, Any]:
     try:
-        month_start = dt.date.fromisoformat(f"{month_text}-01")
+        month_start = parse_month(month_text)
     except ValueError as error:
         raise HTTPException(400, "年月の形式が正しくありません。") from error
-    if len(month_text) != 7 or month_start.strftime("%Y-%m") != month_text:
-        raise HTTPException(400, "年月の形式が正しくありません。")
-    next_month = (month_start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    next_month = next_month_start(month_start)
     if isinstance(definition, CalendarDefinition):
         rows = store.list_for_calendar(
             definition.form_key, definition.date_field, definition.planned_month_field,
@@ -954,8 +971,6 @@ def _calendar_data(
     )
 
 
-def _calendar_today_month() -> str:
-    return dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y-%m")
 
 
 @app.get("/calendars/", response_class=HTMLResponse)
@@ -967,7 +982,7 @@ def calendar_index(request: Request):
 @app.get("/calendars/{calendar_key}", response_class=HTMLResponse)
 def calendar_page(request: Request, calendar_key: str):
     definition = _calendar_definition(calendar_key)
-    month = _calendar_data(definition, _calendar_today_month())
+    month = _calendar_data(definition, today_month())
     return templates.TemplateResponse(request, "calendar.html", {
         "calendar": definition, "month": month,
     })
@@ -991,12 +1006,7 @@ def _picker_values(request: Request, people: list[dict[str, Any]]) -> tuple[list
             wards[-1]["count"] += 1
         else:
             wards.append({"name": name, "count": 1})
-    operator = _operator(request)
-    default_ward = ""
-    if operator and operator.get("default_ward"):
-        wanted = unicodedata.normalize("NFKC", operator["default_ward"])
-        default_ward = next((ward["name"] for ward in wards if unicodedata.normalize("NFKC", ward["name"]) == wanted), "")
-    return wards, default_ward
+    return wards, _operator_ward_match(request, [ward["name"] for ward in wards]) or ""
 
 
 def _nursing_care_residents(people: list[dict[str, Any]], ward: str) -> list[dict[str, Any]]:
@@ -1255,6 +1265,29 @@ def _owned(f: FormDefinition, ptid: int, summary_id: int) -> dict[str, Any] | No
     if not s or s["ptid"] != ptid or s["form_type"] != f.key:
         return None
     return s
+
+
+def _owned_floor_day(f: FormDefinition, summary_id: int) -> dict[str, Any] | None:
+    """そのIDの記録が、この帳票のフロアと日付の記録であれば返す。違えば None。"""
+    s = store.get(summary_id)
+    if not s or s["form_type"] != f.key or s.get("subject_floor") is None:
+        return None
+    return s
+
+
+def daily_log_url(summary_id: int | None = None, action: str = "") -> str:
+    if summary_id is None:
+        return "/daily_log/"
+    return f"/daily_log/{summary_id}/{action}" if action else f"/daily_log/{summary_id}"
+
+
+def _floor_day_frame(record: dict[str, Any]) -> dict[str, Any]:
+    """フロアと日付の帳票の画面の枠（パンくず・戻る先に使う）。"""
+    return _floor_day_frame_for(record["subject_floor"], record["subject_date"])
+
+
+def _floor_day_frame_for(floor: str, day: dt.date) -> dict[str, Any]:
+    return {"floor": floor, "date": day, "list_url": f"/daily_log/?month={day:%Y-%m}"}
 
 
 def _to_resident(ptid: int) -> RedirectResponse:
@@ -1781,19 +1814,22 @@ def _edit_form_record(
 async def _update_form_record(
     request: Request,
     form: FormDefinition,
-    ptid: int,
+    ptid: int | None,
     summary_id: int,
     *,
     external_calendar_key: str | None = None,
     external_record_id: str | None = None,
+    floor_day: bool = False,
 ):
-    s = _owned(form, ptid, summary_id)
+    """保存済みの帳票の修正。floor_day が真のときは、利用者に結びつかないフロアと日付の帳票（ptid は None）。"""
+    s = _owned_floor_day(form, summary_id) if floor_day else _owned(form, ptid, summary_id)
     if external_record_id is not None and (
         not s or s.get("external_record_ptid") != ptid or s.get("external_record_id") != external_record_id
     ):
         raise HTTPException(404, "帳票が見つかりません。")
     if not s:
-        return _to_resident(ptid)
+        return RedirectResponse("/daily_log/", status_code=303) if floor_day else _to_resident(ptid)
+    frame = _floor_day_frame(s) if floor_day else None
 
     data = await request.form()
     if form.wizard:
@@ -1839,8 +1875,10 @@ async def _update_form_record(
             external_calendar_key=external_calendar_key, external_record_id=external_record_id,
             external_state=external_state, display_values=bound.invalid_values,
             submitted_version=str(expected_version) if expected_version is not None else "",
-            save_conflict=save_conflict,
+            save_conflict=save_conflict, floor_day=frame,
         )
+    if floor_day:
+        return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,
@@ -2008,6 +2046,164 @@ def _register_form_routes(slug: str, form_key: str) -> None:
 
 for _slug, _form_key in FORM_SLUGS.items():
     _register_form_routes(_slug, _form_key)
+
+
+# ---------------------------------------------------------------------------
+# 施設業務日誌（フロアと日付ごとの帳票）。保存・履歴・同時保存の検査・印刷は利用者の帳票と同じ仕組みで、
+# 入口・一覧・画面の枠（パンくず・戻る先）だけが別（docs/adr/0022）。
+# ---------------------------------------------------------------------------
+_DAILY_LOG_KEY = "daily_log"
+templates.env.globals["daily_log_url"] = daily_log_url
+
+
+def _daily_log_form() -> FormDefinition:
+    return _form(_DAILY_LOG_KEY)
+
+
+def _daily_log_target(floor: str | None, date_text: str | None) -> tuple[str, tuple[str, ...], dt.date]:
+    """画面のURLのフロアと日付を検査する。設定に無いフロア・日付でなければ 404。"""
+    floors = config.daily_log_floors()
+    if not floor or floor not in floors:
+        raise HTTPException(404, "フロアと日付を選び直してください。")
+    try:
+        day = dt.date.fromisoformat(date_text or "")
+    except ValueError:
+        raise HTTPException(404, "フロアと日付を選び直してください。") from None
+    return floor, floors[floor], day
+
+
+@app.get("/daily_log/", response_class=HTMLResponse)
+def daily_log_records(request: Request, month: str | None = None):
+    form = _daily_log_form()
+    try:
+        month_start = parse_month(month or today_month())
+    except ValueError:
+        raise HTTPException(400, "年月の形式が正しくありません。") from None
+    floors = config.daily_log_floors()
+    records = store.list_floor_day(form.key, month_start, next_month_start(month_start))
+    counts = Counter(row["subject_floor"] for row in records)
+    options = [{"value": "", "label": "すべて", "count": len(records)}] + [
+        {"value": name, "label": name, "count": counts.get(name, 0)} for name in floors
+    ]
+    # 設定から外れたフロアの記録も、一覧には出して開けるようにする。
+    options += [{"value": name, "label": name, "count": count} for name, count in counts.items() if name not in floors]
+    default_floor = _operator_ward_match(request, list(floors)) or ""
+    return templates.TemplateResponse(request, "daily_log_records.html", {
+        "form": form, "records": records, "floors": list(floors), "floor_options": options,
+        "default_floor": default_floor if default_floor in counts or not records else "",
+        "open_floor": default_floor,
+        "today": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date(),
+        **month_navigation(month_start.year, month_start.month),
+    })
+
+
+@app.get("/daily_log/open")
+def daily_log_open(floor: str | None = None, date: str | None = None):
+    floor, _, day = _daily_log_target(floor, date)
+    record = store.by_floor_day(_DAILY_LOG_KEY, floor, day)
+    query = urlencode({"floor": floor, "date": day.isoformat()})
+    if record:
+        return RedirectResponse(daily_log_url(record["id"]), status_code=303)
+    return RedirectResponse(f"/daily_log/new?{query}", status_code=303)
+
+
+def _fetch_daily_log_import(form: FormDefinition, floor: str, wards: tuple[str, ...], day: dt.date):
+    try:
+        return form.fetch_floor_day_import(floor, wards, day), None
+    except psycopg2.Error:
+        return None, PlainTextResponse(
+            "i-MEDIC から在所の人数を取得できませんでした。接続を確認して、もう一度開いてください。",
+            status_code=503,
+        )
+
+
+@app.get("/daily_log/new", response_class=HTMLResponse)
+def daily_log_new(request: Request, floor: str | None = None, date: str | None = None):
+    form = _daily_log_form()
+    floor, wards, day = _daily_log_target(floor, date)
+    record = store.by_floor_day(form.key, floor, day)
+    if record:
+        return RedirectResponse(daily_log_url(record["id"]), status_code=303)
+    imp, failure = _fetch_daily_log_import(form, floor, wards, day)
+    if failure:
+        return failure
+    values, origin, offers, provenance = population.initial_values(form, imp, None)
+    values.update({"floor": floor, "log_date": day.isoformat()})
+    return _render_form(
+        request, form, None, values, FormErrors(), imp=imp, origin=origin, offers=offers,
+        provenance=provenance, floor_day=_floor_day_frame_for(floor, day),
+    )
+
+
+@app.post("/daily_log/new")
+async def daily_log_create(request: Request, floor: str | None = None, date: str | None = None):
+    form = _daily_log_form()
+    floor, wards, day = _daily_log_target(floor, date)
+    frame = _floor_day_frame_for(floor, day)
+    data = await request.form()
+    imp, failure = _fetch_daily_log_import(form, floor, wards, day)
+    if failure:
+        return failure
+    identity = {"floor": floor, "log_date": day.isoformat()}
+    bound = bind_input(
+        form, data, layout=_resolved_input_layout(form), previous_values=identity,
+        excluded_keys=set(identity), retain_invalid_for_display=True,
+    )
+    values, errors = bound.values, bound.errors
+    submitted_state = _decode_provenance_state(data.get("_provenance_state"))
+    provenance = _matching_provenance(form, values, submitted_state, errors=errors, recorded_on=day)
+    provenance.update(bound.trusted_provenance)
+    origin = {key: item.get("origin", "") for key, item in provenance.items()}
+    if errors:
+        return _render_form(
+            request, form, None, values, errors, imp=imp, origin=origin, provenance=provenance,
+            provenance_baseline={k: e.get("value") for k, e in submitted_state.items() if isinstance(e, dict)},
+            display_values=bound.invalid_values, floor_day=frame,
+        )
+    try:
+        summary_id = store.create_floor_day(form.key, floor, day, values, _snapshot(imp), provenance)
+    except store.FloorDayRecordExists:
+        existing = store.by_floor_day(form.key, floor, day)
+        return PlainTextResponse(
+            "同じフロアと日付の日誌は、ほかの職員が先に保存しました。開き直してください。"
+            + (f"（{daily_log_url(existing['id'])}）" if existing else ""),
+            status_code=409,
+        )
+    return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
+
+
+@app.get("/daily_log/{summary_id}", response_class=HTMLResponse)
+def daily_log_edit(request: Request, summary_id: int):
+    form = _daily_log_form()
+    s = _owned_floor_day(form, summary_id)
+    if not s:
+        return RedirectResponse("/daily_log/", status_code=303)
+    values = dict(s["field_values"])
+    provenance = dict(s.get("field_provenance") or {})
+    provenance.update(_restore_calculated_fields(form, values, summary=s))
+    origin = {key: item.get("origin", "") for key, item in provenance.items()}
+    return _render_form(
+        request, form, None, values, FormErrors(), summary=s, origin=origin, provenance=provenance,
+        floor_day=_floor_day_frame(s),
+    )
+
+
+@app.post("/daily_log/{summary_id}")
+async def daily_log_update(request: Request, summary_id: int):
+    return await _update_form_record(request, _daily_log_form(), None, summary_id, floor_day=True)
+
+
+@app.get("/daily_log/{summary_id}/print", response_class=HTMLResponse)
+def daily_log_print(request: Request, summary_id: int):
+    form = _daily_log_form()
+    s = _owned_floor_day(form, summary_id)
+    if not s:
+        return RedirectResponse("/daily_log/", status_code=303)
+    snap = s["imedic_snapshot"]
+    return _render_print(
+        request, form, s, form.prepare_values(s["field_values"]), dict(snap.get("basic", {})),
+        snap.get("diseases", []), s.get("field_provenance") or {}, floor_day=_floor_day_frame(s),
+    )
 
 
 def _validate_wizard_demo(values: dict[str, Any]) -> FormErrors:

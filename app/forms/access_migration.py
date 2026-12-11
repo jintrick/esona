@@ -31,6 +31,8 @@ class AccessColumn:
     unknown_field: str | None = None
     invalid_time_label: str | None = None
     label: str | None = None
+    # converter="choice" で、選択肢に一致しないとき、含む文字から選択肢に直す（含む文字 → 選択肢。先に当たったもの）。
+    choice_containing: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -104,9 +106,11 @@ class AccessDuplicateRule:
 class AccessLookup:
     """Select an existing shared i-MEDIC import path for mapped rows."""
 
-    kind: Literal["resident", "admission_history"] = "resident"
+    kind: Literal["resident", "admission_history", "floor_day"] = "resident"
     date_field: str | None = None
     cancelled_column: str | None = None
+    # floor_day（利用者ではなくフロアと日付の記録）のフロアの項目。i-MEDIC の利用者は照合しない。
+    floor_field: str | None = None
 
 
 @dataclass(frozen=True)
@@ -141,7 +145,7 @@ class AccessMigration:
     @property
     def source_columns(self) -> tuple[str, ...]:
         columns = [
-            self.patient_number_column,
+            self.patient_number_column,   # floor_day の帳票では空（利用者の列が無い）
             self.access_id_column,
             self.created_at_column,
             self.updated_at_column,

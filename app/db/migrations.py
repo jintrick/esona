@@ -163,6 +163,32 @@ def _ensure_form_type_constraint(cur: Any) -> None:
     )
 
 
+def _ensure_floor_day_subject(cur: Any) -> None:
+    """記録の対象を、利用者かフロアと日付のどちらか1つにする（ADR 0022）。"""
+    cur.execute("ALTER TABLE summary ALTER COLUMN ptid DROP NOT NULL")
+    cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS subject_floor text")
+    cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS subject_date date")
+    cur.execute("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = to_regclass('summary') AND conname = 'summary_subject_check'
+            ) THEN
+                ALTER TABLE summary ADD CONSTRAINT summary_subject_check CHECK (
+                    (ptid IS NOT NULL AND subject_floor IS NULL AND subject_date IS NULL)
+                    OR (ptid IS NULL AND subject_floor IS NOT NULL AND subject_date IS NOT NULL)
+                );
+            END IF;
+        END $$
+    """)
+    cur.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS summary_floor_day_idx "
+        "ON summary (form_type, subject_floor, subject_date) "
+        "WHERE subject_floor IS NOT NULL AND deleted_at IS NULL"
+    )
+
+
 def initialize_schema(cur: Any, schema_sql: str) -> None:
     """Create current tables and apply legacy conversions in the caller's transaction."""
     cur.execute("SELECT pg_advisory_xact_lock(%s)", (_ADVISORY_LOCK_KEY,))
@@ -184,6 +210,7 @@ def initialize_schema(cur: Any, schema_sql: str) -> None:
     cur.execute("ALTER TABLE summary ALTER COLUMN writer DROP NOT NULL, ALTER COLUMN writer DROP DEFAULT")
     cur.execute("ALTER TABLE summary_revision ALTER COLUMN writer DROP NOT NULL, ALTER COLUMN writer DROP DEFAULT")
     _ensure_form_type_constraint(cur)
+    _ensure_floor_day_subject(cur)
     cur.execute("""
         DO $$
         BEGIN

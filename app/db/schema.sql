@@ -28,7 +28,9 @@ ON CONFLICT (weekday) DO NOTHING;
 CREATE TABLE IF NOT EXISTS summary (
     id              bigserial PRIMARY KEY,
     form_type       text        NOT NULL,
-    ptid            bigint      NOT NULL,              -- i-MEDICの利用者ID（tbl_ptinf.ptid）
+    ptid            bigint,                            -- 利用者の記録ならi-MEDICの利用者ID（tbl_ptinf.ptid）。フロアと日付の記録ならNULL
+    subject_floor   text,                              -- フロアと日付の記録のフロア名
+    subject_date    date,                              -- フロアと日付の記録の日付
     written_on      date,                              -- 記載日
     writer          text,                              -- 記載者
     field_values    jsonb       NOT NULL DEFAULT '{}', -- 入力値一式（項目キー → 値）

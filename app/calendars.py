@@ -73,12 +73,42 @@ def month_dates(year: int, month: int) -> tuple[dt.date, ...]:
     return tuple(start + dt.timedelta(days=offset) for offset in range(42))
 
 
+def parse_month(text: str) -> dt.date:
+    """「YYYY-MM」を、その月の1日にする。形式が正しくなければ ValueError。"""
+    month_start = dt.date.fromisoformat(f"{text}-01")
+    if len(text) != 7 or month_start.strftime("%Y-%m") != text:
+        raise ValueError(f"年月の形式が正しくありません: {text}")
+    return month_start
+
+
+def next_month_start(month_start: dt.date) -> dt.date:
+    return (month_start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+
+
+def month_navigation(year: int, month: int) -> dict[str, Any]:
+    """月の見出しと、前の月・次の月（「YYYY-MM」）。"""
+    first = dt.date(year, month, 1)
+    previous = (first - dt.timedelta(days=1)).replace(day=1)
+    return {
+        "month_value": f"{year:04d}-{month:02d}",
+        "month_label": f"{year}年{month}月",
+        "previous_month": previous.strftime("%Y-%m"),
+        "next_month": next_month_start(first).strftime("%Y-%m"),
+    }
+
+
+def today_month() -> str:
+    """日本時間の今月（「YYYY-MM」）。"""
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y-%m")
+
+
 def calendar_month(rows: list[dict[str, Any]], definition: CalendarDefinition | ImedicCalendarDefinition,
                    year: int, month: int, today: dt.date,
                    waiting_list: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     dates = month_dates(year, month)
     day_map = {date.isoformat(): [] for date in dates if date.month == month}
-    month_value = f"{year:04d}-{month:02d}"
+    navigation = month_navigation(year, month)
+    month_value = navigation["month_value"]
     undated: list[dict[str, Any]] = []
     for row in rows:
         values = row.get("field_values") or {}
@@ -99,16 +129,11 @@ def calendar_month(rows: list[dict[str, Any]], definition: CalendarDefinition | 
          "is_today": date == today, "summaries": day_map.get(date.isoformat(), [])}
         for date in dates
     ]
-    first = dt.date(year, month, 1)
-    previous = (first - dt.timedelta(days=1)).replace(day=1)
-    next_month = (first.replace(day=month_calendar.monthrange(year, month)[1]) + dt.timedelta(days=1)).replace(day=1)
     return {
-        "year": year, "month": month, "month_value": month_value,
-        "month_label": f"{year}年{month}月", "cells": cells,
+        **navigation,
+        "year": year, "month": month, "cells": cells,
         "weeks": [cells[offset:offset + 7] for offset in range(0, len(cells), 7)],
         "undated": undated,
         "waiting_list": waiting_list or [],
-        "previous_month": previous.strftime("%Y-%m"),
-        "next_month": next_month.strftime("%Y-%m"),
         "definition": definition,
     }

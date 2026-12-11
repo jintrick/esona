@@ -13,11 +13,15 @@ from psycopg2.extras import Json, execute_values
 from app import db
 from app.db.optimistic_lock import advance_version
 
-_COLS = "id, form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, origin, access_source_id, external_record_ptid, external_record_id, created_at, updated_at, version"
+_COLS = "id, form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, origin, access_source_id, external_record_ptid, external_record_id, subject_floor, subject_date, created_at, updated_at, version"
 
 
 class ExternalRecordExists(Exception):
     """別の入力で外部レコードの帳票が先に作成された。"""
+
+
+class FloorDayRecordExists(Exception):
+    """同じ帳票・フロア・日付の記録が先に作成された。"""
 
 
 def _empty_strings_to_none(value: Any) -> Any:
@@ -83,41 +87,122 @@ def by_external_key(form_type: str, ptid: int, external_record_id: str) -> dict[
         return dict(row) if row else None
 
 
+def _record_columns(form_type: str, values: dict[str, Any], snapshot: dict[str, Any],
+                    provenance: dict[str, Any] | None, origin: str,
+                    created_at: dt.datetime | None, updated_at: dt.datetime | None) -> dict[str, Any]:
+    """新しい記録の、対象以外の列。created_at・updated_at は None なら now()。"""
+    return {
+        "form_type": form_type, "written_on": _written_on(values), "writer": _writer(values),
+        "field_values": Json(_empty_strings_to_none(values)), "field_provenance": Json(provenance or {}),
+        "imedic_snapshot": Json(_empty_strings_to_none(snapshot)), "origin": origin,
+        "created_at": created_at, "updated_at": updated_at,
+    }
+
+
+def _insert_unless_exists(cur: Any, columns: dict[str, Any], conflict_clause: str,
+                          exists_error: Exception) -> int:
+    """INSERT ... ON CONFLICT DO NOTHING RETURNING id。競合して行が作られなければ exists_error を投げる。
+
+    columns の created_at・updated_at が None のときは now()。conflict_clause は呼び出し側が決める固定の文字列。
+    """
+    names = list(columns)
+    placeholders = [
+        f"COALESCE(%s, now())" if name in ("created_at", "updated_at") else "%s" for name in names
+    ]
+    cur.execute(
+        f"INSERT INTO summary ({', '.join(names)}) VALUES ({', '.join(placeholders)}) "
+        f"{conflict_clause} RETURNING id",
+        [columns[name] for name in names],
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise exists_error
+    return row["id"]
+
+
 def create(form_type: str, ptid: int, values: dict[str, Any], snapshot: dict[str, Any],
            provenance: dict[str, Any] | None = None, *, origin: str = "app",
            access_source_id: str | None = None, created_at: dt.datetime | None = None,
            updated_at: dt.datetime | None = None,
            external_record_id: str | None = None, cursor: Any | None = None) -> int:
+    columns = _record_columns(form_type, values, snapshot, provenance, origin, created_at, updated_at)
+    columns["ptid"] = ptid
     with db.app_cursor(cursor) as cur:
         if external_record_id is not None:
-            cur.execute(
-                "INSERT INTO summary (form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, "
-                "origin, external_record_ptid, external_record_id, created_at, updated_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now())) "
+            return _insert_unless_exists(
+                cur, {**columns, "external_record_ptid": ptid, "external_record_id": external_record_id},
                 "ON CONFLICT (form_type, external_record_ptid, external_record_id) "
-                "WHERE external_record_ptid IS NOT NULL AND external_record_id IS NOT NULL "
-                "DO NOTHING RETURNING id",
-                (form_type, ptid, _written_on(values), _writer(values),
-                 Json(_empty_strings_to_none(values)), Json(provenance or {}), Json(_empty_strings_to_none(snapshot)),
-                 origin, ptid, external_record_id, created_at, updated_at),
+                "WHERE external_record_ptid IS NOT NULL AND external_record_id IS NOT NULL DO NOTHING",
+                ExternalRecordExists((form_type, ptid, external_record_id)),
             )
-        else:
-            cur.execute(
-                "INSERT INTO summary (form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, "
-                "origin, access_source_id, created_at, updated_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now())) "
-                "ON CONFLICT (access_source_id) WHERE access_source_id IS NOT NULL DO NOTHING RETURNING id",
-                (form_type, ptid, _written_on(values), _writer(values),
-                 Json(_empty_strings_to_none(values)), Json(provenance or {}), Json(_empty_strings_to_none(snapshot)),
-                 origin, access_source_id, created_at, updated_at),
+        columns["access_source_id"] = access_source_id
+        try:
+            return _insert_unless_exists(
+                cur, columns,
+                "ON CONFLICT (access_source_id) WHERE access_source_id IS NOT NULL DO NOTHING",
+                _AccessSourceExists(),
             )
-        row = cur.fetchone()
-        if row is None:
-            if external_record_id is not None:
-                raise ExternalRecordExists((form_type, ptid, external_record_id))
+        except _AccessSourceExists:
             cur.execute("SELECT id FROM summary WHERE access_source_id = %s", (access_source_id,))
-            row = cur.fetchone()
-        return row["id"]
+            return cur.fetchone()["id"]
+
+
+class _AccessSourceExists(Exception):
+    """移行元の行が取り込み済み。既存の記録の id を返すための内部の印。"""
+
+
+def create_floor_day(form_type: str, floor: str, target_date: dt.date, values: dict[str, Any],
+                     snapshot: dict[str, Any], provenance: dict[str, Any] | None = None, *,
+                     cursor: Any | None = None) -> int:
+    """フロアと日付の記録を作る。同じ帳票・フロア・日付の記録があれば FloorDayRecordExists。"""
+    columns = _record_columns(form_type, values, snapshot, provenance, "app", None, None)
+    columns.update({"ptid": None, "subject_floor": floor, "subject_date": target_date})
+    with db.app_cursor(cursor) as cur:
+        return _insert_unless_exists(
+            cur, columns,
+            "ON CONFLICT (form_type, subject_floor, subject_date) "
+            "WHERE subject_floor IS NOT NULL AND deleted_at IS NULL DO NOTHING",
+            FloorDayRecordExists((form_type, floor, target_date)),
+        )
+
+
+def by_floor_day(form_type: str, floor: str, target_date: dt.date) -> dict[str, Any] | None:
+    with db.app_cursor() as cur:
+        cur.execute(
+            f"SELECT {_COLS} FROM summary WHERE form_type = %s AND subject_floor = %s "
+            "AND subject_date = %s AND deleted_at IS NULL",
+            (form_type, floor, target_date),
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+
+def list_floor_day(form_type: str, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
+    """subject_date が [start, end) のフロアと日付の記録。日付の新しい順、同じ日はフロア名順。"""
+    with db.app_cursor() as cur:
+        cur.execute(
+            f"SELECT {_COLS}, (SELECT count(*) FROM summary_revision r WHERE r.summary_id = s.id) AS revisions "
+            "FROM summary s WHERE form_type = %s AND subject_date >= %s AND subject_date < %s "
+            "AND deleted_at IS NULL ORDER BY subject_date DESC, subject_floor, id",
+            (form_type, start, end),
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def existing_floor_day_keys(form_type: str, keys: list[tuple[str, dt.date]]) -> set[tuple[str, dt.date]]:
+    """記録のあるフロアと日付（削除済みを除く）。"""
+    if not keys:
+        return set()
+    floors, days = zip(*keys, strict=True)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT s.subject_floor, s.subject_date FROM summary s "
+            "JOIN unnest(%s::text[], %s::date[]) AS requested(floor, day) "
+            "ON requested.floor = s.subject_floor AND requested.day = s.subject_date "
+            "WHERE s.form_type = %s AND s.deleted_at IS NULL",
+            (list(floors), list(days), form_type),
+        )
+        return {(row["subject_floor"], row["subject_date"]) for row in cur.fetchall()}
 
 
 def update(summary_id: int, values: dict[str, Any], snapshot: dict[str, Any],
@@ -240,31 +325,38 @@ def import_access_rows(
     rows: list[dict[str, Any]],
     form_type: str = "visit",
     *,
-    conflict_target: Literal["access_source_id", "all_unique_constraints"] = "access_source_id",
+    conflict_target: Literal["access_source_id", "all_unique_constraints", "floor_day"] = "access_source_id",
 ) -> int:
-    """Access由来の帳票を一つのトランザクションで追加し、再取込は無視する。"""
+    """Access由来の帳票を一つのトランザクションで追加し、再取込は無視する。
+
+    floor_day は、利用者ではなくフロアと日付の記録（行に subject_floor・subject_date が要る）。
+    """
     if not rows:
         return 0
-    if conflict_target not in {"access_source_id", "all_unique_constraints"}:
+    if conflict_target not in {"access_source_id", "all_unique_constraints", "floor_day"}:
         raise ValueError("Access帳票の競合先が不正です。")
     link_external_records = conflict_target == "all_unique_constraints"
+    floor_day = conflict_target == "floor_day"
     if link_external_records and any(row.get("external_record_id") is None for row in rows):
         raise ValueError("外部予定に結び付けるAccess帳票には予定IDが必要です。")
     if not link_external_records and any(row.get("external_record_id") is not None for row in rows):
         raise ValueError("外部予定に結び付ける帳票はlink_external_recordsを指定してください。")
-    columns = (
+    if floor_day and any(row.get("subject_floor") is None or row.get("subject_date") is None for row in rows):
+        raise ValueError("フロアと日付の記録にはフロアと日付が必要です。")
+    base = (
         "form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, "
-        "origin, access_source_id, external_record_ptid, external_record_id, created_at, updated_at"
-    ) if link_external_records else (
-        "form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, "
-        "origin, access_source_id, created_at, updated_at"
+        "origin, access_source_id"
     )
-    template = (
-        "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now()))"
-        if link_external_records else
-        "(%s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now()))"
-    )
-    conflict_clause = "ON CONFLICT DO NOTHING" if link_external_records else (
+    if link_external_records:
+        columns = base + ", external_record_ptid, external_record_id, created_at, updated_at"
+        template = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now()))"
+    elif floor_day:
+        columns = base + ", subject_floor, subject_date, created_at, updated_at"
+        template = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now()))"
+    else:
+        columns = base + ", created_at, updated_at"
+        template = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, now()), COALESCE(%s, now()))"
+    conflict_clause = "ON CONFLICT DO NOTHING" if (link_external_records or floor_day) else (
         "ON CONFLICT (access_source_id) WHERE access_source_id IS NOT NULL DO NOTHING"
     )
     query = (
@@ -277,12 +369,13 @@ def import_access_rows(
             batch = rows[start:start + 500]
             values = [
                 (
-                    form_type, row["ptid"], row["values"].get("written_on"), _writer(row["values"]),
+                    form_type, row.get("ptid"), row["values"].get("written_on"), _writer(row["values"]),
                     Json(_empty_strings_to_none(row["values"])), Json(row["provenance"]),
                     Json(_empty_strings_to_none(row["snapshot"])), "access", row["source_id"],
                 ) + (
                     (row["ptid"], row["external_record_id"])
-                    if link_external_records else ()
+                    if link_external_records else
+                    (row["subject_floor"], row["subject_date"]) if floor_day else ()
                 ) + (row.get("created_at"), row.get("updated_at"))
                 for row in batch
             ]

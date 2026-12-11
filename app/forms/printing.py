@@ -41,6 +41,14 @@ def _parse_date(value: Any) -> dt.date | None:
         return None
 
 
+def _era_year(d: dt.date) -> tuple[str, int] | None:
+    """日付の元号名と元号の年。最も古い元号より前なら None。元号の判定はここだけで行う。"""
+    for name, start in _ERAS:
+        if d >= start:
+            return name, d.year - start.year + 1
+    return None
+
+
 def wareki(iso: Any) -> str:
     """YYYY-MM-DD を「昭和 4年 3月 25日」の形にする。"""
     if not iso:
@@ -48,9 +56,9 @@ def wareki(iso: Any) -> str:
     d = _parse_date(iso)
     if d is None:
         return str(iso)
-    for name, start in _ERAS:
-        if d >= start:
-            return f"{name} {d.year - start.year + 1}年 {d.month}月 {d.day}日"
+    era = _era_year(d)
+    if era:
+        return f"{era[0]} {era[1]}年 {d.month}月 {d.day}日"
     return f"{d.year}年 {d.month}月 {d.day}日"
 
 
@@ -59,9 +67,9 @@ def era_month(value: Any) -> str:
     d = _parse_date(value)
     if d is None:
         return ""
-    for name, start in _ERAS:
-        if d >= start:
-            return f"{name}{d.year - start.year + 1}年{d.month}月分"
+    era = _era_year(d)
+    if era:
+        return f"{era[0]}{era[1]}年{d.month}月分"
     return f"{d.year}年{d.month}月分"
 
 
@@ -533,11 +541,14 @@ def format_print_date(value: Any, part: str = "ymd") -> str:
     parsed = _parse_date(value)
     if parsed is None:
         return ""
+    era = _era_year(parsed)
     return {
         "year": str(parsed.year),
         "month": str(parsed.month),
         "day": str(parsed.day),
         "weekday": f"({_WEEKDAYS[parsed.weekday()]})",
+        "weekday_name": _WEEKDAYS[parsed.weekday()],
+        "era_year": f"{era[0]}{era[1]}年" if era else f"{parsed.year}年",
         "md": f"{parsed.month}/{parsed.day}",
         "ymd": f"{parsed.year}年{parsed.month}月{parsed.day}日",
     }[part]

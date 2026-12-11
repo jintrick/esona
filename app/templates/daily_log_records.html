@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{# 施設業務日誌の一覧。フロアと日付ごとの記録を月ごとに並べ、日誌を開く・新しく作る入口になる（docs/adr/0022）。 #}
+{% block title %}{{ form.title }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("ダッシュボード", "/"), (form.title, none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title(form.title, month_label) }}
+{% if not floors %}
+  {% call ui.notice("caution") %}フロアの設定（DAILY_LOG_FLOORS）がありません。{% endcall %}
+{% else %}
+{% call ui.panel("日誌を開く・作る") %}
+  <form method="get" action="/daily_log/open">
+    <label for="daily-log-floor">フロア</label>
+    <select class="input" id="daily-log-floor" name="floor">
+      {% for name in floors %}<option value="{{ name }}"{% if name == open_floor %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+    <label for="daily-log-date">日付</label>
+    <input type="date" class="input" id="daily-log-date" name="date" value="{{ today.isoformat() }}" required>
+    {{ ui.button("開く", type="submit") }}
+  </form>
+  <p class="text-note">その日のその階の日誌がまだ無ければ、在所の人数を i-MEDIC から取り込んで新しく作ります。</p>
+{% endcall %}
+{% endif %}
+<nav class="toolbar no-print" aria-label="月の切り替え">
+  <a href="/daily_log/?month={{ previous_month }}">前の月</a>
+  <a href="/daily_log/?month={{ next_month }}">次の月</a>
+</nav>
+{{ ui.switcher("floor", floor_options, selected=default_floor, target="#daily-log-rows", remember="daily_log.floor", label="フロア") }}
+{% if records %}
+<table class="data-table" id="daily-log-rows">
+  <thead><tr><th>日付</th><th>フロア</th><th>最終更新</th><th data-sort="off">操作</th></tr></thead>
+  <tbody>
+  {% for r in records %}
+    <tr data-filter-value="{{ r.subject_floor }}"{% if default_floor and r.subject_floor != default_floor %} hidden{% endif %}>
+      <td data-sort-value="{{ r.subject_date.isoformat() }}">{{ r.subject_date|ymd }}</td>
+      <td>{{ r.subject_floor }}</td>
+      <td data-sort-value="{{ r.updated_at.isoformat() }}">{{ r.updated_at.strftime("%Y/%m/%d %H:%M") }}{% if r.revisions %} {{ ui.badge("修正 " ~ r.revisions ~ "回") }}{% endif %}</td>
+      <td><a href="{{ daily_log_url(r.id, 'print') }}">表示・印刷</a>　<a href="{{ daily_log_url(r.id) }}">修正</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="text-note">この月の日誌はまだありません。</p>
+{% endif %}
+{% endblock %}
