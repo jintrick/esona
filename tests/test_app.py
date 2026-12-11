@@ -123,6 +123,18 @@ def _calendar_wizard_confirm(client, url, wizard_id, *, summary_id=None):
     return response.json()
 
 
+def _save_version(page):
+    rendered = _RenderedForm()
+    rendered.feed(page.text)
+    return rendered.input_values["_save_version"]
+
+
+def _open_save_version(client, url):
+    page = client.get(url)
+    assert page.status_code == 200, page.text
+    return _save_version(page)
+
+
 class _WizardReviewText(HTMLParser):
     _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
@@ -174,7 +186,7 @@ def test_access_import_is_idempotent_even_after_the_imported_form_is_deleted(pti
         assert saved["created_at"].astimezone(dt.timezone.utc).isoformat() == "2026-10-08T23:15:00+00:00"
         assert saved["updated_at"].astimezone(dt.timezone.utc).isoformat() == "2026-11-24T07:30:00+00:00"
         assert store.import_access_rows([imported]) == 0
-        assert store.delete(saved["id"], "visit")
+        assert store.delete(saved["id"], "visit", expected_version=store.get(saved["id"])["version"])
         assert store.import_access_rows([imported]) == 0
         assert store.access_source_ids([source_id]) == {source_id}
     finally:
@@ -310,7 +322,7 @@ def test_admission_access_import_skips_deleted_external_records_and_is_idempoten
         }
 
     try:
-        assert store.delete(deleted_summary_id, "admission")
+        assert store.delete(deleted_summary_id, "admission", expected_version=store.get(deleted_summary_id)["version"])
         assert store.existing_external_record_keys(
             "admission", [(existing_ptid, deleted_record_id)],
         ) == {(existing_ptid, deleted_record_id)}
@@ -329,7 +341,7 @@ def test_admission_access_import_skips_deleted_external_records_and_is_idempoten
         imported_summary = store.by_external_key("admission", imported_ptid, imported_record_id)
         assert imported_summary is not None
         created_ids.append(imported_summary["id"])
-        assert store.delete(imported_summary["id"], "admission")
+        assert store.delete(imported_summary["id"], "admission", expected_version=store.get(imported_summary["id"])["version"])
         assert store.import_access_rows(
             [row], "admission", conflict_target="all_unique_constraints",
         ) == 0
@@ -555,8 +567,10 @@ def test_create_edit_keeps_history(client, ptid, cleanup, form_key):
         assert "テスト記載者" not in printed.text
 
     # 上書きすると、直前の内容が控えに残る
-    r = client.post(summary_url(form_key, ptid, summary_id),
-                    data={"written_on": "2026-11-16", "writer": "修正後の記載者", "writer_floor": "2F"},
+    edit_url = summary_url(form_key, ptid, summary_id)
+    r = client.post(edit_url,
+                    data={"written_on": "2026-11-16", "writer": "修正後の記載者", "writer_floor": "2F",
+                          "_save_version": _open_save_version(client, edit_url)},
                     follow_redirects=False)
     assert r.status_code == 303
     with db.app_cursor() as cur:
@@ -564,6 +578,32 @@ def test_create_edit_keeps_history(client, ptid, cleanup, form_key):
         assert cur.fetchone()["writer"] == "修正後の記載者"
         cur.execute("SELECT writer FROM summary_revision WHERE summary_id = %s", (summary_id,))
         assert [x["writer"] for x in cur.fetchall()] == ["テスト記載者"]
+
+
+def test_stale_and_invalid_summary_updates_keep_saved_values_and_history(client, ptid, cleanup):
+    summary_id = store.create("kango", ptid, {"keika": "初回の記録"}, {"basic": {}, "diseases": []})
+    cleanup.append(summary_id)
+    url = summary_url("kango", ptid, summary_id)
+    first = _open_save_version(client, url)
+    second = _open_save_version(client, url)
+
+    assert client.post(url, data={
+        "_save_version": first, "keika": "先に保存した経過",
+    }, follow_redirects=False).status_code == 303
+
+    invalid = client.post(url, data={"_save_version": second, "keika": "あ" * 1301})
+    assert invalid.status_code == 422
+    draft = "後から入力した経過"
+    for submitted in ({"_save_version": _save_version(invalid)}, {}, {"_save_version": "not-a-version"}):
+        rejected = client.post(url, data={**submitted, "keika": draft}, follow_redirects=False)
+        assert rejected.status_code == 409
+        assert draft in rejected.text
+        assert url in _main_link_targets(rejected.text)
+
+    assert store.get(summary_id)["field_values"]["keika"] == "先に保存した経過"
+    with db.app_cursor() as cur:
+        cur.execute("SELECT field_values FROM summary_revision WHERE summary_id = %s", (summary_id,))
+        assert [row["field_values"]["keika"] for row in cur.fetchall()] == ["初回の記録"]
 
 
 @pytest.mark.parametrize(("is_doctor", "expected"), [(True, "職員医師"), (False, "架空医師"), (None, "架空医師")])
@@ -906,9 +946,10 @@ def test_validation_rejects_too_long_text_and_renders_linked_error_summary(clien
     assert created.status_code == 303
     summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
     cleanup.append(summary_id)
-    updated = client.post(
-        summary_url("kango", ptid, summary_id), data={"keika": long_text}, follow_redirects=False,
-    )
+    edit_url = summary_url("kango", ptid, summary_id)
+    updated = client.post(edit_url, data={
+        "keika": long_text, "_save_version": _open_save_version(client, edit_url),
+    }, follow_redirects=False)
     assert updated.status_code == 422
     assert long_text in updated.text
     assert store.get(summary_id)["field_values"]["keika"] == "保存済みの経過"
@@ -1190,7 +1231,8 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     full_edit = client.get(f"/waiting_list/{ptid}/{summary_id}")
     assert full_edit.status_code == 200
 
-    edited = client.post(edit_path, data={"notes": "更新後の備考"})
+    old_version = _save_version(reopened)
+    edited = client.post(edit_path, data={"notes": "更新後の備考", "_save_version": _save_version(full_edit)})
     assert edited.status_code == 200, edited.text
     assert store.get(summary_id)["field_values"]["notes"] == "更新後の備考"
     assert store.get(summary_id)["field_values"]["admission_category"] == category
@@ -1198,7 +1240,12 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
         cur.execute("SELECT count(*) AS count FROM summary_revision WHERE summary_id = %s", (summary_id,))
         assert cur.fetchone()["count"] == 1
 
-    deleted = client.post(f"/calendars/admissions/documents/{summary_id}/delete")
+    delete_path = f"/calendars/admissions/documents/{summary_id}/delete"
+    for stale in ({"_save_version": old_version}, {}, {"_save_version": "invalid"}):
+        rejected = client.post(delete_path, data=stale)
+        assert rejected.status_code == 409
+        assert store.get(summary_id)["field_values"]["notes"] == "更新後の備考"
+    deleted = client.post(delete_path, data={"_save_version": _open_save_version(client, edit_path)})
     assert deleted.status_code == 200
     assert deleted.json() == {"deleted": True}
     assert store.get(summary_id) is None
@@ -1721,7 +1768,9 @@ def test_discharge_info_prints_selected_documents_and_omits_deselected_details(c
 
     edited = client.post(
         print_url.removesuffix("/print"),
-        data={**data, "reference_documents": [plan]}, follow_redirects=False,
+        data={**data, "reference_documents": [plan],
+              "_save_version": _open_save_version(client, print_url.removesuffix("/print"))},
+        follow_redirects=False,
     )
     assert edited.status_code == 303
     reference = _discharge_print_cell(client.get(print_url), "section-8-reference-document-options")
@@ -2292,7 +2341,7 @@ def test_admission_calendar_marks_entries_without_saved_form_as_unsaved(client, 
     cleanup.append(summary_id)
     assert drawn_unsaved_states() == {"架空利用者": False, "架空取消者": True}
 
-    assert store.delete(summary_id, "admission")
+    assert store.delete(summary_id, "admission", expected_version=store.get(summary_id)["version"])
     assert drawn_unsaved_states() == {"架空利用者": True, "架空取消者": True}
 
 
@@ -2782,6 +2831,7 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
     cleanup.append(summary_id)
 
     updated = client.post(f"{path}/{summary_id}", data={
+        "_save_version": _open_save_version(client, f"{path}/{summary_id}"),
         "admission_transport": "家族",
         "pickup_departure_date": "not-a-date",
     }, follow_redirects=False)
@@ -2797,6 +2847,7 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
     assert rendered.input_values["pickup_destination"] == "保存済みの迎え先"
 
     returned = client.post(f"{path}/{summary_id}", data={
+        "_save_version": _save_version(reopened),
         "admission_transport": "公用車",
         "pickup_departure_date": "2026-12-10",
         "pickup_departure_time": "09:00",
@@ -4556,6 +4607,7 @@ def test_exclusive_multi_option_blocks_create_and_update_while_keeping_input(cli
     rejected_update = client.post(
         summary_url("discharge_info", ptid, summary_id),
         data={
+            "_save_version": _open_save_version(client, summary_url("discharge_info", ptid, summary_id)),
             "written_on": "2026-12-03",
             "disability_pension": ["なし"],
             "dentures": ["部分義歯", "なし"],
@@ -5072,6 +5124,9 @@ def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(clien
     edit_page = client.get(edit_path)
     assert edit_page.status_code == 200
     edit_id = _wizard_session_id(edit_page)
+    stale_id = _wizard_session_id(client.get(edit_path))
+    stale_change = _wizard_submit(client, edit_path, stale_id, action="change:notes")
+    stale_path, _ = _wizard_advance(client, stale_change.headers["location"], stale_id, notes="競合した入力")
     assert "迎え先の値" in edit_page.text
     assert "確認用の記録" in edit_page.text
 
@@ -5087,6 +5142,10 @@ def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(clien
     updated = _wizard_submit(client, notes_path, edit_id, action="confirm")
     assert updated.status_code == 303, updated.text
     assert updated.headers["location"] == edit_path
+    rejected = _wizard_submit(client, stale_path, stale_id, action="confirm")
+    assert rejected.status_code == 409
+    assert "競合した入力" in rejected.text
+    assert edit_path in _main_link_targets(rejected.text)
     assert store.get(summary_id)["field_values"]["notes"] == "編集後の記録"
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) AS count FROM summary_revision WHERE summary_id = %s", (summary_id,))
@@ -5329,7 +5388,7 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     # 後に作ったが記載日が古い看護サマリーは選ばない。
     _saved_kango(ptid, cleanup, written_on="2026-07-01", allergy_drug="卵")
     deleted = _saved_kango(ptid, cleanup, written_on="2026-09-01", allergy_drug="ペニシリン")
-    assert store.delete(deleted, "kango")
+    assert store.delete(deleted, "kango", expected_version=store.get(deleted)["version"])
     _saved_kango(ptid + 1, cleanup, written_on="2026-10-01", allergy_drug="そば")
 
     page = client.get(summary_url("discharge_guidance", ptid))
@@ -5360,7 +5419,8 @@ def test_saved_discharge_guidance_keeps_copied_values_after_nursing_summary_chan
     source = _saved_kango(ptid, cleanup, written_on="2026-08-10", allergy_drug="セフェム系")
     summary_id = _create_guidance(client, ptid, cleanup)
 
-    store.update(source, {"written_on": "2026-08-10", "allergy_drug": "変更後"}, {"basic": {}, "diseases": []})
+    store.update(source, {"written_on": "2026-08-10", "allergy_drug": "変更後"}, {"basic": {}, "diseases": []},
+                 expected_version=store.get(source)["version"])
     _saved_kango(ptid, cleanup, written_on="2026-11-01", allergy_drug="新しい値")
 
     edit = client.get(summary_url("discharge_guidance", ptid, summary_id))
@@ -5374,7 +5434,8 @@ def test_saved_discharge_guidance_keeps_copied_values_after_nursing_summary_chan
 
     updated = client.post(
         summary_url("discharge_guidance", ptid, summary_id),
-        data={"written_on": "2026-12-01", "writer": "架空記載者", "医師名": "直した医師名"},
+        data={"written_on": "2026-12-01", "writer": "架空記載者", "医師名": "直した医師名",
+              "_save_version": _save_version(edit)},
         follow_redirects=False,
     )
     assert updated.status_code == 303, updated.text
@@ -5562,7 +5623,7 @@ def _visits_around_today(ptid: int, cleanup: list[int]) -> dict[str, int]:
     }
     _saved_visit(ptid + 1, cleanup, day(1), "他人の病院", "皮膚科")
     deleted = _saved_visit(ptid, cleanup, day(2), "削除した病院", "耳鼻科")
-    assert store.delete(deleted, "visit")
+    assert store.delete(deleted, "visit", expected_version=store.get(deleted)["version"])
     return visits
 
 
@@ -5649,7 +5710,7 @@ def test_nurse_info_keeps_corrected_copied_values_after_the_visit_changes(client
     assert saved["field_provenance"].get("hospital", {}).get("origin") != "saved_form"
 
     store.update(visits["later"], {"visit_date": "2027-01-20", "hospital": "変えた病院", "department": "外科"},
-                 {"basic": {}, "diseases": []})
+                 {"basic": {}, "diseases": []}, expected_version=store.get(visits["later"])["version"])
     edit = client.get(summary_url("nurse_info", ptid, summary_id))
     printed = client.get(summary_url("nurse_info", ptid, summary_id, "print"))
     assert edit.status_code == printed.status_code == 200

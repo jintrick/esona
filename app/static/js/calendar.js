@@ -124,7 +124,7 @@
         body: requestBody,
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
-      if (response.status === 422) {
+      if (response.status === 422 || window.DialogContent.isSaveConflict(response)) {
         showDialog(body);
         return;
       }
@@ -162,9 +162,18 @@
 
   async function deleteSummary(button) {
     if (!window.confirm("この帳票を削除しますか？")) return;
+    const form = button.closest("form");
+    const bodyData = new FormData();
+    bodyData.set("_save_version", form?.querySelector('[name="_save_version"]')?.value ?? "");
     const { response, body } = await responseText(button.dataset.calendarDelete, {
-      method: "POST", headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
+      method: "POST", body: bodyData, headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
     });
+    if (window.DialogContent.isSaveConflict(response)) {
+      dialogContent.querySelector('[data-ui="save_conflict"]')?.remove();
+      dialogContent.insertAdjacentHTML("afterbegin", body);
+      dialogContent.scrollTop = 0;
+      return;
+    }
     if (!response.ok) throw new Error(body || "予定を削除できませんでした。");
     await showMonth(currentMonth);
     dialog.close();

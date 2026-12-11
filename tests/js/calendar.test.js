@@ -173,6 +173,32 @@ describe("calendar dialog", () => {
     expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull();
   });
 
+  it("keeps the draft and provides a link to the current record after a rejected delete", async () => {
+    const dialog = calendarPage();
+    const editUrl = "/visit/421/501";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
+        <form data-calendar-form action="${editUrl}?calendar_dialog=1">
+          <input name="_save_version" type="hidden" value="15"><input name="notes">
+          <button type="button" data-calendar-delete="/calendars/visits/documents/501/delete">削除する</button>
+        </form>` })
+      .mockResolvedValueOnce({ ok: false, status: 409, headers: new globalThis.Headers({ "X-Save-Conflict": "1" }),
+        text: async () => `<div data-ui="save_conflict"><a href="${editUrl}" target="_blank">最新の内容を開く</a></div>` });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    await loadCalendarScript();
+
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("[data-calendar-delete]")).not.toBeNull());
+    dialog.querySelector('[name="notes"]').value = "入力途中の備考";
+    dialog.querySelector("[data-calendar-delete]").click();
+
+    await vi.waitFor(() => expect(dialog.querySelector("a")?.getAttribute("href")).toBe(editUrl));
+    expect(fetchMock.mock.calls[1][1].body.get("_save_version")).toBe("15");
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector('[name="notes"]').value).toBe("入力途中の備考");
+  });
+
   it("includes the clicked action when the calendar disables its submitter", async () => {
     const dialog = calendarPage();
     const fetchMock = vi.fn()

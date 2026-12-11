@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import uuid
 
 import psycopg2
@@ -9,7 +10,7 @@ import psycopg2.sql
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, db, doctype
+from app import config, db, doctype, importer
 from app.db.migrations import LEGACY_BLOOD_PRESSURE_RAW_KEY, initialize_schema
 from app.main import app
 
@@ -69,6 +70,13 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
         with connection:
             with connection.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 _legacy_tables(cur)
+                cur.execute("""
+                    CREATE TABLE nursing_care_assignment (
+                        weekday smallint NOT NULL, ptid bigint NOT NULL, procedure_id smallint NOT NULL,
+                        saved_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (weekday, ptid, procedure_id)
+                    )
+                """)
+                cur.execute("INSERT INTO nursing_care_assignment (weekday, ptid, procedure_id) VALUES (1, 9001, 5)")
                 old_snapshot = {
                     "basic": {
                         "ptid": 9001,
@@ -258,6 +266,10 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
             return _connect(settings, search_path=schema_name)
 
         monkeypatch.setattr(db, "_connect", connect_to_test_schema)
+        monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [
+            {"ptid": 9001, "name": "見本 花子", "ward_name": "試験フロア", "room": "101", "in_residence": True},
+        ])
+        monkeypatch.setattr(importer, "current_operator", lambda *_: None)
         with TestClient(app) as client:
             legacy_edit = client.get("/ns_summary/9002/2")
             assert legacy_edit.status_code == 200
@@ -273,9 +285,11 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
             assert printed.status_code == 200
             assert "120mmHg" in printed.text and "80mmHg" in printed.text
 
+            version = re.search(r'name="_save_version" value="(\d+)"', edit.text).group(1)
             saved = client.post(
                 "/ns_summary/9001/1",
                 data={
+                    "_save_version": version,
                     "written_on": "2026-11-24",
                     "vital_bp_systolic": "121",
                     "vital_bp_diastolic": "81",
@@ -283,6 +297,25 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
                 follow_redirects=False,
             )
             assert saved.status_code == 303
+            schedule_url = "/nursing-care-schedule/"
+            scope = {"weekday": 1, "ward": "試験フロア"}
+            schedule = client.get(schedule_url, params=scope)
+            assert re.search(r'value="9001:5"[^>]*\bchecked\b', schedule.text)
+            schedule_version = re.search(r'name="_save_version" value="(\d+)"', schedule.text).group(1)
+            payload = {**scope, "resident": 9001, "_save_version": schedule_version}
+            response = client.post(schedule_url, data={**payload, "selected": "9001:8"}, follow_redirects=False)
+            assert response.status_code == 303
+
+            db.init_app_db()
+            assert client.post(schedule_url, data={**payload, "selected": "9001:5"}).status_code == 409
+            schedule = client.get(schedule_url, params=scope)
+            assert re.search(r'value="9001:8"[^>]*\bchecked\b', schedule.text)
+            assert not re.search(r'value="9001:5"[^>]*\bchecked\b', schedule.text)
+            stale = client.post("/ns_summary/9001/1", data={
+                "_save_version": version, "vital_bp_systolic": "122", "vital_bp_diastolic": "82",
+            })
+            assert stale.status_code == 409
+            assert 'name="vital_bp_systolic" value="121"' in client.get("/ns_summary/9001/1").text
 
         with _connect(settings, search_path=schema_name) as connection:
             with connection.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

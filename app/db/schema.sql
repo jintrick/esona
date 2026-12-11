@@ -14,6 +14,13 @@ CREATE TABLE IF NOT EXISTS nursing_care_schedule_save (
     saved_at timestamptz NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS nursing_care_schedule_version (
+    weekday smallint NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+    ward    text     NOT NULL,
+    version bigint   NOT NULL DEFAULT 0,
+    PRIMARY KEY (weekday, ward)
+);
+
 INSERT INTO nursing_care_schedule_save (weekday, saved_at)
 SELECT weekday, MAX(saved_at) FROM nursing_care_assignment GROUP BY weekday
 ON CONFLICT (weekday) DO NOTHING;
@@ -36,6 +43,8 @@ CREATE TABLE IF NOT EXISTS summary (
     updated_at      timestamptz NOT NULL DEFAULT now(),
     deleted_at      timestamptz
 );
+
+ALTER TABLE summary ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 1;
 
 CREATE INDEX IF NOT EXISTS summary_ptid_idx ON summary (ptid, form_type, created_at DESC);
 

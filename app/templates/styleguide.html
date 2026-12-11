@@ -71,6 +71,7 @@
   {% call ui.notice("caution") %}要確認: 前回から引き継いだまま未確認の項目が3件あります。{% endcall %}
   {% call ui.notice("danger") %}誤り: 入力内容に誤りがあります。{% endcall %}
   {% call ui.notice("ok") %}完了: 保存しました。{% endcall %}
+  {{ ui.save_conflict(url_for('edit_nursing_care_schedule')) }}
   <pre class="sg-code">{% raw %}{% call ui.notice("danger") %}入力内容に誤りがあります。{% endcall %}{% endraw %}</pre>
 {% endcall %}
 
