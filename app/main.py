@@ -8,12 +8,13 @@ import datetime as dt
 import json
 import secrets
 import unicodedata
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -24,6 +25,7 @@ from app import (
     config,
     db,
     importer,
+    nursing_care_schedule,
     store,
 )
 from app.calendars import CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month
@@ -967,6 +969,71 @@ def _picker_values(request: Request, people: list[dict[str, Any]]) -> tuple[list
         wanted = unicodedata.normalize("NFKC", operator["default_ward"])
         default_ward = next((ward["name"] for ward in wards if unicodedata.normalize("NFKC", ward["name"]) == wanted), "")
     return wards, default_ward
+
+
+def _nursing_care_residents(people: list[dict[str, Any]], ward: str) -> list[dict[str, Any]]:
+    return [person for person in people if person["in_residence"] and person["ward_name"] == ward]
+
+
+@app.get("/nursing-care-schedule/", response_class=HTMLResponse)
+def edit_nursing_care_schedule(request: Request, weekday: int | None = None, ward: str | None = None):
+    if weekday is None:
+        weekday = dt.date.today().isoweekday()
+    if weekday not in nursing_care_schedule.WEEKDAYS:
+        raise HTTPException(422, "曜日を選び直してください。")
+
+    people = importer.fetch_resident_directory()
+    wards, default_ward = _picker_values(request, people)
+    ward = default_ward if ward is None else ward
+    ward_options = [{"value": w["name"], "label": w["name"], "count": w["count"]} for w in wards]
+    residents = _nursing_care_residents(people, ward) if ward else []
+    assignments = nursing_care_schedule.read_assignments(weekday, {r["ptid"] for r in residents})
+    return templates.TemplateResponse(request, "nursing_care_schedule.html", {
+        "weekday": weekday,
+        "weekday_name": nursing_care_schedule.WEEKDAYS[weekday],
+        "weekday_options": [
+            {"value": day, "label": label} for day, label in nursing_care_schedule.WEEKDAYS.items()
+        ],
+        "ward": ward,
+        "ward_options": ward_options,
+        "residents": residents,
+        "procedures": nursing_care_schedule.PROCEDURES,
+        "assignments": assignments,
+        "counts": Counter(procedure for _, procedure in assignments),
+    })
+
+
+def _parse_nursing_care_assignments(values: list[str] | None) -> nursing_care_schedule.Assignments:
+    assignments: nursing_care_schedule.Assignments = set()
+    for value in values or ():
+        try:
+            resident, procedure = map(int, value.split(":"))
+        except ValueError as error:
+            raise HTTPException(422, "処置の割り当てが正しくありません。") from error
+        if procedure not in nursing_care_schedule.PROCEDURES:
+            raise HTTPException(422, "処置の割り当てが正しくありません。")
+        assignments.add((resident, procedure))
+    return assignments
+
+
+@app.post("/nursing-care-schedule/")
+def save_nursing_care_schedule(
+    request: Request,
+    weekday: int = Form(),
+    ward: str = Form(),
+    resident: list[int] = Form(),
+    selected: list[str] | None = Form(None),
+):
+    if weekday not in nursing_care_schedule.WEEKDAYS or not ward.strip():
+        raise HTTPException(422, "曜日とフロアを選んでください。")
+    selected_assignments = _parse_nursing_care_assignments(selected)
+    people = importer.fetch_resident_directory()
+    current_residents = {r["ptid"] for r in _nursing_care_residents(people, ward)}
+    target_residents = current_residents.intersection(resident)
+    target_selection = {pair for pair in selected_assignments if pair[0] in target_residents}
+    nursing_care_schedule.save_assignments(weekday, target_residents, target_selection)
+    url = request.url_for("edit_nursing_care_schedule").path
+    return RedirectResponse(f"{url}?{urlencode({'weekday': weekday, 'ward': ward})}", status_code=303)
 
 
 @app.get("/calendars/{calendar_key}/new", response_class=HTMLResponse)

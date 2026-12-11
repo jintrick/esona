@@ -1,0 +1,246 @@
+import re
+from collections import defaultdict
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db, importer
+from app.main import app
+
+
+class SchedulePage(HTMLParser):
+    def __init__(self, response):
+        super().__init__()
+        assert response.status_code == 200, response.text
+        self.url = response.url
+        self.links = []
+        self.controls = defaultdict(list)
+        self.checked = set()
+        self.resident_ids = set()
+        self.save_url = None
+        self._procedure_columns = {}
+        self._totals = {}
+        self._section = None
+        self._column = 0
+        self._cell_width = 1
+        self._cell_text = None
+        self.feed(response.text)
+        self.counts = {
+            procedure: self._totals[column]
+            for procedure, column in self._procedure_columns.items()
+        }
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "a":
+            self.links.append(attributes.get("href", ""))
+        if tag == "form" and attributes.get("method") == "post":
+            self.save_url = attributes["action"]
+        if tag == "input" and attributes.get("type") == "hidden":
+            self.controls[attributes["name"]].append(attributes["value"])
+        if tag == "input" and attributes.get("name") == "selected":
+            value = attributes["value"]
+            resident, procedure = map(int, value.split(":"))
+            self.resident_ids.add(resident)
+            self._procedure_columns[procedure] = self._column
+            if "checked" in attributes:
+                self.checked.add(value)
+        if tag in {"tbody", "tfoot"}:
+            self._section = tag
+        if self._section and tag == "tr":
+            self._column = 0
+        if self._section and tag in {"th", "td"}:
+            self._cell_width = int(attributes.get("colspan", 1))
+            if self._section == "tfoot" and tag == "td":
+                self._cell_text = []
+
+    def handle_data(self, data):
+        if self._cell_text is not None:
+            self._cell_text.append(data)
+
+    def handle_endtag(self, tag):
+        if self._section and tag in {"th", "td"}:
+            if self._cell_text is not None:
+                [count] = re.findall(r"\d+", "".join(self._cell_text))
+                self._totals[self._column] = int(count)
+                self._cell_text = None
+            self._column += self._cell_width
+        if tag == self._section:
+            self._section = None
+
+    def save(self, client, *selected, status=303):
+        response = client.post(
+            self.save_url,
+            data={**self.controls, "selected": list(selected)},
+            follow_redirects=False,
+        )
+        assert response.status_code == status, response.text
+        if status == 303:
+            return SchedulePage(client.get(response.headers["location"]))
+
+
+@pytest.fixture
+def roster(monkeypatch):
+    people = [
+        {"ptid": 901, "name": "見本 一", "ward_name": "A階", "room": "101", "in_residence": True},
+        {"ptid": 902, "name": "見本 二", "ward_name": "A階", "room": "102", "in_residence": True},
+        {"ptid": 903, "name": "見本 三", "ward_name": "B階", "room": "201", "in_residence": True},
+    ]
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
+    monkeypatch.setattr(importer, "current_operator", lambda *_: None)
+    yield people
+    with db.app_cursor() as cur:
+        cur.execute("DELETE FROM nursing_care_assignment WHERE ptid = ANY(%s)", ([901, 902, 903],))
+        cur.execute("DELETE FROM nursing_care_schedule_save WHERE weekday IN (1, 2)")
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def _page(client, weekday=1, ward="A階"):
+    return SchedulePage(client.get("/nursing-care-schedule/", params={"weekday": weekday, "ward": ward}))
+
+
+def _assignment_saved_at(weekday, ptid, procedure):
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT saved_at FROM nursing_care_assignment WHERE weekday = %s AND ptid = %s AND procedure_id = %s",
+            (weekday, ptid, procedure),
+        )
+        row = cur.fetchone()
+        return row["saved_at"] if row else None
+
+
+def _weekday_saved_at(weekday):
+    with db.app_cursor() as cur:
+        cur.execute("SELECT saved_at FROM nursing_care_schedule_save WHERE weekday = %s", (weekday,))
+        row = cur.fetchone()
+        return row["saved_at"] if row else None
+
+
+def _set_previous_save(weekday):
+    previous = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "UPDATE nursing_care_schedule_save SET saved_at = %s WHERE weekday = %s",
+            (previous, weekday),
+        )
+        assert cur.rowcount == 1
+    return previous
+
+
+def test_dashboard_schedule_saves_and_counts_only_the_selected_weekday_and_floor(client, roster):
+    dashboard = SchedulePage(client.get("/"))
+    [entry] = [href for href in dashboard.links if href.endswith("/nursing-care-schedule/")]
+    monday = SchedulePage(client.get(entry, params={"weekday": 1, "ward": "A階"}))
+    tuesday = _page(client, weekday=2).save(client, "902:10")
+    assert dict(tuesday.url.params) == {"weekday": "2", "ward": "A階"}
+    ward_b = _page(client, ward="B階").save(client, "903:10")
+    assert dict(ward_b.url.params) == {"weekday": "1", "ward": "B階"}
+
+    saved = monday.save(client, "901:10", "902:10", "901:1")
+    assert saved.checked == {"901:10", "902:10", "901:1"}
+    assert saved.counts[10] == 2
+    assert saved.counts[1] == 1
+    edited = _page(client).save(client, "901:10", "901:1")
+    assert edited.checked == {"901:10", "901:1"}
+    assert edited.counts[10] == 1
+    reopened_tuesday = SchedulePage(client.get(tuesday.url))
+    assert reopened_tuesday.resident_ids == {901, 902}
+    assert reopened_tuesday.checked == {"902:10"}
+    assert reopened_tuesday.counts[10] == 1
+    reopened_ward_b = SchedulePage(client.get(ward_b.url))
+    assert reopened_ward_b.resident_ids == {903}
+    assert reopened_ward_b.checked == {"903:10"}
+    assert reopened_ward_b.counts[10] == 1
+
+
+def test_schedule_preserves_assignments_through_discharge_readmission_and_transfer(client, roster):
+    _page(client).save(client, "901:10", "902:10")
+    saved_at = _assignment_saved_at(1, 901, 10)
+    assert saved_at is not None
+
+    roster[0]["in_residence"] = False
+    after_discharge = _page(client)
+    assert after_discharge.resident_ids == {902}
+    assert after_discharge.counts[10] == 1
+    after_discharge.save(client, "902:1")
+    assert _assignment_saved_at(1, 901, 10) == saved_at
+
+    roster[0]["in_residence"] = True
+    readmitted = _page(client)
+    assert readmitted.checked == {"901:10", "902:1"}
+    assert readmitted.counts[10] == 1
+
+    roster[0]["ward_name"] = "B階"
+    assert _page(client).resident_ids == {902}
+    assert _page(client).counts[10] == 0
+    moved = _page(client, ward="B階")
+    assert moved.checked == {"901:10"}
+    assert moved.counts[10] == 1
+
+
+def test_schedule_save_after_a_transfer_updates_only_current_residents(client, roster):
+    before_move = _page(client).save(client, "901:10")
+    roster[0]["ward_name"] = "B階"
+    saved = before_move.save(client, "901:1", "902:1")
+    assert saved.checked == {"902:1"}
+    assert _page(client, ward="B階").checked == {"901:10"}
+
+
+@pytest.mark.parametrize("discharged", [False, True], ids=["transfer", "readmission"])
+def test_schedule_save_preserves_assignments_for_residents_added_after_opening(client, roster, discharged):
+    _page(client, ward="B階").save(client, "903:10")
+    saved_at = _assignment_saved_at(1, 903, 10)
+    assert saved_at is not None
+    roster[2]["in_residence"] = not discharged
+    before_arrival = _page(client)
+    assert before_arrival.resident_ids == {901, 902}
+
+    roster[2].update(ward_name="A階", in_residence=True)
+    saved = before_arrival.save(client, "902:1")
+
+    assert saved.checked == {"902:1", "903:10"}
+    assert saved.counts[1] == 1
+    assert saved.counts[10] == 1
+    assert _assignment_saved_at(1, 903, 10) == saved_at
+
+
+def test_later_schedule_save_replaces_the_previous_selection(client, roster):
+    first_screen = _page(client)
+    second_screen = _page(client)
+    first_screen.save(client, "901:10")
+    second_screen.save(client, "902:1")
+    assert _page(client).checked == {"902:1"}
+
+
+def test_weekday_save_time_updates_after_partial_and_complete_removal(client, roster):
+    monday = _page(client).save(client, "901:10", "902:10")
+    _page(client, weekday=2).save(client, "901:1")
+    tuesday_saved_at = _weekday_saved_at(2)
+    assert tuesday_saved_at is not None
+
+    previous = _set_previous_save(1)
+    partially_cleared = monday.save(client, "902:10")
+    assert partially_cleared.checked == {"902:10"}
+    assert _weekday_saved_at(1) > previous
+
+    previous = _set_previous_save(1)
+    cleared = partially_cleared.save(client)
+    assert cleared.checked == set()
+    assert cleared.counts[10] == 0
+    assert _weekday_saved_at(1) > previous
+    assert _weekday_saved_at(2) == tuesday_saved_at
+    assert _page(client, weekday=2).checked == {"901:1"}
+
+
+def test_schedule_rejects_unknown_procedure_without_saving_other_changes(client, roster):
+    saved = _page(client).save(client, "901:10")
+    previous = _set_previous_save(1)
+    saved.save(client, "902:1", "901:999", status=422)
+    assert _page(client).checked == {"901:10"}
+    assert _weekday_saved_at(1) == previous
