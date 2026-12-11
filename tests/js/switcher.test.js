@@ -26,7 +26,7 @@ it("submits the selected weekday and floor and leaves edits in the save form", (
   for (const form of document.forms) {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      submissions.push(Object.fromEntries(new FormData(form)));
+      submissions.push(Object.fromEntries(new window.FormData(form)));
     });
   }
 
