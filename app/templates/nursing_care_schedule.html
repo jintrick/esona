@@ -16,12 +16,6 @@
     <form method="post" action="{{ url_for('save_nursing_care_schedule') }}">
       <input type="hidden" name="weekday" value="{{ weekday }}">
       <input type="hidden" name="ward" value="{{ ward }}">
-      {% for person in residents %}
-        <input type="hidden" name="resident" value="{{ person.ptid }}">
-      {% endfor %}
-      {% for ptid, procedure in assignments|sort %}
-        <input type="hidden" name="original" value="{{ ptid }}:{{ procedure }}">
-      {% endfor %}
       <table class="data-table">
         <thead>
           <tr>

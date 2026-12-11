@@ -19,13 +19,8 @@ PROCEDURES = {
     13: "尿道カテーテル留置",
 }
 WEEKDAYS = dict(enumerate(("月", "火", "水", "木", "金", "土", "日"), start=1))
-_LOCK_NAMESPACE = 136
 
 Assignments = set[tuple[int, int]]
-
-
-class AssignmentConflict(Exception):
-    """表示後に、同じ対象者の割り当てが変わった。"""
 
 
 def _read(cur, weekday: int, residents: set[int]) -> Assignments:
@@ -47,16 +42,19 @@ def read_assignments(weekday: int, residents: set[int]) -> Assignments:
 
 
 def save_assignments(
-    weekday: int, residents: set[int], original: Assignments, selected: Assignments,
+    weekday: int, residents: set[int], selected: Assignments,
 ) -> None:
     with db.app_cursor() as cur:
-        # 転棟前後の画面からでも、同じ曜日の差分は直列に適用する。
-        cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (_LOCK_NAMESPACE, weekday))
+        # 曜日の記録を先に更新し、先行する保存の完了後に割り当ての差分を読む。
+        cur.execute(
+            """
+            INSERT INTO nursing_care_schedule_save (weekday, saved_at)
+            VALUES (%s, clock_timestamp())
+            ON CONFLICT (weekday) DO UPDATE SET saved_at = clock_timestamp()
+            """,
+            (weekday,),
+        )
         stored = _read(cur, weekday, residents)
-        if stored == selected:
-            return
-        if stored != original:
-            raise AssignmentConflict
         cur.executemany(
             """
             DELETE FROM nursing_care_assignment

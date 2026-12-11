@@ -1003,16 +1003,14 @@ def edit_nursing_care_schedule(request: Request, weekday: int | None = None, war
     })
 
 
-def _parse_nursing_care_assignments(
-    values: list[str] | None, residents: set[int],
-) -> nursing_care_schedule.Assignments:
+def _parse_nursing_care_assignments(values: list[str] | None) -> nursing_care_schedule.Assignments:
     assignments: nursing_care_schedule.Assignments = set()
     for value in values or ():
         try:
             resident, procedure = map(int, value.split(":"))
         except ValueError as error:
             raise HTTPException(422, "処置の割り当てが正しくありません。") from error
-        if resident not in residents or procedure not in nursing_care_schedule.PROCEDURES:
+        if procedure not in nursing_care_schedule.PROCEDURES:
             raise HTTPException(422, "処置の割り当てが正しくありません。")
         assignments.add((resident, procedure))
     return assignments
@@ -1023,23 +1021,15 @@ def save_nursing_care_schedule(
     request: Request,
     weekday: int = Form(),
     ward: str = Form(),
-    resident: list[int] = Form(),
-    original: list[str] | None = Form(None),
     selected: list[str] | None = Form(None),
 ):
     if weekday not in nursing_care_schedule.WEEKDAYS or not ward.strip():
         raise HTTPException(422, "曜日とフロアを選んでください。")
-    shown_residents = set(resident)
-    original_assignments = _parse_nursing_care_assignments(original, shown_residents)
-    selected_assignments = _parse_nursing_care_assignments(selected, shown_residents)
+    selected_assignments = _parse_nursing_care_assignments(selected)
     people = importer.fetch_resident_directory()
     current_residents = {r["ptid"] for r in _nursing_care_residents(people, ward)}
-    if current_residents != shown_residents:
-        raise HTTPException(409, "在所者が変わりました。看護処置状況を開き直してください。")
-    try:
-        nursing_care_schedule.save_assignments(weekday, current_residents, original_assignments, selected_assignments)
-    except nursing_care_schedule.AssignmentConflict as error:
-        raise HTTPException(409, "処置の割り当てが更新されました。看護処置状況を開き直してください。") from error
+    current_selection = {pair for pair in selected_assignments if pair[0] in current_residents}
+    nursing_care_schedule.save_assignments(weekday, current_residents, current_selection)
     url = request.url_for("edit_nursing_care_schedule").path
     return RedirectResponse(f"{url}?{urlencode({'weekday': weekday, 'ward': ward})}", status_code=303)
 

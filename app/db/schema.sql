@@ -9,6 +9,15 @@ CREATE TABLE IF NOT EXISTS nursing_care_assignment (
     PRIMARY KEY (weekday, ptid, procedure_id)
 );
 
+CREATE TABLE IF NOT EXISTS nursing_care_schedule_save (
+    weekday  smallint PRIMARY KEY CHECK (weekday BETWEEN 1 AND 7),
+    saved_at timestamptz NOT NULL
+);
+
+INSERT INTO nursing_care_schedule_save (weekday, saved_at)
+SELECT weekday, MAX(saved_at) FROM nursing_care_assignment GROUP BY weekday
+ON CONFLICT (weekday) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS summary (
     id              bigserial PRIMARY KEY,
     form_type       text        NOT NULL,
