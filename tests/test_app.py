@@ -4861,6 +4861,120 @@ def test_wizard_back_keeps_submitted_answers_and_review_shows_values(client, wiz
     assert "確認欄の値" in review.text
 
 
+def _wizard_buttons(html):
+    """ウィザードの操作ボタン（「変更」を除く）を、送る値 → 表示の言葉で返す。"""
+    found = re.findall(r'<button[^>]*name="_wizard_action" value="([^"]+)"[^>]*>(.*?)</button>', html, re.S)
+    return {value: label.strip() for value, label in found if not value.startswith("change:")}
+
+
+def test_wizard_change_page_offers_done_and_returns_to_review(client, wizard_probe, ptid):
+    form = wizard_probe
+    path, review, wizard_id = _complete_wizard_probe(client, form, ptid)
+    assert _wizard_buttons(review.text) == {"confirm": "確定して保存する"}
+
+    change = _wizard_submit(client, path, wizard_id, action="change:notes")
+    path = change.headers["location"]
+    page = client.get(path)
+    assert _wizard_buttons(page.text) == {"back": "戻る", "next": "完了"}
+
+    path, review = _wizard_advance(client, path, wizard_id, notes="変更後の連絡")
+    assert "data-wizard-review" in review.text
+    assert "変更後の連絡" in review.text
+
+    change = _wizard_submit(client, path, wizard_id, action="change:transport")
+    first = client.get(change.headers["location"])
+    assert _wizard_buttons(first.text) == {"back": "戻る", "next": "完了"}
+
+
+def test_wizard_change_page_back_returns_to_review_and_keeps_submitted_answers(client, wizard_probe, ptid, cleanup):
+    form = wizard_probe
+    path, _, wizard_id = _complete_wizard_probe(client, form, ptid)
+    change = _wizard_submit(client, path, wizard_id, action="change:notes")
+    path, _ = _wizard_advance(client, change.headers["location"], wizard_id, notes="送信済みの連絡")
+
+    change = _wizard_submit(client, path, wizard_id, action="change:end-date")
+    path = change.headers["location"]
+    backed = _wizard_submit(client, path, wizard_id, action="back", end_date="2026-12-30")
+    assert backed.status_code == 303, backed.text
+    review = client.get(backed.headers["location"])
+    assert "data-wizard-review" in review.text
+    assert "送信済みの連絡" in review.text
+    assert "2026-12-30" not in review.text
+
+    saved = _wizard_submit(client, backed.headers["location"], wizard_id, action="confirm")
+    assert saved.status_code == 303, saved.text
+    summary_id = int(re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"]).group(1))
+    cleanup.append(summary_id)
+    values = store.get(summary_id)["field_values"]
+    assert values["notes"] == "送信済みの連絡"
+    assert str(values["end_date"]) == "2026-12-12"
+
+
+def test_wizard_change_asks_new_pages_with_next_until_the_last_one(client, wizard_probe, ptid, monkeypatch):
+    base = wizard_probe
+    kept = {"transport", "pickup", "family_contact", "start_date", "notes"}
+    schema = replace(
+        base.schema,
+        fields=tuple(f for f in base.schema.fields if f.key in kept)
+        + (FieldDefinition("family_date", "家族への連絡日", "date"),),
+    )
+    family = ValueCondition((("transport", ("家族送迎",)),))
+    sections = (Section("入力", (
+        Group("送迎方法", (Control("transport"),), key="transport"),
+        Group("迎え先", (Control("pickup"),),
+              visible_when=ValueCondition((("transport", ("公用車",)),)), key="pickup"),
+        Group("家族への連絡", (Control("family_contact"),), visible_when=family, key="family-contact"),
+        Group("家族への連絡日", (Control("family_date"),), visible_when=family, key="family-date"),
+        Group("開始日", (Control("start_date"),), key="start-date"),
+        Group("連絡事項", (Control("notes"),), key="notes"),
+    )),)
+    slug = f"{base.slug}_two_new"
+    form = replace(base, schema=schema, input_sections=sections, slug=slug)
+    monkeypatch.setitem(FORM_DEFINITIONS, form.key, form)
+    monkeypatch.setitem(FORMS, form.key, schema)
+    monkeypatch.setitem(FORM_SLUGS, slug, form.key)
+    monkeypatch.setitem(SLUG_OF, form.key, slug)
+    application._register_form_routes(slug, form.key)
+    route_names = {f"{slug}_{suffix}" for suffix in ("pick", "new", "create", "edit", "update", "print")}
+
+    path = f"/{form.slug}/{ptid}?blank=1"
+    page = client.get(path)
+    wizard_id = _wizard_session_id(page)
+    assert _wizard_buttons(page.text) == {"next": "次へ"}
+    path, page = _wizard_advance(client, path, wizard_id, transport="公用車")
+    assert _wizard_buttons(page.text) == {"back": "戻る", "next": "次へ"}
+    path, page = _wizard_advance(client, path, wizard_id, pickup="駐車場A")
+    assert "開始日" in page.text
+    path, page = _wizard_advance(client, path, wizard_id, start_date="2026-12-10")
+    assert "連絡事項" in page.text
+    assert _wizard_buttons(page.text) == {"back": "戻る", "next": "次へ"}
+    path, review = _wizard_advance(client, path, wizard_id, notes="連絡")
+    assert "data-wizard-review" in review.text
+
+    change = _wizard_submit(client, path, wizard_id, action="change:transport")
+    path = change.headers["location"]
+    assert _wizard_buttons(client.get(path).text) == {"back": "戻る", "next": "完了"}
+    path, page = _wizard_advance(client, path, wizard_id, transport="家族送迎")
+    assert "家族への連絡" in page.text
+    assert _wizard_buttons(page.text) == {"back": "戻る", "next": "次へ"}
+
+    backed = _wizard_submit(client, path, wizard_id, action="back")
+    path = backed.headers["location"]
+    page = client.get(path)
+    assert "送迎方法" in page.text
+    # 家族送迎の答えは送信済みで、新たに通るページがこの先にあるので「次へ」。
+    assert _wizard_buttons(page.text) == {"back": "戻る", "next": "次へ"}
+    path, page = _wizard_advance(client, path, wizard_id, transport="家族送迎")
+    path, page = _wizard_advance(client, path, wizard_id, family_contact="母")
+    assert "家族への連絡日" in page.text
+    assert _wizard_buttons(page.text) == {"back": "戻る", "next": "完了"}
+    path, review = _wizard_advance(client, path, wizard_id, family_date="2026-12-11")
+    assert "data-wizard-review" in review.text
+    application.app.router.routes[:] = [
+        route for route in application.app.router.routes if route.name not in route_names
+    ]
+
+
 def test_wizard_branch_change_keeps_skipped_answers_hidden_until_reselected(client, wizard_probe, ptid, cleanup):
     form = wizard_probe
     path, review, wizard_id = _complete_wizard_probe(client, form, ptid, branch_value="古い迎え先")

@@ -156,8 +156,8 @@
     {% if calendar_can_print and summary %}{{ ui.button("印刷する", kind="secondary", type="button", attrs='data-calendar-print="' ~ summary_url(form.key, ptid, summary.id, "print") ~ '" disabled') }}{% endif %}
     {% if calendar_delete_url %}{{ ui.button("削除する", kind="danger", type="button", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% elif wizard_enabled %}
-    {% if wizard_current_page and wizard_current_page.key != first_wizard_page_key %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='name="_wizard_action" value="back"') }}{% endif %}
-    {{ ui.button("次へ", type="submit", attrs='name="_wizard_action" value="next"') }}
+    {% if wizard_back_available %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='name="_wizard_action" value="back"') }}{% endif %}
+    {{ ui.button(wizard_next_label, type="submit", attrs='name="_wizard_action" value="next"') }}
     {% if calendar_dialog %}{{ ui.button("キャンセル", kind="secondary", type="button", attrs="data-dialog-close") }}{% endif %}
     {% if not calendar_dialog %}<a href="{{ form_records_url(form.key, ptid) or '/residents/' ~ ptid }}">保存せずに戻る</a>{% endif %}
   {% elif calendar_dialog %}
