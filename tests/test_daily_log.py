@@ -100,7 +100,8 @@ def test_counts_follow_the_floor_setting():
     assert both.items["daily_log_total"].value == 47 + 52
     annex = importer.fetch_daily_log_counts("新館フロア", ("新館１Fフロア", "新館２Fフロア"), DAY)
     assert annex.items["daily_log_total"].value == 45
-    assert annex.items["daily_log_admit_male"].value + annex.items["daily_log_admit_female"].value <= 45
+    assert (annex.items["daily_log_admit_male"].value, annex.items["daily_log_admit_female"].value) == (16, 29)
+    assert (one.items["daily_log_admit_male"].value, one.items["daily_log_admit_female"].value) == (22, 25)
 
 
 # --- 画面と保存 ---------------------------------------------------------------
@@ -173,9 +174,10 @@ def test_unknown_floor_bad_date_and_bad_month_are_refused(client):
     assert client.get("/daily_log/", params={"month": "2026-13"}).status_code == 400
 
 
-def test_daily_log_is_not_offered_as_a_resident_form():
-    from app.doctype import FORM_SLUGS
-    assert FORM_KEY in FORM_DEFINITIONS and "daily_log" not in FORM_SLUGS
+def test_daily_log_has_no_resident_form_urls(client):
+    unknown = client.get("/daily_log/900000000", follow_redirects=False)     # 利用者IDとして開かれず、一覧へ戻る
+    assert (unknown.status_code, unknown.headers["location"]) == (303, "/daily_log/")
+    assert client.get("/residents/900000000/daily_log").status_code == 404
 
 
 # --- Access からの移行 -------------------------------------------------------

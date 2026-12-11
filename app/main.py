@@ -31,7 +31,7 @@ from app import (
 )
 from app.calendars import (
     CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month, month_navigation, next_month_start,
-    parse_month, today_month,
+    japan_today, parse_month, today_month,
 )
 from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, SLUG_OF
 from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRESSURE_RAW_KEY
@@ -1682,12 +1682,16 @@ def _wizard_post(
 async def _create_form_record(
     request: Request,
     form: FormDefinition,
-    ptid: int,
+    ptid: int | None,
     *,
     external_calendar_key: str | None = None,
     external_record_id: str | None = None,
+    floor_day: tuple[str, tuple[str, ...], dt.date] | None = None,
 ):
-    """共通の新規作成経路。外部予定は識別子と取得元だけを追加する。"""
+    """共通の新規作成経路。外部予定は識別子と取得元だけを追加する。
+
+    floor_day（フロア・そのフロアの病棟名・日付）を渡すと、利用者に結びつかないフロアと日付の帳票になる（ptid は None）。
+    """
     data = await request.form()
     if form.wizard:
         return _wizard_post(
@@ -1696,17 +1700,22 @@ async def _create_form_record(
             external_record_id=external_record_id,
         )
     resolved_form = _resolved_input_layout(form)
+    frame = _floor_day_frame_for(floor_day[0], floor_day[2]) if floor_day else None
+    identity = {"floor": floor_day[0], "log_date": floor_day[2].isoformat()} if floor_day else None
     try:
-        imp = (
-            _fetch_for_form(form, ptid, external_record_id=external_record_id)
-            if external_record_id is not None else _fetch_for_form(form, ptid)
-        )
+        if floor_day:
+            imp = form.fetch_floor_day_import(*floor_day)
+        else:
+            imp = (
+                _fetch_for_form(form, ptid, external_record_id=external_record_id)
+                if external_record_id is not None else _fetch_for_form(form, ptid)
+            )
     except LookupError as error:
         raise HTTPException(404, str(error)) from error
     except psycopg2.Error:
         return PlainTextResponse(
-            "i-MEDIC から予定の情報を取得できませんでした。入力内容は保持されています。"
-            "接続を確認して、もう一度保存してください。",
+            ("i-MEDIC から在所の人数を取得できませんでした。" if floor_day else "i-MEDIC から予定の情報を取得できませんでした。")
+            + "入力内容は保持されています。接続を確認して、もう一度保存してください。",
             status_code=503,
         )
 
@@ -1716,14 +1725,15 @@ async def _create_form_record(
     )
     bound = bind_input(
         form, data, layout=resolved_form,
+        previous_values=identity, excluded_keys=set(identity) if identity else None,
         external_state=external_state,
         restore_calculated=lambda values: {
             **_restore_calculated_fields(form, values, imp=imp),
             # 表示専用の写す値は、送信値ではなく保存の時点の最新の保存済み記録から読み直す。
             # 職員が選んで写す値は、送信値（職員が直した値）のまま保存する。
-            **saved_form_copy.restore_copied_values_on_save(
+            **({} if floor_day else saved_form_copy.restore_copied_values_on_save(
                 form, ptid, values, FORM_DEFINITIONS, data.get(saved_form_copy.CHOICE_INPUT_NAME),
-            ),
+            )),
         },
         retain_invalid_for_display=True,
     )
@@ -1740,6 +1750,11 @@ async def _create_form_record(
     }
     _preserve_unknown_checks(form, values, provenance, baseline_values)
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
+    if errors and floor_day:
+        return _render_form(
+            request, form, None, values, errors, imp=imp, origin=origin, provenance=provenance,
+            provenance_baseline=baseline_values, display_values=bound.invalid_values, floor_day=frame,
+        )
     if errors:
         extra_refs = _prefill_writer(request, {}, {}, form=form)
         return _render_form(
@@ -1756,6 +1771,14 @@ async def _create_form_record(
             ),
         )
 
+    if floor_day:
+        try:
+            summary_id = store.create_floor_day(form.key, floor_day[0], floor_day[2], values, _snapshot(imp), provenance)
+        except store.FloorDayRecordExists:
+            return PlainTextResponse(
+                "同じフロアと日付の日誌は、ほかの職員が先に保存しました。開き直してください。", status_code=409,
+            )
+        return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
     try:
         summary_id = _persist_form_record(
             form, ptid, values, _snapshot(imp), provenance,
@@ -2092,7 +2115,7 @@ def daily_log_records(request: Request, month: str | None = None):
         "form": form, "records": records, "floors": list(floors), "floor_options": options,
         "default_floor": default_floor if default_floor in counts or not records else "",
         "open_floor": default_floor,
-        "today": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date(),
+        "today": japan_today(),
         **month_navigation(month_start.year, month_start.month),
     })
 
@@ -2137,39 +2160,9 @@ def daily_log_new(request: Request, floor: str | None = None, date: str | None =
 
 @app.post("/daily_log/new")
 async def daily_log_create(request: Request, floor: str | None = None, date: str | None = None):
-    form = _daily_log_form()
-    floor, wards, day = _daily_log_target(floor, date)
-    frame = _floor_day_frame_for(floor, day)
-    data = await request.form()
-    imp, failure = _fetch_daily_log_import(form, floor, wards, day)
-    if failure:
-        return failure
-    identity = {"floor": floor, "log_date": day.isoformat()}
-    bound = bind_input(
-        form, data, layout=_resolved_input_layout(form), previous_values=identity,
-        excluded_keys=set(identity), retain_invalid_for_display=True,
+    return await _create_form_record(
+        request, _daily_log_form(), None, floor_day=_daily_log_target(floor, date),
     )
-    values, errors = bound.values, bound.errors
-    submitted_state = _decode_provenance_state(data.get("_provenance_state"))
-    provenance = _matching_provenance(form, values, submitted_state, errors=errors, recorded_on=day)
-    provenance.update(bound.trusted_provenance)
-    origin = {key: item.get("origin", "") for key, item in provenance.items()}
-    if errors:
-        return _render_form(
-            request, form, None, values, errors, imp=imp, origin=origin, provenance=provenance,
-            provenance_baseline={k: e.get("value") for k, e in submitted_state.items() if isinstance(e, dict)},
-            display_values=bound.invalid_values, floor_day=frame,
-        )
-    try:
-        summary_id = store.create_floor_day(form.key, floor, day, values, _snapshot(imp), provenance)
-    except store.FloorDayRecordExists:
-        existing = store.by_floor_day(form.key, floor, day)
-        return PlainTextResponse(
-            "同じフロアと日付の日誌は、ほかの職員が先に保存しました。開き直してください。"
-            + (f"（{daily_log_url(existing['id'])}）" if existing else ""),
-            status_code=409,
-        )
-    return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
 
 
 @app.get("/daily_log/{summary_id}", response_class=HTMLResponse)

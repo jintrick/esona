@@ -97,9 +97,16 @@ def month_navigation(year: int, month: int) -> dict[str, Any]:
     }
 
 
+JST = dt.timezone(dt.timedelta(hours=9))
+
+
+def japan_today() -> dt.date:
+    return dt.datetime.now(JST).date()
+
+
 def today_month() -> str:
     """日本時間の今月（「YYYY-MM」）。"""
-    return dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y-%m")
+    return japan_today().strftime("%Y-%m")
 
 
 def calendar_month(rows: list[dict[str, Any]], definition: CalendarDefinition | ImedicCalendarDefinition,
