@@ -285,7 +285,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
                  saved_record_choice: dict[str, Any] | None = None,
                  submitted_version: str | None = None,
                  save_conflict: bool = False,
-                 floor_day: dict[str, Any] | None = None) -> HTMLResponse:
+                 floor_day: dict[str, Any] | None = None,
+                 conflict_url: str = "") -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。
 
     saved_record_choice は、ほかの帳票の保存済みの記録を選んで写す欄（新規作成の画面にだけ渡す）。
@@ -411,11 +412,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "form_action": form_action,
         "save_version": submitted_version if submitted_version is not None else summary["version"] if summary else None,
         "floor_day": floor_day,
-        "save_conflict_url": (
+        "save_conflict_url": conflict_url or (
             (daily_log_url(summary["id"]) if floor_day else summary_url(form.key, ptid, summary["id"]))
             if save_conflict and summary else ""
         ),
-        "save_version_missing": _parse_save_version(submitted_version) is None,
+        "save_version_missing": summary is not None and _parse_save_version(submitted_version) is None,
         "wizard_page_title": wizard_page_title,
         "rendered_field_keys": rendered_field_keys,
         "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
@@ -1775,8 +1776,12 @@ async def _create_form_record(
         try:
             summary_id = store.create_floor_day(form.key, floor_day[0], floor_day[2], values, _snapshot(imp), provenance)
         except store.FloorDayRecordExists:
-            return PlainTextResponse(
-                "同じフロアと日付の日誌は、ほかの職員が先に保存しました。開き直してください。", status_code=409,
+            # 入力は残したまま入力画面を返し、先にできた記録を開く案内を出す。
+            existing = store.by_floor_day(form.key, *floor_day[::2])
+            return _render_form(
+                request, form, None, values, errors, imp=imp, origin=origin, provenance=provenance,
+                provenance_baseline=baseline_values, floor_day=frame, save_conflict=True,
+                conflict_url=daily_log_url(existing["id"]) if existing else frame["list_url"],
             )
         return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
     try:

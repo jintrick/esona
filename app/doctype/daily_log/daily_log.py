@@ -153,7 +153,7 @@ def validate(values: dict[str, Any]) -> FormErrors:
             continue
         if value < 0:
             errors.add_error(key, "0以上で入力してください。")
-        elif value != value.to_integral_value():
+        elif key not in STAFF_FIELDS and value != value.to_integral_value():   # スタッフ数は 1.5 のような小数を許す
             errors.add_error(key, "整数で入力してください。")
     return errors
 

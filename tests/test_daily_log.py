@@ -35,6 +35,15 @@ def client():
         yield c
 
 
+def _input_value(page: str, name: str) -> str | None:
+    """描画した HTML の、その名前の入力欄そのものの値。"""
+    for tag in re.findall(r"<input\b[^>]*>", page):
+        if re.search(rf'\bname="{name}"', tag):
+            match = re.search(r'\bvalue="([^"]*)"', tag)
+            return match.group(1) if match else ""
+    return None
+
+
 def _create(client, floor="２Fフロア", day=DAY, data=None) -> int:
     response = client.post("/daily_log/new", params={"floor": floor, "date": day.isoformat()},
                            data=data or {}, follow_redirects=False)
@@ -110,7 +119,7 @@ def test_open_creates_with_imported_counts_then_reopens_the_saved_record(client)
     first = client.get("/daily_log/open", params={"floor": "２Fフロア", "date": DAY.isoformat()}, follow_redirects=False)
     assert first.status_code == 303 and first.headers["location"].startswith("/daily_log/new")
     page = client.get(first.headers["location"])
-    assert 'name="total"' in page.text and 'value="47"' in page.text
+    assert _input_value(page.text, "total") == "47"
 
     summary_id = _create(client, data={"total": "47", "nurse_staff": "3", "care_level3": "7"})
     record = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
@@ -132,8 +141,12 @@ def test_saved_values_are_not_read_again_from_imedic(client, monkeypatch):
 
 def test_second_create_for_the_same_floor_and_day_is_refused(client):
     _create(client)
-    again = client.post("/daily_log/new", params={"floor": "２Fフロア", "date": DAY.isoformat()}, data={})
+    first_id = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)["id"]
+    again = client.post("/daily_log/new", params={"floor": "２Fフロア", "date": DAY.isoformat()},
+                        data={"care_level3": "5"})
     assert again.status_code == 409
+    assert _input_value(again.text, "care_level3") == "5"          # 送った入力は消えない
+    assert f'href="/daily_log/{first_id}"' in again.text           # 先にできた記録を開く案内
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM summary WHERE form_type = %s", (FORM_KEY,))
         assert cur.fetchone()["n"] == 1
@@ -192,6 +205,7 @@ def test_migration_moves_valid_rows_once_and_rejects_the_rest(monkeypatch):
     app_only = store.create_floor_day(FORM_KEY, "３Fフロア", dt.date(2026, 9, 5), {"total": 1}, {})
     rows = [
         _access_row(1, "２Fフロア", dt.datetime(2026, 9, 1), **{"入所者総数": 47, "入所者数_要介護3": 7,
+                                                              "負担度_看護スタッフ数": 1.5,
                                                               "受診状況_1_定期臨時": "定期通院"}),
         _access_row(2, "３Fフロア", dt.datetime(2026, 9, 1), **{"入所者総数": 52}),
         _access_row(3, "", dt.datetime(2026, 9, 1)),
@@ -214,6 +228,8 @@ def test_migration_moves_valid_rows_once_and_rejects_the_rest(monkeypatch):
     first = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
     assert first["field_values"]["total"] == 47
     assert first["field_values"]["visit_1_kind"] == "定期"
+    assert first["field_values"]["nurse_staff"] == 1.5                           # 小数のスタッフ数も残る
+    assert first["field_values"]["nurse_per_staff"] == 42                        # 7×9=63 を 1.5 で割る
     assert first["field_values"]["written_on"] == DAY.isoformat()
     assert store.get(app_only)["field_values"]["total"] == 1                    # アプリ側の記録は上書きされない
 
@@ -223,5 +239,9 @@ def test_migrated_record_opens_and_prints(client, monkeypatch):
                         lambda _p, specs, **_k: [[_access_row(1, "２Fフロア", dt.datetime(2026, 9, 1), **{"入所者総数": 47})] for _ in specs])
     assert access_migration.run(Path("fictional.mdb"), forms=[FORM_DEFINITIONS[FORM_KEY]]) == 0
     record = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
-    assert client.get(f"/daily_log/{record['id']}").status_code == 200
-    assert client.get(f"/daily_log/{record['id']}/print").status_code == 200
+    edit = client.get(f"/daily_log/{record['id']}")
+    assert edit.status_code == 200
+    assert _input_value(edit.text, "total") == "47"
+    printed = client.get(f"/daily_log/{record['id']}/print")
+    assert printed.status_code == 200
+    assert ">47<" in printed.text.replace(" ", "").replace("\n", "")
