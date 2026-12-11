@@ -14,8 +14,8 @@ beforeEach(async () => {
   document.body.innerHTML = `<div class="summary-editor"><form>
     ${[1, 2, 3, 4, 5].map((n) => `<input name="care_level${n}">`).join("")}
     <input name="nurse_staff"><input name="care_staff">
-    ${[1, 2].map((n) => `<select name="visit_${n}_kind"><option value=""></option><option>定期</option><option>臨時</option></select>`).join("")}
-    <select name="outing_1_kind"><option value=""></option><option>外出</option><option>外泊</option></select>
+    ${[1, 2].map((n) => `<input type="radio" name="visit_${n}_kind" value="定期"><input type="radio" name="visit_${n}_kind" value="臨時">`).join("")}
+    <input type="radio" name="outing_1_kind" value="外出"><input type="radio" name="outing_1_kind" value="外泊">
     ${outputs.map((key) => `<span data-calculated="${key}"></span>`).join("")}
   </form></div>`;
   await import("../../app/static/js/daily-log.js");
@@ -38,8 +38,8 @@ describe("daily log calculated fields", () => {
 
   it("counts regular and temporary visits and outings from the kind selections", () => {
     const select = (name, value) => {
-      const element = document.querySelector(`[name="${name}"]`);
-      element.value = value;
+      const element = document.querySelector(`[name="${name}"][value="${value}"]`);
+      element.checked = true;
       element.dispatchEvent(new Event("change", { bubbles: true }));
     };
     select("visit_1_kind", "定期");

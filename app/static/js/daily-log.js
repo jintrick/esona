@@ -24,7 +24,7 @@
   };
   const count = (prefix, kind) => {
     let found = 0;
-    for (let row = 1; row <= ROWS; row += 1) if (field(`${prefix}_${row}_kind`)?.value === kind) found += 1;
+    for (let row = 1; row <= ROWS; row += 1) if (form.querySelector(`[name="${prefix}_${row}_kind"]:checked`)?.value === kind) found += 1;
     return String(found);
   };
 

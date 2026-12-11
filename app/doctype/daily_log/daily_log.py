@@ -215,7 +215,7 @@ INPUT_LAYOUT = (
         Section(title, (
             *(
                 Group(f"{row}", tuple(
-                    Control(f"{prefix}_{row}_{column}", short=label, compact_choice=column == "kind")
+                    Control(f"{prefix}_{row}_{column}", short=label)
                     for column, label in columns
                 ))
                 for row in range(1, ROWS + 1)
