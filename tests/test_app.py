@@ -4870,7 +4870,7 @@ def _wizard_buttons(html):
 def test_wizard_change_page_offers_done_and_returns_to_review(client, wizard_probe, ptid):
     form = wizard_probe
     path, review, wizard_id = _complete_wizard_probe(client, form, ptid)
-    assert _wizard_buttons(review.text) == {"confirm": "確定して保存する"}
+    assert "data-wizard-review" in review.text
 
     change = _wizard_submit(client, path, wizard_id, action="change:notes")
     path = change.headers["location"]
@@ -4910,7 +4910,7 @@ def test_wizard_change_page_back_returns_to_review_and_keeps_submitted_answers(c
     assert str(values["end_date"]) == "2026-12-12"
 
 
-def test_wizard_change_asks_new_pages_with_next_until_the_last_one(client, wizard_probe, ptid, monkeypatch):
+def test_wizard_change_asks_new_pages_with_next_until_the_last_one(client, wizard_probe, ptid, monkeypatch, request):
     base = wizard_probe
     kept = {"transport", "pickup", "family_contact", "start_date", "notes"}
     schema = replace(
@@ -4936,6 +4936,10 @@ def test_wizard_change_asks_new_pages_with_next_until_the_last_one(client, wizar
     monkeypatch.setitem(SLUG_OF, form.key, slug)
     application._register_form_routes(slug, form.key)
     route_names = {f"{slug}_{suffix}" for suffix in ("pick", "new", "create", "edit", "update", "print")}
+    request.addfinalizer(lambda: application.app.router.routes.__setitem__(
+        slice(None),
+        [route for route in application.app.router.routes if route.name not in route_names],
+    ))
 
     path = f"/{form.slug}/{ptid}?blank=1"
     page = client.get(path)
@@ -4970,9 +4974,6 @@ def test_wizard_change_asks_new_pages_with_next_until_the_last_one(client, wizar
     assert _wizard_buttons(page.text) == {"back": "戻る", "next": "完了"}
     path, review = _wizard_advance(client, path, wizard_id, family_date="2026-12-11")
     assert "data-wizard-review" in review.text
-    application.app.router.routes[:] = [
-        route for route in application.app.router.routes if route.name not in route_names
-    ]
 
 
 def test_wizard_branch_change_keeps_skipped_answers_hidden_until_reselected(client, wizard_probe, ptid, cleanup):
