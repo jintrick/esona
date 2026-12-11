@@ -1,0 +1,203 @@
+/* 看護処置状況の画面だけで読み込む CSS（app/templates/nursing_care_schedule.html）。 */
+
+/* --- ページ全体：見出しを曜日と同じ行の左端に配置しつつ、曜日・フロアの中央揃えに影響させない --- */
+.page {
+  position: relative;
+  max-width: var(--width-page-wide);
+}
+
+.page-title {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  margin: 0;
+  font-size: var(--font-xl);
+  line-height: 1.3;
+}
+
+/* --- 曜日・フロア切り替え（2段・中央揃え） --- */
+form[data-switch-submit] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+form[data-switch-submit] .choices {
+  justify-content: center;
+}
+
+/* --- パネルと保存ボタン --- */
+.panel {
+  overflow-x: auto;
+}
+
+.panel form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* --- 看護処置マトリクス表 --- */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: var(--border-width-thin) solid var(--color-line);
+}
+
+.data-table th,
+.data-table td {
+  border: var(--border-width-thin) solid var(--color-line-soft);
+  padding: var(--space-1) var(--space-1-5);
+  vertical-align: middle;
+}
+
+/* ヘッダー行：居室・利用者は横書き、13種類の処置名は縦書きにして1画面に収める */
+.data-table thead th {
+  background: var(--color-surface-alt);
+  color: var(--color-ink);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  border-bottom: var(--border-width-medium) solid var(--color-line);
+  vertical-align: bottom;
+}
+
+.data-table thead th:nth-child(1),
+.data-table thead th:nth-child(2) {
+  text-align: left;
+  padding: var(--space-2);
+}
+
+.data-table thead th:nth-child(n + 3) {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  text-align: left;
+  padding: var(--space-2) var(--space-1-5);
+  line-height: 1.2;
+}
+
+/* 居室・利用者列 */
+.data-table tbody td:nth-child(1) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+  padding: var(--space-1) var(--space-2);
+}
+
+.data-table tbody th[scope="row"] {
+  background: transparent;
+  position: static;
+  font-weight: 600;
+  color: var(--color-ink);
+  font-size: var(--font-sm);
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border-right: var(--border-width-medium) solid var(--color-line);
+}
+
+.data-table thead th:nth-child(2) {
+  border-right: var(--border-width-medium) solid var(--color-line);
+}
+
+/* ゼブラストライプで行の視線を誘導 */
+.data-table tbody tr:nth-child(even) {
+  background: var(--color-surface-subtle);
+}
+
+/* チェックボックスセル */
+.data-table tbody td:nth-child(n + 3) {
+  text-align: center;
+  padding: var(--space-1);
+}
+
+.data-table tbody td input[type="checkbox"] {
+  width: var(--space-4-5);
+  height: var(--space-4-5);
+  margin: 0;
+  vertical-align: middle;
+  cursor: pointer;
+  accent-color: var(--color-accent);
+}
+
+/* チェック済みのセルを淡く強調 */
+.data-table tbody td:has(input[type="checkbox"]:checked) {
+  background: var(--color-accent-bg);
+}
+
+/* 行ホバー */
+.data-table tbody tr:hover {
+  background: var(--color-caution-bg);
+}
+
+.data-table tbody tr:hover td:has(input[type="checkbox"]:checked) {
+  background: var(--color-accent-line);
+}
+
+/* 列ホバー（13種類の処置列：thead/tbodyは3〜15列目、tfootはcolspan=2のため2〜14番目の子要素） */
+.data-table:has(tbody td:nth-child(3):hover) :is(thead th, tbody td):nth-child(3),
+.data-table:has(tbody td:nth-child(3):hover) tfoot td:nth-child(2),
+.data-table:has(tbody td:nth-child(4):hover) :is(thead th, tbody td):nth-child(4),
+.data-table:has(tbody td:nth-child(4):hover) tfoot td:nth-child(3),
+.data-table:has(tbody td:nth-child(5):hover) :is(thead th, tbody td):nth-child(5),
+.data-table:has(tbody td:nth-child(5):hover) tfoot td:nth-child(4),
+.data-table:has(tbody td:nth-child(6):hover) :is(thead th, tbody td):nth-child(6),
+.data-table:has(tbody td:nth-child(6):hover) tfoot td:nth-child(5),
+.data-table:has(tbody td:nth-child(7):hover) :is(thead th, tbody td):nth-child(7),
+.data-table:has(tbody td:nth-child(7):hover) tfoot td:nth-child(6),
+.data-table:has(tbody td:nth-child(8):hover) :is(thead th, tbody td):nth-child(8),
+.data-table:has(tbody td:nth-child(8):hover) tfoot td:nth-child(7),
+.data-table:has(tbody td:nth-child(9):hover) :is(thead th, tbody td):nth-child(9),
+.data-table:has(tbody td:nth-child(9):hover) tfoot td:nth-child(8),
+.data-table:has(tbody td:nth-child(10):hover) :is(thead th, tbody td):nth-child(10),
+.data-table:has(tbody td:nth-child(10):hover) tfoot td:nth-child(9),
+.data-table:has(tbody td:nth-child(11):hover) :is(thead th, tbody td):nth-child(11),
+.data-table:has(tbody td:nth-child(11):hover) tfoot td:nth-child(10),
+.data-table:has(tbody td:nth-child(12):hover) :is(thead th, tbody td):nth-child(12),
+.data-table:has(tbody td:nth-child(12):hover) tfoot td:nth-child(11),
+.data-table:has(tbody td:nth-child(13):hover) :is(thead th, tbody td):nth-child(13),
+.data-table:has(tbody td:nth-child(13):hover) tfoot td:nth-child(12),
+.data-table:has(tbody td:nth-child(14):hover) :is(thead th, tbody td):nth-child(14),
+.data-table:has(tbody td:nth-child(14):hover) tfoot td:nth-child(13),
+.data-table:has(tbody td:nth-child(15):hover) :is(thead th, tbody td):nth-child(15),
+.data-table:has(tbody td:nth-child(15):hover) tfoot td:nth-child(14) {
+  background: var(--color-caution-bg);
+}
+
+/* 交差しているホバー中セルを明確に強調 */
+.data-table tbody td:nth-child(n + 3):hover {
+  background: var(--color-caution-line);
+  outline: var(--border-width-medium) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-medium));
+}
+
+/* フッター（保存済み人数） */
+.data-table tfoot th,
+.data-table tfoot td {
+  background: var(--color-surface-alt);
+  border-top: var(--border-width-medium) solid var(--color-line);
+  font-size: var(--font-sm);
+  font-weight: 700;
+  color: var(--color-ink);
+  padding: var(--space-1-5) var(--space-1);
+}
+
+.data-table tfoot th {
+  position: static;
+  text-align: right;
+  padding-right: var(--space-2);
+  border-right: var(--border-width-medium) solid var(--color-line);
+}
+
+.data-table tfoot td.num {
+  text-align: center;
+}
+
+/* 画面幅が狭いときは見出しと曜日切り替えの重なりを防ぐ */
+@media (max-width: 900px) {
+  .page-title {
+    position: static;
+    margin-bottom: var(--space-2);
+  }
+}

@@ -75,6 +75,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     get_page("care-records-empty", f"/residents/{ptid}/cw_summary")
     get_page("disease-records-empty", f"/residents/{ptid}/specified_disease")
     get_page("styleguide", "/styleguide")
+    get_page("nursing-care-schedule", "/nursing-care-schedule/")
 
     for key in ("kango", "kaigo", "specified_disease", "discharge_info"):
         get_page(f"{key}-blank-input", summary_url(key, ptid) + "?blank=1")
