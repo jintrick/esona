@@ -157,7 +157,26 @@ ADMISSION_IMPORT_KEYS = frozenset(
 WAITING_LIST_IMPORT_KEYS = frozenset(
     value for name, value in vars(WaitingListImportKey).items() if name.isupper()
 )
-PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | frozenset((
+# 施設業務日誌の人数。sql/daily_log_counts.sql の列名が、そのまま項目名の元になる。
+DAILY_LOG_COUNT_COLUMNS = (
+    "total", "admit_male", "admit_female", "stay_male", "stay_female",
+    "care_support1", "care_support2", "care_level1", "care_level2", "care_level3", "care_level4",
+    "care_level5", "care_applying",
+    "moved_in_facility", "moved_out_facility", "transfer_in", "transfer_out",
+    "rescue_stretcher", "rescue_wheelchair", "rescue_walking",
+    "bedridden_j1", "bedridden_j2", "bedridden_a1", "bedridden_a2",
+    "bedridden_b1", "bedridden_b2", "bedridden_c1", "bedridden_c2",
+    "dementia_none", "dementia_1", "dementia_2a", "dementia_2b", "dementia_3a", "dementia_3b",
+    "dementia_4", "dementia_m",
+)
+
+
+def daily_log_import_key(column: str) -> str:
+    return f"daily_log_{column}"
+
+
+DAILY_LOG_IMPORT_KEYS = frozenset(daily_log_import_key(column) for column in DAILY_LOG_COUNT_COLUMNS)
+PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | DAILY_LOG_IMPORT_KEYS | frozenset((
     VisitImportKey.RESIDENT_ID,
     VisitImportKey.RESIDENT_NAME,
     VisitImportKey.RESIDENT_FLOOR,
@@ -812,6 +831,20 @@ def fetch_visit_resident(ptid: int) -> Imported:
     if imported is None:
         raise LookupError(f"利用者ID {ptid} は i-MEDIC に見つかりません。")
     return imported
+
+
+def fetch_daily_log_counts(floor: str, wards: tuple[str, ...], day: dt.date) -> Imported:
+    """施設業務日誌の人数を、そのフロア・その日付の時点で i-MEDIC から数える（取り置かない）。"""
+    rows = db.imedic_query("daily_log_counts.sql", wards=list(wards), beddate=day)
+    row = rows[0] if rows else {}
+    items = {}
+    for column in DAILY_LOG_COUNT_COLUMNS:
+        count = _int(row.get(column))
+        items[daily_log_import_key(column)] = ImportedValue(
+            value=count, recorded_on=day.isoformat(), source_label="日次の在所記録", date_kind="基準日",
+            status="present" if count is not None else "missing",
+        )
+    return Imported(basic={"floor": floor}, diseases=[], items=items)
 
 
 def fetch_visit_ptid_range() -> dict[str, int | None]:

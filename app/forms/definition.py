@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from app.forms.form_schema import FormSchema
 from app.forms.errors import FormErrors
@@ -106,6 +106,10 @@ class FormDefinition:
     access_migration: AccessMigration | None = None
     # 新規作成のときに、ほかの帳票の最新の保存済みの記録から写す項目の宣言。
     saved_form_copy: SavedFormCopy | None = None
+    # 記録の対象。利用者ごとの帳票は "resident"、フロアと日付ごとの帳票は "floor_day"（ADR 0022）。
+    subject: Literal["resident", "floor_day"] = "resident"
+    # フロアと日付の帳票の取り込み。引数は フロア名・そのフロアとして数える病棟名・日付。
+    fetch_floor_day_import: Callable[[str, tuple[str, ...], dt.date], Any] | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.schema, name)

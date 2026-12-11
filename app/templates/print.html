@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
-{% block title %}{{ form.title }} {{ basic.name or "" }} 様{% endblock %}
+{% block title %}{{ form.title }}{% if floor_day %} {{ floor_day.date|ymd }} {{ floor_day.floor }}{% else %} {{ basic.name or "" }} 様{% endif %}{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/print.css') }}">{% for stylesheet in form.stylesheets %}<link rel="stylesheet" href="{{ static(stylesheet) }}">{% endfor %}{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(summary.ptid, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, form_records_url(form.key, summary.ptid)), ((summary.written_on or summary.created_at)|ymd, none)]) }}{% endblock %}
+{% block crumbs %}{% if floor_day %}{{ ui.crumbs([("施設業務日誌", floor_day.list_url), (floor_day.date|ymd ~ " " ~ floor_day.floor, none)]) }}{% else %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(summary.ptid, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, form_records_url(form.key, summary.ptid)), ((summary.written_on or summary.created_at)|ymd, none)]) }}{% endif %}{% endblock %}
 {% block main %}
 {% call ui.toolbar(print=false) %}
   {{ ui.button("印刷", attrs='onclick="window.print()"') }}
-  {{ ui.button("修正", href=summary_url(form.key, summary.ptid, summary.id), kind="secondary") }}
+  {{ ui.button("修正", href=(daily_log_url(summary.id) if floor_day else summary_url(form.key, summary.ptid, summary.id)), kind="secondary") }}
   {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票は利用者のページ。 #}
-  <a href="{{ form_records_url(form.key, summary.ptid) or '/residents/' ~ summary.ptid }}">戻る</a>
+  <a href="{{ floor_day.list_url if floor_day else (form_records_url(form.key, summary.ptid) or '/residents/' ~ summary.ptid) }}">戻る</a>
 {% endcall %}
 {% if print_doc.structure %}
 <article class="print-document" data-print-document{% if print_doc.identifier %} data-print-form="{{ print_doc.identifier }}"{% endif %}>

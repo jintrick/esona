@@ -7,7 +7,7 @@
 - `docs/final_investigation_summary.md` — 調査結果のまとめ
 - `docs/imedic_db.md` — i-MEDIC DB の構造と調査記録への案内
 - `docs/phase1_verification_report.md` 〜 `docs/phase6_verification_report.md` — DB 調査の検証記録
-- `docs/summary_field_mapping.md` — 帳票項目と i-MEDIC DB の対応
+- `docs/summary_field_mapping.md` — 帳票項目と i-MEDIC DB の対応（施設業務日誌を含む）
 - `docs/specified_disease.md` — 特定疾患帳票の要件
 - `docs/table_naming_conventions.md` — DB テーブルの命名規則
 - `docs/access-anonymization.md` — Access データの開発用匿名化スクリプトの使い方

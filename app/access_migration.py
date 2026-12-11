@@ -209,6 +209,12 @@ def _read_specs(
                 raise RuntimeError(
                     f"{migration.primary_table}の対応表でAccess表「{table_name}」の列が不足しています: {absent}"
                 )
+        if migration.lookup.kind == "floor_day":
+            if (migration.lookup.floor_field not in form.schema.all_fields
+                    or migration.lookup.date_field not in form.schema.all_fields):
+                raise RuntimeError(f"{migration.primary_table}のフロアか日付が帳票の項目にありません。")
+        elif not migration.patient_number_column:
+            raise RuntimeError(f"{migration.primary_table}の対応表に利用者IDの列がありません。")
         if migration.lookup.kind == "admission_history":
             if not migration.lookup.date_field or not migration.lookup.cancelled_column:
                 raise RuntimeError(f"{migration.primary_table}のi-MEDIC照合条件が不足しています。")
@@ -443,6 +449,9 @@ def _convert_column(
         allowed = set(source.allowed_values or field.options)
         if value in allowed:
             return value, None
+        for fragment, choice in source.choice_containing:
+            if fragment in value:
+                return choice, None
         if source.unknown_choice == "clear":
             raise RowRejected(f"{label}に未対応の値")
         if source.unknown_choice == "other":
@@ -641,7 +650,10 @@ def normalize_row(
 ) -> dict[str, Any]:
     """Convert one row through the declared column map and shared converters."""
     access_id = _access_id(source_row.get(migration.access_id_column), migration)
-    patient_number = _positive_int(source_row.get(migration.patient_number_column), "利用者ID")
+    patient_number = (
+        None if migration.lookup.kind == "floor_day"
+        else _positive_int(source_row.get(migration.patient_number_column), "利用者ID")
+    )
     values = {field.key: None for field in form.fields}
     warnings: Counter[str] = Counter()
     related_rows = related_rows or {}
@@ -879,6 +891,11 @@ def plan_migration(
                 rejects[error.reason] += 1
             continue
 
+        if migration.lookup.kind == "floor_day":
+            floor_field, date_field = migration.lookup.floor_field, migration.lookup.date_field
+            record["subject"] = (record["values"][floor_field], dt.date.fromisoformat(record["values"][date_field]))
+            records.append(record)
+            continue
         matches = patient_matches.get(record["access_patient_number"], [])
         if not matches:
             if is_existing:
@@ -929,6 +946,8 @@ def _patient_numbers(
     numbers = set()
     existing_source_ids = existing_source_ids or set()
     for _form, migration in definitions:
+        if migration.lookup.kind == "floor_day":
+            continue   # 利用者の記録ではないので、i-MEDIC の利用者番号変換表で照合しない
         for row in tables[migration.primary_table]:
             try:
                 access_id = _access_id(row.get(migration.access_id_column), migration)
@@ -1057,6 +1076,7 @@ def _prepare_preview(
     lookup: dict[str, Any],
     existing_source_ids: set[str],
     existing_external_keys: set[tuple[int, str]],
+    existing_floor_days: set[tuple[str, dt.date]] = frozenset(),
 ) -> dict[str, Any]:
     rejects: Counter[str] = Counter(plan["rejects"])
     warnings: Counter[str] = Counter(plan.get("warnings", {}))
@@ -1069,7 +1089,11 @@ def _prepare_preview(
             continue
         imported = None
         external_record_id = None
-        if migration.lookup.kind == "resident":
+        if migration.lookup.kind == "floor_day":
+            if row["subject"] in existing_floor_days:
+                rejects["アプリに既に同じフロア・日付の記録がある"] += 1
+                continue
+        elif migration.lookup.kind == "resident":
             imported = lookup.get("residents", {}).get(row["ptid"])
             if imported is None:
                 rejects["i-MEDIC利用者ID不一致"] += 1
@@ -1161,6 +1185,8 @@ def _build_saved_rows(
             "source_id": row["source_id"],
             "source_identifier": row["source_identifier"],
             "ptid": row["ptid"],
+            **({"subject_floor": row["subject"][0], "subject_date": row["subject"][1]}
+               if migration.lookup.kind == "floor_day" else {}),
             "values": values,
             "provenance": provenance,
             "snapshot": saved_snapshot,
@@ -1334,6 +1360,15 @@ def run(
         raise RuntimeError("独自データ用DBで移行履歴を確認できませんでした。接続設定と権限を確認してください。") from error
     done("移行履歴の確認が終わりました")
 
+    existing_floor_days_by_form: dict[str, set[tuple[str, dt.date]]] = {}
+    for item in prepared:
+        if item["migration"].lookup.kind == "floor_day":
+            keys = sorted({row["subject"] for row in item["plan"]["records"]})
+            try:
+                existing_floor_days_by_form[item["form"].key] = store.existing_floor_day_keys(item["form"].key, keys)
+            except Exception as error:
+                raise RuntimeError("独自データ用DBで既存の記録を確認できませんでした。接続設定と権限を確認してください。") from error
+
     # Build every form's final row before the first write. Preparation failure therefore cannot
     # leave a preceding form saved while the log still claims that saving has not started.
     for item in prepared:
@@ -1346,6 +1381,7 @@ def run(
             item["lookup"],
             existing_source_ids,
             existing_external_by_form.get(form.key, set()),
+            existing_floor_days_by_form.get(form.key, set()),
         )
         try:
             item["rows_to_save"] = _build_saved_rows(
@@ -1371,8 +1407,8 @@ def run(
                     rows_to_save,
                     form.key,
                     conflict_target=(
-                        "all_unique_constraints"
-                        if migration.lookup.kind == "admission_history"
+                        "all_unique_constraints" if migration.lookup.kind == "admission_history"
+                        else "floor_day" if migration.lookup.kind == "floor_day"
                         else "access_source_id"
                     ),
                 )

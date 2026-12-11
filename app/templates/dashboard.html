@@ -14,6 +14,7 @@
 {% call ui.panel("帳票") %}
   {% call ui.toolbar(print=false) %}
     {% for form in entry_forms %}{{ ui.button(form.title, kind="secondary", attrs='data-picker-url="' ~ form.picker_url ~ '"') }}{% endfor %}
+    {{ ui.button("施設業務日誌", href="/daily_log/", kind="secondary") }}
   {% endcall %}
 {% endcall %}
 {% call ui.panel("利用者") %}

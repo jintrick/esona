@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}{{ form.title }} {{ basic.name or "" }} 様{% endblock %}
+{% block title %}{{ form.title }}{% if floor_day %} {{ floor_day.date|ymd }} {{ floor_day.floor }}{% else %} {{ basic.name or "" }} 様{% endif %}{% endblock %}
 {% block page_class %} page--form-entry{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name or ""), "/residents/" ~ ptid), (form.title, form_records_url(form.key, ptid)), ((summary.written_on or summary.created_at)|ymd if summary else "新規作成", none)]) }}{% endblock %}
+{% block crumbs %}{% if floor_day %}{{ ui.crumbs([("施設業務日誌", floor_day.list_url), (floor_day.date|ymd ~ " " ~ floor_day.floor, none)]) }}{% else %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name or ""), "/residents/" ~ ptid), (form.title, form_records_url(form.key, ptid)), ((summary.written_on or summary.created_at)|ymd if summary else "新規作成", none)]) }}{% endif %}{% endblock %}
 {% block main %}
-{{ ui.page_title(form.title, "修正" if summary else "新規作成") }}
+{{ ui.page_title(form.title, ((floor_day.date|ymd ~ " " ~ floor_day.floor ~ " ") if floor_day else "") ~ ("修正" if summary else "新規作成")) }}
 {% if external_cancelled %}<div>{{ ui.badge("取消", "danger") }}</div>{% endif %}
 {% include "_form_body.html" %}
 <script src="{{ static('js/form.js') }}" defer></script>

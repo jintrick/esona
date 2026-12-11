@@ -1,6 +1,7 @@
 """設定。接続情報は環境変数（または .env）から読む。コードに書かない。"""
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -89,3 +90,32 @@ def access_anonymization_rules_path() -> Path | None:
     """施設側で管理する Access 匿名化ルール表のパス。"""
     value = os.environ.get("ACCESS_ANONYMIZATION_RULES_PATH", "").strip()
     return Path(value) if value else None
+
+
+def daily_log_floors() -> dict[str, tuple[str, ...]]:
+    """施設業務日誌のフロア（フロア名 → そのフロアとして数える i-MEDIC の病棟名）。並びは設定の順。
+
+    環境変数 DAILY_LOG_FLOORS に JSON で書く。未設定なら空。書き方が正しくなければ起動時でなく使うときに止める。
+    """
+    raw = os.environ.get("DAILY_LOG_FLOORS", "").strip()
+    if not raw:
+        return {}
+    problem = "環境変数 DAILY_LOG_FLOORS の書き方が正しくありません: "
+    try:
+        data = json.loads(raw)
+    except ValueError as error:
+        raise RuntimeError(problem + "JSON として読めません。") from error
+    if not isinstance(data, dict):
+        raise RuntimeError(problem + "フロア名と病棟名の一覧（JSON のオブジェクト）にしてください。")
+    floors: dict[str, tuple[str, ...]] = {}
+    seen: set[str] = set()
+    for name, wards in data.items():
+        if (not name.strip() or not isinstance(wards, list) or not wards
+                or not all(isinstance(w, str) and w.strip() for w in wards)):
+            raise RuntimeError(problem + f"「{name}」の病棟名は空でない文字の一覧にしてください。")
+        for ward in wards:
+            if ward in seen:
+                raise RuntimeError(problem + f"病棟「{ward}」が複数のフロアにあります。")
+            seen.add(ward)
+        floors[name] = tuple(wards)
+    return floors
