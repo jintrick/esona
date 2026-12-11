@@ -415,10 +415,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int, values: dict
         "wizard_review_groups": wizard_state.get("review_groups", ()) if wizard_state else (),
         "wizard_dirty": wizard_state.get("dirty", False) if wizard_state else False,
         "wizard_action": wizard_state.get("action", "next") if wizard_state else "next",
-        "first_wizard_page_key": (
-            form_wizard.pages(resolved_form)[0].key
-            if wizard_state is not None and form_wizard.pages(resolved_form) else ""
-        ),
+        "wizard_next_label": wizard_state.get("next_label", "次へ") if wizard_state else "次へ",
+        "wizard_back_available": wizard_state.get("back_available", False) if wizard_state else False,
     }
     if imp is not None or form.hooks.input_context is not None:
         try:
@@ -606,6 +604,26 @@ def _set_wizard_browser_cookie(response: Response, browser_id: str) -> Response:
     return response
 
 
+def _next_new_page(
+    active: tuple[form_wizard.Page, ...],
+    original_keys: list[str],
+    asked_keys: list[str],
+    current_key: str,
+) -> tuple[form_wizard.Page | None, set[str]]:
+    """変更から開いたページの次に尋ねるページ（元の通過ページに無く、まだ尋ねていないもの）と、尋ねたページの集合。
+
+    「次へ」を押したあとの行き先と、ボタンの言葉（次があれば「次へ」、無ければ「完了」）が
+    同じ規則を使うよう、1か所にまとめている。
+    """
+    asked = set(asked_keys)
+    if current_key not in original_keys:
+        asked.add(current_key)
+    next_page = next(
+        (item for item in active if item.key not in original_keys and item.key not in asked), None,
+    )
+    return next_page, asked
+
+
 def _render_wizard(
     request: Request,
     form: FormDefinition,
@@ -675,6 +693,15 @@ def _render_wizard(
         )
     base = store.get(payload["base_summary_id"]) if payload.get("base_summary_id") else None
     origin = payload.get("origin", {})
+    next_label = "次へ"
+    back_available = current_page is not None and current_page.key != active[0].key
+    if current_page is not None and payload.get("flow") == "change":
+        # 「変更」から開いたページ。戻る先は見直すページ（または直前に通ったページ）なので、最初のページでも出す。
+        next_new, _ = _next_new_page(
+            active, payload.get("original_active", []), payload.get("asked_new", []), current_page.key,
+        )
+        next_label = "次へ" if next_new is not None else "完了"
+        back_available = True
     render_state = {
         "id": wizard_id,
         "stage": payload["stage"],
@@ -682,6 +709,8 @@ def _render_wizard(
         "review_groups": review_groups,
         "dirty": bool(payload.get("modified")),
         "action": "confirm" if payload["stage"] == "review" else "next",
+        "next_label": next_label,
+        "back_available": back_available,
         "demo": bool(payload["target"].get("demo")),
     }
     return _render_form(
@@ -1231,6 +1260,7 @@ def _wizard_post(
                 payload["flow"] = "change"
                 payload["original_active"] = [item.key for item in active]
                 payload["asked_new"] = []
+                payload["change_trail"] = [page.key]
                 payload["invalid_values"] = {}
                 save_session(cur, payload)
             elif action == "back" and payload.get("stage") == "page":
@@ -1239,7 +1269,19 @@ def _wizard_post(
                 current_index = next((i for i, item in enumerate(active) if item.key == current_key), None)
                 if page is None or current_index is None:
                     return _wizard_conflict()
-                if current_index > 0:
+                if payload.get("flow") == "change":
+                    # 変更から開いたページの「戻る」は、直前にいたページ（最初は見直すページ）へ戻す。
+                    trail = [key for key in payload.get("change_trail", [current_key]) if key != current_key]
+                    previous_key = trail[-1] if trail else None
+                    if previous_key is not None and previous_key in active_by_key:
+                        payload["current_page"] = previous_key
+                        payload["change_trail"] = trail
+                    else:
+                        payload["stage"] = "review"
+                        payload["current_page"] = None
+                        payload["flow"] = "normal"
+                        payload.pop("change_trail", None)
+                elif current_index > 0:
                     payload["current_page"] = active[current_index - 1].key
                 payload["invalid_values"] = {}
                 save_session(cur, payload)
@@ -1296,13 +1338,16 @@ def _wizard_post(
                     payload["modified"] = payload.get("modified", False) or candidate_values != payload.get("baseline_values", {})
                     payload["invalid_values"] = {}
                     if payload.get("flow") == "change":
-                        asked = set(payload.get("asked_new", []))
-                        if page.key not in payload.get("original_active", []):
-                            asked.add(page.key)
-                        next_page = next((item for item in active_after
-                                          if item.key not in payload.get("original_active", [])
-                                          and item.key not in asked), None)
+                        next_page, asked = _next_new_page(
+                            active_after, payload.get("original_active", []),
+                            payload.get("asked_new", []), page.key,
+                        )
                         payload["asked_new"] = list(asked)
+                        trail = [key for key in payload.get("change_trail", []) if key != page.key]
+                        payload["change_trail"] = trail + [page.key]
+                        if next_page is None:
+                            payload["flow"] = "normal"
+                            payload.pop("change_trail", None)
                     else:
                         current_index = next(i for i, item in enumerate(active_after) if item.key == page.key)
                         next_page = active_after[current_index + 1] if current_index + 1 < len(active_after) else None
@@ -1369,6 +1414,7 @@ def _wizard_post(
                         payload["stage"] = "page"
                         payload["current_page"] = error_page.key
                         payload["flow"] = "normal"
+                        payload.pop("change_trail", None)
                         payload["invalid_values"] = form_wizard.restrict_answers(
                             layout,
                             bound.invalid_values if error_page.key == page.key and page_errors else {},
