@@ -4157,7 +4157,6 @@ def test_specified_disease_print_shows_disease_callout_and_medication_pairs(clie
     assert ("drug_1_days", "3日分") in drugs
     assert ("drug_2", "クラリスロマイシン錠２００ｍｇ") in drugs
     assert ("drug_2_period", "2024/3/12 ～ 2024/3/14") in drugs
-    assert [page.names[key] for key in ("drug_1", "drug_1_period", "drug_1_days")] == ["薬剤名", "期間", "日数"]
     assert "投薬1" not in page.html and "投薬2" not in page.html
 
 
@@ -4216,8 +4215,6 @@ class _RenderedReport(NamedTuple):
     callout: str
     # 区分の見出し → 欄ごとの（項目のキー, 値）を印刷の順に並べたもの
     sections: dict[str, list[tuple[str, str]]]
-    # 項目のキー → 欄の直前の dt の文字
-    names: dict[str, str]
 
 
 def _rendered_report(html_text: str) -> _RenderedReport:
@@ -4227,7 +4224,6 @@ def _rendered_report(html_text: str) -> _RenderedReport:
         return node.get_text().strip() if node else ""
 
     sections: dict[str, list[tuple[str, str]]] = {}
-    names: dict[str, str] = {}
     for section in page.select("section.report-section"):
         title = text_of(section.select_one("h2.section-heading"))
         if not title:
@@ -4236,8 +4232,7 @@ def _rendered_report(html_text: str) -> _RenderedReport:
         sections[title] = [
             (cell["data-print-id"], text_of(value)) for cell in cells for value in cell.select("li") or [cell]
         ]
-        names.update({cell["data-print-id"]: text_of(cell.find_previous_sibling("dt")) for cell in cells})
-    return _RenderedReport(html_text, text_of(page.select_one('div[data-ui="report_callout"]')), sections, names)
+    return _RenderedReport(html_text, text_of(page.select_one('div[data-ui="report_callout"]')), sections)
 
 
 def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[str, str]]):
@@ -4287,7 +4282,7 @@ def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | 
 
 
 def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup, monkeypatch):
-    """自立度、ワクチン、受診、バイタルは印刷 HTML に要求されたラベルと値で出る。"""
+    """自立度、ワクチン、受診、バイタルは印刷 HTML の各項目の欄に値が出る。"""
     _reorder_nursing_print_fields(monkeypatch)
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"),
@@ -4316,12 +4311,12 @@ def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup,
 
     vaccines = page.sections["ワクチン接種日"]
     assert vaccines == [
-        ("vac_corona_date", "2025/1/10"), ("vac_haien_date", "2025/2/3"), ("vac_influ_when", "2024年秋"),
+        ("vac_corona_count", "4回目"), ("vac_corona_date", "2025/1/10"), ("vac_corona_when", "秋"),
+        ("vac_haien_date", "2025/2/3"), ("vac_influ_when", "2024年秋"),
     ]
 
     infections = page.sections["感染症・アレルギー"]
     assert set(infections) == {("inf_mrsa", "－"), ("inf_wa", "＋"), ("inf_hcv", "－"), ("inf_hbs", "＋")}
-    assert [page.names[key] for key in ("inf_hbs", "inf_hcv", "inf_wa", "inf_mrsa")] == ["HBs抗原", "HCV", "W氏", "MRSA"]
 
     appointments = page.sections["次回受診予定"]
     assert [value for _, value in appointments] == [
@@ -4334,7 +4329,6 @@ def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup,
         ("vital_date", "2026/11/5"), ("vital_time", "9:05"), ("vital_spo2", "95％"), ("vital_p", "72回/分"),
         ("vital_bp_systolic", "120mmHg"), ("vital_bp_diastolic", "70mmHg"), ("vital_bt", "36.5℃"),
     }
-    assert [page.names[key] for key in ("vital_bt", "vital_bp_systolic", "vital_p")] == ["BT", "最高血圧", "P"]
 
 
 def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_inline(

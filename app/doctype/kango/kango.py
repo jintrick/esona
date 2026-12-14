@@ -826,6 +826,8 @@ def _compact_unit(f: Field, value: Any) -> str:
 
 def _field_value(field: Field, values: dict[str, Any]) -> str:
     value = values.get(field.key)
+    if field.kind == "check":
+        return field.checked if value else ""
     if field.kind in {"date", "multi"}:
         return display(field, value)
     return _compact_unit(field, value)
@@ -878,20 +880,6 @@ def _key_with_suffix(fields: Mapping[str, Field], suffix: str) -> str | None:
             f"複数の項目が末尾 {suffix} に一致します: {', '.join(matches)}"
         )
     return matches[0] if matches else None
-
-
-def _format_vaccine(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
-    """接種日、接種時期、未接種の順に最初にあるもの1つを、その項目の欄にする。"""
-    date_key = _key_with_suffix(fields, "_date")
-    if date_key is None:
-        raise ValueError("ワクチンの印刷日付項目がありません")
-    for key in (date_key, _key_with_suffix(fields, "_when")):
-        if key is not None and (text := display(fields[key], values.get(key))):
-            return PrintLine((PrintCell(key, text),))
-    none_key = _key_with_suffix(fields, "_none")
-    if none_key and values.get(none_key):
-        return PrintLine((PrintCell(none_key, fields[none_key].checked),))
-    return PrintLine(())
 
 
 def _format_appointment(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
@@ -1041,7 +1029,7 @@ PRINT_LAYOUT = (
                         PrintControl("vac_corona_date", short="接種日"),
                         PrintControl("vac_corona_when", short="接種時期"),
                     ),
-                    formatter=_format_vaccine,
+                    formatter=_format_values_compact(("vac_corona_none", "vac_corona_count", "vac_corona_date", "vac_corona_when")),
                     key="vaccine-covid",
                 ),
                 PrintGroup(
@@ -1051,7 +1039,7 @@ PRINT_LAYOUT = (
                         PrintControl("vac_haien_date", short="接種日"),
                         PrintControl("vac_haien_when", short="接種時期"),
                     ),
-                    formatter=_format_vaccine,
+                    formatter=_format_values_compact(("vac_haien_none", "vac_haien_date", "vac_haien_when")),
                     key="vaccine-pneumococcal",
                 ),
                 PrintGroup(
@@ -1061,7 +1049,7 @@ PRINT_LAYOUT = (
                         PrintControl("vac_influ_date", short="接種日"),
                         PrintControl("vac_influ_when", short="接種時期"),
                     ),
-                    formatter=_format_vaccine,
+                    formatter=_format_values_compact(("vac_influ_none", "vac_influ_date", "vac_influ_when")),
                     key="vaccine-influenza",
                 ),
                 PrintGroup("備考", (PrintControl("vac_note"),), key="vaccine-note"),

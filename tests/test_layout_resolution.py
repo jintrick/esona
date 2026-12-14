@@ -679,18 +679,21 @@ def test_empty_value_with_only_a_source_keeps_the_group_name():
     assert _date_numbers("2025-04-17") <= _numbers_in(note.get_text())
 
 
-def test_reference_value_from_an_undated_source_prints_under_the_group_name():
+def test_reference_value_from_an_undated_source_prints_apart_from_the_empty_value():
     fields = (FieldDefinition("tooth", "項目側の名前", kind="choice", options=("上", "下")),)
-    texts = _printed_texts(
+    page = _printed_page(
         fields,
-        (PrintGroup("架空の歯", (PrintControl("tooth"),)),),
+        (PrintSection("架空区分", (PrintGroup("架空の歯", (PrintControl("tooth"),), key="teeth"),)),),
         {"tooth": None},
         {"tooth": _imedic_source("2025-04-17", status="reference_only", reference_value="部分床")},
         {"tooth": "fictional_undated_source"},
     )
 
-    assert texts[0] == "架空の歯"
-    assert texts[-1] == "部分床"
+    assert _only(page, "teeth").select_one("h3").get_text() == "架空の歯"
+    cell = _only(page, "tooth")
+    assert cell.get_text() == ""
+    reference = cell.find_next_sibling()
+    assert (reference["data-print-role"], reference.get_text()) == ("reference", "部分床")
 
 
 @pytest.mark.parametrize("checked", [False, True])

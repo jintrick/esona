@@ -369,10 +369,10 @@ def _formatted_items(
 def _without_value(
     cell: PrintCell, item: dict[str, Any], field: Field, values: Mapping[str, Any]
 ) -> PrintCell:
-    """値の無い項目の欄。参考値はその項目の値にし、そうでなければ状態の文字を持たせる。"""
+    """値の無い項目の欄。値は空のまま、参考値か状態の文字を欄の外に持たせる。"""
     reference_value = item.get("reference_value")
     if reference_value not in (None, "") and not _source_note(item, field, values):
-        return replace(cell, value=str(reference_value))
+        return replace(cell, reference=str(reference_value))
     return replace(cell, state=_provenance_placeholder(item) or "空欄")
 
 

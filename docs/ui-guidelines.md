@@ -288,7 +288,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 行の名前（下剤の薬の名前など）は `dt[data-print-role="row-name"]` にする。
 - チェックの項目は、名前（項目）と値（状態）が別の意味になる組にする。`PrintControl` の `short` が名前、`checked` がチェックされたときの値の文字（既定は「あり」）。
 - 複数選択の値は、欄の中の `ul`/`li` にする。「、」でつながない。
-- 値が無いときの状態は `dd[data-print-role="state"]`、出どころの注記は `dd[data-print-role="note"]` にする。行の全部の欄の注記が同じなら行に1つ、違えば欄ごとに付ける。
+- 値が無いときの参考値は `dd[data-print-role="reference"]`（欄は空のまま）、状態は `dd[data-print-role="state"]`、出どころの注記は `dd[data-print-role="note"]` にする。行の全部の欄の注記が同じなら行に1つ、違えば欄ごとに付ける。
 - 区切りの空白・読点・「～」や、注記を囲む括弧など、見た目のための文字を置かない。単位など値の書き方の一部は欄に入れる。
 - 帳票の定義は、出す項目・並び・まとまりと名前だけを持つ。見た目を決める値は持たず、CSS が `data-print-id` で指して決める。
 - 印刷に出さない区分は `PrintSection(printed=False)` で表す。区分の見出しの文字で判定しない。
