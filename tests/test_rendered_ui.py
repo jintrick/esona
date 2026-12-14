@@ -252,8 +252,25 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     reopened = client.get(path)
     assert reopened.status_code == 200
     assert "data-copy-panel" in reopened.text
-    assert 'data-external-guidance="application-cancellation"' in reopened.text
+    assert "data-external-guidance=" in reopened.text
     pages.append(wrap_dialog("admission-saved-dialog", reopened.text))
+
+    full_page = client.get(summary_url("admission", ptid, summary_id))
+    assert full_page.status_code == 200
+    pages.append({"name": "admission-full-page", "html": full_page.text})
+
+    header_result = subprocess.run(
+        ["node", "tests/js/run-record-header.js"],
+        cwd=ROOT, text=True, encoding="utf-8", capture_output=True, check=False, timeout=20,
+        input=json.dumps({
+            "calendarHtml": calendar_response.text,
+            "fragmentHtml": reopened.text,
+            "fullHtml": full_page.text,
+            "messages": [action.message for action in FORM_DEFINITIONS["admission"].external_record_guidance],
+            "printUrl": summary_url("admission", ptid, summary_id, "print"),
+        }),
+    )
+    assert header_result.returncode == 0, f"{header_result.stdout}\n{header_result.stderr}"
 
     edit_id = re.search(r'name="_wizard_id" value="([^"]+)"', reopened.text).group(1)
     change = client.post(path, data={

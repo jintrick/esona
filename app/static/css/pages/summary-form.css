@@ -1,7 +1,8 @@
 /* サマリーの入力画面だけで使う見た目。他のページでも使うようになったら components.css へ移す。 */
 
 /* 左に区分の目次、右に入力欄 */
-.summary-editor { display: grid; grid-template-columns: var(--width-label) minmax(0, 1fr); gap: var(--space-5); align-items: start; margin-top: var(--space-3); }
+.summary-editor { margin-top: var(--space-3); }
+.summary-editor:has(> .section-navigation) { display: grid; grid-template-columns: var(--width-label) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .section-navigation { position: sticky; top: var(--space-3); max-height: calc(100vh - var(--space-6)); overflow: auto; }
 .section-navigation ol { list-style: none; margin: 0; padding: 0; border-left: var(--border-width-medium) solid var(--color-line); }
 .section-navigation a { display: block; padding: var(--space-1-25) var(--space-2-5); margin-left: calc(-1 * var(--space-0-5)); border-left: var(--border-width-medium) solid transparent; color: var(--color-muted); text-decoration: none; font-size: var(--font-sm); }
@@ -21,6 +22,12 @@
 .field-group__fields { padding: var(--space-2) var(--space-3); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-2-5); align-items: flex-start; }
 .field-group__fields > .field-hint { flex-basis: 100%; }
 .field-group--long-answer .field-group__fields { display: block; }
+
+/* 見出しの帯に出すまとまり。ポップアップ（帯は .dialog__bar）でも全画面（.form-header）でも、項目名を出さず値を詰めて並べる */
+.field-group--header { display: block; border: 0; }
+.field-group--header > .field-label { display: none; }
+.field-group--header .field-group__fields { padding: 0; gap: var(--space-2); }
+.form-header > .field-group--header { flex: 1; min-width: 0; margin: 0 var(--space-3); }
 
 /* 項目。出どころ（i-MEDIC・前回）と誤りは、項目単位で色を付ける */
 .form-field { display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-1) var(--space-2); border: var(--border-width-thin) solid transparent; border-radius: var(--radius-md); min-width: 0; }
@@ -50,7 +57,7 @@
 }
 
 @media (max-width: 860px) {
-  .summary-editor { grid-template-columns: 1fr; }
+  .summary-editor:has(> .section-navigation) { grid-template-columns: 1fr; }
   .section-navigation { display: none; }
   .field-group { grid-template-columns: 1fr; }
   .field-group > .field-label { border-right: 0; border-bottom: var(--border-width-thin) solid var(--color-line-soft); padding: var(--space-1-5) var(--space-3); }

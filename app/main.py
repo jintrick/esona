@@ -349,9 +349,9 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     calendar_dialog = request.query_params.get("calendar_dialog") == "1"
     wizard_page_title = ""
     if wizard_state is not None:
-        wizard_page_title = "入力内容の確認" if wizard_state.get("stage") == "review" else (
-            wizard_state.get("page").group.label if wizard_state.get("page") else ""
-        )
+        # 見直すページは帯に帳票名だけを出し、「入力内容の確認」は本文の区分の見出しにする。
+        page = wizard_state.get("page")
+        wizard_page_title = page.group.label if page and wizard_state.get("stage") != "review" else ""
     layout_values = {**values, "_is_cancelled": external_cancelled}
     hidden_fields = {
         key for key, field in resolved_form.all_fields.items()
@@ -362,12 +362,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         current_page = wizard_state.get("page")
         if current_page is not None:
             rendered_field_keys.update(current_page.field_keys)
-        if calendar_dialog:
-            rendered_field_keys.update(
-                field.key for section in resolved_form.sections for group in section.groups
-                if group.header for field in group.fields
-                if field.kind != "calculated" and field.input_visible
-            )
+        rendered_field_keys.update(
+            field.key for section in resolved_form.sections for group in section.groups
+            if group.header for field in group.fields
+            if field.kind != "calculated" and field.input_visible
+        )
     else:
         for section in resolved_form.sections:
             for group in section.groups:
@@ -425,24 +424,25 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "save_version_missing": summary is not None and _parse_save_version(submitted_version) is None,
         "wizard_page_title": wizard_page_title,
         "rendered_field_keys": rendered_field_keys,
-        "dialog_title": form.hooks.dialog_title(values) if calendar_dialog and form.hooks.dialog_title else form.title,
+        "form_heading": form.hooks.dialog_title(values) if form.hooks.dialog_title else form.title,
         "calendar_delete_url": f"/calendars/{calendar_key}/documents/{summary['id']}/delete"
                                if calendar_dialog and summary and (
                                    isinstance(calendar_definition, CalendarDefinition)
                                    or isinstance(calendar_definition, ImedicCalendarDefinition)
                                    and calendar_definition.waiting_list_form_key == form.key
                                ) else "",
+        # 予定に結びついた記録は、全画面の修正でも見直すページから印刷できる。
         "calendar_can_print": (
-            isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition))
+            (isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition))
+             or external_record_id is not None)
             and form.printable and not external_cancelled
         ),
         "external_record_id": external_record_id if external_form else None,
         "external_cancelled": external_cancelled,
-        # 予定の操作の案内は、開く処理が calendar.js にあり、文もカレンダーを前提にしているので、
-        # カレンダーのポップアップの中でだけ出す（全画面の修正では出さない）。
+        # 予定の操作の案内は、予定に結びついた記録なら、ポップアップでも全画面でも出す。
         "external_record_guidance": (
             form.external_record_guidance
-            if external_form and calendar_dialog and not external_cancelled else ()
+            if external_record_id is not None and not external_cancelled else ()
         ),
         "inactive_fields": form.inactive_fields(values),
         "hidden_fields": hidden_fields,
@@ -717,7 +717,7 @@ def _render_wizard(
         display_keys = {field.key for field in display_fields}
         for section in layout.sections:
             for group in section.groups:
-                if group.header and request.query_params.get("calendar_dialog") == "1":
+                if group.header:   # 帯に出すので、一覧には重ねて出さない
                     continue
                 group_fields = [
                     (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
@@ -2032,7 +2032,7 @@ def _register_form_routes(slug: str, form_key: str) -> None:
 
     # 予定に結びついた記録の全画面の修正。予定の ID（external_record_id）を渡すので、記録と予定の一致の検査、
     # i-MEDIC の予定の状態（取消など）の読み込み、連絡文・検証はカレンダーのポップアップと同じになる。
-    # カレンダーの印（external_calendar_key）だけを渡さないので、ポップアップの中だけの操作は出ない。
+    # カレンダーの印（external_calendar_key）は渡さない。画面の作りはポップアップと同じで、「閉じる」だけが無い。
     def edit_external(request: Request, ptid: int, summary_id: int):
         s, record_id = external_record_of(ptid, summary_id)
         if s is None:

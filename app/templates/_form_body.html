@@ -16,105 +16,11 @@
 {% if wizard_form and visibility.missing %}{% set action_attrs.value = action_attrs.value ~ ' data-server-visible' %}{% endif %}
 {{ ui.button(action.label, kind="small", attrs=action_attrs.value, data_attrs=action_data.values) }}
 {%- endmacro %}
-{% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
-{% if not calendar_dialog and form.show_resident_basic %}
-<p class="text-note">上の基本情報{% if show_diseases %}と病名{% endif %}は i-MEDIC から取得したものです。修正は i-MEDIC 側で行ってください。</p>
-{% endif %}
-
-{% if not calendar_dialog and not summary and not errors %}
-<div class="panel">
-  {% if floor_day %}
-    <p>取り込んだ在所の人数は、上の背景色がついた欄です。違うときは直してください。</p>
-  {% elif base %}
-    <p><span class="source-summary__record">{{ base.written_on|ymd or base.created_at.strftime("%Y/%m/%d") }} 記載の{{ form.title }}</span>（記載者: {{ base.writer or "未記入" }}）を元にしています。
-       <a href="{{ summary_url(form.key, ptid) }}?blank=1">引き継がずに白紙で始める</a></p>
-  {% elif has_previous %}
-    <p>前回の内容を引き継がずに始めています。
-       <a href="{{ summary_url(form.key, ptid) }}">前回のサマリーを元にする</a></p>
-  {% else %}
-    <p>この利用者の{{ form.title }}は初めての作成です。</p>
-  {% endif %}
-  {{ ui.source_legend(show_prev=base is not none) }}
-  {% if base %}<p class="unconfirmed-fields" id="remaining"></p>{% endif %}
-</div>
-{% endif %}
-
-{% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
-{% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
-{{ ui.error_summary(errors, labels) }}
-{% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}
-{% if saved_form_copy_notice %}{% call ui.notice("info") %}{{ saved_form_copy_notice }}{% endcall %}{% endif %}
-{# 連絡文と予定の操作は、ウィザードでは見直すページにだけ出す（入力の途中のページでは使わない）。 #}
-{% set show_record_panels = not wizard_enabled or wizard_review %}
-{% if show_record_panels and external_record_guidance %}
-{% call ui.panel("予定の操作") %}
-  {% call ui.toolbar() %}
-    {% for action in external_record_guidance %}
-      {{ ui.button(action.label, kind="secondary", attrs='data-external-guidance="' ~ action.key ~ '" aria-controls="external-guidance-' ~ action.key ~ '"') }}
-    {% endfor %}
-  {% endcall %}
-  {% for action in external_record_guidance %}
-  <div id="external-guidance-{{ action.key }}" data-external-guidance-message="{{ action.key }}" hidden>
-    {% call ui.notice("info") %}{{ action.message }}{% endcall %}
-  </div>
-  {% endfor %}
-{% endcall %}
-{% endif %}
-{% if show_record_panels and copy_message_notice %}
-  {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
-{% endif %}
-{% if show_record_panels and summary and copy_message is not none %}
-{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, target="連絡文を", unsaved=true if (errors or wizard_dirty) else false, byte_limit=copy_message_byte_limit) }}
-{% endif %}
-
-<div class="summary-editor">
-{% if not calendar_dialog %}
-<nav class="section-navigation no-print" aria-label="区分">
-  <ol>{% for section in form.sections if section.title %}<li><a href="#sec{{ loop.index }}">{{ section.title }}</a></li>{% endfor %}</ol>
-</nav>
-{% endif %}
-<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% endif %}{% if wizard_enabled %} data-wizard{% if wizard_dirty %} data-wizard-persisted-dirty{% endif %}{% endif %}{% if wizard_dirty or (calendar_dialog and (errors or save_conflict_url)) %} data-calendar-unsaved{% endif %}>
-{% if summary %}<input type="hidden" name="_save_version" value="{{ save_version }}">{% endif %}
-{% if not wizard_enabled %}<input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">{% endif %}
-{% if wizard_enabled %}<input type="hidden" name="_wizard_id" value="{{ wizard_id }}">{% endif %}
-{% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
-{% if wizard_enabled and wizard_review %}
-<div data-wizard-review>
-  {% for group in wizard_review_groups %}
-  <section aria-labelledby="wizard-review-{{ group.key }}">
-    {% if group.label %}<h2 id="wizard-review-{{ group.key }}">{{ group.label }}</h2>{% endif %}
-    {% call ui.field_pair_dl() %}
-      {% for label, value in group.fields %}{{ ui.field_pair(label, value) }}{% endfor %}
-    {% endcall %}
-    {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
-  </section>
-  {% endfor %}
-</div>
-{% endif %}
-{% set saved_record_choice_state = namespace(shown=false) %}
-{% if not wizard_enabled or not wizard_review or calendar_dialog %}
-{% for section in form.sections %}
-{% if not wizard_enabled or (wizard_current_page and wizard_current_page.group in section.groups) or (calendar_dialog and section.groups|selectattr("header")|list|length > 0) %}
-<section class="form-section" id="sec{{ loop.index }}">
-  {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
-{% for g in section.groups %}
-  {% set include_group = wizard_enabled and ((wizard_current_page and g == wizard_current_page.group) or (calendar_dialog and g.header)) %}
-  {% if not wizard_enabled %}{% set include_group = true %}{% endif %}
-  {% if include_group %}
-  {% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %}{% set fields = wizard_current_page.display_fields %}
-  {% elif wizard_enabled and g.header %}{% set fields = g.fields + g.context_fields %}
-  {% elif wizard_enabled %}{% set fields = [] %}
-  {% else %}{% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}{% endif %}
-  {% if fields %}
-  {# 写し先の欄を含む最初のまとまりの直前に、写し元の記録を選ぶ欄を1回だけ出す。 #}
-  {% if saved_record_choice and not saved_record_choice_state.shown and fields|map(attribute="key")|select("in", saved_record_choice.target_keys)|list %}
-  {{ ui.saved_record_choice(saved_record_choice) }}
-  {% set saved_record_choice_state.shown = true %}
-  {% endif %}
+{% macro render_group(g, fields) -%}
   {% set single = fields|length == 1 %}
   {% set visibility = namespace(missing=false) %}
   {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header and calendar_dialog %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if not wizard_enabled and g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if not wizard_enabled and g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if not wizard_enabled and g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}{% if g.header %} field-group--header{% endif %}"{% if g.header %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if not wizard_enabled and g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if not wizard_enabled and g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if not wizard_enabled and g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}
@@ -146,6 +52,103 @@
     </div>
     {% endif %}
   </div>
+{%- endmacro %}
+{# 連絡文と予定の操作は、ウィザードでは見直すページにだけ出す（入力の途中のページでは使わない）。 #}
+{% set show_record_panels = not wizard_enabled or wizard_review %}
+{# 見出しの帯。ポップアップでは DialogContent.show が中身を「閉じる」のある行へ移し、全画面ではここがそのまま帯になる。 #}
+<div class="form-header" data-form-header>
+  {{ ui.page_title(form_heading, wizard_page_title if wizard_enabled else ((floor_day.date|ymd ~ " " ~ floor_day.floor ~ " ") if floor_day else "") ~ ("修正" if summary else "新規作成")) }}
+  {% for section in form.sections %}{% for g in section.groups if g.header %}
+    {% if wizard_enabled %}{% set fields = g.fields + g.context_fields %}{% else %}{% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}{% endif %}
+    {% if fields %}{{ render_group(g, fields) }}{% endif %}
+  {% endfor %}{% endfor %}
+  {% if show_record_panels %}
+    {% for action in external_record_guidance %}
+      {{ ui.button(action.label, kind="secondary", attrs="data-dialog-action", data_attrs={"external-guidance": action.message}) }}
+    {% endfor %}
+  {% endif %}
+</div>
+{% if external_cancelled %}<div>{{ ui.badge("取消", "danger") }}</div>{% endif %}
+{% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
+{% if not calendar_dialog and form.show_resident_basic %}
+<p class="text-note">上の基本情報{% if show_diseases %}と病名{% endif %}は i-MEDIC から取得したものです。修正は i-MEDIC 側で行ってください。</p>
+{% endif %}
+
+{% if not calendar_dialog and not summary and not errors %}
+<div class="panel">
+  {% if floor_day %}
+    <p>取り込んだ在所の人数は、上の背景色がついた欄です。違うときは直してください。</p>
+  {% elif base %}
+    <p><span class="source-summary__record">{{ base.written_on|ymd or base.created_at.strftime("%Y/%m/%d") }} 記載の{{ form.title }}</span>（記載者: {{ base.writer or "未記入" }}）を元にしています。
+       <a href="{{ summary_url(form.key, ptid) }}?blank=1">引き継がずに白紙で始める</a></p>
+  {% elif has_previous %}
+    <p>前回の内容を引き継がずに始めています。
+       <a href="{{ summary_url(form.key, ptid) }}">前回のサマリーを元にする</a></p>
+  {% else %}
+    <p>この利用者の{{ form.title }}は初めての作成です。</p>
+  {% endif %}
+  {{ ui.source_legend(show_prev=base is not none) }}
+  {% if base %}<p class="unconfirmed-fields" id="remaining"></p>{% endif %}
+</div>
+{% endif %}
+
+{% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
+{% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
+{{ ui.error_summary(errors, labels) }}
+{% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}
+{% if saved_form_copy_notice %}{% call ui.notice("info") %}{{ saved_form_copy_notice }}{% endcall %}{% endif %}
+{% if show_record_panels and copy_message_notice %}
+  {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
+{% endif %}
+{% if show_record_panels and summary and copy_message is not none %}
+{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, target="連絡文を", unsaved=true if (errors or wizard_dirty) else false, byte_limit=copy_message_byte_limit) }}
+{% endif %}
+
+<div class="summary-editor">
+{% if not calendar_dialog and not wizard_enabled %}
+<nav class="section-navigation no-print" aria-label="区分">
+  <ol>{% for section in form.sections if section.title %}<li><a href="#sec{{ loop.index }}">{{ section.title }}</a></li>{% endfor %}</ol>
+</nav>
+{% endif %}
+<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% endif %}{% if wizard_enabled %} data-wizard{% if wizard_dirty %} data-wizard-persisted-dirty{% endif %}{% endif %}{% if wizard_dirty or (calendar_dialog and (errors or save_conflict_url)) %} data-calendar-unsaved{% endif %}>
+{% if summary %}<input type="hidden" name="_save_version" value="{{ save_version }}">{% endif %}
+{% if not wizard_enabled %}<input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">{% endif %}
+{% if wizard_enabled %}<input type="hidden" name="_wizard_id" value="{{ wizard_id }}">{% endif %}
+{% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
+{% if wizard_enabled and wizard_review %}
+{% call ui.panel("入力内容の確認") %}
+<div data-wizard-review>
+  {% for group in wizard_review_groups %}
+  <section aria-labelledby="wizard-review-{{ group.key }}">
+    {% if group.label %}<h3 id="wizard-review-{{ group.key }}">{{ group.label }}</h3>{% endif %}
+    {% call ui.field_pair_dl() %}
+      {% for label, value in group.fields %}{{ ui.field_pair(label, value) }}{% endfor %}
+    {% endcall %}
+    {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endcall %}
+{% endif %}
+{% set saved_record_choice_state = namespace(shown=false) %}
+{% if not wizard_review %}
+{% for section in form.sections %}
+{% if (not wizard_enabled and section.groups|rejectattr("header")|list) or (wizard_enabled and wizard_current_page and wizard_current_page.group in section.groups) %}
+<section class="form-section" id="sec{{ loop.index }}">
+  {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
+{% for g in section.groups %}
+  {% set include_group = not g.header and (not wizard_enabled or (wizard_current_page and g == wizard_current_page.group)) %}
+  {% if include_group %}
+  {% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %}{% set fields = wizard_current_page.display_fields %}
+  {% elif wizard_enabled %}{% set fields = [] %}
+  {% else %}{% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}{% endif %}
+  {% if fields %}
+  {# 写し先の欄を含む最初のまとまりの直前に、写し元の記録を選ぶ欄を1回だけ出す。 #}
+  {% if saved_record_choice and not saved_record_choice_state.shown and fields|map(attribute="key")|select("in", saved_record_choice.target_keys)|list %}
+  {{ ui.saved_record_choice(saved_record_choice) }}
+  {% set saved_record_choice_state.shown = true %}
+  {% endif %}
+  {{ render_group(g, fields) }}
   {% endif %}
   {% endif %}
 {% endfor %}
@@ -156,24 +159,18 @@
 <div class="form-actions">
   {% if wizard_enabled and wizard_review %}
     {{ ui.button("確定して保存する", type="submit", attrs='name="_wizard_action" value="confirm"') }}
-    {% if calendar_dialog %}{{ ui.button("キャンセル", kind="secondary", type="button", attrs="data-dialog-close") }}{% endif %}
-    {% if not calendar_dialog %}<a href="{{ back_url }}">保存せずに戻る</a>{% endif %}
     {% if calendar_can_print and summary %}{{ ui.button("印刷する", kind="secondary", type="button", attrs='data-calendar-print="' ~ summary_url(form.key, ptid, summary.id, "print") ~ '" disabled') }}{% endif %}
     {% if calendar_delete_url %}{{ ui.button("削除する", kind="danger", type="button", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% elif wizard_enabled %}
     {% if wizard_back_available %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='name="_wizard_action" value="back"') }}{% endif %}
     {{ ui.button(wizard_next_label, type="submit", attrs='name="_wizard_action" value="next"') }}
-    {% if calendar_dialog %}{{ ui.button("キャンセル", kind="secondary", type="button", attrs="data-dialog-close") }}{% endif %}
-    {% if not calendar_dialog %}<a href="{{ back_url }}">保存せずに戻る</a>{% endif %}
   {% elif calendar_dialog %}
     {{ ui.button("保存する", type="submit", attrs="disabled") }}
     {% if calendar_can_print %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '" disabled') }}{% endif %}
-    {{ ui.button("キャンセル", type="button", kind="secondary", attrs="data-dialog-close") }}
     {% if calendar_delete_url %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% else %}
     {{ ui.button("保存して印刷イメージを表示" if form_printable else "保存する", type="submit") }}
-    {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票（見本）は利用者のページ。
-        全画面のウィザードの段と確認ページにも同じリンクを出す（ダイアログは「キャンセル」）。 #}
+    {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票（見本）は利用者のページ。 #}
     <a href="{{ back_url }}">保存せずに戻る</a>
   {% endif %}
 </div>

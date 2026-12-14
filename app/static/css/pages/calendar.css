@@ -23,12 +23,9 @@
 .calendar-undated h2 { margin: 0; font-size: var(--font-lg); }
 .calendar-undated__entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--space-1) var(--space-3); }
 .calendar-dialog__bar-info { flex: 1; min-width: 0; margin: 0 var(--space-3); }
-.calendar-dialog__bar-info .field-group { display: block; border: 0; }
-.calendar-dialog__bar-info .field-group > .field-label { display: none; }
-.calendar-dialog__bar-info .field-group__fields { padding: 0; gap: var(--space-2); }
 .calendar-dialog__form .panel { margin-top: 0; }
 .calendar-dialog__form .section-navigation { display: none; }
-.calendar-dialog__form .summary-editor { display: block; margin-top: var(--space-2); }
+.calendar-dialog__form .summary-editor { margin-top: var(--space-2); }
 .calendar-dialog__form .form-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); background: var(--color-surface); border-top: var(--border-width-thin) solid var(--color-line); }
 .calendar-dialog__form .kv-table { font-size: var(--font-sm); }
 .calendar-dialog__form .field-group { grid-template-columns: minmax(7rem, var(--width-label)) minmax(0, 1fr); }
@@ -37,12 +34,11 @@
 .calendar-dialog__form .input--long { width: 100%; }
 .calendar-dialog__picker .picker { margin: 0; }
 .calendar-dialog__picker .data-table td, .calendar-dialog__picker .data-table th { padding: var(--space-1); }
-.calendar-print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
 
 @page { size: A4 landscape; margin: var(--space-print-page-inset); }
 @media print {
   .page--calendar { max-width: none; margin: 0; padding: 0; }
-  .calendar-toolbar__month, .calendar-toolbar__actions, .calendar-day__add, .dialog, .calendar-print-frame { display: none !important; }
+  .calendar-toolbar__month, .calendar-toolbar__actions, .calendar-day__add, .dialog { display: none !important; }
   .calendar-page .page-title { margin: 0 0 var(--space-2); font-size: var(--font-print-heading); }
   .calendar { border: var(--border-width-thin) solid var(--print-ink); }
   .calendar__weekdays, .calendar__days { break-inside: auto; }

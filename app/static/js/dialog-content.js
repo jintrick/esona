@@ -24,8 +24,13 @@
     const heading = content.querySelector(".page-title, .dialog__title");
     title.replaceChildren(...(heading ? heading.childNodes : []));
     heading?.remove();
-    // 利用者の情報など、見出しの行に出す項目（data-dialog-header）も同じ行へ移す。
+    // 利用者の情報など、見出しの行に出す項目（data-dialog-header）と、帳票の操作ボタン（data-dialog-action）も同じ行へ移す。
     dialog.querySelector("[data-dialog-info]")?.replaceChildren(...content.querySelectorAll("[data-dialog-header]"));
+    dialog.querySelector("[data-dialog-actions]")?.replaceChildren(...content.querySelectorAll("[data-dialog-action]"));
+    // 移して空になった帯の入れ物は、本文に残さない。
+    for (const bar of content.querySelectorAll("[data-form-header]")) {
+      if (bar.children.length === 0) bar.remove();
+    }
   }
 
   // 断片を入れて開く。initialize は呼び出し側の固有の初期化（カレンダーのフォームなど）。
@@ -48,6 +53,7 @@
   function showError(dialog, content, message) {
     dialog.querySelector("[data-dialog-title]")?.replaceChildren();
     dialog.querySelector("[data-dialog-info]")?.replaceChildren();
+    dialog.querySelector("[data-dialog-actions]")?.replaceChildren();
     content.textContent = message;
     if (!dialog.open) dialog.showModal();
   }
