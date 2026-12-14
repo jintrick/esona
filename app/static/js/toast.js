@@ -25,6 +25,9 @@
   // 読み上げられないことがあるため、一度空の状態を作ってから入れる。
   const ANNOUNCE_DELAY_MS = 100;
 
+  // id を省いた通知に振る id の先頭。呼び出し側が書く id と重ならないように、NUL 文字で始める。
+  const AUTO_ID_PREFIX = '\u0000toast-';
+
   const states = new Map(); // トースト要素 → { id, kind, text, count, timer }
   let region = null;
   let nextId = 1;
@@ -104,7 +107,7 @@
     if (!Object.hasOwn(KINDS, kind)) throw new TypeError('Toast.show: unknown kind: ' + kind);
     if (typeof text !== 'string' || text === '') throw new TypeError('Toast.show: text must be a non-empty string');
 
-    const key = id === undefined || id === null ? 'toast-' + nextId++ : String(id);
+    const key = id === undefined || id === null ? AUTO_ID_PREFIX + nextId++ : String(id);
     placeRegion();
 
     let toast = findToast(key);

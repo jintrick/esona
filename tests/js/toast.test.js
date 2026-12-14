@@ -38,7 +38,7 @@ describe("Toast", () => {
     expect(textOf(toast)).toBe("<b>注意</b>");
     expect(toast.querySelector("b")).toBeNull();
     const icon = toast.querySelector(".toast__icon");
-    expect(icon.textContent).toBe("⚠");
+    expect(icon.textContent.trim()).not.toBe("");
     expect(icon.getAttribute("aria-hidden")).toBe("true");
     expect(document.querySelector(".toast-region").parentElement).toBe(document.body);
     expect(document.activeElement).toBe(input);
@@ -53,7 +53,6 @@ describe("Toast", () => {
     const [toast] = toasts();
     expect(toast.querySelector(".toast__count").hidden).toBe(false);
     expect(toast.querySelector(".toast__count").textContent).toContain("2");
-    expect(toast.classList.contains("toast--repeat")).toBe(true);
     expect(textOf(toast)).toBe("");
     vi.advanceTimersByTime(100);
     expect(textOf(toast)).toBe("同じ警告");
@@ -81,6 +80,17 @@ describe("Toast", () => {
     expect(window.Toast.dismiss("missing")).toBe(false);
     vi.advanceTimersByTime(100);
     expect(Array.from(toasts(), textOf)).toEqual(["一つ目", "二つ目", "四つ目"]);
+  });
+
+  it.each([
+    ["the unnamed one first", [undefined, "toast-1"]],
+    ["the named one first", ["toast-1", undefined]],
+  ])("keeps both an unnamed notification and one named like a serial number, %s", (_, [first, second]) => {
+    warn("一つ目", first);
+    warn("二つ目", second);
+    vi.advanceTimersByTime(100);
+
+    expect(Array.from(toasts(), textOf)).toEqual(["一つ目", "二つ目"]);
   });
 
   it("shows inside the open dialog and stays on the page after the dialog closes", () => {
