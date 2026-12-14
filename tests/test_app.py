@@ -3192,13 +3192,35 @@ def _save_admission_elsewhere(ptid, record_id, cleanup) -> int:
     return summary_id
 
 
-def _assert_admission_save_conflict(response, ptid, record_id, saved_id: int, notes: str) -> None:
-    """保存の競合の応答。入力を残した画面と、先の記録を開く案内があり、記録は1件のまま。"""
+def _assert_admission_save_conflict(response, ptid, record_id, saved_id: int) -> None:
+    """保存の競合の応答の共通の確認。先の記録を開く案内があり、同じ予定の記録は件数が1のまま。
+
+    送った入力が残っているかは、各テストで画面の欄から確かめる（ここでは見ない）。
+    """
     assert response.status_code == 409, response.text
     assert response.headers.get("X-Save-Conflict") == "1"
     assert f'href="{summary_url("admission", ptid, saved_id)}"' in response.text
-    assert notes in response.text
-    assert store.by_external_key("admission", ptid, record_id)["id"] == saved_id
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT id FROM summary WHERE form_type = 'admission' "
+            "AND external_record_ptid = %s AND external_record_id = %s",
+            (ptid, record_id),
+        )
+        assert [row["id"] for row in cur.fetchall()] == [saved_id]
+
+
+def _review_text(page_text: str) -> str:
+    """見直す画面に表示された文字（項目の値を含む）。"""
+    rendered = _WizardReviewText()
+    rendered.feed(page_text)
+    return "".join(rendered.text)
+
+
+def _textarea_value(page_text: str, name: str) -> str:
+    """描かれた HTML の、その名前の textarea の中身（送った値がそのまま残っているか）。"""
+    match = re.search(rf'<textarea[^>]*\bname="{name}"[^>]*>(.*?)</textarea>', page_text, re.S)
+    assert match, page_text
+    return html.unescape(match.group(1))
 
 
 def test_admission_wizard_save_after_the_schedule_was_saved_elsewhere_keeps_input(client, monkeypatch, cleanup):
@@ -3211,8 +3233,9 @@ def test_admission_wizard_save_after_the_schedule_was_saved_elsewhere_keeps_inpu
     saved_id = _save_admission_elsewhere(ptid, record_id, cleanup)
 
     conflict = client.post(review_url, data={"_wizard_id": wizard_id, "_wizard_action": "confirm"})
-    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id, "後から入力した備考")
+    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id)
     assert 'data-wizard-review' in conflict.text
+    assert "後から入力した備考" in _review_text(conflict.text)
 
 
 def test_admission_wizard_started_before_the_schedule_was_saved_elsewhere_continues_then_refuses(
@@ -3228,7 +3251,8 @@ def test_admission_wizard_started_before_the_schedule_was_saved_elsewhere_contin
         client, path, initial, _admission_review_answers("途中で保存された後の備考"),
     )
     conflict = client.post(review_url, data={"_wizard_id": wizard_id, "_wizard_action": "confirm"})
-    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id, "途中で保存された後の備考")
+    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id)
+    assert "途中で保存された後の備考" in _review_text(conflict.text)
 
 
 def test_admission_form_without_wizard_save_after_the_schedule_was_saved_elsewhere_keeps_input(
@@ -3241,7 +3265,8 @@ def test_admission_form_without_wizard_save_after_the_schedule_was_saved_elsewhe
     saved_id = _save_admission_elsewhere(ptid, record_id, cleanup)
 
     conflict = client.post(path, data={**answers, "_external_summary_id": ""})
-    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id, "ウィザードでない備考")
+    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id)
+    assert _textarea_value(conflict.text, "notes") == "ウィザードでない備考"
 
 
 @pytest.mark.parametrize(("admission_time", "suggestion"), [
