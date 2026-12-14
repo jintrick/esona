@@ -245,9 +245,12 @@ def _blank(identifier: str) -> PrintNode:
     return PrintNode("cell", identifier=identifier)
 
 
+def _value_cell(identifier: str, key: str) -> PrintNode:
+    return PrintNode("cell", identifier=identifier, children=(PrintNode("value", value_key=key),))
+
+
 def _number_cell(identifier: str, key: str, unit: str = "名") -> PrintNode:
-    value = PrintNode("value", value_key=key)
-    return PrintNode("cell", identifier=identifier, children=(value, PrintNode("unit", text=unit)) if unit else (value,))
+    return PrintNode("cell", identifier=identifier, children=(PrintNode("value", value_key=key), PrintNode("unit", text=unit)))
 
 
 def _row(identifier: str, *cells: PrintNode) -> PrintNode:
@@ -263,16 +266,22 @@ def _values(identifier: str, keys: tuple[str, ...]) -> PrintNode:
     return _row(identifier, *(_number_cell(f"{identifier}-{key}", key) for key in keys))
 
 
-def _detail_section(prefix: str, title: str, columns: tuple[tuple[str, str], ...]) -> PrintNode:
-    rows = [_row(f"{prefix}-columns", *(_text(f"{prefix}-column-{column}", label) for column, label in columns))]
-    for number in range(1, ROWS + 1):
-        rows.append(_row(f"{prefix}-row-{number}", *(
-            PrintNode("cell", identifier=f"{prefix}-{number}-{column}", children=(
-                PrintNode("value", value_key=f"{prefix}_{number}_{column}"),
+def _heading_row(identifier: str, text: str) -> PrintNode:
+    """区分の見出し。どの区分も、見出しは行の中の欄として持つ。"""
+    return _row(f"{identifier}-heading", _text(f"{identifier}-heading-cell", text))
+
+
+def _detail_rows(prefix: str, title: str, columns: tuple[tuple[str, str], ...]) -> tuple[PrintNode, ...]:
+    return (
+        _heading_row(prefix, title),
+        _row(f"{prefix}-columns", *(_text(f"{prefix}-column-{column}", label) for column, label in columns)),
+        *(
+            _row(f"{prefix}-row-{number}", *(
+                _value_cell(f"{prefix}-{number}-{column}", f"{prefix}_{number}_{column}") for column, _label in columns
             ))
-            for column, _label in columns
-        )))
-    return PrintNode("section", label=title, identifier=f"{prefix}-section", children=tuple(rows))
+            for number in range(1, ROWS + 1)
+        ),
+    )
 
 
 _PROCEDURE_ROWS = (
@@ -297,38 +306,34 @@ def _procedure_cell(number: int | None, row_number: int, column_number: int) -> 
 PRINT_STRUCTURE = (
     PrintNode("document", identifier="daily-log-content", children=(
         PrintNode("header", identifier="document-heading", children=(
-            _blank("heading-left-blank"),
-            PrintNode("group", identifier="document-title", children=(
-                PrintNode("text", text="【"), PrintNode("value", value_key="floor"),
-                PrintNode("text", text="】"), PrintNode("heading", text="フロア★日誌", identifier="document-title-text"),
-            )),
-            _blank("heading-right-blank"),
-            PrintNode("group", identifier="approval-care-director", children=(
-                _text("approval-care-director-label", "介護看護部長"), _blank("approval-care-director-stamp"),
-            )),
-            PrintNode("group", identifier="approval-floor-manager", children=(
-                _text("approval-floor-manager-label", "フロア責任者"), _blank("approval-floor-manager-stamp"),
-            )),
+            _row("document-title",
+                 _blank("heading-left-blank"),
+                 _text("title-open-bracket", "【"), _value_cell("title-floor", "floor"),
+                 _text("title-close-bracket", "】"),
+                 PrintNode("heading", text="フロア★日誌", identifier="document-title-text"),
+                 _blank("heading-right-blank")),
+            _row("approval-headings",
+                 _text("approval-care-director-label", "介護看護部長"),
+                 _text("approval-floor-manager-label", "フロア責任者")),
+            _row("approval-stamps",
+                 _blank("approval-care-director-stamp"), _blank("approval-floor-manager-stamp")),
         )),
-        _row("date-and-managers",
-             PrintNode("cell", identifier="date", children=(
-                 PrintNode("value", value_key="print.era_year"),
-                 PrintNode("value", value_key="print.month"), PrintNode("text", text="月"),
-                 PrintNode("value", value_key="print.day"), PrintNode("text", text="日"),
-                 PrintNode("text", text="（"), PrintNode("value", value_key="print.weekday_name"),
-                 PrintNode("text", text="）曜日"),
-             )),
-             PrintNode("cell", identifier="manager-care", children=(
-                 PrintNode("text", text="介護："), PrintNode("value", value_key="manager_care"),
-             )),
-             PrintNode("cell", identifier="manager-nursing", children=(
-                 PrintNode("text", text="看護："), PrintNode("value", value_key="manager_nursing"),
-             ))),
+        PrintNode("section", identifier="date-and-managers", children=(
+            _row("date-and-managers-row",
+                 _value_cell("date-era-year", "print.era_year"),
+                 _value_cell("date-month", "print.month"), _text("date-month-label", "月"),
+                 _value_cell("date-day", "print.day"), _text("date-day-label", "日"),
+                 _text("date-open-bracket", "（"), _value_cell("date-weekday", "print.weekday_name"),
+                 _text("date-weekday-label", "）曜日"),
+                 _text("manager-care-label", "介護："), _value_cell("manager-care", "manager_care"),
+                 _text("manager-nursing-label", "看護："), _value_cell("manager-nursing", "manager_nursing")),
+        )),
         PrintNode("section", identifier="population", children=(
             _row("population-headings", _text("population-total-heading", "入所者総数"),
                  _text("population-admit-heading", "入所"), _text("population-stay-heading", "ショートステイ"),
                  _text("population-care-heading", "要介護度")),
             _row("population-columns",
+                 _blank("population-column-total"),   # 縦に結合した「入所者総数」の下
                  _text("population-column-admit_male", "男"), _text("population-column-admit_female", "女"),
                  _text("population-column-stay_male", "男S"), _text("population-column-stay_female", "女S"),
                  *(_text(f"population-column-{key}", LABELS[key]) for key in (
@@ -356,19 +361,19 @@ PRINT_STRUCTURE = (
                 "bedridden_a2", "bedridden_b1", "bedridden_b2", "bedridden_c1", "bedridden_c2")),
         )),
         PrintNode("section", identifier="recreation-dementia-burden", children=(
-            PrintNode("section", label="レクリエーション・行事・その他", identifier="recreation", children=(
-                PrintNode("value", value_key="recreation"),
+            PrintNode("group", identifier="recreation", children=(
+                _heading_row("recreation", "レクリエーション・行事・その他"),
+                _row("recreation-values", _value_cell("recreation-value", "recreation")),
             )),
-            PrintNode("section", label="認知症高齢者の日常生活自立度（認知度）", identifier="dementia", children=(
+            PrintNode("group", identifier="dementia-burden", children=(
+                _heading_row("dementia", "認知症高齢者の日常生活自立度（認知度）"),
                 _headings("dementia-columns", (
                     "dementia_none", "dementia_1", "dementia_2a", "dementia_2b", "dementia_3a",
                     "dementia_3b", "dementia_4", "dementia_m")),
                 _values("dementia-values", (
                     "dementia_none", "dementia_1", "dementia_2a", "dementia_2b", "dementia_3a",
                     "dementia_3b", "dementia_4", "dementia_m")),
-            )),
-            PrintNode("section", label="フロアの負担の度合い　- スタッフ一人当たりの介護度加重合計",
-                      identifier="burden", children=(
+                _heading_row("burden", "フロアの負担の度合い　- スタッフ一人当たりの介護度加重合計"),
                 _row("burden-columns", _text("burden-nurse-staff-heading", "看護スタッフ数"),
                      _text("burden-nurse-per-staff-heading", "看護一人当たり"),
                      _text("burden-care-staff-heading", "介護スタッフ数"),
@@ -379,34 +384,29 @@ PRINT_STRUCTURE = (
                      _number_cell("burden-care-per-staff", "care_per_staff", "点")),
             )),
         )),
-        _detail_section("visit", "受診状況", VISIT_COLUMNS),
-        _row("visit-counts", _number_cell("visit-regular-count", "visit_regular_count", ""),
-             _number_cell("visit-temporary-count", "visit_temporary_count", "")),
+        PrintNode("section", identifier="visit-section",
+                  children=_detail_rows("visit", "受診状況", VISIT_COLUMNS)),
         PrintNode("section", identifier="outing-transfer", children=(
-            _row("outing-transfer-headings", _text("outing-heading", "外出・外泊"),
-                 _text("transfer-heading", "転入・転出")),
-            _row("outing-transfer-columns",
-                 *(_text(f"outing-column-{column}", label) for column, label in OUTING_COLUMNS),
-                 *(_text(f"transfer-column-{column}", label) for column, label in TRANSFER_COLUMNS)),
+            PrintNode("group", identifier="outing",
+                      children=_detail_rows("outing", "外出・外泊", OUTING_COLUMNS)),
+            PrintNode("group", identifier="transfer",
+                      children=_detail_rows("transfer", "転入・転出", TRANSFER_COLUMNS)),
+        )),
+        PrintNode("section", identifier="procedures", children=(
+            _heading_row("procedures", "看護処置等"),
             *(
-                _row(f"outing-transfer-row-{number}",
-                     *(PrintNode("cell", identifier=f"outing-{number}-{column}", children=(
-                         PrintNode("value", value_key=f"outing_{number}_{column}"),)) for column, _l in OUTING_COLUMNS),
-                     *(PrintNode("cell", identifier=f"transfer-{number}-{column}", children=(
-                         PrintNode("value", value_key=f"transfer_{number}_{column}"),)) for column, _l in TRANSFER_COLUMNS))
-                for number in range(1, ROWS + 1)
+                _row(f"procedure-row-{row_number}", *(
+                    _procedure_cell(number, row_number, column_number)
+                    for column_number, number in enumerate(numbers, start=1)
+                ))
+                for row_number, numbers in enumerate(_PROCEDURE_ROWS, start=1)
             ),
-            _row("outing-counts", _number_cell("outing-count", "outing_count", ""),
-                 _number_cell("overnight-count", "overnight_count", "")),
         )),
-        PrintNode("section", label="看護処置等", identifier="procedures", children=tuple(
-            _row(f"procedure-row-{row_number}", *(
-                _procedure_cell(number, row_number, column_number)
-                for column_number, number in enumerate(numbers, start=1)
-            ))
-            for row_number, numbers in enumerate(_PROCEDURE_ROWS, start=1)
+        PrintNode("group", identifier="document-footer", children=(
+            _row("document-footer-row", PrintNode("cell", identifier="document-footer-facility", children=(
+                PrintNode("text", text="介護老人保健施設　"), PrintNode("value", value_key="facility.name"),
+            ))),
         )),
-        PrintNode("group", identifier="document-footer", children=(PrintNode("value", value_key="facility.name"),)),
     )),
 )
 
@@ -421,6 +421,7 @@ FORM = FormDefinition(
     print_structure=PRINT_STRUCTURE,
     print_document_identifier="daily-log",
     print_complete_structure=True,
+    print_stylesheets=("css/pages/print-daily_log.css",),
     input_sections=INPUT_LAYOUT,
     source_keys={key: importer.daily_log_import_key(key) for key in COUNT_KEYS},
     carry_overrides={key: "none" for key in (*CALCULATED_KEYS, "floor", "log_date")},
