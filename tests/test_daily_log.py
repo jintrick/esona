@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from app import access_migration, access_reader, config, db, importer, store
@@ -14,6 +15,7 @@ from app.doctype.daily_log import daily_log
 from app.doctype.daily_log.access_mapping import _SOURCE_COLUMNS
 from app.forms.printing import format_print_date
 from app.main import app
+from tests.html_query import field_value
 
 FORM_KEY = "daily_log"
 DAY = dt.date(2026, 9, 1)
@@ -37,11 +39,7 @@ def client():
 
 def _input_value(page: str, name: str) -> str | None:
     """描画した HTML の、その名前の入力欄そのものの値。"""
-    for tag in re.findall(r"<input\b[^>]*>", page):
-        if re.search(rf'\bname="{name}"', tag):
-            match = re.search(r'\bvalue="([^"]*)"', tag)
-            return match.group(1) if match else ""
-    return None
+    return field_value(BeautifulSoup(page, "html.parser"), name)
 
 
 def _create(client, floor="２Fフロア", day=DAY, data=None) -> int:

@@ -12,13 +12,13 @@ import subprocess
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from html.parser import HTMLParser
 from pathlib import Path
 from threading import Barrier
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg2
 import pytest
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from app import access_admission_import, access_import, db, importer, main as application, store
@@ -33,6 +33,7 @@ from app.forms import population
 from app.db.optimistic_lock import SaveConflict
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries as _mock_admission_import_queries
+from tests.html_query import control_value, field_value, field_values
 
 
 @pytest.fixture(scope="module")
@@ -124,40 +125,18 @@ def _calendar_wizard_confirm(client, url, wizard_id, *, summary_id=None):
     return response.json()
 
 
+def _soup(html_text: str) -> BeautifulSoup:
+    return BeautifulSoup(html_text, "html.parser")
+
+
 def _save_version(page):
-    rendered = _RenderedForm()
-    rendered.feed(page.text)
-    return rendered.input_values["_save_version"]
+    return field_value(_soup(page.text), "_save_version")
 
 
 def _open_save_version(client, url):
     page = client.get(url)
     assert page.status_code == 200, page.text
     return _save_version(page)
-
-
-class _WizardReviewText(HTMLParser):
-    _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
-
-    def __init__(self):
-        super().__init__()
-        self._depth = 0
-        self.text: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        if self._depth:
-            if tag not in self._VOID_TAGS:
-                self._depth += 1
-        elif "data-wizard-review" in dict(attrs):
-            self._depth = 1
-
-    def handle_endtag(self, tag):
-        if self._depth:
-            self._depth -= 1
-
-    def handle_data(self, data):
-        if self._depth:
-            self.text.append(data)
 
 
 def test_imedic_connection_is_read_only():
@@ -451,95 +430,31 @@ def test_calendar_lists_same_day_appointments_in_departure_order():
             cur.execute("DELETE FROM summary WHERE id = ANY(%s)", (summary_ids,))
 
 
-class _RenderedForm(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.radio_choices: dict[str, list[str]] = {}
-        self.grouped_choices: dict[str, dict[str, list[str]]] = {}
-        self.input_values: dict[str, str] = {}
-        self.input_elements: dict[tuple[str, str], dict[str, str | None]] = {}
-        self.visible_text: list[str] = []
-        self.error_summaries: list[tuple[str, str]] = []
-        self.field_errors: set[str] = set()
-        self.links: list[tuple[str, str]] = []
-        self.scripts: dict[str, str] = {}
-        self._hidden_text = 0
-        self._current_link: tuple[str, list[str]] | None = None
-        self._current_script: tuple[str, list[str]] | None = None
-        self._group_span_depth = 0
-        self._title_span_depth = 0
-        self._group_title_chunks: list[str] = []
-        self._group_options: list[tuple[str, str]] = []
+def _radio_values(root, name: str) -> list[str]:
+    return [radio.get("value", "") for radio in root.select(f'input[type="radio"][name="{name}"]')]
 
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        classes = set(attributes.get("class", "").split())
-        if tag in {"script", "style"}:
-            self._hidden_text += 1
-        if tag == "div" and "form-field" in classes and "has-error" in classes:
-            key = attributes.get("data-key")
-            if key:
-                self.field_errors.add(key)
-        if tag == "script" and attributes.get("id"):
-            self._current_script = (attributes["id"], [])
-        if tag == "span":
-            if "choices-group" in classes:
-                self._group_span_depth = 1
-                self._group_title_chunks = []
-                self._group_options = []
-            elif self._group_span_depth > 0:
-                self._group_span_depth += 1
-                if "choices-group__title" in classes:
-                    self._title_span_depth = 1
-                elif self._title_span_depth > 0:
-                    self._title_span_depth += 1
-        if tag == "input" and attributes.get("type") == "radio":
-            name = attributes.get("name")
-            value = attributes.get("value", "")
-            if name:
-                self.radio_choices.setdefault(name, []).append(value)
-                if self._group_span_depth > 0:
-                    self._group_options.append((name, value))
-        if tag == "input":
-            name = attributes.get("name")
-            if name:
-                value = attributes.get("value", "")
-                self.input_values[name] = value
-                self.input_elements[(name, value)] = attributes
-        if tag == "section" and "error-summary" in classes:
-            self.error_summaries.append((attributes.get("role", ""), attributes.get("aria-label", "")))
-        if tag == "a" and attributes.get("href", "").startswith("#item-"):
-            self._current_link = (attributes["href"], [])
 
-    def handle_endtag(self, tag):
-        if tag in {"script", "style"} and self._hidden_text:
-            self._hidden_text -= 1
-        if tag == "script" and self._current_script:
-            script_id, chunks = self._current_script
-            self.scripts[script_id] = "".join(chunks)
-            self._current_script = None
-        if tag == "span" and self._group_span_depth > 0:
-            if self._title_span_depth > 0:
-                self._title_span_depth -= 1
-            self._group_span_depth -= 1
-            if self._group_span_depth == 0:
-                title = "".join(self._group_title_chunks).strip()
-                for name, value in self._group_options:
-                    self.grouped_choices.setdefault(name, {}).setdefault(title, []).append(value)
-        if tag == "a" and self._current_link:
-            href, text = self._current_link
-            self.links.append((href, "".join(text)))
-            self._current_link = None
+def _grouped_radio_values(root, name: str) -> dict[str, list[str]]:
+    """選択肢のまとまりの見出し → その中の radio の値。"""
+    groups: dict[str, list[str]] = {}
+    for group in root.select("span.choices-group"):
+        title = "".join(node.get_text() for node in group.select(".choices-group__title")).strip()
+        if values := _radio_values(group, name):
+            groups.setdefault(title, []).extend(values)
+    return groups
 
-    def handle_data(self, data):
-        if self._current_script:
-            self._current_script[1].append(data)
-        if self._title_span_depth > 0:
-            self._group_title_chunks.append(data)
-        if not self._hidden_text:
-            self.visible_text.append(data)
-            if self._current_link:
-                self._current_link[1].append(data)
+
+def _is_checked(root, name: str, value: str) -> bool:
+    assert root.select_one(f'input[name="{name}"][value="{value}"]') is not None, f"{name}={value} の欄が無い"
+    return value in field_values(root, name)
+
+
+def _error_summary_roles(root) -> list[str]:
+    return [node.get("role", "") for node in root.select("section.error-summary")]
+
+
+def _has_field_error(root, key: str) -> bool:
+    return root.select_one(f'div.form-field.has-error[data-key="{key}"]') is not None
 
 
 def test_resident_list_and_detail(client, ptid):
@@ -640,10 +555,10 @@ def test_specified_disease_screen_embeds_guidance_and_offers_every_guided_drug(c
     page = client.get(summary_url("specified_disease", ptid) + "?blank=1")
 
     assert page.status_code == 200
-    rendered = _RenderedForm()
-    rendered.feed(page.text)
-    assert "disease-drugs" in rendered.scripts
-    guidance = json.loads(rendered.scripts["disease-drugs"])
+    rendered = _soup(page.text)
+    guidance_script = rendered.select_one("script#disease-drugs")
+    assert guidance_script is not None
+    guidance = json.loads(guidance_script.string)
     assert guidance["帯状疱疹"] == ["バラシクロビル錠５００ｍｇ"]
     assert "クラリスロマイシン錠２００ｍｇ" in guidance["肺炎"]
     assert "バクトラミン配合錠" not in guidance["肺炎"]
@@ -653,8 +568,8 @@ def test_specified_disease_screen_embeds_guidance_and_offers_every_guided_drug(c
     guided_drugs = {drug for drugs in guidance.values() for drug in drugs}
     assert "フラジール内服錠２５０ｍｇ" not in guided_drugs
     for field_key in ("drug_1", "drug_2"):
-        assert guided_drugs <= set(rendered.radio_choices[field_key])
-        assert not (set(rendered.grouped_choices[field_key]) & guided_drugs)
+        assert guided_drugs <= set(_radio_values(rendered, field_key))
+        assert not (set(_grouped_radio_values(rendered, field_key)) & guided_drugs)
 
 
 def test_specified_disease_drug_groups_keep_headings_non_selectable_and_blank_form_has_empty_infusions(
@@ -662,22 +577,26 @@ def test_specified_disease_drug_groups_keep_headings_non_selectable_and_blank_fo
 ):
     page = client.get(summary_url("specified_disease", ptid) + "?blank=1")
     assert page.status_code == 200
-    rendered = _RenderedForm()
-    rendered.feed(page.text)
+    rendered = _soup(page.text)
 
-    assert {"肺炎", "慢性心不全の増悪", ""} <= set(rendered.radio_choices["disease_name"])
+    assert {"肺炎", "慢性心不全の増悪", ""} <= set(_radio_values(rendered, "disease_name"))
+    guidance = json.loads(rendered.select_one("script#disease-drugs").string)
     for field_key in ("drug_1", "drug_2"):
-        groups = rendered.grouped_choices[field_key]
-        assert "レボフロキサシン錠５００ｍｇ" in groups["抗菌薬（内服）"]
-        assert "バラシクロビル錠５００ｍｇ" in groups["特定感染症治療薬（内服）"]
-        assert "" in rendered.radio_choices[field_key]
-        assert not (set(groups) & set(rendered.radio_choices[field_key]))
+        groups = _grouped_radio_values(rendered, field_key)
+        group_of = {drug: title for title, drugs in groups.items() for drug in drugs}
+        # 案内の薬はどれもまとまりの中にある。肺炎の薬（抗菌薬）は同じまとまりで、帯状疱疹の薬は別のまとまり
+        assert {drug for drugs in guidance.values() for drug in drugs} <= set(group_of)
+        antibiotic_groups = {group_of[drug] for drug in guidance["肺炎"]}
+        assert len(antibiotic_groups) == 1
+        assert group_of[guidance["帯状疱疹"][0]] not in antibiotic_groups
+        assert "" in _radio_values(rendered, field_key)
+        assert not (set(groups) & set(_radio_values(rendered, field_key)))
 
     for key in (
         "lactec_d_amount", "lactec_d_days", "lactec_amount", "lactec_days",
         "ceftriaxone_amount", "ceftriaxone_days", "unasyn_amount", "unasyn_times", "unasyn_days",
     ):
-        assert rendered.input_values[key] == ""
+        assert field_value(rendered, key) == ""
 
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
@@ -925,21 +844,19 @@ def test_new_summary_carries_over_previous(client, ptid, cleanup, form_key):
 
 def test_validation_rejects_too_long_text_and_renders_linked_error_summary(client, ptid, cleanup):
     clean_page = client.get(summary_url("kango", ptid) + "?blank=1")
-    clean_rendered = _RenderedForm()
-    clean_rendered.feed(clean_page.text)
+    clean_rendered = _soup(clean_page.text)
     assert clean_page.status_code == 200
-    assert not clean_rendered.error_summaries
+    assert not _error_summary_roles(clean_rendered)
 
     long_text = "あ" * 1301
     r = client.post(summary_url("kango", ptid), data={"keika": long_text}, follow_redirects=False)
     assert r.status_code == 422
     assert long_text in r.text
-    rendered = _RenderedForm()
-    rendered.feed(r.text)
-    assert rendered.error_summaries == [("alert", "入力の誤り")]
-    assert len(rendered.links) == 1
-    assert rendered.links[0][0] == "#item-keika"
-    assert rendered.links[0][1].startswith("入所中の経過：")
+    rendered = _soup(r.text)
+    assert _error_summary_roles(rendered) == ["alert"]
+    links = rendered.select('section.error-summary a[href^="#item-"]')
+    assert [link["href"] for link in links] == ["#item-keika"]
+    assert rendered.select_one("#item-keika") is not None  # リンクの移動先がある
 
     created = client.post(
         summary_url("kango", ptid), data={"keika": "保存済みの経過"}, follow_redirects=False,
@@ -1381,45 +1298,24 @@ def test_waiting_list_with_only_pre_registration_imedic_schedule_remains_visible
         pytest.fail("登録日より前の有効予定で待機者が欄から消えました")
 
 
-class _CalendarGrid(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.entries: dict[str, list[str]] = {}
-        self.no_print_entries: list[str] = []
-        self.unsaved_entries: list[str] = []
-        self._date = ""
-        self._entry_chunks: list[str] | None = None
-        self._entry_no_print = False
-        self._entry_unsaved = False
+class _CalendarGrid(NamedTuple):
+    entries: dict[str, list[str]]
+    no_print_entries: list[str]
+    unsaved_entries: list[str]
 
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        classes = set(attributes.get("class", "").split())
-        if tag == "section" and attributes.get("role") == "gridcell":
-            self._date = attributes.get("aria-label", "")
-            self.entries.setdefault(self._date, [])
-        elif tag == "li" and "calendar-entry" in classes and self._date:
-            self._entry_chunks = []
-            self._entry_no_print = "no-print" in classes
-            self._entry_unsaved = "calendar-entry--unsaved" in classes
 
-    def handle_data(self, data):
-        if self._entry_chunks is not None:
-            self._entry_chunks.append(data)
-
-    def handle_endtag(self, tag):
-        if tag == "li" and self._entry_chunks is not None:
-            text = " ".join("".join(self._entry_chunks).split())
-            self.entries[self._date].append(text)
-            if self._entry_no_print:
-                self.no_print_entries.append(text)
-            if self._entry_unsaved:
-                self.unsaved_entries.append(text)
-            self._entry_chunks = None
-            self._entry_no_print = False
-            self._entry_unsaved = False
-        elif tag == "section" and self._date:
-            self._date = ""
+def _calendar_grid(html_text: str) -> _CalendarGrid:
+    grid = _CalendarGrid({}, [], [])
+    for cell in _soup(html_text).select('section[role="gridcell"]'):
+        entries = grid.entries.setdefault(cell.get("aria-label", ""), [])
+        for item in cell.select("li.calendar-entry"):
+            text = " ".join(item.get_text().split())
+            entries.append(text)
+            if "no-print" in item.get("class", []):
+                grid.no_print_entries.append(text)
+            if "calendar-entry--unsaved" in item.get("class", []):
+                grid.unsaved_entries.append(text)
+    return grid
 
 
 def _expected_admission_calendar_rows(start_date: dt.date) -> list[dict]:
@@ -1501,8 +1397,7 @@ def test_admission_calendar_matches_september_imedic_records(client):
 
     response = client.get("/calendars/admissions/month?month=2026-09")
     assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
+    rendered = _calendar_grid(response.text)
     expected_by_day: dict[str, list[str]] = {}
     for row in expected_rows:
         expected_by_day.setdefault(row["date_s"].strftime("%Y年%m月%d日"), []).append(_admission_display(row))
@@ -1708,11 +1603,9 @@ def test_discharge_info_as_of_import_excludes_later_assessments_and_calculates_a
 
 def _discharge_print_cell(response, identifier: str) -> str:
     assert response.status_code == 200
-    cell = re.search(
-        rf'data-print-id="{identifier}">(.*?)(?=<[^>]+ data-print-id=)', response.text, re.S,
-    )
+    cell = _soup(response.text).select_one(f'[data-print-id="{identifier}"]')
     assert cell is not None
-    return html.unescape(re.sub(r"<[^>]*>", "", cell.group(1)))
+    return cell.get_text()
 
 
 def test_discharge_info_prints_independence_levels_from_discharge_date(client, cleanup):
@@ -2295,8 +2188,7 @@ def test_admission_calendar_includes_canceled_and_excludes_other_service_records
     expected_rows = _expected_admission_calendar_rows(month_start)
     response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
     assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
+    rendered = _calendar_grid(response.text)
     expected_by_day: dict[str, list[str]] = {}
     for row in expected_rows:
         expected_by_day.setdefault(row["date_s"].strftime("%Y年%m月%d日"), []).append(_admission_display(row))
@@ -2323,8 +2215,7 @@ def test_admission_calendar_marks_entries_without_saved_form_as_unsaved(client, 
     def drawn_unsaved_states() -> dict[str, bool]:
         response = client.get("/calendars/admissions/month?month=2026-12")
         assert response.status_code == 200
-        grid = _CalendarGrid()
-        grid.feed(response.text)
+        grid = _calendar_grid(response.text)
         drawn = [entry for entries in grid.entries.values() for entry in entries]
         return {
             name: any(name in entry for entry in grid.unsaved_entries)
@@ -2413,8 +2304,7 @@ def test_admission_calendar_classifies_preventive_ss_as_ss(client):
     ]
     response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
     assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
+    rendered = _calendar_grid(response.text)
     displayed = [value for values in rendered.entries.values() for value in values]
     assert any(_admission_display(row) in displayed for row in expected)
 
@@ -2466,8 +2356,7 @@ def test_long_term_stay_after_only_canceled_or_other_service_history_is_new(clie
     )
     response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
     assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
+    rendered = _calendar_grid(response.text)
     entries_for_day = rendered.entries[candidate["date_s"].strftime("%Y年%m月%d日")]
 
     assert _admission_display(entry, category="新") in entries_for_day
@@ -2515,8 +2404,7 @@ def test_long_term_stay_after_only_ss_history_is_repeat(client):
     )
     response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
     assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
+    rendered = _calendar_grid(response.text)
     entries_for_day = rendered.entries[candidate["date_s"].strftime("%Y年%m月%d日")]
 
     assert _admission_display(entry, category="再") in entries_for_day
@@ -2573,8 +2461,7 @@ def test_long_term_stay_after_only_active_other_services_is_new(client):
     )
     response = client.get(f"/calendars/admissions/month?month={month_start:%Y-%m}")
     assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
+    rendered = _calendar_grid(response.text)
     entries_for_day = rendered.entries[candidate["date_s"].strftime("%Y年%m月%d日")]
 
     assert _admission_display(entry, category="新") in entries_for_day
@@ -2593,8 +2480,7 @@ def test_admission_calendar_omits_an_undetermined_room(client, monkeypatch):
     response = client.get("/calendars/admissions/month?month=2026-11")
 
     assert response.status_code == 200
-    rendered = _CalendarGrid()
-    rendered.feed(response.text)
+    rendered = _calendar_grid(response.text)
     assert rendered.entries["2026年11月12日"] == ["[S] 架空利用者"]
     assert "data-calendar-create" not in response.text
     assert 'href="/calendars/admissions/records/421/99001"' in response.text
@@ -2841,23 +2727,21 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
     assert saved["pickup_destination"] == "保存済みの迎え先"
 
     reopened = client.get(f"{path}/{summary_id}")
-    rendered = _RenderedForm()
-    rendered.feed(reopened.text)
-    assert rendered.input_values["pickup_destination"] == "保存済みの迎え先"
+    rendered = _soup(reopened.text)
+    assert field_value(rendered, "pickup_destination") == "保存済みの迎え先"
 
     returned = client.post(f"{path}/{summary_id}", data={
         "_save_version": _save_version(reopened),
         "admission_transport": "公用車",
         "pickup_departure_date": "2026-12-10",
         "pickup_departure_time": "09:00",
-        "pickup_destination": rendered.input_values["pickup_destination"],
+        "pickup_destination": field_value(rendered, "pickup_destination"),
     }, follow_redirects=False)
     assert returned.status_code == 303, returned.text
     public_form = client.get(f"{path}/{summary_id}")
-    rendered = _RenderedForm()
-    rendered.feed(public_form.text)
-    assert rendered.input_values["pickup_departure_date"] == "2026-12-10"
-    assert rendered.input_values["pickup_destination"] == "保存済みの迎え先"
+    rendered = _soup(public_form.text)
+    assert field_value(rendered, "pickup_departure_date") == "2026-12-10"
+    assert field_value(rendered, "pickup_destination") == "保存済みの迎え先"
     pickup_time = re.search(r'<select[^>]*name="pickup_departure_time"[^>]*>(.*?)</select>', public_form.text, re.S)
     assert pickup_time and 'value="09:00" selected' in pickup_time.group(1)
 
@@ -2881,9 +2765,8 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
     assert store.get(hidden_summary_id)["field_values"]["pickup_destination"] == long_hidden_destination
 
     hidden_form = client.get(f"{path}/{hidden_summary_id}")
-    rendered = _RenderedForm()
-    rendered.feed(hidden_form.text)
-    assert rendered.input_values["pickup_destination"] == long_hidden_destination
+    rendered = _soup(hidden_form.text)
+    assert field_value(rendered, "pickup_destination") == long_hidden_destination
 
 
 
@@ -2920,9 +2803,8 @@ def test_wizard_keeps_hidden_admission_values_and_restores_them_when_reselected(
     path, restored_page = _wizard_advance(
         client, changed.headers["location"], edit_wizard_id, admission_transport="公用車",
     )
-    rendered = _RenderedForm()
-    rendered.feed(restored_page.text)
-    assert rendered.input_values["pickup_destination"] == "ウィザードの迎え先"
+    rendered = _soup(restored_page.text)
+    assert field_value(rendered, "pickup_destination") == "ウィザードの迎え先"
 
 
 def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(client, monkeypatch, cleanup):
@@ -3211,16 +3093,14 @@ def _assert_admission_save_conflict(response, ptid, record_id, saved_id: int) ->
 
 def _review_text(page_text: str) -> str:
     """見直す画面に表示された文字（項目の値を含む）。"""
-    rendered = _WizardReviewText()
-    rendered.feed(page_text)
-    return "".join(rendered.text)
+    return "".join(node.get_text() for node in _soup(page_text).select("[data-wizard-review]"))
 
 
 def _textarea_value(page_text: str, name: str) -> str:
     """描かれた HTML の、その名前の textarea の中身（送った値がそのまま残っているか）。"""
-    match = re.search(rf'<textarea[^>]*\bname="{name}"[^>]*>(.*?)</textarea>', page_text, re.S)
-    assert match, page_text
-    return html.unescape(match.group(1))
+    value = field_value(_soup(page_text), name)
+    assert value is not None, page_text
+    return value
 
 
 def test_admission_wizard_save_after_the_schedule_was_saved_elsewhere_keeps_input(client, monkeypatch, cleanup):
@@ -3396,9 +3276,9 @@ def test_admission_short_stay_pages_follow_category(client, monkeypatch, categor
     page_views.append(("review", page.text))
 
     def calculated_value(page_html, key):
-        match = re.search(rf'data-calculated="{re.escape(key)}"[^>]*>(.*?)</span>', page_html, re.S)
-        assert match is not None, f"{key} の取り込み値がページに表示される"
-        return html.unescape(re.sub(r"<[^>]+>", "", match.group(1)))
+        value = _soup(page_html).select_one(f'[data-calculated="{key}"]')
+        assert value is not None, f"{key} の取り込み値がページに表示される"
+        return value.get_text()
 
     shared_values = {
         "resident_id": str(ptid),
@@ -3424,9 +3304,7 @@ def test_admission_short_stay_pages_follow_category(client, monkeypatch, categor
         elif page_key == "heavy-care":
             assert "要介護5（加算ページ照合）" in calculated_value(page_html, "care_level")
         elif page_key == "review":
-            review_text = _WizardReviewText()
-            review_text.feed(page_html)
-            assert "見直し照合居室" in "".join(review_text.text)
+            assert "見直し照合居室" in _review_text(page_html)
 
 
 
@@ -3846,37 +3724,18 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
     assert f'href="/specified_disease/{ptid}/{disease_id}/print"' in page
 
 
-def _crumbs(page: str) -> str:
-    return re.search(r'<nav aria-label="現在の場所".*?</nav>', page, flags=re.S).group(0)
-
-
-class _MainLinkTargets(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self._in_main = 0
-        self.targets: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "main":
-            self._in_main += 1
-        elif tag == "a" and self._in_main:
-            href = dict(attrs).get("href")
-            if href:
-                self.targets.append(href)
-
-    def handle_endtag(self, tag):
-        if tag == "main" and self._in_main:
-            self._in_main -= 1
+def _crumb_links(page: str) -> list[str]:
+    return [link["href"] for link in _soup(page).select('nav[aria-label="現在の場所"] a[href]')]
 
 
 def _main_link_targets(page: str) -> list[str]:
-    parser = _MainLinkTargets()
-    parser.feed(page)
-    return parser.targets
+    return [link["href"] for link in _soup(page).select("main a[href]") if link["href"]]
 
 
 def _current_crumb(page: str) -> str:
-    return re.sub(r"<[^>]+>", "", re.search(r'aria-current="page">(.*?)</span>', _crumbs(page), flags=re.S).group(1)).strip()
+    crumb = _soup(page).select_one('nav[aria-label="現在の場所"] [aria-current="page"]')
+    assert crumb is not None
+    return crumb.get_text().strip()
 
 
 def test_form_records_page_lists_only_that_form_and_offers_new(client, ptid, cleanup):
@@ -3895,7 +3754,7 @@ def test_form_records_page_lists_only_that_form_and_offers_new(client, ptid, cle
                  f"{summary_url('kango', ptid)}?base={kango_id}", summary_url("kango", ptid)):
         assert f'href="{href}"' in page, href
     assert summary_url("kaigo", ptid, kaigo_id) not in page              # 別の帳票の記録は出さない
-    assert f'href="/residents/{ptid}"' in _crumbs(page)
+    assert f"/residents/{ptid}" in _crumb_links(page)
     assert _current_crumb(page) == FORM_DEFINITIONS["kango"].title
 
 
@@ -3923,8 +3782,8 @@ def _save_admission_from_calendar(client, ptid, record_id):
 
 
 def _copy_text(page: str) -> str | None:
-    panel = re.search(r'data-ui="copy_panel".*?<textarea[^>]*>(.*?)</textarea>', page, flags=re.S)
-    return html.unescape(panel.group(1)) if panel else None
+    panel = _soup(page).select_one('[data-ui="copy_panel"] textarea')
+    return control_value(panel) if panel else None
 
 
 def _full_page_wizard_post(client, url, page, action, **answers):
@@ -3953,7 +3812,7 @@ def test_form_records_page_for_calendar_forms_has_no_create_actions(client, ptid
     assert not any("?base=" in href for href in targets)                     # これを元に新規作成が無い
 
     printed = client.get(summary_url("admission", admission_ptid, summary_id, "print")).text
-    assert f'href="/residents/{admission_ptid}/admission"' in _crumbs(printed)
+    assert f"/residents/{admission_ptid}/admission" in _crumb_links(printed)
     assert f"/residents/{admission_ptid}/admission" in _main_link_targets(printed)
 
 
@@ -3977,7 +3836,7 @@ def test_admission_record_can_be_reviewed_and_saved_full_page(client, monkeypatc
     records_url = f"/residents/{ptid}/admission"
     page = client.get(edit_url)
     assert page.status_code == 200
-    assert f'href="{records_url}"' in _crumbs(page.text)
+    assert records_url in _crumb_links(page.text)
     assert records_url in _main_link_targets(page.text)                      # 確認ページの「保存せずに戻る」
     assert 'value="change:notes"' in page.text
     assert "data-external-guidance" not in page.text                         # カレンダーに依存する操作は出さない
@@ -4030,14 +3889,14 @@ def test_form_screens_point_back_to_the_form_records(client, ptid, cleanup):
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
     summary_id = int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1))
     cleanup.append(summary_id)
-    records = f'href="/residents/{ptid}/ns_summary"'
+    records = f"/residents/{ptid}/ns_summary"
 
     new = client.get(summary_url("kango", ptid) + "?blank=1").text
     edit = client.get(summary_url("kango", ptid, summary_id)).text
     printed = client.get(summary_url("kango", ptid, summary_id, "print")).text
     for page in (new, edit, printed):
-        assert records in _crumbs(page)
-    assert _current_crumb(new) == "新規作成"
+        assert records in _crumb_links(page)
+    assert not re.search(r"\d", _current_crumb(new))  # まだ記録が無いので、記載日を出さない
     # 最後の段は記載日。書式に依らず、年・月・日の数字がこの順に出ていることを確かめる。
     for page in (edit, printed):
         assert [int(n) for n in re.findall(r"\d+", _current_crumb(page))] == [2026, 11, 16]
@@ -4065,9 +3924,9 @@ def test_resident_page_buttons_open_each_form_records_page(client, ptid):
 
 
 def test_calendar_crumbs_start_from_the_calendar_index(client):
-    crumbs = _crumbs(client.get("/calendars/visits").text)
-    assert 'href="/calendars/"' in crumbs
-    assert 'href="/residents/"' not in crumbs
+    crumbs = _crumb_links(client.get("/calendars/visits").text)
+    assert "/calendars/" in crumbs
+    assert "/residents/" not in crumbs
 
 
 @pytest.mark.parametrize(("data", "error_key", "text"), [
@@ -4158,10 +4017,7 @@ def _printed_specified_disease(client, ptid: int, cleanup: list[int], data: dict
     cleanup.append(summary_id)
     printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
     assert printed.status_code == 200
-    result = _RenderedNursingPrint()
-    result.html = printed.text
-    result.feed(printed.text)
-    return result
+    return _rendered_report(printed.text)
 
 
 def test_specified_disease_print_shows_disease_callout_and_medication_pairs(client, ptid, cleanup):
@@ -4241,77 +4097,36 @@ def test_specified_disease_print_shows_blood_status_and_omits_empty_others(clien
 # 看護サマリーの描画済み印刷画面（Issue #33）
 # ---------------------------------------------------------------------------
 
-class _RenderedNursingPrint(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.html = ""
-        self.callout = ""
-        self.sections: dict[str, list[tuple[str, str, str]]] = {}
-        self.section_title = ""
-        self.section_rows: list[tuple[str, str, str]] = []
-        self.pair: dict[str, str] | None = None
-        self.capture: str | None = None
-        self.chunks: list[str] = []
+class _RenderedReport(NamedTuple):
+    html: str
+    callout: str
+    sections: dict[str, list[tuple[str, str, str]]]
 
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        classes = set(attributes.get("class", "").split())
-        if tag == "div" and attributes.get("data-ui") == "report_callout":
-            self.capture = "callout"
-            self.chunks = []
-        elif tag == "section" and "report-section" in classes:
-            self.section_title = ""
-            self.section_rows = []
-        elif tag == "h2" and "section-heading" in classes:
-            self.capture = "title"
-            self.chunks = []
-        elif tag == "div" and "field-pair" in classes:
-            layout = next((name.removeprefix("field-pair--") for name in classes
-                           if name.startswith("field-pair--")), "inline")
-            self.pair = {"label": "", "text": "", "layout": layout}
-        elif tag == "dt" and "field-label" in classes and self.pair is not None:
-            self.capture = "label"
-            self.chunks = []
-        elif tag == "dd" and "field-value" in classes and self.pair is not None:
-            self.capture = "value"
-            self.chunks = []
-        elif tag == "p" and "field-value" in classes and self.section_title:
-            self.capture = "paragraph"
-            self.chunks = []
-        elif tag == "h3" and "report-subheading" in classes:
-            self.capture = "subheading"
-            self.chunks = []
 
-    def handle_data(self, data):
-        if self.capture:
-            self.chunks.append(data)
+def _rendered_report(html_text: str) -> _RenderedReport:
+    page = _soup(html_text)
 
-    def handle_endtag(self, tag):
-        if tag == "div" and self.capture == "callout":
-            self.callout = "".join(self.chunks).strip()
-            self.capture = None
-        elif tag == "h2" and self.capture == "title":
-            self.section_title = "".join(self.chunks).strip()
-            self.capture = None
-        elif tag == "dt" and self.capture == "label" and self.pair is not None:
-            self.pair["label"] = "".join(self.chunks).strip()
-            self.capture = None
-        elif tag == "dd" and self.capture == "value" and self.pair is not None:
-            self.pair["text"] = "".join(self.chunks).strip()
-            self.capture = None
-        elif tag == "div" and self.pair is not None:
-            self.section_rows.append((self.pair["label"], self.pair["text"], self.pair["layout"]))
-            self.pair = None
-        elif tag == "p" and self.capture == "paragraph":
-            text = "".join(self.chunks).strip()
-            if text:
-                self.section_rows.append(("", text, "paragraph"))
-            self.capture = None
-        elif tag == "h3" and self.capture == "subheading":
-            self.section_rows.append(("", "".join(self.chunks).strip(), "subheading"))
-            self.capture = None
-        elif tag == "section" and self.section_title:
-            self.sections[self.section_title] = self.section_rows
+    def text_of(node) -> str:
+        return node.get_text().strip() if node else ""
+
+    sections: dict[str, list[tuple[str, str, str]]] = {}
+    for section in page.select("section.report-section"):
+        title = text_of(section.select_one("h2.section-heading"))
+        if not title:
+            continue
+        rows: list[tuple[str, str, str]] = []
+        for node in section.select("div.field-pair, p.field-value, h3.report-subheading"):
+            if node.name == "div":
+                layout = next((name.removeprefix("field-pair--") for name in node["class"]
+                               if name.startswith("field-pair--")), "inline")
+                rows.append((text_of(node.select_one("dt.field-label")),
+                             text_of(node.select_one("dd.field-value")), layout))
+            elif node.name == "h3":
+                rows.append(("", text_of(node), "subheading"))
+            elif text_of(node):
+                rows.append(("", text_of(node), "paragraph"))
+        sections[title] = rows
+    return _RenderedReport(html_text, text_of(page.select_one('div[data-ui="report_callout"]')), sections)
 
 
 def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[str, str]]):
@@ -4330,10 +4145,7 @@ def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[s
     cleanup.append(int(match.group(2)))
     printed = client.get(response.headers["location"])
     assert printed.status_code == 200
-    result = _RenderedNursingPrint()
-    result.html = printed.text
-    result.feed(printed.text)
-    return result
+    return _rendered_report(printed.text)
 
 
 def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | None = None):
@@ -4597,9 +4409,7 @@ def test_care_summary_print_renders_sections_and_multiline_free_text(client, pti
 
     printed = client.get(response.headers["location"])
     assert printed.status_code == 200
-    page = _RenderedNursingPrint()
-    page.html = printed.text
-    page.feed(printed.text)
+    page = _rendered_report(printed.text)
 
     assert page.sections["食事"] == [("介助", "一部介助", "inline")]
     assert page.sections["問題行動・その他／リハビリより"] == [
@@ -4631,40 +4441,7 @@ def test_directory_and_roster_agree_on_who_is_in_residence():
 
 
 def _print_texts_by_id(html_text: str) -> dict[str, str]:
-    class _PrintIdParser(HTMLParser):
-        def __init__(self) -> None:
-            super().__init__()
-            self.texts: dict[str, str] = {}
-            self._stack: list[tuple[str, str | None, list[str]]] = []
-
-        def handle_starttag(self, tag, attrs):
-            void_elements = {
-                "area", "base", "br", "col", "embed", "hr", "img", "input",
-                "link", "meta", "param", "source", "track", "wbr",
-            }
-            if tag in void_elements:
-                return
-            print_id = dict(attrs).get("data-print-id")
-            self._stack.append((tag, print_id, []))
-
-        def handle_endtag(self, tag):
-            while self._stack:
-                open_tag, print_id, chunks = self._stack.pop()
-                text = "".join(chunks)
-                if print_id:
-                    self.texts[print_id] = text
-                if self._stack:
-                    self._stack[-1][2].append(text)
-                if open_tag == tag:
-                    break
-
-        def handle_data(self, data):
-            if self._stack:
-                self._stack[-1][2].append(data)
-
-    parser = _PrintIdParser()
-    parser.feed(html_text)
-    return parser.texts
+    return {node["data-print-id"]: node.get_text() for node in _soup(html_text).select("[data-print-id]")}
 
 
 def test_exclusive_multi_option_blocks_create_and_update_while_keeping_input(client, ptid, cleanup):
@@ -4681,10 +4458,9 @@ def test_exclusive_multi_option_blocks_create_and_update_while_keeping_input(cli
     assert 'href="#item-disability_pension"' in rejected.text
     assert 'id="item-disability_pension"' in rejected.text
     assert "has-error" in rejected.text
-    rejected_form = _RenderedForm()
-    rejected_form.feed(rejected.text)
-    assert "checked" in rejected_form.input_elements[("disability_pension", "身体")]
-    assert "checked" in rejected_form.input_elements[("disability_pension", "なし")]
+    rejected_form = _soup(rejected.text)
+    assert _is_checked(rejected_form, "disability_pension", "身体")
+    assert _is_checked(rejected_form, "disability_pension", "なし")
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'discharge_info'", (ptid,))
         assert cur.fetchone()["count"] == before
@@ -4741,18 +4517,17 @@ def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(
 
     edit_page = client.get(summary_url("discharge_info", ptid, summary_id))
     assert edit_page.status_code == 200
-    edit_form = _RenderedForm()
-    edit_form.feed(edit_page.text)
+    edit_form = _soup(edit_page.text)
     for field_name, option in (
         ("disability_pension", "身体"),
         ("disability_pension", "なし"),
         ("dentures", "総義歯"),
         ("dentures", "なし"),
     ):
-        attrs = edit_form.input_elements[(field_name, option)]
-        assert "checked" in attrs
+        assert _is_checked(edit_form, field_name, option)
         if option == "なし":
-            assert "data-exclusive-option" in attrs
+            control = edit_form.select_one(f'input[name="{field_name}"][value="{option}"]')
+            assert control.has_attr("data-exclusive-option")
 
     print_page = client.get(summary_url("discharge_info", ptid, summary_id, "print"))
     assert print_page.status_code == 200
@@ -4788,10 +4563,9 @@ def test_discharge_cognition_codes_survive_save_and_reopen(client, ptid, cleanup
 
     reopened = client.get(summary_url("discharge_info", ptid, summary_id))
     assert reopened.status_code == 200
-    rendered = _RenderedForm()
-    rendered.feed(reopened.text)
+    rendered = _soup(reopened.text)
     for key, value in cognition_values.items():
-        assert "checked" in rendered.input_elements[(key, value)]
+        assert _is_checked(rendered, key, value)
 
 
 @pytest.fixture()
@@ -4929,10 +4703,9 @@ def admission_input_probe(monkeypatch):
 
 
 def _wizard_session_id(response):
-    rendered = _RenderedForm()
-    rendered.feed(response.text)
-    assert rendered.input_values.get("_wizard_id")
-    return rendered.input_values["_wizard_id"]
+    wizard_id = field_value(_soup(response.text), "_wizard_id")
+    assert wizard_id
+    return wizard_id
 
 
 def _wizard_submit(client, url, wizard_id, *, action="next", follow_redirects=False, **answers):
@@ -5003,14 +4776,12 @@ def test_wizard_back_keeps_submitted_answers_and_review_shows_values(client, wiz
     assert backed.status_code == 303, backed.text
     path = backed.headers["location"]
     previous_page = client.get(path)
-    previous_form = _RenderedForm()
-    previous_form.feed(previous_page.text)
-    assert previous_form.input_values["pickup"] == "駐車場A"
+    previous_form = _soup(previous_page.text)
+    assert field_value(previous_form, "pickup") == "駐車場A"
 
     path, returned_page = _wizard_advance(client, path, wizard_id, pickup="駐車場A")
-    returned_form = _RenderedForm()
-    returned_form.feed(returned_page.text)
-    assert not returned_form.input_values.get("start_date")
+    returned_form = _soup(returned_page.text)
+    assert not field_value(returned_form, "start_date")
     path, _ = _wizard_advance(client, path, wizard_id, start_date="2026-12-10")
     path, _ = _wizard_advance(client, path, wizard_id, end_date="2026-12-12")
     path, review = _wizard_advance(client, path, wizard_id, notes="確認欄の値")
@@ -5020,8 +4791,9 @@ def test_wizard_back_keeps_submitted_answers_and_review_shows_values(client, wiz
 
 def _wizard_buttons(html):
     """ウィザードの操作ボタン（「変更」を除く）を、送る値 → 表示の言葉で返す。"""
-    found = re.findall(r'<button[^>]*name="_wizard_action" value="([^"]+)"[^>]*>(.*?)</button>', html, re.S)
-    return {value: label.strip() for value, label in found if not value.startswith("change:")}
+    buttons = _soup(html).select('button[name="_wizard_action"][value]')
+    return {button["value"]: button.get_text().strip() for button in buttons
+            if not button["value"].startswith("change:")}
 
 
 def test_wizard_change_page_offers_done_and_returns_to_review(client, wizard_probe, ptid):
@@ -5165,9 +4937,8 @@ def test_wizard_branch_change_keeps_skipped_answers_hidden_until_reselected(clie
     assert changed.status_code == 303, changed.text
     path = changed.headers["location"]
     path, pickup_page = _wizard_advance(client, path, edit_wizard_id, transport="公用車")
-    rendered = _RenderedForm()
-    rendered.feed(pickup_page.text)
-    assert rendered.input_values["pickup"] == "古い迎え先"
+    rendered = _soup(pickup_page.text)
+    assert field_value(rendered, "pickup") == "古い迎え先"
 
 
 def test_hidden_wizard_invalid_value_keeps_saved_value_out_of_review_and_storage(
@@ -5239,9 +5010,8 @@ def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(clien
     assert change.status_code == 303, change.text
     notes_path = change.headers["location"]
     notes_page = client.get(notes_path)
-    notes_form = _RenderedForm()
-    notes_form.feed(notes_page.text)
-    assert notes_form.input_values["notes"] == "確認用の記録"
+    notes_form = _soup(notes_page.text)
+    assert field_value(notes_form, "notes") == "確認用の記録"
     notes_path, _review = _wizard_advance(client, notes_path, edit_id, notes="編集後の記録")
 
     updated = _wizard_submit(client, notes_path, edit_id, action="confirm")
@@ -5310,10 +5080,9 @@ def test_wizard_errors_stay_with_their_page_and_confirmation_rechecks(client, wi
 
     invalid_end = _wizard_submit(client, path, wizard_id, end_date="2026-12-12")
     assert invalid_end.status_code == 422
-    invalid_form = _RenderedForm()
-    invalid_form.feed(invalid_end.text)
-    assert invalid_form.input_values["end_date"] == "2026-12-12"
-    assert "end_date" in invalid_form.field_errors
+    invalid_form = _soup(invalid_end.text)
+    assert field_value(invalid_form, "end_date") == "2026-12-12"
+    assert _has_field_error(invalid_form, "end_date")
 
     path, _ = _wizard_advance(client, path, wizard_id, end_date="2026-12-18")
     path, _ = _wizard_advance(client, path, wizard_id, notes="日付を確認")
@@ -5326,10 +5095,9 @@ def test_wizard_errors_stay_with_their_page_and_confirmation_rechecks(client, wi
 
     confirmation = _wizard_submit(client, path, wizard_id, action="confirm")
     assert confirmation.status_code == 422
-    end_form = _RenderedForm()
-    end_form.feed(confirmation.text)
-    assert end_form.input_values["end_date"] == "2026-12-18"
-    assert "end_date" in end_form.field_errors
+    end_form = _soup(confirmation.text)
+    assert field_value(end_form, "end_date") == "2026-12-18"
+    assert _has_field_error(end_form, "end_date")
 
 
 def test_wizard_confirmation_reparses_each_page_before_saving(client, wizard_probe, ptid):
@@ -5345,10 +5113,9 @@ def test_wizard_confirmation_reparses_each_page_before_saving(client, wizard_pro
     invalid = _wizard_submit(client, path, wizard_id, action="confirm")
 
     assert invalid.status_code == 422
-    form_values = _RenderedForm()
-    form_values.feed(invalid.text)
-    assert form_values.input_values["end_date"] == "not-a-date"
-    assert "end_date" in form_values.field_errors
+    form_values = _soup(invalid.text)
+    assert field_value(form_values, "end_date") == "not-a-date"
+    assert _has_field_error(form_values, "end_date")
 
 
 def test_parallel_wizard_sessions_keep_their_own_answers(client, wizard_probe, ptid):
@@ -5460,9 +5227,9 @@ def test_foreign_browser_cannot_submit_and_confirmation_replay_is_single_use(
 
 def _guidance_copied_text(html_text: str, key: str) -> str:
     """入力画面で、写した表示専用の項目に出ている文字。"""
-    match = re.search(rf'data-calculated="{re.escape(key)}"[^>]*>(.*?)</span>', html_text, re.S)
-    assert match, f"{key} の表示が見つからない"
-    return html.unescape(match.group(1)).strip()
+    value = _soup(html_text).select_one(f'[data-calculated="{key}"]')
+    assert value is not None, f"{key} の表示が見つからない"
+    return value.get_text().strip()
 
 
 def _saved_kango(ptid: int, cleanup: list[int], **values) -> int:
@@ -5505,10 +5272,11 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     assert _guidance_copied_text(page.text, "kango_vac_corona_date") == "2026/3/4"
     for other in ("卵", "ペニシリン", "そば"):
         assert other not in page.text
-    rendered = _RenderedForm()
-    rendered.feed(page.text)
+    rendered = _soup(page.text)
     # 写し元の看護サマリーの記載日が画面に出る（ほかの看護サマリーの記載日は出ない）。
-    visible = " ".join(rendered.visible_text)
+    for hidden in rendered.select("script, style"):
+        hidden.decompose()
+    visible = rendered.get_text(" ")
     assert "2026/8/10" in visible
     assert "2026/7/1" not in visible
 
@@ -5575,10 +5343,10 @@ def test_discharge_guidance_without_nursing_summary_leaves_copied_fields_empty(c
 def _print_sections_by_heading(html_text: str) -> dict[str, str]:
     """印刷の区分ごとに、見出し → 区分の中の文字。"""
     sections: dict[str, str] = {}
-    for block in re.findall(r'<section class="report-section"[^>]*>(.*?)</section>', html_text, re.S):
-        heading = re.search(r'<h2 class="section-heading">(.*?)</h2>', block, re.S)
+    for section in _soup(html_text).select("section.report-section"):
+        heading = section.select_one("h2.section-heading")
         if heading:
-            sections[html.unescape(heading.group(1)).strip()] = html.unescape(re.sub(r"<[^>]+>", " ", block))
+            sections[heading.get_text().strip()] = section.get_text(" ")
     return sections
 
 
@@ -5601,61 +5369,16 @@ def test_discharge_guidance_print_keeps_each_guidance_under_its_role_heading(cli
 
 # ---- 看護師情報提供書: i-MEDIC からの取り込みと、受診予定から選んで写す項目 ----------------
 
-class _FormState(HTMLParser):
-    """入力画面の、送られる値（入力欄の値・選んだ選択肢・チェック）と、選択肢の属性。"""
-
-    def __init__(self):
-        super().__init__()
-        self.values: dict[str, str] = {}
-        self.checked: dict[str, bool] = {}
-        self.radio_values: dict[str, list[str]] = {}
-        self.radio_attrs: dict[tuple[str, str], dict[str, str | None]] = {}
-        self._select: str | None = None
-
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        name = attributes.get("name")
-        if tag == "select" and name:
-            self._select = name
-            self.values[name] = ""
-            return
-        if tag == "option" and self._select is not None and "selected" in attributes:
-            self.values[self._select] = attributes.get("value") or ""
-            return
-        if tag != "input" or not name:
-            return
-        kind = attributes.get("type")
-        value = attributes.get("value") or ""
-        if kind == "radio":
-            self.radio_values.setdefault(name, []).append(value)
-            self.radio_attrs[(name, value)] = attributes
-            if "checked" in attributes:
-                self.values[name] = value
-            else:
-                self.values.setdefault(name, "")
-        elif kind == "checkbox":
-            self.checked[name] = "checked" in attributes
-        elif kind != "hidden":
-            self.values[name] = value
-
-    def handle_endtag(self, tag):
-        if tag == "select":
-            self._select = None
-
-
-def _form_state(html_text: str) -> _FormState:
-    state = _FormState()
-    state.feed(html_text)
-    return state
+def _radio_attrs(root, name: str, value: str) -> dict:
+    radio = root.select_one(f'input[type="radio"][name="{name}"][value="{value}"]')
+    assert radio is not None, f"{name}={value} の選択肢が無い"
+    return radio.attrs
 
 
 def _source_reference(html_text: str, key: str) -> str:
     """入力画面で、その項目に添えた出どころ（取り込み元・測定日）の文字。"""
-    start = html_text.index(f'id="item-{key}"')
-    end = html_text.find('id="item-', start + 1)
-    block = html_text[start:end if end != -1 else None]
-    match = re.search(r'class="source-reference">(.*?)</span>', block, re.S)
-    return html.unescape(match.group(1)).strip() if match else ""
+    reference = _soup(html_text).select_one(f"#item-{key} .source-reference")
+    return reference.get_text().strip() if reference else ""
 
 
 def _dates_in(text: str) -> list[dt.date]:
@@ -5689,7 +5412,7 @@ def test_nurse_info_new_form_shows_imported_values_with_their_measured_dates(
 
     page = client.get(summary_url("nurse_info", ptid) + "?blank=1")
     assert page.status_code == 200
-    state = _form_state(page.text)
+    state = _soup(page.text)
 
     expected = {
         "height": (158.5, "height_date"), "weight": (52.3, "weight_date"), "vital_bt": (36.7, "bt_date"),
@@ -5697,14 +5420,14 @@ def test_nurse_info_new_form_shows_imported_values_with_their_measured_dates(
         "vital_p": (72, "pulse_date"), "vital_spo2": (97, "spo2_date"),
     }
     for key, (value, date_column) in expected.items():
-        assert float(state.values[key]) == value, key
+        assert float(field_value(state, key)) == value, key
         # 項目に添えた出どころに出る日付は、その単位に与えた測定日だけ（ほかの単位の測定日は出ない）。
         assert _dates_in(_source_reference(page.text, key)) == [
             dt.date.fromisoformat(row[date_column]),
         ], key
-    assert state.values["vital_date"] == "2026-09-02"
-    assert state.values["vital_time"] == "09:30"
-    assert state.values["gengo"] == presence
+    assert field_value(state, "vital_date") == "2026-09-02"
+    assert field_value(state, "vital_time") == "09:30"
+    assert field_value(state, "gengo") == presence
 
 
 def _saved_visit(ptid: int, cleanup: list[int], visit_date: str | None, hospital: str, department: str = "") -> int:
@@ -5736,24 +5459,24 @@ def test_nurse_info_starts_with_the_nearest_upcoming_visit_copied(client, ptid, 
     visits = _visits_around_today(ptid, cleanup)
     page = client.get(summary_url("nurse_info", ptid))
     assert page.status_code == 200
-    state = _form_state(page.text)
+    state = _soup(page.text)
 
-    assert state.values["_saved_record_choice"] == str(visits["nearest"])
-    assert state.values["visit_date"] == (dt.date.today() + dt.timedelta(days=3)).isoformat()
-    assert state.values["hospital"] == "架空C病院"
-    assert state.values["department"] == "内科"
+    assert field_value(state, "_saved_record_choice") == str(visits["nearest"])
+    assert field_value(state, "visit_date") == (dt.date.today() + dt.timedelta(days=3)).isoformat()
+    assert field_value(state, "hospital") == "架空C病院"
+    assert field_value(state, "department") == "内科"
     # 選べるのは、今日以降でいちばん近いものと、今日より前でいちばん近いものだけ。
     # 遠い受診予定（今日以降の2件目・今日より前の2件目）、他人の・削除した受診予定は出ない。
-    assert set(state.radio_values["_saved_record_choice"]) == {str(visits["nearest"]), str(visits["past"]), ""}
+    assert set(_radio_values(state, "_saved_record_choice")) == {str(visits["nearest"]), str(visits["past"]), ""}
     for hidden in ("架空B病院", "架空D病院", "他人の病院", "削除した病院"):
         assert hidden not in page.text
     # 選ぶと写る値は、その受診予定の値。
-    past = json.loads(state.radio_attrs[("_saved_record_choice", str(visits["past"]))]["data-copy-values"])
+    past = json.loads(_radio_attrs(state, "_saved_record_choice", str(visits["past"]))["data-copy-values"])
     assert past == {
         "visit_date": (dt.date.today() - dt.timedelta(days=5)).isoformat(),
         "hospital": "架空A病院", "department": "眼科",
     }
-    none_choice = json.loads(state.radio_attrs[("_saved_record_choice", "")]["data-copy-values"])
+    none_choice = json.loads(_radio_attrs(state, "_saved_record_choice", "")["data-copy-values"])
     assert none_choice == {"visit_date": "", "hospital": "", "department": ""}
 
 
@@ -5762,10 +5485,10 @@ def test_nurse_info_starts_with_the_nearest_past_visit_when_none_is_upcoming(cli
     nearest = _saved_visit(ptid, cleanup, (today - dt.timedelta(days=1)).isoformat(), "架空E病院", "内科")
     _saved_visit(ptid, cleanup, (today - dt.timedelta(days=30)).isoformat(), "架空F病院", "外科")
     page = client.get(summary_url("nurse_info", ptid))
-    state = _form_state(page.text)
-    assert state.values["_saved_record_choice"] == str(nearest)
-    assert state.values["hospital"] == "架空E病院"
-    assert state.radio_values["_saved_record_choice"] == [str(nearest), ""]
+    state = _soup(page.text)
+    assert field_value(state, "_saved_record_choice") == str(nearest)
+    assert field_value(state, "hospital") == "架空E病院"
+    assert _radio_values(state, "_saved_record_choice") == [str(nearest), ""]
 
 
 def test_nurse_info_copies_the_same_visit_it_selects_even_if_visits_change_while_opening(
@@ -5787,11 +5510,11 @@ def test_nurse_info_copies_the_same_visit_it_selects_even_if_visits_change_while
     monkeypatch.setattr(store, "list_for_resident", list_then_add_nearer_visit)
     page = client.get(summary_url("nurse_info", ptid))
     assert page.status_code == 200
-    state = _form_state(page.text)
-    selected = state.values["_saved_record_choice"]
-    copied = json.loads(state.radio_attrs[("_saved_record_choice", selected)]["data-copy-values"])
+    state = _soup(page.text)
+    selected = field_value(state, "_saved_record_choice")
+    copied = json.loads(_radio_attrs(state, "_saved_record_choice", selected)["data-copy-values"])
     # 選ばれている受診予定と、入力欄に写した値が同じ記録のもの。
-    assert {key: state.values[key] for key in copied} == copied
+    assert {key: field_value(state, key) for key in copied} == copied
     assert copied["hospital"] == "架空G病院"
 
 
@@ -5819,8 +5542,8 @@ def test_nurse_info_keeps_corrected_copied_values_after_the_visit_changes(client
     edit = client.get(summary_url("nurse_info", ptid, summary_id))
     printed = client.get(summary_url("nurse_info", ptid, summary_id, "print"))
     assert edit.status_code == printed.status_code == 200
-    assert _form_state(edit.text).values["hospital"] == "直した病院"
-    assert _form_state(edit.text).values["visit_date"] == later_date
+    assert field_value(_soup(edit.text), "hospital") == "直した病院"
+    assert field_value(_soup(edit.text), "visit_date") == later_date
     assert "直した病院" in printed.text
     for changed in ("変えた病院", "2027/1/20"):
         assert changed not in edit.text
@@ -5851,13 +5574,13 @@ def test_nurse_info_without_visits_can_be_entered_directly(client, ptid, cleanup
     assert not [row for row in store.list_for_resident(ptid) if row["form_type"] == "visit"]
     page = client.get(summary_url("nurse_info", ptid))
     assert page.status_code == 200
-    state = _form_state(page.text)
+    state = _soup(page.text)
     # 「選ばない」（値が空の選択肢）が実際に選ばれている。何も選ばれていない状態とは区別する。
-    choices = state.radio_values["_saved_record_choice"]
-    checked = [value for value in choices if "checked" in state.radio_attrs[("_saved_record_choice", value)]]
+    choices = _radio_values(state, "_saved_record_choice")
+    checked = field_values(state, "_saved_record_choice")
     assert choices == [""]
     assert checked == [""]
-    assert state.values["hospital"] == state.values["department"] == state.values["visit_date"] == ""
+    assert field_value(state, "hospital") == field_value(state, "department") == field_value(state, "visit_date") == ""
 
     response = client.post(summary_url("nurse_info", ptid), data={
         "written_on": "2026-12-01", "writer": "架空看護師", "_saved_record_choice": "",

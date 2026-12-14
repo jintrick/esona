@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from html.parser import HTMLParser
 import re
 
+from bs4 import BeautifulSoup
 from fastapi import Request
 from fastapi.testclient import TestClient
 import pytest
@@ -442,23 +442,7 @@ def test_print_callout_field_allows_section_reuse_and_rejects_missing_field():
 
 
 def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkeypatch):
-    from html.parser import HTMLParser
-    import re
     from app.main import _render_print
-
-    class _StylesheetLinkParser(HTMLParser):
-        def __init__(self) -> None:
-            super().__init__()
-            self.hrefs: list[str] = []
-
-        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-            if tag.lower() != "link":
-                return
-            attr_map = {name.lower(): value for name, value in attrs}
-            rel_tokens = (attr_map.get("rel") or "").lower().split()
-            href = attr_map.get("href")
-            if "stylesheet" in rel_tokens and href:
-                self.hrefs.append(href)
 
     schema = FormSchema(
         key="css_probe",
@@ -487,10 +471,9 @@ def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkey
             [],
         )
         assert response.status_code == 200
-        parser = _StylesheetLinkParser()
-        parser.feed(response.body.decode("utf-8"))
-        parser.close()
-        return [href for href in parser.hrefs if href.startswith("/static/css/pages/")]
+        page = BeautifulSoup(response.body.decode("utf-8"), "html.parser")
+        return [link["href"] for link in page.select('link[rel~="stylesheet"][href]')
+                if link["href"].startswith("/static/css/pages/")]
 
     plain_links = render_page_stylesheets(())
     assert [href.split("?", 1)[0] for href in plain_links] == ["/static/css/pages/print.css"]
@@ -607,18 +590,6 @@ def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
 
 # --- まとまりの名前は宣言だけで決まる（Issue #114） ---
 
-class _PrintedText(HTMLParser):
-    """描いた印刷 HTML の文字を、要素の種類に依らず、出てくる順に取り出す。"""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.texts: list[str] = []
-
-    def handle_data(self, data):
-        if text := data.strip():
-            self.texts.append(text)
-
-
 def _printed_texts(
     fields: tuple[FieldDefinition, ...],
     groups: tuple[PrintGroup, ...],
@@ -636,12 +607,13 @@ def _printed_texts(
     resolved = print_layout.resolve(schema, sections)
     document = form.build_print_document(resolved, values, provenance)
     report_section = main.templates.env.get_template("_ui.html").module.report_section
-    parser = _PrintedText()
+    texts: list[str] = []
     for section in document.sections:
         if section.title == "架空区分":
-            parser.feed(str(report_section(section.title, section.blocks)))
-    assert parser.texts[0] == "架空区分"
-    return parser.texts[1:]
+            rendered = BeautifulSoup(str(report_section(section.title, section.blocks)), "html.parser")
+            texts.extend(rendered.stripped_strings)
+    assert texts[0] == "架空区分"
+    return texts[1:]
 
 
 def _after(texts: list[str], text: str) -> str:

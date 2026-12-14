@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import datetime as dt
 import ast
-import html
 import json
 import re
 from pathlib import Path
 
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 from starlette.datastructures import FormData
 
@@ -15,6 +15,7 @@ from app.doctype import FORM_DEFINITIONS
 from app.forms import population
 from app.forms.input import bind_input
 from app.main import _matching_provenance, app
+from tests.html_query import field_value
 
 
 def test_registered_forms_only_use_published_import_values():
@@ -403,7 +404,13 @@ def test_new_source_field_uses_the_shared_population_and_print_paths(monkeypatch
 
 def _edit_version(response):
     assert response.status_code == 200, response.text
-    return re.search(r'name="_save_version" value="(\d+)"', response.text).group(1)
+    return field_value(BeautifulSoup(response.text, "html.parser"), "_save_version")
+
+
+def _provenance_state(response):
+    state = field_value(BeautifulSoup(response.text, "html.parser"), "_provenance_state")
+    assert state is not None
+    return state
 
 
 def test_declared_added_fields_survive_post_print_edit_update_and_error_redisplay(monkeypatch):
@@ -482,13 +489,6 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
     route_count = len(app.router.routes)
     main._register_form_routes("test_summary", "test")
 
-    def state_from(page):
-        hidden = re.search(
-            r'<input type="hidden" name="_provenance_state" value="([^"]*)"', page.text
-        )
-        assert hidden
-        return html.unescape(hidden.group(1))
-
     try:
         with TestClient(app) as client:
             initial = client.get("/test_summary/42")
@@ -498,7 +498,7 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
             assert "2026/11/21" in initial.text
 
             failed_create = client.post("/test_summary/42", data={
-                "_provenance_state": state_from(initial), "written_on": "2026-11-24",
+                "_provenance_state": _provenance_state(initial), "written_on": "2026-11-24",
                 "new_test_field": "not-a-number", "writer": "見本職員", "writer_floor": "1F",
             })
             assert failed_create.status_code == 422
@@ -506,7 +506,7 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
             assert "2026/11/21" in failed_create.text
 
             created = client.post("/test_summary/42", data={
-                "_provenance_state": state_from(failed_create), "written_on": "2026-11-24",
+                "_provenance_state": _provenance_state(failed_create), "written_on": "2026-11-24",
                 "new_test_field": "37", "writer": "見本職員", "writer_floor": "1F",
             }, follow_redirects=False)
             assert created.status_code == 303
@@ -626,11 +626,7 @@ def test_missing_import_source_survives_form_submission_and_print(monkeypatch):
     with TestClient(app) as client:
         input_page = client.get("/ns_summary/42?blank=1")
         assert input_page.status_code == 200
-        hidden = re.search(
-            r'<input type="hidden" name="_provenance_state" value="([^"]*)"', input_page.text
-        )
-        assert hidden
-        state = html.unescape(hidden.group(1))
+        state = _provenance_state(input_page)
         created = client.post("/ns_summary/42", data={
             "_provenance_state": state, "written_on": "2026-11-24",
         }, follow_redirects=False)
@@ -695,11 +691,7 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
         response = client.get("/ns_summary/42?blank=1")
         assert response.status_code == 200
         assert "2026/11/20" in response.text
-        hidden = re.search(
-            r'<input type="hidden" name="_provenance_state" value="([^"]*)"', response.text
-        )
-        assert hidden
-        state = html.unescape(hidden.group(1))
+        state = _provenance_state(response)
         created = client.post("/ns_summary/42", data={
             "_provenance_state": state, "written_on": "2026-11-24", "vital_bt": "36.5",
         }, follow_redirects=False)
