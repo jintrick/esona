@@ -243,3 +243,94 @@ def test_migrated_record_opens_and_prints(client, monkeypatch):
     printed = client.get(f"/daily_log/{record['id']}/print")
     assert printed.status_code == 200
     assert ">47<" in printed.text.replace(" ", "").replace("\n", "")
+
+
+# --- 印刷の区分・行・欄 ---------------------------------------------------------
+
+def _print_document(client, data=None):
+    summary_id = _create(client, data=data)
+    page = client.get(f"/daily_log/{summary_id}/print")
+    return BeautifulSoup(page.text, "html.parser").select_one('article[data-print-form="daily-log"]')
+
+
+def _cell_with_text(document, text: str):
+    """欄の文字全体が text と一致する、ただ1つの欄。"""
+    [cell] = [c for c in document.select('[data-print-role="cell"]') if c.get_text(strip=True) == text]
+    return cell
+
+
+def _nearest(element, role: str):
+    return element.find_parent(attrs={"data-print-role": role})
+
+
+def _role(element) -> str | None:
+    return element.get("data-print-role")
+
+
+def test_print_nests_every_part_as_section_row_cell(client):
+    document = _print_document(client)
+    containers = {"section", "header", "group"}
+    cells = document.select('[data-print-role="cell"], [data-print-role="heading"]')
+    assert cells
+    assert all(_role(cell.parent) == "row" for cell in cells)
+    assert all(_role(row.parent) in containers for row in document.select('[data-print-role="row"]'))
+    for container in document.select(", ".join(f'[data-print-role="{role}"]' for role in containers)):
+        assert {_role(child) for child in container.find_all(recursive=False)} <= {"row", "group"}
+    for text in document.select(".print-label, .print-value"):
+        assert text.find_parent(attrs={"data-print-role": ["cell", "heading"]}) is not None
+    assert not document.select("h2")
+
+
+def test_print_date_parts_are_separate_cells(client):
+    document = _print_document(client, {"manager_care": "架空介護者", "manager_nursing": "架空看護者"})
+    row = _nearest(_cell_with_text(document, format_print_date(DAY, "era_year")), "row")
+    texts = [cell.get_text(strip=True) for cell in row.find_all(recursive=False)]
+    parts = [format_print_date(DAY, part) for part in ("era_year", "month", "day", "weekday_name")]
+    positions = [texts.index(part) for part in parts]
+    assert positions == sorted(positions)
+    assert {"架空介護者", "架空看護者"} <= set(texts)
+
+
+def test_population_heading_and_value_rows_have_the_same_cells(client):
+    document = _print_document(client, {"total": "47", "admit_male": "22"})
+    values_row = document.select_one('[data-print-id="population-total"]').parent
+    headings_row = values_row.find_previous_sibling(attrs={"data-print-role": "row"})
+    values = values_row.find_all(recursive=False)
+    assert len(headings_row.find_all(recursive=False)) == len(values)
+    assert values[0].select_one(".print-value").get_text() == "47"
+    assert values[1].select_one(".print-value").get_text() == "22"
+
+
+def test_side_by_side_parts_are_separate_groups_in_one_section(client):
+    document = _print_document(client, {
+        "recreation": "架空の行事", "dementia_none": "37", "nurse_staff": "3",
+        "outing_1_room": "201", "transfer_1_room": "305",
+    })
+
+    def group_of(text):
+        [value] = [v for v in document.select(".print-value") if v.get_text(strip=True) == text]
+        return _nearest(value, "group")
+
+    recreation, dementia, burden = group_of("架空の行事"), group_of("37"), group_of("3")
+    assert dementia is burden
+    for left, right in ((recreation, dementia), (group_of("201"), group_of("305"))):
+        assert left is not right
+        assert left.parent is right.parent
+        assert _role(left.parent) == "section"
+
+
+def test_counts_are_not_printed(client):
+    data = {f"visit_{n}_kind": "臨時" for n in range(1, 5)}
+    data |= {f"outing_{n}_kind": "外泊" for n in range(1, 4)}
+    document = _print_document(client, data)
+    values = [v.get_text(strip=True) for v in document.select(".print-value")]
+    assert "臨時" in values and "外泊" in values
+    assert "4" not in values and "3" not in values
+
+
+def test_footer_prints_the_configured_facility_name(client, monkeypatch):
+    monkeypatch.setenv("FACILITY_NAME", "架空施設")
+    footer = _print_document(client).select_one('[data-print-id="document-footer"]')
+    value = footer.select_one(".print-value")
+    assert value.get_text(strip=True) == "架空施設"
+    assert value.find_previous_sibling(class_="print-label") is not None

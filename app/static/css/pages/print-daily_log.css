@@ -1,0 +1,96 @@
+/* 施設業務日誌の印刷の仮のスタイル。区分・行・欄の区切りと並びが分かる程度に置く。
+   大きさ・余白・文字の詰めは css-handoff で仕上げる。 */
+[data-print-form="daily-log"] {
+  box-sizing: border-box;
+  padding: var(--space-print-page-inset);
+  background: var(--color-surface);
+  font-size: var(--font-print-sm);
+  box-shadow: var(--shadow-sheet);
+}
+
+@media print {
+  [data-print-form="daily-log"] { box-shadow: none; }
+}
+
+[data-print-form="daily-log"] :is([data-print-role="header"], [data-print-role="section"], [data-print-id="document-footer"]) {
+  margin-top: var(--space-1-5);
+}
+
+[data-print-form="daily-log"] [data-print-role="row"] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+[data-print-form="daily-log"] :is([data-print-role="cell"], [data-print-role="heading"]) {
+  min-width: 0;
+  min-height: 5mm;
+  padding: var(--space-0-25);
+  border: var(--border-width-thin) solid var(--print-ink);
+  overflow-wrap: anywhere;
+}
+
+/* タイトルの行は左、決裁の見出しの行と押印欄の行は右 */
+[data-print-form="daily-log"] [data-print-id="document-heading"] {
+  display: grid;
+  grid-template-columns: 35fr 10fr;
+  grid-template-rows: auto minmax(15mm, auto);
+}
+
+[data-print-form="daily-log"] [data-print-id="document-title"] {
+  grid-row: 1 / span 2;
+  grid-template-columns: 6fr 2fr 8fr 2fr 11fr 6fr;
+}
+
+/* 曜日と「介護：」の間は、様式で欄の無い列を空ける */
+[data-print-form="daily-log"] [data-print-id="date-and-managers-row"] {
+  grid-template-columns: 4fr 3fr 2fr 3fr 2fr 1fr 2fr 3fr 6fr 3fr 7fr 3fr 6fr;
+}
+
+[data-print-form="daily-log"] [data-print-id="manager-care-label"] { grid-column: 10; }
+[data-print-form="daily-log"] [data-print-id="manager-care"] { grid-column: 11; }
+[data-print-form="daily-log"] [data-print-id="manager-nursing-label"] { grid-column: 12; }
+[data-print-form="daily-log"] [data-print-id="manager-nursing"] { grid-column: 13; }
+
+/* 見出しの欄は、下の列の数だけまたぐ */
+[data-print-form="daily-log"] :is([data-print-id="population-admit-heading"], [data-print-id="population-stay-heading"]) {
+  grid-column: span 2;
+}
+
+[data-print-form="daily-log"] [data-print-id="population-care-heading"] { grid-column: span 9; }
+[data-print-form="daily-log"] [data-print-id="movement-heading"] { grid-column: span 4; }
+[data-print-form="daily-log"] [data-print-id="rescue-heading"] { grid-column: span 3; }
+[data-print-form="daily-log"] [data-print-id="bedridden-heading"] { grid-column: span 8; }
+
+/* 左右のまとまり */
+[data-print-form="daily-log"] [data-print-id="recreation-dementia-burden"] {
+  display: grid;
+  grid-template-columns: minmax(0, 21fr) minmax(0, 24fr);
+  column-gap: var(--space-1);
+}
+
+[data-print-form="daily-log"] [data-print-id="recreation"] {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-print-form="daily-log"] [data-print-id="recreation-values"] { flex: 1; }
+
+[data-print-form="daily-log"] [data-print-id="outing-transfer"] {
+  display: grid;
+  grid-template-columns: minmax(0, 25fr) minmax(0, 20fr);
+  column-gap: var(--space-1);
+}
+
+/* 明細の列幅（見出しの行を除く） */
+[data-print-form="daily-log"] [data-print-id="visit-section"] > [data-print-role="row"] + [data-print-role="row"] {
+  grid-template-columns: 4fr 5fr 6fr 9fr 6fr 15fr;
+}
+
+[data-print-form="daily-log"] [data-print-id="outing"] > [data-print-role="row"] + [data-print-role="row"] {
+  grid-template-columns: 4fr 5fr 6fr 10fr;
+}
+
+[data-print-form="daily-log"] [data-print-id="transfer"] > [data-print-role="row"] + [data-print-role="row"] {
+  grid-template-columns: 4fr 5fr 6fr 5fr;
+}
