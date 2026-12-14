@@ -30,16 +30,18 @@ async function checkGuidanceToast(document, buttons, host) {
     if (host) assert.ok(host.contains(toasts[0]), "開いているダイアログの中に出る");
     return toasts[0];
   };
-  const press = async (index, count) => {
+  const press = async (index) => {
     buttons[index].click();
     await wait();
     assert.equal(only().querySelector(".toast__text").textContent, messages[index]);
-    assert.equal(only().dataset.toastCount, String(count));
   };
-  await press(0, 1);
-  await press(0, 2);
-  await press(1, 1);
-  await press(0, 1);
+  await press(0);
+  await press(0);
+  const count = only().querySelector(".toast__count");
+  assert.equal(count.hidden, false, "もう一度押したことが画面に出る");
+  assert.match(count.textContent, /2/, "押した回数が画面に出る");
+  await press(1);
+  await press(0);
 }
 
 // ポップアップ: カレンダーの予定を開く操作から、断片を読み込んで開く

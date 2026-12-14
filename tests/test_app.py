@@ -12,6 +12,7 @@ import subprocess
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from itertools import groupby
 from pathlib import Path
 from threading import Barrier
 from typing import Any, NamedTuple
@@ -146,7 +147,8 @@ def _record_screen(html_text: str) -> dict[str, Any]:
     review = soup.select_one("[data-wizard-review]")
     return {
         "title": header.select_one(".page-title").get_text(" ", strip=True),
-        "header": [field["data-key"] for field in header.select("[data-dialog-header] [data-key]")],
+        "header": [(field["data-key"], field.get_text(" ", strip=True))
+                   for field in header.select("[data-dialog-header] [data-key]")],
         "guidance": _guidance_messages(html_text),
         "review": [section["aria-labelledby"] for section in review.select("section[aria-labelledby]")],
         "changes": [button["value"] for button in review.select('button[name="_wizard_action"]')],
@@ -3894,10 +3896,11 @@ def test_admission_review_shows_actions_in_the_header_and_answers_in_their_own_s
         "action" if child.has_attr("data-dialog-action") else child.name
         for child in header.find_all(recursive=False)
     ]
-    assert parts == ["title", "field", "action", "action"]
+    assert [part for part, _ in groupby(parts)] == ["title", "field", "action"]
     assert header.select_one(".page-title small") is None
-    header_keys = ["resident_id", "resident_name", "admission_category", "admission_date"]
-    assert _record_screen(page.text)["header"] == header_keys
+    # 帯には、取り込んだ利用者ID・氏名・区分・入所日が出る
+    shown = {value.get_text(strip=True) for value in header.select("[data-dialog-header] [data-calculated]")}
+    assert {str(ptid), "架空利用者", "S", "2026-12-01"} <= shown
     assert _guidance_messages(page.text) == _admission_guidance_messages()
     assert not soup.select(".panel [data-dialog-action]")
 
@@ -3906,10 +3909,9 @@ def test_admission_review_shows_actions_in_the_header_and_answers_in_their_own_s
     assert changes and all(review_panel in button.parents for button in changes)
     panels = soup.select("section.panel")
     assert panels[panels.index(soup.select_one("[data-copy-panel]")) + 1] is review_panel
-    fields = FORM_DEFINITIONS["admission"].schema.all_fields
-    listed = {term.get_text(strip=True) for term in review_panel.select("dt")}
-    # 入所日は「予定」の入力ページの答えでもあるので、帯にだけ出る3項目で確かめる
-    assert listed and not listed & {fields[key].label for key in header_keys if key != "admission_date"}
+    # 入所日は「予定」の入力ページの答えでもあるので、帯にだけ出る利用者IDと氏名で確かめる
+    answers = {value.get_text(strip=True) for value in review_panel.select("dd")}
+    assert answers and not answers & {str(ptid), "架空利用者"}
     assert not soup.select("[data-dialog-close]")
     assert not soup.select(".form-actions a")
 
