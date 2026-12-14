@@ -11,17 +11,9 @@ from typing import Any, Literal
 from psycopg2.extras import Json, execute_values
 
 from app import db
-from app.db.optimistic_lock import advance_version
+from app.db.optimistic_lock import SaveConflict, advance_version
 
 _COLS = "id, form_type, ptid, written_on, writer, field_values, field_provenance, imedic_snapshot, origin, access_source_id, external_record_ptid, external_record_id, subject_floor, subject_date, created_at, updated_at, version"
-
-
-class ExternalRecordExists(Exception):
-    """別の入力で外部レコードの帳票が先に作成された。"""
-
-
-class FloorDayRecordExists(Exception):
-    """同じ帳票・フロア・日付の記録が先に作成された。"""
 
 
 def _empty_strings_to_none(value: Any) -> Any:
@@ -99,9 +91,8 @@ def _record_columns(form_type: str, values: dict[str, Any], snapshot: dict[str, 
     }
 
 
-def _insert_unless_exists(cur: Any, columns: dict[str, Any], conflict_clause: str,
-                          exists_error: Exception) -> int:
-    """INSERT ... ON CONFLICT DO NOTHING RETURNING id。競合して行が作られなければ exists_error を投げる。
+def _insert_or_none(cur: Any, columns: dict[str, Any], conflict_clause: str) -> int | None:
+    """INSERT ... ON CONFLICT DO NOTHING RETURNING id。競合して行が作られなければ None を返す。
 
     columns の created_at・updated_at が None のときは now()。conflict_clause は呼び出し側が決める固定の文字列。
     """
@@ -115,9 +106,7 @@ def _insert_unless_exists(cur: Any, columns: dict[str, Any], conflict_clause: st
         [columns[name] for name in names],
     )
     row = cur.fetchone()
-    if row is None:
-        raise exists_error
-    return row["id"]
+    return row["id"] if row is not None else None
 
 
 def create(form_type: str, ptid: int, values: dict[str, Any], snapshot: dict[str, Any],
@@ -125,45 +114,61 @@ def create(form_type: str, ptid: int, values: dict[str, Any], snapshot: dict[str
            access_source_id: str | None = None, created_at: dt.datetime | None = None,
            updated_at: dt.datetime | None = None,
            external_record_id: str | None = None, cursor: Any | None = None) -> int:
+    """記録を1件作る。同じ予定（external_record_id）の記録が既にあれば SaveConflict(既存の id) を投げる。
+
+    重複の判定は一意インデックス（summary_external_record_idx）の ON CONFLICT に任せる。
+    競合したら、同じトランザクションの次の文で先の行の id を引く。READ COMMITTED では、
+    ON CONFLICT が待った相手の行は、次の文から見える。
+    """
     columns = _record_columns(form_type, values, snapshot, provenance, origin, created_at, updated_at)
     columns["ptid"] = ptid
     with db.app_cursor(cursor) as cur:
         if external_record_id is not None:
-            return _insert_unless_exists(
+            summary_id = _insert_or_none(
                 cur, {**columns, "external_record_ptid": ptid, "external_record_id": external_record_id},
                 "ON CONFLICT (form_type, external_record_ptid, external_record_id) "
                 "WHERE external_record_ptid IS NOT NULL AND external_record_id IS NOT NULL DO NOTHING",
-                ExternalRecordExists((form_type, ptid, external_record_id)),
             )
+            if summary_id is None:
+                # インデックスと同じ条件（削除済みも含む）で引く。
+                cur.execute(
+                    "SELECT id FROM summary WHERE form_type = %s AND external_record_ptid = %s "
+                    "AND external_record_id = %s",
+                    (form_type, ptid, external_record_id),
+                )
+                raise SaveConflict(cur.fetchone()["id"])
+            return summary_id
         columns["access_source_id"] = access_source_id
-        try:
-            return _insert_unless_exists(
-                cur, columns,
-                "ON CONFLICT (access_source_id) WHERE access_source_id IS NOT NULL DO NOTHING",
-                _AccessSourceExists(),
-            )
-        except _AccessSourceExists:
+        summary_id = _insert_or_none(
+            cur, columns, "ON CONFLICT (access_source_id) WHERE access_source_id IS NOT NULL DO NOTHING",
+        )
+        if summary_id is None:
             cur.execute("SELECT id FROM summary WHERE access_source_id = %s", (access_source_id,))
             return cur.fetchone()["id"]
-
-
-class _AccessSourceExists(Exception):
-    """移行元の行が取り込み済み。既存の記録の id を返すための内部の印。"""
+        return summary_id
 
 
 def create_floor_day(form_type: str, floor: str, target_date: dt.date, values: dict[str, Any],
                      snapshot: dict[str, Any], provenance: dict[str, Any] | None = None, *,
                      cursor: Any | None = None) -> int:
-    """フロアと日付の記録を作る。同じ帳票・フロア・日付の記録があれば FloorDayRecordExists。"""
+    """フロアと日付の記録を作る。同じ帳票・フロア・日付の記録があれば SaveConflict(既存の id) を投げる。"""
     columns = _record_columns(form_type, values, snapshot, provenance, "app", None, None)
     columns.update({"ptid": None, "subject_floor": floor, "subject_date": target_date})
     with db.app_cursor(cursor) as cur:
-        return _insert_unless_exists(
+        summary_id = _insert_or_none(
             cur, columns,
             "ON CONFLICT (form_type, subject_floor, subject_date) "
             "WHERE subject_floor IS NOT NULL AND deleted_at IS NULL DO NOTHING",
-            FloorDayRecordExists((form_type, floor, target_date)),
         )
+        if summary_id is None:
+            # インデックスと同じ条件（削除済みを除く）で引く。
+            cur.execute(
+                "SELECT id FROM summary WHERE form_type = %s AND subject_floor = %s "
+                "AND subject_date = %s AND deleted_at IS NULL",
+                (form_type, floor, target_date),
+            )
+            raise SaveConflict(cur.fetchone()["id"])
+        return summary_id
 
 
 def by_floor_day(form_type: str, floor: str, target_date: dt.date) -> dict[str, Any] | None:

@@ -30,6 +30,7 @@ from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms import population
+from app.db.optimistic_lock import SaveConflict
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries as _mock_admission_import_queries
 
@@ -2720,8 +2721,6 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert current["field_values"]["room_name"] == "架空居室1-2"
     assert current["field_provenance"]["admission_time"] == summary["field_provenance"]["admission_time"]
 
-    stale_new_form = client.post(path, data={"_external_summary_id": ""})
-    assert stale_new_form.status_code == 409
     assert store.by_external_key("admission", ptid, record_id)["id"] == summary_id
 
     # A second schedule uses the current import while the first stays on its saved snapshot.
@@ -3151,8 +3150,8 @@ def test_external_schedule_first_save_race_creates_one_summary(ptid, cleanup):
                 "admission", ptid, {"written_on": "2026-11-27"}, {},
                 external_record_id=record_id,
             )
-        except store.ExternalRecordExists:
-            return "duplicate", None
+        except SaveConflict as conflict:
+            return "duplicate", conflict.existing_id
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: create_summary(), range(2)))
@@ -3160,8 +3159,89 @@ def test_external_schedule_first_save_race_creates_one_summary(ptid, cleanup):
     cleanup.extend(created_ids)
 
     assert sorted(result for result, _ in results) == ["created", "duplicate"]
+    # 敗れた側には、先に保存された記録の id が渡る（その記録を開く案内に使う）。
+    assert [summary_id for result, summary_id in results if result == "duplicate"] == created_ids
     saved = store.by_external_key("admission", ptid, record_id)
     assert saved is not None and saved["id"] == created_ids[0]
+
+
+def _admission_review_answers(notes: str) -> dict:
+    """入所連絡票の見直す画面まで通す入力（ページごとの答え）。"""
+    return {
+        "transport": {
+            "admission_transport": "家族", "discharge_transport": "公用車",
+            "arrival_time": "10:30", "before_status": "医療機関（協力）",
+        },
+        "dropoff": {
+            "dropoff_departure_date": "2026-12-07", "dropoff_departure_time": "10:00",
+            "dropoff_destination": "架空送り先", "dropoff_wheelchair": "普通",
+            "dropoff_companions": "架空同乗者", "dropoff_notes": "架空備考",
+            "care_level": "要介護1",
+        },
+        "medication": {"medication": "持参薬の記入例"},
+        "notes": {"notes": notes},
+        "heavy-care": {"ventilator": "1"},
+        "written": {"written_on": "2026-11-27", "writer": "架空職員"},
+    }
+
+
+def _save_admission_elsewhere(ptid, record_id, cleanup) -> int:
+    """同じ予定の記録が、別の入力で先に保存された状態を作る。"""
+    summary_id = store.create("admission", ptid, {"written_on": "2026-11-27"}, {}, external_record_id=record_id)
+    cleanup.append(summary_id)
+    return summary_id
+
+
+def _assert_admission_save_conflict(response, ptid, record_id, saved_id: int, notes: str) -> None:
+    """保存の競合の応答。入力を残した画面と、先の記録を開く案内があり、記録は1件のまま。"""
+    assert response.status_code == 409, response.text
+    assert response.headers.get("X-Save-Conflict") == "1"
+    assert f'href="{summary_url("admission", ptid, saved_id)}"' in response.text
+    assert notes in response.text
+    assert store.by_external_key("admission", ptid, record_id)["id"] == saved_id
+
+
+def test_admission_wizard_save_after_the_schedule_was_saved_elsewhere_keeps_input(client, monkeypatch, cleanup):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    initial = client.get(path)
+    review_url, _review, wizard_id = _calendar_wizard_review(
+        client, path, initial, _admission_review_answers("後から入力した備考"),
+    )
+    saved_id = _save_admission_elsewhere(ptid, record_id, cleanup)
+
+    conflict = client.post(review_url, data={"_wizard_id": wizard_id, "_wizard_action": "confirm"})
+    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id, "後から入力した備考")
+    assert 'data-wizard-review' in conflict.text
+
+
+def test_admission_wizard_started_before_the_schedule_was_saved_elsewhere_continues_then_refuses(
+    client, monkeypatch, cleanup,
+):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    initial = client.get(path)
+    saved_id = _save_admission_elsewhere(ptid, record_id, cleanup)
+
+    # ウィザードの途中の「次へ」は止めず、保存するときに止める。
+    review_url, _review, wizard_id = _calendar_wizard_review(
+        client, path, initial, _admission_review_answers("途中で保存された後の備考"),
+    )
+    conflict = client.post(review_url, data={"_wizard_id": wizard_id, "_wizard_action": "confirm"})
+    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id, "途中で保存された後の備考")
+
+
+def test_admission_form_without_wizard_save_after_the_schedule_was_saved_elsewhere_keeps_input(
+    client, monkeypatch, cleanup,
+):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    monkeypatch.setitem(FORM_DEFINITIONS, "admission", replace(FORM_DEFINITIONS["admission"], wizard=False))
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    answers = {key: value for page in _admission_review_answers("ウィザードでない備考").values() for key, value in page.items()}
+    saved_id = _save_admission_elsewhere(ptid, record_id, cleanup)
+
+    conflict = client.post(path, data={**answers, "_external_summary_id": ""})
+    _assert_admission_save_conflict(conflict, ptid, record_id, saved_id, "ウィザードでない備考")
 
 
 @pytest.mark.parametrize(("admission_time", "suggestion"), [
