@@ -736,24 +736,23 @@ def test_formatted_vital_rows_show_only_each_values_own_source_date():
         "vital_spo2": {"origin": "imedic", "recorded_on": "2026-11-24", "source_label": "バイタル", "date_kind": "測定日", "status": "present"},
     }
     sections = build_print_sections(resolved_form, values, form.apply_source_display_policy(provenance))
-    vital_rows = {}
-    for section in sections:
-        for row in section.rows:
-            if row.pairs:
-                vital_rows.update({pair.label: pair.text for pair in row.pairs})
-            elif row.label:
-                vital_rows[row.label] = row.text
+    cells = {
+        cell.key: cell
+        for section in sections for group in section.groups for item in group.items
+        for cell in getattr(item, "cells", (item,))
+    }
 
     expected_dates = {
-        "BT": "2026/11/20",
-        "最高血圧": "2026/11/21",
-        "最低血圧": "2026/11/22",
-        "P": "2026/11/23",
-        "SpO2": "2026/11/24",
+        "vital_bt": "2026/11/20",
+        "vital_bp_systolic": "2026/11/21",
+        "vital_bp_diastolic": "2026/11/22",
+        "vital_p": "2026/11/23",
+        "vital_spo2": "2026/11/24",
     }
-    for label, expected_date in expected_dates.items():
-        assert expected_date in vital_rows[label]
-        assert all(date == expected_date or date not in vital_rows[label] for date in expected_dates.values())
+    for key, expected_date in expected_dates.items():
+        printed = f"{cells[key].value} {cells[key].note}"
+        assert expected_date in printed
+        assert all(date == expected_date or date not in printed for date in expected_dates.values())
 
 
 def test_print_includes_admission_and_discharge_dates_with_their_sources():
@@ -774,8 +773,11 @@ def test_print_includes_admission_and_discharge_dates_with_their_sources():
     }
 
     sections = form.build_print_document(resolved, values, provenance).sections
-    rows = [row for section in sections for row in section.rows]
-    text = " ".join(f"{row.label} {row.text}" for row in rows)
+    items = [item for section in sections for group in section.groups for item in group.items]
+    text = " ".join(
+        [item.note for item in items]
+        + [f"{cell.value} {cell.note}" for item in items for cell in getattr(item, "cells", (item,))]
+    )
 
     assert "2024/10/1" in text
     assert "2024/12/31" in text

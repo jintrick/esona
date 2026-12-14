@@ -9,11 +9,12 @@ from pathlib import Path
 
 import pytest
 from bs4 import BeautifulSoup
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app import config, db
 from app.doctype import FORM_DEFINITIONS
-from app.main import app, summary_url
+from app.main import _render_print, app, summary_url
 from tests.admission_mock import mock_admission_import_queries
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -156,6 +157,40 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     for page in pages:
         for form in (f for f in FORM_DEFINITIONS.values() if f.subject == "resident"):
             assert f'href="/{form.slug}/"' not in page["html"], f"{page['name']} に /{form.slug}/ へのリンクがあります"
+    _validate_rendered_pages(pages)
+
+
+def _value_of(definition):
+    """項目の種類に合う架空の値。印刷に出る行と欄がなるべく全部そろうように選ぶ。"""
+    if definition.kind == "date":
+        return "2026-11-05"
+    if definition.kind == "time":
+        return "09:05"
+    if definition.kind == "number":
+        return 3
+    if definition.kind == "check":
+        return True
+    if definition.kind == "multi":
+        return list(definition.options[:2])
+    if definition.kind == "choice":
+        return "あり" if "あり" in definition.options else definition.options[0]
+    return f"値{definition.key}"
+
+
+def test_common_print_pages_with_every_value_follow_ui_rules():
+    """共通の作りの印刷は、全項目に値があっても、行と欄の名前の欠け・重なりがない。"""
+    pages: list[dict[str, str]] = []
+    basic = {"name": "架空 太郎", "kana": "カクウ タロウ", "ptid": 1, "birth_date": "1940-01-01",
+             "sex": "男", "care_level": "要介護3"}
+    request = Request({"type": "http", "app": app, "method": "GET", "path": "/", "headers": [],
+                       "query_string": b"", "router": app.router, "root_path": "", "scheme": "http",
+                       "server": ("testserver", 80)})
+    for key in ("kango", "kaigo", "nurse_info", "discharge_guidance", "specified_disease"):
+        form = FORM_DEFINITIONS[key]
+        values = {name: _value_of(definition) for name, definition in form.schema.all_fields.items()}
+        response = _render_print(request, form, {"id": 1, "ptid": 1, "written_on": None, "created_at": None},
+                                 form.prepare_values(values), basic, [], {})
+        pages.append({"name": f"{key}-print-full", "html": response.body.decode("utf-8")})
     _validate_rendered_pages(pages)
 
 

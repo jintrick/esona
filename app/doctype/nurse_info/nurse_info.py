@@ -109,7 +109,7 @@ PRINT_LAYOUT = (
         PrintGroup("受診日", (PrintControl("visit_date"),), key="destination-date"),
     ), key="visit-destination"),
     PrintSection("経過", (
-        PrintGroup("", (PrintControl("keika"),), layout="paragraph", key="progress-text"),
+        PrintGroup("", (PrintControl("keika"),), key="progress-text"),
     ), key="progress"),
     PrintSection(
         "最終バイタル",
@@ -127,7 +127,6 @@ PRINT_LAYOUT = (
                 PrintControl("vital_time", short="時刻"),
             ), formatter=format_field_summary, key="vitals-measured-at"),
         ),
-        pair_list_layout="vitals",
         key="latest-vitals",
     ),
     PrintSection("知覚・言語", tuple(

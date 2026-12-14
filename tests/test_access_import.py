@@ -817,10 +817,7 @@ def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values
     }
     document = FORM.build_print_document(printable, values, provenance)
 
-    text = " ".join(
-        [row.text for section in document.sections for row in section.rows]
-        + [pair.text for section in document.sections for row in section.rows for pair in row.pairs]
-    )
+    text = " ".join(value for section in document.sections for value in section.values)
     assert "開発用花子" in text
 
 

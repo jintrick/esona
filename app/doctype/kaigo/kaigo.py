@@ -513,6 +513,7 @@ PRINT_LAYOUT = (
                 ),
             ),
             key="record",
+            printed=False,
         ),
         PrintSection(
             "食事",

@@ -12,9 +12,9 @@ from typing import Any, Mapping
 from app.forms.print_layout import (
     PrintField as Field,
     PrintForm,
-    PrintPair,
-    PrintRow,
-    FormattedText,
+    PrintCell,
+    PrintItem,
+    PrintLine,
     RenderedPrintGroup,
     RenderedPrintSection,
     ResolvedPrintGroup as Group,
@@ -177,10 +177,10 @@ def _field_text(field: Field, values: Mapping[str, Any]) -> str:
 
 def format_field_pairs(
     values: Mapping[str, Any], fields: Mapping[str, Field]
-) -> list[PrintPair]:
-    """各項目を個別の印刷行へし、出どころを対応する項目へ結び付ける。"""
+) -> list[PrintCell]:
+    """各項目を、項目の名前を持つ個別の欄にする。"""
     return [
-        PrintPair(field.short or field.label, _field_text(field, values), field.key)
+        PrintCell(field.key, _field_text(field, values), field.short or field.label)
         for field in fields.values()
     ]
 
@@ -193,29 +193,31 @@ def _provenance_placeholder(item: Mapping[str, Any]) -> str:
     }.get(item.get("status"), "")
 
 
+def _line(cells: list[PrintCell]) -> PrintLine:
+    """欄を1行にまとめ、行の出どころを出した項目に結び付ける。"""
+    return PrintLine(tuple(cells), source_keys=tuple(cell.key for cell in cells))
+
+
 def format_field_summary(
     values: Mapping[str, Any], fields: Mapping[str, Field]
-) -> FormattedText:
-    """項目の表示値を連結し、表示に使った項目を印刷行へ対応付ける。"""
-    rendered = [
-        (field.key, text)
+) -> PrintLine:
+    """値のある項目の欄を1行にまとめる。"""
+    return _line([
+        PrintCell(field.key, text)
         for field in fields.values()
         if (text := _field_text(field, values))
-    ]
-    separator = " " if any(field.kind == "time" for field in fields.values()) else "　"
-    return FormattedText(separator.join(text for _, text in rendered), tuple(key for key, _ in rendered))
+    ])
 
 
 def format_date_only(
     values: Mapping[str, Any], fields: Mapping[str, Field]
-) -> FormattedText:
-    """まとまりに含まれる日付だけを表示し、該当項目に結び付ける。"""
-    rendered = [
-        (field.key, text)
+) -> PrintLine:
+    """まとまりに含まれる日付の欄だけを1行にまとめる。"""
+    return _line([
+        PrintCell(field.key, text)
         for field in fields.values()
         if field.kind == "date" and (text := _field_text(field, values))
-    ]
-    return FormattedText("　".join(text for _, text in rendered), tuple(key for key, _ in rendered))
+    ])
 
 
 def _field_with_suffix(fields: Mapping[str, Field], suffix: str) -> Field | None:
@@ -227,8 +229,8 @@ def _field_with_suffix(fields: Mapping[str, Field], suffix: str) -> Field | None
 
 def format_other_choice(
     values: Mapping[str, Any], fields: Mapping[str, Field]
-) -> FormattedText:
-    """選択項目と「その他」の自由記述を共通の一行へまとめる。"""
+) -> PrintLine:
+    """選択項目と「その他」の自由記述を1行にまとめる。"""
     choice_fields = [field for field in fields.values() if field.kind in {"choice", "multi"}]
     if len(choice_fields) != 1:
         raise ValueError("その他項目の整形には選択項目が1つ必要です")
@@ -240,22 +242,19 @@ def format_other_choice(
     if isinstance(selected, str):
         selected = [selected]
     selected_values = [value for value in selected if value != "その他"]
-    parts: list[str] = []
-    source_keys: list[str] = []
+    cells: list[PrintCell] = []
     if selected_values:
-        parts.extend(selected_values)
-        source_keys.append(choice_field.key)
+        cells.append(PrintCell(choice_field.key, "、".join(selected_values)))
     other = display(other_field, values.get(other_field.key))
     if other and ("その他" in selected or not selected):
-        parts.append(other)
-        source_keys.append(other_field.key)
-    return FormattedText("、".join(parts), tuple(source_keys))
+        cells.append(PrintCell(other_field.key, other))
+    return _line(cells)
 
 
 def format_presence_details(
     values: Mapping[str, Any], fields: Mapping[str, Field]
-) -> FormattedText:
-    """有無の選択に応じた付随情報を項目定義から整形する。"""
+) -> PrintLine:
+    """有無の選択に応じた付随情報を、項目の名前を持つ欄の行にする。"""
     presence_fields = [
         field for field in fields.values()
         if field.kind == "check"
@@ -269,19 +268,12 @@ def format_presence_details(
         presence_value = values.get(presence.key)
         absent = not presence_value if presence.kind == "check" else presence_value == "なし"
     if absent:
-        return FormattedText("")
-    rendered = [
-        (field.key, f"{field.short or field.label} {text}")
+        return _line([])
+    return _line([
+        PrintCell(field.key, text, field.short or field.label)
         for field in fields.values()
         if field is not presence and (text := _field_text(field, values))
-    ]
-    return FormattedText("　".join(text for _, text in rendered), tuple(key for key, _ in rendered))
-
-
-def _with_subheading(g: Group, rows: list[PrintRow]) -> list[PrintRow]:
-    if g.subheading and rows:
-        return [PrintRow(text=g.subheading, layout="subheading"), *rows]
-    return rows
+    ])
 
 
 def _source_suffix(item: dict[str, Any], field: Field, values: Mapping[str, Any]) -> str:
@@ -317,49 +309,14 @@ def _source_placeholder_text(item: dict[str, Any], field: Field, values: Mapping
     return _provenance_placeholder(item) or "空欄"
 
 
-def _field_layout(field: Field) -> str:
-    return "multiline" if field.kind == "textarea" else "inline"
-
-
-def _with_provenance(
-    rows: list[PrintRow], group: Group, provenance: dict[str, dict[str, Any]], values: dict[str, Any]
-) -> list[PrintRow]:
-    sourced = [(field, provenance[field.key]) for field in group.fields if field.key in provenance]
-    if not sourced:
-        return rows
-
-    result: list[PrintRow] = []
-    for row in rows:
-        if row.pairs:
-            pairs: list[PrintPair] = []
-            for pair in row.pairs:
-                if pair.source_key:
-                    matches = [(field, item) for field, item in sourced if field.key == pair.source_key]
-                else:
-                    matches = [(field, item) for field, item in sourced
-                               if pair.label in (field.short, field.key, field.label)]
-                suffix = " ".join(dict.fromkeys(_source_suffix(item, field, values)
-                                                for field, item in matches))
-                pairs.append(PrintPair(pair.label, f"{pair.text} {suffix}".strip(), pair.source_key))
-            result.append(replace(row, pairs=tuple(pairs)))
-        else:
-            row_sources = sourced
-            if row.source_keys is not None:
-                row_sources = [(field, item) for field, item in sourced if field.key in row.source_keys]
-            suffix = " ".join(dict.fromkeys(_source_suffix(item, field, values)
-                                            for field, item in row_sources))
-            result.append(replace(row, text=f"{row.text} {suffix}".strip()))
-    return result
-
-
-def _field_rows(
-    g: Group, values: Mapping[str, Any], provenance: Mapping[str, dict[str, Any]], layout: str
-) -> list[PrintRow]:
-    """formatter の無いまとまりの値を、まとまりの名前を持たない行にする。"""
+def _field_items(
+    g: Group, values: Mapping[str, Any], provenance: Mapping[str, dict[str, Any]]
+) -> list[PrintItem]:
+    """formatter の無いまとまりの値を、項目ごとの欄にする。"""
     if len(g.fields) == 1:
         field = g.fields[0]
         text = display(field, values.get(field.key))
-        return [PrintRow("", text, layout)] if text else []
+        return [PrintCell(field.key, text)] if text else []
     # 複数項目では check の short（「あり」など）が値を表すので、チェックされた項目だけを出す。
     shown = [
         (field, text) for field in g.fields
@@ -367,123 +324,116 @@ def _field_rows(
     ]
     if not shown:
         return []
-    # 項目ごとに出どころの文字（記録日）が違うときだけ、どの値がどの記録かを示すため項目ごとの行に分ける。
+    # 項目ごとに出どころの文字（記録日）が違うときだけ、どの値がどの記録かを示すため項目ごとに分ける。
     if len({_field_source_suffix(field, provenance, values) for field, _ in shown}) > 1:
-        return [
-            PrintRow(field.short, text, _field_layout(field), source_keys=(field.key,))
-            for field, text in shown
-        ]
-    parts = [field.short if field.kind == "check" else f"{field.short} {text}" for field, text in shown]
-    return [PrintRow("", "　".join(parts), layout, source_keys=tuple(field.key for field, _ in shown))]
+        return [PrintCell(field.key, text, field.short) for field, text in shown]
+    return [_line([
+        PrintCell(field.key, field.short) if field.kind == "check" else PrintCell(field.key, text, field.short)
+        for field, text in shown
+    ])]
 
 
-def _formatted_rows(
-    g: Group, formatted: Any, values: Mapping[str, Any],
-    provenance: Mapping[str, dict[str, Any]], layout: str,
-) -> list[PrintRow]:
-    """formatter の結果を、まとまりの名前を持たない行にする。"""
-    if isinstance(formatted, FormattedText):
-        text = formatted.text.strip()
-        return [PrintRow("", text, layout, source_keys=formatted.source_keys)] if text else []
-    if isinstance(formatted, str):
-        text = formatted.strip()
-        return [PrintRow("", text, layout)] if text else []
-    entries = list(formatted)
-    if not (entries and isinstance(entries[0], (tuple, PrintPair))):
-        return [
-            PrintRow("", text, g.layout or "paragraph")
-            for item in entries if (text := str(item).strip())
-        ]
+def _formatted_items(
+    g: Group, formatted: PrintItem | list[PrintItem], values: Mapping[str, Any],
+    provenance: Mapping[str, dict[str, Any]],
+) -> list[PrintItem]:
+    """formatter の結果から値の無い欄と行を除く。
+
+    値の無い欄でも、出どころに印刷に出すものがあれば残し、参考値か状態を入れる。行の中の欄は
+    formatter が出すと決めたものなので、行の欄がすべて空のときだけ行ごと除く。
+    """
     fields = {field.key: field for field in g.fields}
-    pairs: list[PrintPair] = []
+    entries = [formatted] if isinstance(formatted, (PrintCell, PrintLine)) else list(formatted)
+    items: list[PrintItem] = []
     for entry in entries:
-        if isinstance(entry, PrintPair):
-            pair = entry
-            text = pair.text.strip()
-        else:
-            text = str(entry[1]).strip()
-            pair = PrintPair(entry[0], text)
-        source_key = pair.source_key or next((
-            field.key for field in g.fields
-            if pair.label in (field.short, field.key, field.label)
-        ), None)
-        prints_source = (
-            source_key in provenance
-            and _prints_source(provenance[source_key], fields[source_key], values)
-        )
-        if not text and prints_source:
-            text = _source_placeholder_text(provenance[source_key], fields[source_key], values)
-        if text or prints_source:
-            pairs.append(PrintPair(pair.label, text, source_key))
-    if g.pair_list_layout or layout == "pair-list":
-        return [PrintRow(layout="pair-list", pairs=tuple(pairs), pair_list_layout=g.pair_list_layout)] if pairs else []
-    rows = []
-    for pair in pairs:
-        matching_keys = (pair.source_key,) if pair.source_key else tuple(
-            field.key for field in g.fields
-            if pair.label in (field.short, field.key, field.label)
-        )
-        if not matching_keys and len(g.fields) == 1:
-            matching_keys = (g.fields[0].key,)
-        rows.append(PrintRow(
-            pair.label, pair.text, "value-only" if not pair.label else layout,
-            source_keys=matching_keys,
-        ))
-    return rows
+        if isinstance(entry, PrintLine):
+            cells = tuple(replace(cell, value=cell.value.strip()) for cell in entry.cells)
+            if any(cell.value for cell in cells):
+                items.append(replace(entry, cells=cells))
+            continue
+        cell = replace(entry, value=entry.value.strip())
+        if not cell.value:
+            item = provenance.get(cell.key)
+            if item is None or not _prints_source(item, fields[cell.key], values):
+                continue
+            cell = _without_value(cell, item, fields[cell.key], values)
+        items.append(cell)
+    return items
 
 
-def _unrepresented_source_rows(
-    g: Group, rows: list[PrintRow], values: Mapping[str, Any], provenance: Mapping[str, dict[str, Any]]
-) -> list[PrintRow]:
-    """値の行に表れず、出どころに印刷に出すものがある項目を、項目ごとの行にする。"""
-    if any(row.source_keys is None and not row.pairs for row in rows):
+def _without_value(
+    cell: PrintCell, item: dict[str, Any], field: Field, values: Mapping[str, Any]
+) -> PrintCell:
+    """値の無い項目の欄。参考値はその項目の値にし、状態の文字は注記にする。"""
+    reference_value = item.get("reference_value")
+    if reference_value not in (None, "") and not _source_suffix(item, field, values):
+        return replace(cell, value=str(reference_value))
+    return replace(cell, note=_provenance_placeholder(item) or "空欄")
+
+
+def _unrepresented_source_items(
+    g: Group, items: list[PrintItem], values: Mapping[str, Any], provenance: Mapping[str, dict[str, Any]]
+) -> list[PrintItem]:
+    """欄に表れず、出どころに印刷に出すものがある項目の欄を足す。"""
+    if any(isinstance(item, PrintLine) and item.source_keys is None for item in items):
         return []  # まとまり全体を表す行がある
-    represented = {key for row in rows for key in row.source_keys or ()}
-    represented.update(pair.source_key for row in rows for pair in row.pairs)
+    represented: set[str] = set()
+    for item in items:
+        represented.update(item.source_keys if isinstance(item, PrintLine) else (item.key,))
+    result: list[PrintItem] = []
+    for field in g.fields:
+        if (field.key not in provenance or field.key in represented
+                or not _prints_source(provenance[field.key], field, values)):
+            continue
+        cell = PrintCell(field.key, _field_text(field, values), field.short)
+        if not cell.value:
+            cell = _without_value(cell, provenance[field.key], field, values)
+        result.append(cell)
+    return result
+
+
+def _with_provenance(
+    items: list[PrintItem], group: Group, provenance: Mapping[str, dict[str, Any]], values: Mapping[str, Any]
+) -> list[PrintItem]:
+    """欄と行に、出どころの注記を付ける。値には足さない。"""
+    sourced = [(field, provenance[field.key]) for field in group.fields if field.key in provenance]
+
+    def noted(item: PrintItem, keys: tuple[str, ...] | None) -> PrintItem:
+        suffix = " ".join(dict.fromkeys(
+            _source_suffix(source, field, values)
+            for field, source in sourced if keys is None or field.key in keys
+        ))
+        return replace(item, note=" ".join(part for part in (item.note, suffix) if part))
+
     return [
-        PrintRow(
-            field.short,
-            _field_text(field, values) or _source_placeholder_text(provenance[field.key], field, values),
-            _field_layout(field),
-            source_keys=(field.key,),
-        )
-        for field in g.fields
-        if field.key in provenance and field.key not in represented
-        and _prints_source(provenance[field.key], field, values)
+        noted(item, item.source_keys if isinstance(item, PrintLine) else (item.key,))
+        for item in items
     ]
 
 
-def _with_group_label(label: str, rows: list[PrintRow]) -> list[PrintRow]:
-    """まとまりの名前を、空でなければ必ず印刷に出す。
-
-    名前の無い項目ペア1行なら、その行の名前にする。それ以外（複数の行、名前を持つ行、
-    段落・組の一覧）は、行の上の見出しにする。
-    """
-    if not label or not rows:
-        return rows
-    if len(rows) == 1 and not rows[0].label and rows[0].layout not in ("paragraph", "pair-list"):
-        return [replace(rows[0], label=label)]
-    return [PrintRow(text=label, layout="subheading"), *rows]
+def _as_printed(item: PrintItem, group_key: str) -> PrintItem:
+    """欄が1つで行の名前の無い行は欄にし、行には名前（data-print-id）を付ける。"""
+    if not isinstance(item, PrintLine):
+        return item
+    if len(item.cells) == 1 and not item.name:
+        return replace(item.cells[0], note=item.note or item.cells[0].note)
+    if item.key or not group_key:
+        return item
+    return replace(item, key=f"{group_key}-row")
 
 
-def print_group_rows(
+def print_group_items(
     g: Group, values: dict[str, Any], provenance: dict[str, dict[str, Any]] | None = None
-) -> list[PrintRow]:
-    """まとまり1件を既定の規則で印刷行に変換する。
-
-    名前を出すかどうかは g.label だけで決まる。layout・formatter の結果の形・値の有無・
-    出どころの有無は、名前を捨てたり別の名前に差し替えたりしない。
-    """
+) -> list[PrintItem]:
+    """まとまり1件を既定の規則で欄と行に変換する。"""
     provenance = provenance or {}
-    layout = g.layout or ("multiline" if any(f.kind == "textarea" for f in g.fields) else "inline")
     if g.formatter is None:
-        rows = _field_rows(g, values, provenance, layout)
+        items = _field_items(g, values, provenance)
     else:
         formatted = g.formatter(values, {field.key: field for field in g.fields})
-        rows = _formatted_rows(g, formatted, values, provenance, layout)
-    rows += _unrepresented_source_rows(g, rows, values, provenance)
-    rows = _with_provenance(rows, g, provenance, values)
-    return _with_subheading(g, _with_group_label(g.label, rows))
+        items = _formatted_items(g, formatted, values, provenance)
+    items += _unrepresented_source_items(g, items, values, provenance)
+    return [_as_printed(item, g.key) for item in _with_provenance(items, g, provenance, values)]
 
 
 def build_print_sections(form: PrintForm, values: dict[str, Any],
@@ -491,22 +441,18 @@ def build_print_sections(form: PrintForm, values: dict[str, Any],
     """全帳票共通の既定規則で印刷セクション一覧を組み立てる。"""
     sections: list[RenderedPrintSection] = []
     for section in form.sections:
-        if section.title == "記載":
+        if not section.printed:
             continue
         if section.when is not None and not section.when(values):
             continue
         if section.hide_when is not None and values.get(section.hide_when[0]) == section.hide_when[1]:
             continue
-        notes = tuple(
-            PrintRow(layout="notes", items=note_list.items, bulleted=note_list.bulleted)
-            for note_list in section.notes
-            if note_list.items
-        )
+        notes = tuple(note_list for note_list in section.notes if note_list.items)
         # 値の無いまとまりは出さない。
         groups = tuple(
-            RenderedPrintGroup(g.key, tuple(rows), section.pair_list_layout, tuple(f.key for f in g.fields))
+            RenderedPrintGroup(g.key, g.label, tuple(items))
             for g in section.groups
-            if (rows := print_group_rows(g, values, provenance))
+            if (items := print_group_items(g, values, provenance))
         )
         sections.append(RenderedPrintSection(section.title, section.key, notes, groups))
     return tuple(sections)

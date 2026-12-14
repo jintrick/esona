@@ -31,10 +31,12 @@
 {# 印刷帳票の項目ペア（ラベル＋値）。値は value 引数または {% call %} ブロックで渡す。
    layout: wide / multiline / value-only（省略時は通常の横並び）
    nowrap: true のとき値の折り返しを禁止する
-   print_id: 1つの項目だけを表すペアの、欄の名前（data-print-id） #}
-{% macro field_pair(label="", value="", layout="", nowrap=false, print_id="") -%}
-{%- set cls = "field-pair" ~ (" field-pair--" ~ layout if layout else "") ~ (" field-pair--value-only" if not label and layout != "value-only" else "") -%}
-<div class="{{ cls }}" data-ui="field_pair"{% if print_id %} data-print-role="cell" data-print-id="{{ print_id }}"{% endif %}>{% if label %}<dt class="field-label">{{ label }}</dt>{% endif %}<dd class="field-value{% if nowrap %} field-value--single-line{% endif %}">{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd></div>
+   labelled: 指定したときは、{% call %} の中身を dt と dd としてそのまま入れる。値は dt があるかどうか。
+   print_role・print_id: ペアの data-print-role と data-print-id #}
+{% macro field_pair(label="", value="", layout="", nowrap=false, labelled=none, print_role="", print_id="") -%}
+{%- set has_label = label if labelled is none else labelled -%}
+{%- set cls = "field-pair" ~ (" field-pair--" ~ layout if layout else "") ~ (" field-pair--value-only" if not has_label and layout != "value-only" else "") -%}
+<div class="{{ cls }}" data-ui="field_pair"{% if print_role %} data-print-role="{{ print_role }}"{% endif %}{% if print_id %} data-print-id="{{ print_id }}"{% endif %}>{% if labelled is not none %}{{ caller() }}{% else %}{% if label %}<dt class="field-label">{{ label }}</dt>{% endif %}<dd class="field-value{% if nowrap %} field-value--single-line{% endif %}">{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd>{% endif %}</div>
 {%- endmacro %}
 
 {# 印刷帳票の項目ペア（field_pair）を並べるリスト。 #}
@@ -119,34 +121,30 @@
 {%- endmacro %}
 
 {# 印刷帳票のセクション。見出し（空なら出さない）、参照用リスト、まとまりを順に描く。section は RenderedPrintSection。
-   区分・まとまり・欄の要素は data-print-role と、帳票の定義で付けた名前の data-print-id を持つ。
-   まとまりは、小見出しと属するすべての行・欄を包む1つの要素にする。 #}
+   区分・まとまり・行・欄の要素は data-print-role と、帳票の定義で付けた名前の data-print-id を持つ。
+   まとまりは、小見出しと属するすべての行・欄を包む1つの要素にする。欄（dd）はその項目の値だけを持つ。
+   値の前に置く名前は dt、出どころの注記は別の dd にする。並べ方と間隔は CSS に任せる。 #}
 {% macro report_section(section) -%}
 <section class="report-section" data-ui="report_section" data-print-role="section"{% if section.key %} data-print-id="{{ section.key }}"{% endif %}>
   {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
-  {% for block in section.note_blocks %}
-    {{ report_notes(block.items, bulleted=block.bulleted) }}
+  {% for note_list in section.notes %}
+    {{ report_notes(note_list["items"], bulleted=note_list.bulleted) }}
   {% endfor %}
   {% for group in section.groups %}
     <div data-print-role="group"{% if group.key %} data-print-id="{{ group.key }}"{% endif %}>
-    {% for block in group.blocks %}
-      {% if block.kind == "pair_list" %}
-        {% call field_pair_dl(layout=block.pair_list_layout) %}
-          {% for row in block.rows %}
-            {{ field_pair(row.label, row.text, layout=row.layout if row.layout in ("wide", "multiline", "value-only") else "", print_id=row.print_id) }}
-          {% endfor %}
-        {% endcall %}
-      {% elif block.kind == "subheading" %}
-        <h3 class="report-subheading">{{ block.text }}</h3>
-      {% elif block.kind == "paragraph" %}
-        <p class="field-value"{% if block.print_id %} data-print-role="cell" data-print-id="{{ block.print_id }}"{% endif %}>{{ block.text }}</p>
-      {% elif block.kind == "notes" %}
-        {{ report_notes(block.items, bulleted=block.bulleted) }}
-      {% endif %}
-    {% endfor %}
+    {% if group.label %}<h3 class="report-subheading">{{ group.label }}</h3>{% endif %}
+    {% call field_pair_dl() %}
+      {% for item in group["items"] %}
+        {% if item.cells is defined %}
+          {% call field_pair(labelled=(item.name or item.cells|selectattr("name")|list), print_role="row", print_id=item.key) %}{% if item.name %}<dt class="field-label">{{ item.name }}</dt>{% endif %}{% for cell in item.cells %}{% if cell.name %}<dt class="field-label">{{ cell.name }}</dt>{% endif %}<dd class="field-value" data-print-role="cell"{% if cell.key %} data-print-id="{{ cell.key }}"{% endif %}>{{ cell.value }}</dd>{% if cell.note %}<dd data-print-role="note">{{ cell.note }}</dd>{% endif %}{% endfor %}{% if item.note %}<dd data-print-role="note">{{ item.note }}</dd>{% endif %}{% endcall %}
+        {% else %}
+          {% call field_pair(labelled=item.name) %}{% if item.name %}<dt class="field-label">{{ item.name }}</dt>{% endif %}<dd class="field-value" data-print-role="cell"{% if item.key %} data-print-id="{{ item.key }}"{% endif %}>{{ item.value }}</dd>{% if item.note %}<dd data-print-role="note">{{ item.note }}</dd>{% endif %}{% endcall %}
+        {% endif %}
+      {% endfor %}
+    {% endcall %}
     </div>
   {% endfor %}
-  {% if not section.note_blocks and not section.groups %}
+  {% if not section.notes and not section.groups %}
     <p class="empty-state">記載なし</p>
   {% endif %}
 </section>

@@ -166,23 +166,23 @@ INPUT_LAYOUT = (
 )
 
 # 区分の見出しは、値が空でも印刷に残る（共通の印刷処理は区分ごとに見出しを出す）。
-# 長い文章は値だけの段落（paragraph）で出す。何の指導内容かは区分の見出しで分かるので、まとまりの名前は空にする。
+# 何の指導内容かは区分の見出しで分かるまとまりは、名前を空にする。
 PRINT_LAYOUT = (
     PrintSection("医師・薬剤師", (
         PrintGroup("医師", (PrintControl("医師名"),), key="doctor"),
         PrintGroup("薬剤師", (PrintControl("薬剤師名"),), key="pharmacist"),
-        PrintGroup("病状・服薬における注意点", (PrintControl("指導内容_医師薬剤師"),), layout="multiline", key="medical-cautions"),
+        PrintGroup("病状・服薬における注意点", (PrintControl("指導内容_医師薬剤師"),), key="medical-cautions"),
     ), key="doctor-and-pharmacist"),
     PrintSection("看護師", (
         PrintGroup("記載者（看護サマリー）", (PrintControl("kango_writer"),), key="nursing-writer"),
-        PrintGroup("家族指導", (PrintControl("kango_kazoku_shido"),), layout="multiline", key="nursing-family-guidance"),
+        PrintGroup("家族指導", (PrintControl("kango_kazoku_shido"),), key="nursing-family-guidance"),
     ), key="nursing"),
     PrintSection("相談員", (
         PrintGroup("相談員", (PrintControl("相談員名"),), key="counselor-name"),
-        PrintGroup("", (PrintControl("指導内容_相談員"),), layout="paragraph", key="counselor-guidance"),
+        PrintGroup("", (PrintControl("指導内容_相談員"),), key="counselor-guidance"),
     ), key="counseling"),
     PrintSection("介護支援専門員", (
-        PrintGroup("", (PrintControl("指導内容_介護支援専門員"),), layout="paragraph", key="care-manager-guidance"),
+        PrintGroup("", (PrintControl("指導内容_介護支援専門員"),), key="care-manager-guidance"),
     ), key="care-management"),
     PrintSection(
         "看護サマリーより",
@@ -210,7 +210,7 @@ PRINT_LAYOUT = (
                 PrintControl("kango_fukuyaku", short="方法"),
                 PrintControl("kango_fukuyaku_other", short="その他の内容"),
             ), key="medication-method"),
-            PrintGroup("", (PrintControl("kango_shochi"),), layout="paragraph", key="treatments"),
+            PrintGroup("", (PrintControl("kango_shochi"),), key="treatments"),
             *(
                 PrintGroup(
                     f"使用下剤 {name}", tuple(PrintControl(key, short=label) for key, label in controls),
