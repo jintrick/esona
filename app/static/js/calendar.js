@@ -179,41 +179,6 @@
     dialog.close();
   }
 
-  function loadPrintFrame(frame, url) {
-    const expectedPath = new URL(url, window.location.href).pathname;
-    return new Promise((resolve, reject) => {
-      const cleanup = () => {
-        frame.removeEventListener("load", onLoad);
-        frame.removeEventListener("error", onError);
-      };
-      const onLoad = () => {
-        cleanup();
-        let doc = null;
-        let actualPath = "";
-        try {
-          doc = frame.contentDocument;
-          actualPath = frame.contentWindow?.location?.pathname || "";
-        } catch {
-          doc = null;
-        }
-        // 削除済み等のときサーバーは利用者ページへ 303 リダイレクトするため、パス違いや印刷本文不在を失敗として扱う。
-        const redirected = Boolean(actualPath && actualPath !== "blank" && actualPath !== expectedPath);
-        if (!doc || redirected || !doc.querySelector("[data-print-document]")) {
-          reject(new Error("印刷用の画面を読み込めませんでした。予定が削除されている可能性があります。"));
-          return;
-        }
-        resolve(frame);
-      };
-      const onError = () => {
-        cleanup();
-        reject(new Error("印刷用の画面を読み込めませんでした。接続を確認して再試行してください。"));
-      };
-      frame.addEventListener("load", onLoad);
-      frame.addEventListener("error", onError);
-      frame.src = url;
-    });
-  }
-
   async function printSummary(button) {
     const url = button.dataset.calendarPrint;
     if (!url || button.dataset.printing === "1") return;
@@ -223,26 +188,11 @@
     if (form) formUpdaters.get(form)?.();
     else button.disabled = true;
 
-    page.querySelector("iframe[data-calendar-print-frame]")?.remove();
-    const frame = document.createElement("iframe");
-    frame.className = "calendar-print-frame no-print";
-    frame.dataset.calendarPrintFrame = "";
-    frame.setAttribute("aria-hidden", "true");
-    frame.tabIndex = -1;
-    page.append(frame);
-
     try {
-      await loadPrintFrame(frame, url);
-      if (!dialog.open || !frame.isConnected || (form && !form.isConnected)) return;
-      const doc = frame.contentDocument;
-      if (doc?.fonts?.ready) await doc.fonts.ready;
-      if (!dialog.open || !frame.isConnected || (form && !form.isConnected)) return;
-      if (typeof frame.contentWindow?.print !== "function") {
-        throw new Error("このブラウザでは印刷を実行できませんでした。");
-      }
-      frame.contentWindow.print();
+      await window.RecordActions.print(url, {
+        host: page, isCurrent: () => dialog.open && (!form || form.isConnected),
+      });
     } catch (error) {
-      frame.remove();
       if (!dialog.open || (form && !form.isConnected)) return;
       if (form) {
         showFormError(form, error);
@@ -268,12 +218,8 @@
     try {
       if (monthButton) await showMonth(monthButton.dataset.calendarMonth);
       else if (createButton) await openNewPicker(createButton.dataset.date);
-      else if (guidanceButton) {
-        const root = guidanceButton.closest(".calendar-dialog__form");
-        for (const message of root.querySelectorAll("[data-external-guidance-message]")) {
-          message.hidden = message.dataset.externalGuidanceMessage !== guidanceButton.dataset.externalGuidance;
-        }
-      } else if (editLink) {
+      else if (guidanceButton) window.RecordActions.showGuidance(guidanceButton);
+      else if (editLink) {
         event.preventDefault();
         await openForm(editLink.href);
       } else if (residentLink) {

@@ -8,6 +8,8 @@ afterEach(() => {
 
 async function loadWizardScript() {
   vi.resetModules();
+  // base.html と同じ順（見本のダイアログは DialogContent で開く）。
+  await import("../../app/static/js/dialog-content.js");
   await import("../../app/static/js/wizard.js");
 }
 

@@ -10,6 +10,7 @@ async function loadCalendarScript() {
   vi.resetModules();
   // calendar.js は、断片の読み込みと表示を共有の dialog-content.js（base.html が先に読み込む）に任せる。
   await import("../../app/static/js/dialog-content.js");
+  await import("../../app/static/js/record-actions.js");
   await import("../../app/static/js/calendar.js");
 }
 
@@ -67,43 +68,6 @@ describe("calendar dialog", () => {
     expect(document.querySelector('[name="pickup_destination"]').closest(".field-group").hidden).toBe(false);
     expect(document.querySelector('[name="dropoff_destination"]').closest(".field-group").hidden).toBe(false);
     expect(document.querySelector("button[data-visible-when]").hidden).toBe(false);
-  });
-
-  it("shows external-record guidance without submitting or changing the form", async () => {
-    const dialog = calendarPage();
-    const dialogContent = dialog.querySelector("#calendar-dialog-content");
-    dialogContent.innerHTML = [
-      '<div class="calendar-dialog__form">',
-      "<section>",
-      '<button type="button" data-external-guidance="application-cancellation">申込キャンセル</button>',
-      '<button type="button" data-external-guidance="deletion">削除</button>',
-      '<div data-external-guidance-message="application-cancellation" hidden>取消の案内</div>',
-      '<div data-external-guidance-message="deletion" hidden>削除の案内</div>',
-      "</section>",
-      '<form data-calendar-form><input name="notes" value="保存済みの入力"></form>',
-      "</div>",
-    ].join("");
-    const form = dialogContent.querySelector("form");
-    const notes = form.querySelector("[name=notes]");
-    const submit = vi.fn();
-    form.addEventListener("submit", submit);
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    await loadCalendarScript();
-    dialog.showModal();
-
-    dialogContent.querySelector('[data-external-guidance="application-cancellation"]').click();
-    expect(dialogContent.querySelector('[data-external-guidance-message="application-cancellation"]').hidden).toBe(false);
-    expect(dialogContent.querySelector('[data-external-guidance-message="deletion"]').hidden).toBe(true);
-
-    dialogContent.querySelector('[data-external-guidance="deletion"]').click();
-    expect(dialogContent.querySelector('[data-external-guidance-message="application-cancellation"]').hidden).toBe(true);
-    expect(dialogContent.querySelector('[data-external-guidance-message="deletion"]').hidden).toBe(false);
-    expect(notes.value).toBe("保存済みの入力");
-    expect(submit).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(dialog.open).toBe(true);
-    expect(dialog.close).not.toHaveBeenCalled();
   });
 
   it("opens the linked admission form from its read-only calendar", async () => {
@@ -506,7 +470,7 @@ describe("calendar dialog", () => {
       const printButton = dialog.querySelector("[data-calendar-print]");
       printButton.click();
 
-      const frame = document.querySelector("iframe[data-calendar-print-frame]");
+      const frame = document.querySelector("iframe[data-print-iframe]");
       expect(frame).not.toBeNull();
       expect(frame.getAttribute("src")).toBe("/visit/421/501/print");
       expect(printButton.disabled).toBe(true);
@@ -539,7 +503,7 @@ describe("calendar dialog", () => {
     const printButton = dialog.querySelector("[data-calendar-print]");
     printButton.click();
 
-    const frame = document.querySelector("iframe[data-calendar-print-frame]");
+    const frame = document.querySelector("iframe[data-print-iframe]");
     const printMock = vi.fn();
     frame.contentWindow.print = printMock;
     frame.dispatchEvent(new Event("error"));
@@ -549,7 +513,7 @@ describe("calendar dialog", () => {
     expect(dialog.open).toBe(true);
     expect(dialog.querySelector('form[data-calendar-form] [name="hospital"]')?.value).toBe("見本病院");
     expect(printButton.disabled).toBe(false);
-    expect(document.querySelector("iframe[data-calendar-print-frame]")).toBeNull();
+    expect(document.querySelector("iframe[data-print-iframe]")).toBeNull();
   });
 
   it("shows an error in the popup and skips printing when the print URL redirects away from a print sheet", async () => {
@@ -566,7 +530,7 @@ describe("calendar dialog", () => {
     const printButton = dialog.querySelector("[data-calendar-print]");
     printButton.click();
 
-    const frame = document.querySelector("iframe[data-calendar-print-frame]");
+    const frame = document.querySelector("iframe[data-print-iframe]");
     const printMock = vi.fn();
     frame.contentWindow.print = printMock;
     setFrameBody(frame, "<main><h1>利用者のサマリー履歴</h1></main>");
@@ -577,7 +541,7 @@ describe("calendar dialog", () => {
     expect(dialog.open).toBe(true);
     expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull();
     expect(printButton.disabled).toBe(false);
-    expect(document.querySelector("iframe[data-calendar-print-frame]")).toBeNull();
+    expect(document.querySelector("iframe[data-print-iframe]")).toBeNull();
   });
 
   it("disables the copy button and shows an unsaved notice when form values change", async () => {

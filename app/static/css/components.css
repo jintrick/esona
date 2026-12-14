@@ -102,6 +102,10 @@
 .dialog__title { margin: 0 0 var(--space-2); font-size: var(--font-lg); }
 .dialog__content { max-height: calc(100vh - 8rem); overflow: auto; }
 
+/* --- 印刷用の隠し iframe（static/js/record-actions.js） --- */
+.print-iframe { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
+@media print { .print-iframe { display: none !important; } }
+
 /* --- 利用者選択（ui.resident_picker） --- */
 .picker { margin: var(--space-3) 0; }
 .picker--searching .choices { opacity: .4; pointer-events: none; }   /* 打って探している間、フロアの切り替えは効かない */

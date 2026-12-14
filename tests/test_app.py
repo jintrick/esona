@@ -129,6 +129,35 @@ def _soup(html_text: str) -> BeautifulSoup:
     return BeautifulSoup(html_text, "html.parser")
 
 
+def _guidance_messages(html_text: str) -> list[str]:
+    """帳票の画面に出る予定の操作のボタンが持つ案内（出る順）。"""
+    return [json.loads(button["data-external-guidance"])
+            for button in _soup(html_text).select("[data-external-guidance]")]
+
+
+def _admission_guidance_messages() -> list[str]:
+    return [action.message for action in FORM_DEFINITIONS["admission"].external_record_guidance]
+
+
+def _record_screen(html_text: str) -> dict[str, Any]:
+    """入所連絡票の画面の作り（帯・見直しの区分・下のボタン列）。ポップアップと全画面で比べる。"""
+    soup = _soup(html_text)
+    header = soup.select_one("[data-form-header]")
+    review = soup.select_one("[data-wizard-review]")
+    return {
+        "title": header.select_one(".page-title").get_text(" ", strip=True),
+        "header": [field["data-key"] for field in header.select("[data-dialog-header] [data-key]")],
+        "guidance": _guidance_messages(html_text),
+        "review": [section["aria-labelledby"] for section in review.select("section[aria-labelledby]")],
+        "changes": [button["value"] for button in review.select('button[name="_wizard_action"]')],
+        "actions": [
+            (control.name, control.get("value"), control.get("data-calendar-print"),
+             control.has_attr("data-calendar-delete"))
+            for control in soup.select(".form-actions > *")
+        ],
+    }
+
+
 def _save_version(page):
     return field_value(_soup(page.text), "_save_version")
 
@@ -2849,7 +2878,7 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
     reopened = client.get(path)
     assert reopened.status_code == 200
     assert 'data-calendar-print=' not in reopened.text
-    assert 'data-external-guidance="application-cancellation"' not in reopened.text
+    assert _guidance_messages(reopened.text) == []
     copy_text = re.search(r'data-copy-text[^>]*>(.*?)</textarea>', reopened.text, re.S)
     assert copy_text is not None
     assert "ご本人の都合" in html.unescape(copy_text.group(1))
@@ -2868,8 +2897,7 @@ def test_admission_cancellation_reason_tracks_imedic_state_and_blocks_print(clie
             "medication": {}, "notes": {}, "written": {"written_on": "2026-11-27"},
         },
     )
-    assert 'data-external-guidance="application-cancellation"' in active_review.text
-    assert 'data-external-guidance="deletion"' in active_review.text
+    assert _guidance_messages(active_review.text) == _admission_guidance_messages()
     active_id = _calendar_wizard_confirm(client, active_url, active_wizard_id)["summary_id"]
     cleanup.append(active_id)
     assert store.get(active_id)["field_values"]["cancel_reason"] is None
@@ -3837,21 +3865,106 @@ def test_admission_record_can_be_reviewed_and_saved_full_page(client, monkeypatc
     page = client.get(edit_url)
     assert page.status_code == 200
     assert records_url in _crumb_links(page.text)
-    assert records_url in _main_link_targets(page.text)                      # 確認ページの「保存せずに戻る」
     assert 'value="change:notes"' in page.text
-    assert "data-external-guidance" not in page.text                         # カレンダーに依存する操作は出さない
     assert "data-calendar-delete" not in page.text
 
     next_url = _full_page_wizard_post(client, edit_url, page, "change:notes")
     page = client.get(next_url)
     assert page.status_code == 200
-    assert records_url in _main_link_targets(page.text)                      # 段の「保存せずに戻る」
     review_url = _full_page_wizard_post(client, next_url, page, "next", notes="全画面で直した連絡事項")
     review = client.get(review_url)
     assert "data-wizard-review" in review.text
     location = _full_page_wizard_post(client, review_url, review, "confirm")
     assert location == summary_url("admission", ptid, summary_id, "print")
     assert store.get(summary_id)["field_values"]["notes"] == "全画面で直した連絡事項"
+
+
+def test_admission_review_shows_actions_in_the_header_and_answers_in_their_own_section(
+        client, monkeypatch, cleanup):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    cleanup.append(_save_admission_from_calendar(client, ptid, record_id))
+
+    page = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
+
+    soup = _soup(page.text)
+    header = soup.select_one("[data-form-header]")
+    parts = [
+        "title" if "page-title" in child.get("class", []) else
+        "field" if child.has_attr("data-dialog-header") else
+        "action" if child.has_attr("data-dialog-action") else child.name
+        for child in header.find_all(recursive=False)
+    ]
+    assert parts == ["title", "field", "action", "action"]
+    assert header.select_one(".page-title small") is None
+    header_keys = ["resident_id", "resident_name", "admission_category", "admission_date"]
+    assert _record_screen(page.text)["header"] == header_keys
+    assert _guidance_messages(page.text) == _admission_guidance_messages()
+    assert not soup.select(".panel [data-dialog-action]")
+
+    review_panel = soup.select_one("section.panel:has([data-wizard-review])")
+    changes = soup.select('button[name="_wizard_action"][value^="change:"]')
+    assert changes and all(review_panel in button.parents for button in changes)
+    panels = soup.select("section.panel")
+    assert panels[panels.index(soup.select_one("[data-copy-panel]")) + 1] is review_panel
+    fields = FORM_DEFINITIONS["admission"].schema.all_fields
+    listed = {term.get_text(strip=True) for term in review_panel.select("dt")}
+    # 入所日は「予定」の入力ページの答えでもあるので、帯にだけ出る3項目で確かめる
+    assert listed and not listed & {fields[key].label for key in header_keys if key != "admission_date"}
+    assert not soup.select("[data-dialog-close]")
+    assert not soup.select(".form-actions a")
+
+
+def test_full_page_admission_is_built_like_the_dialog(client, monkeypatch, cleanup):
+    ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    summary_id = _save_admission_from_calendar(client, ptid, record_id)
+    cleanup.append(summary_id)
+
+    dialog = client.get(f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1")
+    full = client.get(summary_url("admission", ptid, summary_id))
+
+    screen = _record_screen(full.text)
+    assert screen == _record_screen(dialog.text)
+    assert screen["guidance"] == _admission_guidance_messages()
+    assert summary_url("admission", ptid, summary_id, "print") in [action[2] for action in screen["actions"]]
+    assert not _soup(full.text).select(".form-actions a")
+    assert f"/residents/{ptid}/admission" in _crumb_links(full.text)
+
+
+def test_popups_and_wizard_pages_have_no_button_that_closes_from_the_bottom(client, monkeypatch, ptid):
+    visit = client.get(f"/calendars/visits/new/{ptid}?calendar_dialog=1&on=2026-12-10")
+    waiting = client.get(f"/calendars/admissions/new/{ptid}?calendar_dialog=1")
+    admission_ptid, record_id, _, _, _ = _mock_admission_import_queries(monkeypatch)
+    entry = client.get(f"/calendars/admissions/records/{admission_ptid}/{record_id}?calendar_dialog=1")
+    demo_entry = client.get("/styleguide/wizard?calendar_dialog=1")
+    demo_review = client.get("/styleguide/wizard?calendar_dialog=1&source=saved")
+
+    for page in (entry, visit, waiting, demo_entry, demo_review):
+        assert page.status_code == 200, page.text
+        assert _soup(page.text).select(".form-actions")
+        assert not _soup(page.text).select("[data-dialog-close]")
+    # 入力途中のページは、見出しの帯に今のまとまりの名前を出す
+    assert _soup(entry.text).select_one('.form-actions button[value="next"]')
+    assert _soup(entry.text).select_one("[data-form-header] .page-title small").get_text(strip=True)
+    assert _soup(demo_review.text).select('section.panel [data-wizard-review] button[value^="change:"]')
+
+
+@pytest.mark.parametrize("form_key, data", [
+    ("visit", {"visit_date": "2026-12-10"}),
+    ("waiting_list", {"notes": "試験の備考"}),
+])
+def test_full_page_shows_the_resident_fields_in_the_header(client, ptid, cleanup, form_key, data):
+    saved = client.post(f"{summary_url(form_key, ptid)}?calendar_dialog=1", data=data)
+    assert saved.status_code == 200, saved.text
+    summary_id = saved.json()["summary_id"]
+    cleanup.append(summary_id)
+
+    page = client.get(summary_url(form_key, ptid, summary_id))
+
+    assert page.status_code == 200
+    soup = _soup(page.text)
+    shown = soup.select_one('[data-form-header] [data-dialog-header] [data-calculated="resident_id"]')
+    assert shown.get_text(strip=True) == str(ptid)
+    assert not soup.select('form [data-calculated="resident_id"]')
 
 
 def test_full_page_admission_matches_the_dialog_for_a_cancelled_schedule(client, monkeypatch, cleanup):
@@ -3868,6 +3981,7 @@ def test_full_page_admission_matches_the_dialog_for_a_cancelled_schedule(client,
     record["is_cancelled"] = True
     page = client.get(edit_url)
     dialog = client.get(dialog_url)
+    assert _guidance_messages(page.text) == _guidance_messages(dialog.text) == []
     # 取消の理由の段の出し分けと、連絡文の有無がポップアップと同じ
     assert ('value="change:cancellation"' in page.text) == ('value="change:cancellation"' in dialog.text) is True
     assert _copy_text(page.text) == _copy_text(dialog.text)

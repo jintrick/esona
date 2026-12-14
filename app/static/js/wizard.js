@@ -118,9 +118,9 @@
     for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false;
   }
 
-  function renderDemoResponse(content, html) {
-    content.innerHTML = html;
-    initialize(content);
+  // 見本も、帳票のポップアップと同じく DialogContent で開く（見出しの行へ移す・初期化・閉じる操作の確認）。
+  function renderDemoResponse(dialog, content, html) {
+    window.DialogContent.show(dialog, content, html);
     focusContent(content);
   }
 
@@ -143,8 +143,7 @@
           const response = await fetch(opener.dataset.wizardDemoOpen, { credentials: "same-origin" });
           const html = await response.text();
           if (!response.ok) throw new Error(html || "見本を開けませんでした。");
-          renderDemoResponse(currentContent, html);
-          if (!currentDialog.open) currentDialog.showModal();
+          renderDemoResponse(currentDialog, currentContent, html);
         } catch (error) {
           currentContent.textContent = error.message || "見本を開けませんでした。";
           if (!currentDialog.open) currentDialog.showModal();
@@ -172,7 +171,7 @@
         const body = await response.text();
         if (response.status === 422 || window.DialogContent?.isSaveConflict(response)) {
           delete form.dataset.submitting;
-          renderDemoResponse(content, body);
+          renderDemoResponse(dialog, content, body);
           return;
         }
         if (!response.ok) throw new Error(body || "入力を送信できませんでした。");
@@ -182,11 +181,11 @@
             const nextResponse = await fetch(result.next_url, { credentials: "same-origin" });
             const nextBody = await nextResponse.text();
             if (!nextResponse.ok) throw new Error(nextBody || "次の入力ページを開けませんでした。");
-            renderDemoResponse(content, nextBody);
+            renderDemoResponse(dialog, content, nextBody);
             return;
           }
         }
-        renderDemoResponse(content, body);
+        renderDemoResponse(dialog, content, body);
       } catch (error) {
         delete form.dataset.submitting;
         restore(form);

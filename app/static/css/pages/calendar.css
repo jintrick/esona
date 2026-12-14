@@ -37,12 +37,11 @@
 .calendar-dialog__form .input--long { width: 100%; }
 .calendar-dialog__picker .picker { margin: 0; }
 .calendar-dialog__picker .data-table td, .calendar-dialog__picker .data-table th { padding: var(--space-1); }
-.calendar-print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
 
 @page { size: A4 landscape; margin: var(--space-print-page-inset); }
 @media print {
   .page--calendar { max-width: none; margin: 0; padding: 0; }
-  .calendar-toolbar__month, .calendar-toolbar__actions, .calendar-day__add, .dialog, .calendar-print-frame { display: none !important; }
+  .calendar-toolbar__month, .calendar-toolbar__actions, .calendar-day__add, .dialog { display: none !important; }
   .calendar-page .page-title { margin: 0 0 var(--space-2); font-size: var(--font-print-heading); }
   .calendar { border: var(--border-width-thin) solid var(--print-ink); }
   .calendar__weekdays, .calendar__days { break-inside: auto; }
