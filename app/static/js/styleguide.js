@@ -23,3 +23,21 @@ for (const button of document.querySelectorAll("[data-demo]")) {
     });
   });
 }
+
+const toastDialog = document.querySelector("[data-toast-demo-dialog]");
+if (toastDialog) window.FormWizard.guardDialog(toastDialog);
+
+for (const button of document.querySelectorAll("[data-toast-demo]")) {
+  button.addEventListener("click", () => {
+    const demo = button.dataset.toastDemo;
+    if (demo === "dialog") {
+      toastDialog.showModal();
+      return;
+    }
+    window.Toast.show({
+      kind: "warning",
+      text: "警告の例です。閉じるまで消えません。",
+      id: { repeat: "sg-toast-repeat", "in-dialog": "sg-toast-dialog" }[demo],
+    });
+  });
+}

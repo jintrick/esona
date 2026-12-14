@@ -217,6 +217,7 @@ export class ResonaUiRule extends Rule {
         "js/incremental.js",
         "js/resident-picker.js",
         "js/form-messages.js",
+        "js/toast.js",
       ]) {
         if (!scriptPaths.has(path)) {
           report(this, document.documentElement, `Required shared script is missing: ${path}`);
