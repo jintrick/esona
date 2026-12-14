@@ -131,7 +131,7 @@ PRINT_LAYOUT = (
     ),
     PrintSection("知覚・言語", tuple(
         PrintGroup(label, (
-            PrintControl(key, short="あり／なし"),
+            PrintControl(key, short=label),
             PrintControl(f"{key}_note", short="備考"),
         ), key=group_key)
         for key, label, group_key in (

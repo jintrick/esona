@@ -554,9 +554,9 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "尿意・便意・失禁",
                     (
-                        PrintControl("nyoi", short="尿意あり"),
-                        PrintControl("beni", short="便意あり"),
-                        PrintControl("shikkin", short="失禁あり"),
+                        PrintControl("nyoi", short="尿意"),
+                        PrintControl("beni", short="便意"),
+                        PrintControl("shikkin", short="失禁"),
                     ),
                     key="continence",
                 ),
@@ -659,7 +659,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "麻痺",
                     (
-                        PrintControl("mahi", short="あり"),
+                        PrintControl("mahi", short="麻痺"),
                         PrintControl("mahi_note", short="備考"),
                     ),
                     key="paralysis",
@@ -667,7 +667,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "拘縮",
                     (
-                        PrintControl("koshuku", short="あり"),
+                        PrintControl("koshuku", short="拘縮"),
                         PrintControl("koshuku_note", short="備考"),
                     ),
                     key="contracture",
@@ -675,7 +675,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "言語障害",
                     (
-                        PrintControl("gengo", short="あり"),
+                        PrintControl("gengo", short="言語障害"),
                         PrintControl("gengo_note", short="備考"),
                     ),
                     key="speech-impairment",
@@ -683,7 +683,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "視力障害",
                     (
-                        PrintControl("shiryoku", short="あり"),
+                        PrintControl("shiryoku", short="視力障害"),
                         PrintControl("shiryoku_note", short="備考"),
                     ),
                     key="vision-impairment",
@@ -691,7 +691,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "聴力障害",
                     (
-                        PrintControl("choryoku", short="あり"),
+                        PrintControl("choryoku", short="聴力障害"),
                         PrintControl("choryoku_note", short="備考"),
                     ),
                     key="hearing-impairment",
@@ -699,7 +699,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "認知症状",
                     (
-                        PrintControl("ninchi_shojo", short="問題あり"),
+                        PrintControl("ninchi_shojo", short="認知症状", checked="問題あり"),
                         PrintControl("ninchi_shojo_note", short="備考"),
                     ),
                     key="cognitive-symptoms",

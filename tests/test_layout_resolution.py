@@ -675,7 +675,8 @@ def test_empty_value_with_only_a_source_keeps_the_group_name():
     )
 
     assert _only(page, "measured").select_one("h3").get_text() == "架空日時"
-    assert _date_numbers("2025-04-17") <= _numbers_in(_note_of(_only(page, "measured_on")))
+    note = _only(page, "measured_on").find_next_sibling(attrs={"data-print-role": "note"})
+    assert _date_numbers("2025-04-17") <= _numbers_in(note.get_text())
 
 
 def test_reference_value_from_an_undated_source_prints_under_the_group_name():
@@ -693,19 +694,30 @@ def test_reference_value_from_an_undated_source_prints_under_the_group_name():
 
 
 @pytest.mark.parametrize("checked", [False, True])
-def test_joined_group_prints_a_check_short_only_when_it_is_checked(checked):
+def test_check_field_is_printed_only_when_checked_as_an_item_name_and_a_state(checked):
     fields = (
         FieldDefinition("trouble", "架空の障害 あり", kind="check"),
         FieldDefinition("trouble_note", "架空の障害 備考"),
     )
-    texts = _printed_texts(
-        fields,
-        (PrintGroup("架空の障害", (PrintControl("trouble", short="あり"), PrintControl("trouble_note", short="備考"))),),
-        {"trouble": checked, "trouble_note": "軽度"},
+    group = PrintGroup("架空の障害", (
+        PrintControl("trouble", short="障害", checked="該当"), PrintControl("trouble_note", short="備考"),
+    ))
+    page = _printed_page(fields, (PrintSection("架空区分", (group,)),), {"trouble": checked, "trouble_note": "軽度"})
+
+    assert _only(page, "trouble_note").get_text() == "軽度"
+    cells = page.select('[data-print-id="trouble"]')
+    assert len(cells) == int(checked)
+    for cell in cells:
+        assert (cell.find_previous_sibling("dt").get_text(), cell.get_text()) == ("障害", "該当")
+
+
+def test_each_selected_choice_of_a_multi_value_is_its_own_element():
+    fields = (FieldDefinition("parts", "部位", kind="multi", options=("甲", "乙", "丙")),)
+    page = _printed_page(
+        fields, (PrintSection("区分", (PrintGroup("", (PrintControl("parts"),)),)),), {"parts": ["甲", "丙"]},
     )
 
-    assert "軽度" in texts
-    assert ("あり" in texts) is checked
+    assert [choice.get_text() for choice in _only(page, "parts").select("li")] == ["甲", "丙"]
 
 
 # --- 区分・まとまり・行・欄の名前（data-print-id） ---
@@ -802,10 +814,13 @@ def test_source_note_is_printed_apart_from_the_value():
 
     with_value = _only(page, "a")
     assert with_value.get_text() == "値a"
-    assert _date_numbers("2026-12-01") <= _numbers_in(_note_of(with_value))
+    note = _note_of(with_value)
+    assert _date_numbers("2026-12-01") <= _numbers_in(note)
+    assert not note.startswith("（") and not note.endswith("）")
     without_value = _only(page, "b")
     assert without_value.get_text() == ""
-    assert "記録なし" in _note_of(without_value)
+    state = without_value.find_next_sibling()
+    assert (state["data-print-role"], state.get_text()) == ("state", "記録なし")
 
 
 def test_sections_left_out_of_print_are_decided_by_the_definition_not_the_heading():

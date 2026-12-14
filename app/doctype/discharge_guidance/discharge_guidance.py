@@ -196,7 +196,7 @@ PRINT_LAYOUT = (
             PrintGroup("薬剤アレルギー", (PrintControl("kango_allergy_drug"),), key="drug-allergy"),
             PrintGroup("食物アレルギー", (PrintControl("kango_allergy_food"),), key="food-allergy"),
             PrintGroup("コロナワクチン", (
-                PrintControl("kango_vac_corona_count", short="回目"),
+                PrintControl("kango_vac_corona_count", short="回数"),
                 PrintControl("kango_vac_corona_date", short="接種日"),
             ), key="vaccine-covid"),
             PrintGroup("肺炎球菌ワクチン", (PrintControl("kango_vac_haien_date", short="接種日"),), key="vaccine-pneumococcal"),

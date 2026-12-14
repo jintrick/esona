@@ -165,12 +165,29 @@ def format_short_time(value: Any) -> str:
     return f"{hour}:{minute:02d}"
 
 
-def _field_text(field: Field, values: Mapping[str, Any]) -> str:
+def _choices(value: Any) -> tuple[str, ...]:
+    if not value:
+        return ()
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
+def _cell_value(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
+    """欄の値。複数選択は選んだ値の並び、チェックされた項目は定義の状態の文字にする。"""
+    value = values.get(field.key)
+    if field.kind == "multi":
+        return _choices(value)
+    if field.kind == "check" and value:
+        return field.checked
+    return display(field, value)
+
+
+def _field_text(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
+    """_cell_value と同じ。ただし時刻は h:mm にし、数値と単位の間を空けない。"""
     value = values.get(field.key)
     if field.kind == "time":
         return format_short_time(value)
     if field.kind in {"check", "date", "multi"}:
-        return display(field, value)
+        return _cell_value(field, values)
     text = str(value) if value is not None and value != "" and value != [] else ""
     return f"{text}{field.unit}" if text and field.kind == "number" and field.unit else text
 
@@ -194,8 +211,8 @@ def _provenance_placeholder(item: Mapping[str, Any]) -> str:
 
 
 def _line(cells: list[PrintCell]) -> PrintLine:
-    """欄を1行にまとめ、行の出どころを出した項目に結び付ける。"""
-    return PrintLine(tuple(cells), source_keys=tuple(cell.key for cell in cells))
+    """欄を1行にまとめる。欄に表れない項目の出どころは、別の欄として足せる。"""
+    return PrintLine(tuple(cells), covers_group=False)
 
 
 def format_field_summary(
@@ -244,7 +261,8 @@ def format_other_choice(
     selected_values = [value for value in selected if value != "その他"]
     cells: list[PrintCell] = []
     if selected_values:
-        cells.append(PrintCell(choice_field.key, "、".join(selected_values)))
+        value = tuple(selected_values) if choice_field.kind == "multi" else selected_values[0]
+        cells.append(PrintCell(choice_field.key, value))
     other = display(other_field, values.get(other_field.key))
     if other and ("その他" in selected or not selected):
         cells.append(PrintCell(other_field.key, other))
@@ -276,16 +294,8 @@ def format_presence_details(
     ])
 
 
-def _source_suffix(item: dict[str, Any], field: Field, values: Mapping[str, Any]) -> str:
-    source = format_source_for_field(item, values.get(field.key), field.kind)
-    return f"（{source}）" if source else ""
-
-
-def _field_source_suffix(
-    field: Field, provenance: Mapping[str, dict[str, Any]], values: Mapping[str, Any]
-) -> str:
-    item = provenance.get(field.key)
-    return _source_suffix(item, field, values) if item is not None else ""
+def _source_note(item: dict[str, Any], field: Field, values: Mapping[str, Any]) -> str:
+    return format_source_for_field(item, values.get(field.key), field.kind)
 
 
 def _prints_source(item: dict[str, Any], field: Field, values: Mapping[str, Any]) -> bool:
@@ -294,7 +304,7 @@ def _prints_source(item: dict[str, Any], field: Field, values: Mapping[str, Any]
     Access から移した記録などは出どころの文字を出さない（ADR 0011）。そうした出どころは、
     reference_value を運ばない限り、行を足す理由にしない。
     """
-    return bool(_source_suffix(item, field, values)) or item.get("reference_value") not in (None, "")
+    return bool(_source_note(item, field, values)) or item.get("reference_value") not in (None, "")
 
 
 def _source_placeholder_text(item: dict[str, Any], field: Field, values: Mapping[str, Any]) -> str:
@@ -304,33 +314,27 @@ def _source_placeholder_text(item: dict[str, Any], field: Field, values: Mapping
     状態だけを出す。出どころの文字を出さない記録では、reference_value を値として出す。
     """
     reference_value = item.get("reference_value")
-    if reference_value not in (None, "") and not _source_suffix(item, field, values):
+    if reference_value not in (None, "") and not _source_note(item, field, values):
         return str(reference_value)
     return _provenance_placeholder(item) or "空欄"
 
 
-def _field_items(
-    g: Group, values: Mapping[str, Any], provenance: Mapping[str, dict[str, Any]]
-) -> list[PrintItem]:
-    """formatter の無いまとまりの値を、項目ごとの欄にする。"""
+def _field_items(g: Group, values: Mapping[str, Any]) -> list[PrintItem]:
+    """formatter の無いまとまりの値を、項目ごとの欄にする。何項目かあれば1行にする。"""
     if len(g.fields) == 1:
         field = g.fields[0]
-        text = display(field, values.get(field.key))
-        return [PrintCell(field.key, text)] if text else []
-    # 複数項目では check の short（「あり」など）が値を表すので、チェックされた項目だけを出す。
+        value = _cell_value(field, values)
+        return [PrintCell(field.key, value)] if value else []
+    # チェックの項目は、チェックされたときだけ出す。
     shown = [
-        (field, text) for field in g.fields
-        if (text := display(field, values.get(field.key))) and (field.kind != "check" or values.get(field.key))
+        PrintCell(field.key, value) for field in g.fields
+        if (value := _cell_value(field, values)) and (field.kind != "check" or values.get(field.key))
     ]
-    if not shown:
-        return []
-    # 項目ごとに出どころの文字（記録日）が違うときだけ、どの値がどの記録かを示すため項目ごとに分ける。
-    if len({_field_source_suffix(field, provenance, values) for field, _ in shown}) > 1:
-        return [PrintCell(field.key, text, field.short) for field, text in shown]
-    return [_line([
-        PrintCell(field.key, field.short) if field.kind == "check" else PrintCell(field.key, text, field.short)
-        for field, text in shown
-    ])]
+    return [_line(shown)] if shown else []
+
+
+def _stripped(cell: PrintCell) -> PrintCell:
+    return replace(cell, value=cell.value.strip()) if isinstance(cell.value, str) else cell
 
 
 def _formatted_items(
@@ -348,11 +352,11 @@ def _formatted_items(
     items: list[PrintItem] = []
     for entry in entries:
         if isinstance(entry, PrintLine):
-            cells = tuple(replace(cell, value=cell.value.strip()) for cell in entry.cells)
-            if entry.name or any(cell.value for cell in cells):
+            cells = tuple(_stripped(cell) for cell in entry.cells)
+            if any(cell.value for cell in cells):
                 items.append(replace(entry, cells=cells))
             continue
-        cell = replace(entry, value=entry.value.strip())
+        cell = _stripped(entry)
         if not cell.value:
             item = provenance.get(cell.key)
             if item is None or not _prints_source(item, fields[cell.key], values):
@@ -365,22 +369,24 @@ def _formatted_items(
 def _without_value(
     cell: PrintCell, item: dict[str, Any], field: Field, values: Mapping[str, Any]
 ) -> PrintCell:
-    """値の無い項目の欄。参考値はその項目の値にし、状態の文字は注記にする。"""
+    """値の無い項目の欄。参考値はその項目の値にし、そうでなければ状態の文字を持たせる。"""
     reference_value = item.get("reference_value")
-    if reference_value not in (None, "") and not _source_suffix(item, field, values):
+    if reference_value not in (None, "") and not _source_note(item, field, values):
         return replace(cell, value=str(reference_value))
-    return replace(cell, note=_provenance_placeholder(item) or "空欄")
+    return replace(cell, state=_provenance_placeholder(item) or "空欄")
 
 
 def _unrepresented_source_items(
     g: Group, items: list[PrintItem], values: Mapping[str, Any], provenance: Mapping[str, dict[str, Any]]
 ) -> list[PrintItem]:
     """欄に表れず、出どころに印刷に出すものがある項目の欄を足す。"""
-    if any(isinstance(item, PrintLine) and item.source_keys is None for item in items):
+    if any(isinstance(item, PrintLine) and item.covers_group for item in items):
         return []  # まとまり全体を表す行がある
-    represented: set[str] = set()
-    for item in items:
-        represented.update(item.source_keys if isinstance(item, PrintLine) else (item.key,))
+    represented = {
+        cell.key
+        for item in items
+        for cell in (item.cells if isinstance(item, PrintLine) else (item,))
+    }
     result: list[PrintItem] = []
     for field in g.fields:
         if (field.key not in provenance or field.key in represented
@@ -396,20 +402,28 @@ def _unrepresented_source_items(
 def _with_provenance(
     items: list[PrintItem], group: Group, provenance: Mapping[str, dict[str, Any]], values: Mapping[str, Any]
 ) -> list[PrintItem]:
-    """欄と行に、出どころの注記を付ける。値には足さない。"""
-    sourced = [(field, provenance[field.key]) for field in group.fields if field.key in provenance]
+    """欄に、その項目の出どころの注記を付ける。行の全部の欄が同じ注記なら、行に1つ付ける。"""
+    notes = {
+        field.key: _source_note(provenance[field.key], field, values)
+        for field in group.fields if field.key in provenance
+    }
 
-    def noted(item: PrintItem, keys: tuple[str, ...] | None) -> PrintItem:
-        suffix = " ".join(dict.fromkeys(
-            _source_suffix(source, field, values)
-            for field, source in sourced if keys is None or field.key in keys
-        ))
-        return replace(item, note=" ".join(part for part in (item.note, suffix) if part))
+    def noted(cell: PrintCell) -> PrintCell:
+        return replace(cell, note=notes.get(cell.key, ""))
 
-    return [
-        noted(item, item.source_keys if isinstance(item, PrintLine) else (item.key,))
-        for item in items
-    ]
+    result: list[PrintItem] = []
+    for item in items:
+        if isinstance(item, PrintCell):
+            result.append(noted(item))
+            continue
+        cells = tuple(noted(cell) for cell in item.cells)
+        common = {cell.note for cell in cells}
+        if len(cells) > 1 and len(common) == 1:
+            cells = tuple(replace(cell, note="") for cell in cells)
+            result.append(replace(item, cells=cells, note=common.pop()))
+        else:
+            result.append(replace(item, cells=cells))
+    return result
 
 
 def _as_printed(item: PrintItem, group_key: str) -> PrintItem:
@@ -417,7 +431,7 @@ def _as_printed(item: PrintItem, group_key: str) -> PrintItem:
     if not isinstance(item, PrintLine):
         return item
     if len(item.cells) == 1 and not item.name:
-        return replace(item.cells[0], note=item.note or item.cells[0].note)
+        return item.cells[0]
     if item.key or not group_key:
         return item
     return replace(item, key=f"{group_key}-row")
@@ -439,7 +453,7 @@ def print_group_items(
     """まとまり1件を既定の規則で欄と行に変換する。"""
     provenance = provenance or {}
     if g.formatter is None:
-        items = _field_items(g, values, provenance)
+        items = _field_items(g, values)
     else:
         formatted = g.formatter(values, {field.key: field for field in g.fields})
         items = _formatted_items(g, formatted, values, provenance)

@@ -4233,7 +4233,9 @@ def _rendered_report(html_text: str) -> _RenderedReport:
         if not title:
             continue
         cells = section.select('[data-print-role="cell"]')
-        sections[title] = [(cell["data-print-id"], text_of(cell)) for cell in cells]
+        sections[title] = [
+            (cell["data-print-id"], text_of(value)) for cell in cells for value in cell.select("li") or [cell]
+        ]
         names.update({cell["data-print-id"]: text_of(cell.find_previous_sibling("dt")) for cell in cells})
     return _RenderedReport(html_text, text_of(page.select_one('div[data-ui="report_callout"]')), sections, names)
 
@@ -4459,14 +4461,14 @@ def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client,
     excretion = page.sections["排せつ"]
     for cell in (
         ("balloon_fr", "12Fr"), ("balloon_changed", "2026/11/3"), ("nyoryo", "1500ml/日"),
-        ("haiben_days", "3日に"), ("haiben_count", "1回"), ("haiben_last", "2026/11/18"),
+        ("haiben_days", "3日"), ("haiben_count", "1回"), ("haiben_last", "2026/11/18"),
         ("haisetsu_note", "排泄後に皮膚を確認"),
     ):
         assert cell in excretion
     assert [key for key, _ in excretion if key in {"haiben_last", "haiben_form", "haiben_amount"}] == ["haiben_last"]
     assert [cell for cell in excretion if cell[0].startswith("gezai_")] == [
-        ("gezai_pico_days", "-3日で"), ("gezai_pico_drops", "10滴"),
-        ("gezai_senno_days", "-1日で"), ("gezai_senno_tabs", "2錠"), ("gezai_other", "必要時に坐薬"),
+        ("gezai_pico_days", "3日"), ("gezai_pico_drops", "10滴"),
+        ("gezai_senno_days", "1日"), ("gezai_senno_tabs", "2錠"), ("gezai_other", "必要時に坐薬"),
     ]
     assert "下剤" in page.html and "ラキソベロン" in page.html and "センノシド" in page.html
 

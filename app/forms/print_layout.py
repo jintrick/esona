@@ -16,16 +16,16 @@ if TYPE_CHECKING:
 class PrintCell:
     """1つの項目の値を持つ欄。
 
-    value はその項目の値だけにする。name は項目の名前（空なら印刷処理が定義の短い名前かラベルを
-    入れる）、mark は欄の前に置く様式の文字（「～」など）、note は出どころの注記。どれも欄とは
-    別の要素になる。
+    value はその項目の値だけにする。複数選択の項目は、選んだ値の並びにする。name は項目の名前
+    （空なら印刷処理が定義の短い名前かラベルを入れる）、state は値が無いときの状態、note は
+    出どころの注記。どれも欄とは別の要素になる。
     """
 
     key: str
-    value: str
+    value: str | tuple[str, ...]
     name: str = ""
     note: str = ""
-    mark: str = ""
+    state: str = ""
 
 
 @dataclass(frozen=True)
@@ -33,15 +33,16 @@ class PrintLine:
     """何項目かの欄を1行に見せる行。
 
     key は行の data-print-id（空なら印刷処理が「<まとまりの key>-row」を付ける）。name は行の
-    先頭に置く文字、note は行の出どころの注記。source_keys は行に出どころを結び付ける項目で、
-    None はまとまりの全部の項目。
+    先頭に置く文字。note は、行の全部の欄の出どころが同じときに印刷処理が入れる注記。
+    covers_group はまとまりの全部の項目を表す行。False の行がある間だけ、欄に表れない項目の
+    出どころを欄として足せる。
     """
 
     cells: tuple[PrintCell, ...]
     key: str = ""
     name: str = ""
     note: str = ""
-    source_keys: tuple[str, ...] | None = None
+    covers_group: bool = True
 
 
 PrintItem = PrintCell | PrintLine
@@ -50,8 +51,14 @@ GroupFormatted = PrintItem | Sequence[PrintItem]
 
 @dataclass(frozen=True)
 class PrintControl:
+    """印刷に出す項目。short は欄の名前（空なら定義のラベル）。
+
+    checked はチェックの項目がチェックされたときの欄の値。名前と違う意味（状態）の文字にする。
+    """
+
     key: str
     short: str = ""
+    checked: str = "あり"
 
 
 @dataclass(frozen=True)
@@ -186,6 +193,7 @@ class PrintField:
     definition: FieldDefinition
     short: str
     option_groups: tuple[tuple[str, tuple[str, ...]], ...]
+    checked: str = "あり"
 
     def __getattr__(self, name: str):
         return getattr(self.definition, name)
@@ -236,7 +244,7 @@ class RenderedPrintSection:
     groups: tuple[RenderedPrintGroup, ...] = ()
 
     @property
-    def values(self) -> tuple[str, ...]:
+    def values(self) -> tuple[str | tuple[str, ...], ...]:
         """区分の全部の欄の値を、印刷に出る順に並べる。"""
         return tuple(
             cell.value
@@ -350,7 +358,7 @@ def resolve(
                     (title, tuple(definition.options[i] for i in members))
                     for title, members in indexes
                 )
-                resolved = PrintField(definition, control.short, options)
+                resolved = PrintField(definition, control.short, options, control.checked)
                 fields.append(resolved)
                 all_fields[control.key] = resolved
             groups.append(

@@ -890,7 +890,7 @@ def _format_vaccine(values: Mapping[str, Any], fields: Mapping[str, Field]) -> P
             return PrintLine((PrintCell(key, text),))
     none_key = _key_with_suffix(fields, "_none")
     if none_key and values.get(none_key):
-        return PrintLine((PrintCell(none_key, "未接種"),))
+        return PrintLine((PrintCell(none_key, fields[none_key].checked),))
     return PrintLine(())
 
 
@@ -923,7 +923,7 @@ def _format_bowel_frequency(values: Mapping[str, Any], fields: Mapping[str, Fiel
         count = count[:-1]
     cells: list[PrintCell] = []
     if days:
-        cells.append(PrintCell("haiben_days", f"{days}日に"))
+        cells.append(PrintCell("haiben_days", f"{days}日"))
     if count:
         cells.append(PrintCell("haiben_count", f"{count}回"))
     return PrintLine(tuple(cells))
@@ -939,12 +939,12 @@ def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) ->
         days = re.sub(r"日$", "", days.strip())
         cells: list[PrintCell] = []
         if days:
-            cells.append(PrintCell(days_key, f"-{days}日で" if amount else f"-{days}日"))
+            cells.append(PrintCell(days_key, f"{days}日"))
         if amount:
             cells.append(PrintCell(amount_key, amount))
-        # 日数も量も無いときは薬の名前だけを出す。行が欄を持つように、使用の欄を空で置く。
+        # 日数も量も無いときは、使用の欄で使っていることを示す。
         lines.append(PrintLine(
-            tuple(cells) or (PrintCell(check_key, ""),),
+            tuple(cells) or (PrintCell(check_key, fields[check_key].checked),),
             key=f"laxative-{check_key.removeprefix('gezai_')}",
             name=name,
         ))
@@ -1036,7 +1036,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "コロナ",
                     (
-                        PrintControl("vac_corona_none", short="未接種"),
+                        PrintControl("vac_corona_none", short="接種状況", checked="未接種"),
                         PrintControl("vac_corona_count", short="回数"),
                         PrintControl("vac_corona_date", short="接種日"),
                         PrintControl("vac_corona_when", short="接種時期"),
@@ -1047,7 +1047,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "肺炎球菌",
                     (
-                        PrintControl("vac_haien_none", short="未接種"),
+                        PrintControl("vac_haien_none", short="接種状況", checked="未接種"),
                         PrintControl("vac_haien_date", short="接種日"),
                         PrintControl("vac_haien_when", short="接種時期"),
                     ),
@@ -1057,7 +1057,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "インフルエンザ",
                     (
-                        PrintControl("vac_influ_none", short="未接種"),
+                        PrintControl("vac_influ_none", short="接種状況", checked="未接種"),
                         PrintControl("vac_influ_date", short="接種日"),
                         PrintControl("vac_influ_when", short="接種時期"),
                     ),
