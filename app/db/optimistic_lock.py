@@ -6,7 +6,17 @@ from psycopg2 import sql
 
 
 class SaveConflict(Exception):
-    """The version submitted by the editor cannot be saved."""
+    """The record cannot be saved as the editor submitted it.
+
+    Two cases share this exception and the same response to the editor:
+    - the submitted version is no longer the current one (update, delete);
+    - a record for the same key was created first by another save (duplicate creation).
+      existing_id is then the id of the record that was saved first; otherwise it is None.
+    """
+
+    def __init__(self, existing_id: int | None = None) -> None:
+        super().__init__(existing_id)
+        self.existing_id = existing_id
 
 
 def advance_version(

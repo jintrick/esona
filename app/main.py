@@ -270,6 +270,15 @@ def _parse_save_version(value: Any) -> int | None:
 _SAVE_CONFLICT_HEADER = {"X-Save-Conflict": "1"}
 
 
+def _save_conflict_url(form: FormDefinition, ptid: int | None, floor_day: dict[str, Any] | None,
+                       conflict_record_id: int | None, summary: dict[str, Any] | None) -> str:
+    """保存の競合の案内の行き先。先に保存された記録（新規作成の競合）か、修正している記録。無ければ空。"""
+    record_id = conflict_record_id if conflict_record_id is not None else (summary["id"] if summary else None)
+    if record_id is None:
+        return ""
+    return daily_log_url(record_id) if floor_day else summary_url(form.key, ptid, record_id)
+
+
 def _render_form(request: Request, form: FormDefinition, ptid: int | None, values: dict[str, Any], errors: FormErrors | dict[str, str], *,
                  imp: importer.Imported | None = None, summary: dict[str, Any] | None = None,
                  origin: dict[str, str] | None = None, offers: dict[str, str] | None = None,
@@ -286,7 +295,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
                  submitted_version: str | None = None,
                  save_conflict: bool = False,
                  floor_day: dict[str, Any] | None = None,
-                 conflict_url: str = "") -> HTMLResponse:
+                 conflict_record_id: int | None = None) -> HTMLResponse:
     """入力画面。新規作成は取り込んだ最新値（imp）を、既存の編集は保存時点の控え（summary）を表示する。
 
     saved_record_choice は、ほかの帳票の保存済みの記録を選んで写す欄（新規作成の画面にだけ渡す）。
@@ -412,10 +421,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "form_action": form_action,
         "save_version": submitted_version if submitted_version is not None else summary["version"] if summary else None,
         "floor_day": floor_day,
-        "save_conflict_url": conflict_url or (
-            (daily_log_url(summary["id"]) if floor_day else summary_url(form.key, ptid, summary["id"]))
-            if save_conflict and summary else ""
-        ),
+        "save_conflict_url": _save_conflict_url(form, ptid, floor_day, conflict_record_id, summary) if save_conflict else "",
         "save_version_missing": summary is not None and _parse_save_version(submitted_version) is None,
         "wizard_page_title": wizard_page_title,
         "rendered_field_keys": rendered_field_keys,
@@ -679,6 +685,7 @@ def _render_wizard(
     *,
     invalid_values: dict[str, Any] | None = None,
     save_conflict: bool = False,
+    conflict_record_id: int | None = None,
 ) -> HTMLResponse:
     layout = _resolved_input_layout(form)
     external_state = payload.get("external_state", {})
@@ -773,6 +780,7 @@ def _render_wizard(
         display_values=display_values,
         submitted_version=str(payload.get("version") if payload.get("version") is not None else ""),
         save_conflict=save_conflict,
+        conflict_record_id=conflict_record_id,
     )
 
 
@@ -1633,23 +1641,20 @@ def _wizard_post(
                                 for field in page.group.fields if field.key in page.field_keys
                             ]
                         else:
-                            try:
-                                saved_id = _persist_form_record(
-                                    form, ptid, values, snapshot, provenance,
-                                    summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
-                                    expected_version=_parse_save_version(payload.get("version")),
-                                )
-                            except store.ExternalRecordExists:
-                                return PlainTextResponse(
-                                    "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
-                                    status_code=409,
-                                )
+                            saved_id = _persist_form_record(
+                                form, ptid, values, snapshot, provenance,
+                                summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
+                                expected_version=_parse_save_version(payload.get("version")),
+                            )
                         wizard_store.delete(cur, wizard_id, browser_id)
                         was_saved = True
             else:
                 return _wizard_conflict()
-    except SaveConflict:
-        return _render_wizard(request, form, wizard_id, payload, save_conflict=True)
+    except SaveConflict as conflict:
+        # 保存は取り消され、入力はセッションに残ったまま見直す画面に戻る。
+        return _render_wizard(
+            request, form, wizard_id, payload, save_conflict=True, conflict_record_id=conflict.existing_id,
+        )
     except LookupError:
         return _wizard_conflict()
 
@@ -1751,16 +1756,17 @@ async def _create_form_record(
     }
     _preserve_unknown_checks(form, values, provenance, baseline_values)
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
-    if errors and floor_day:
+    def render_input(errors_: FormErrors, **conflict: Any) -> HTMLResponse:
+        """入力を残したまま入力画面を返す。入力の誤りも保存の競合も、ここを通る。"""
+        if floor_day:
+            return _render_form(
+                request, form, None, values, errors_, imp=imp, origin=origin, provenance=provenance,
+                provenance_baseline=baseline_values, display_values=bound.invalid_values, floor_day=frame,
+                **conflict,
+            )
         return _render_form(
-            request, form, None, values, errors, imp=imp, origin=origin, provenance=provenance,
-            provenance_baseline=baseline_values, display_values=bound.invalid_values, floor_day=frame,
-        )
-    if errors:
-        extra_refs = _prefill_writer(request, {}, {}, form=form)
-        return _render_form(
-            request, form, ptid, values, errors, imp=imp, origin=origin,
-            provenance=provenance, extra_refs=extra_refs,
+            request, form, ptid, values, errors_, imp=imp, origin=origin,
+            provenance=provenance, extra_refs=_prefill_writer(request, {}, {}, form=form),
             provenance_baseline=baseline_values,
             external_calendar_key=external_calendar_key,
             external_record_id=external_record_id,
@@ -1770,30 +1776,24 @@ async def _create_form_record(
                 form, ptid, FORM_DEFINITIONS, today=dt.date.today(),
                 selected=str(data.get(saved_form_copy.CHOICE_INPUT_NAME) or ""),
             ),
+            **conflict,
         )
 
-    if floor_day:
-        try:
-            summary_id = store.create_floor_day(form.key, floor_day[0], floor_day[2], values, _snapshot(imp), provenance)
-        except store.FloorDayRecordExists:
-            # 入力は残したまま入力画面を返し、先にできた記録を開く案内を出す。
-            existing = store.by_floor_day(form.key, *floor_day[::2])
-            return _render_form(
-                request, form, None, values, errors, imp=imp, origin=origin, provenance=provenance,
-                provenance_baseline=baseline_values, floor_day=frame, save_conflict=True,
-                conflict_url=daily_log_url(existing["id"]) if existing else frame["list_url"],
-            )
-        return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
+    if errors:
+        return render_input(errors)
     try:
-        summary_id = _persist_form_record(
-            form, ptid, values, _snapshot(imp), provenance,
-            external_record_id=external_record_id,
-        )
-    except store.ExternalRecordExists:
-        return PlainTextResponse(
-            "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
-            status_code=409,
-        )
+        if floor_day:
+            summary_id = store.create_floor_day(form.key, floor_day[0], floor_day[2], values, _snapshot(imp), provenance)
+        else:
+            summary_id = _persist_form_record(
+                form, ptid, values, _snapshot(imp), provenance,
+                external_record_id=external_record_id,
+            )
+    except SaveConflict as conflict:
+        # 先に保存された記録（同じ予定・同じフロアと日付）を開く案内を、入力を残した画面に出す。
+        return render_input(FormErrors(), save_conflict=True, conflict_record_id=conflict.existing_id)
+    if floor_day:
+        return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,
@@ -1925,7 +1925,13 @@ async def calendar_external_record(request: Request, calendar_key: str, ptid: in
     _, form = _external_calendar_form(calendar_key)
     existing = store.by_external_key(form.key, ptid, record_id)
     if request.method == "GET":
-        if existing:
+        # 作成のウィザードの途中なら、先に保存された記録があっても、そのウィザードを続ける。
+        # 保存するときに SaveConflict で止まり、入力を残した画面を返す（記録を開き直すと入力が消える）。
+        creating_wizard = bool(
+            form.wizard and request.query_params.get("wizard_id")
+            and _wizard_session(request, form, _wizard_target(ptid, None, calendar_key, record_id))
+        )
+        if existing and not creating_wizard:
             external_state = _read_external_record_state(form, ptid, record_id)
             return _edit_form_record(
                 request, form, ptid, existing["id"], external_calendar_key=calendar_key,
@@ -1946,11 +1952,6 @@ async def calendar_external_record(request: Request, calendar_key: str, ptid: in
         return await _update_form_record(
             request, form, ptid, summary_id, external_calendar_key=calendar_key,
             external_record_id=record_id,
-        )
-    if existing:
-        return PlainTextResponse(
-            "この予定の帳票は別の入力で保存されました。閉じて予定を開き直してください。",
-            status_code=409,
         )
     return await _create_form_record(
         request, form, ptid, external_calendar_key=calendar_key,

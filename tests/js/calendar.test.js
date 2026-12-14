@@ -199,6 +199,31 @@ describe("calendar dialog", () => {
     expect(dialog.querySelector('[name="notes"]').value).toBe("入力途中の備考");
   });
 
+  it("shows the save-conflict guidance inside the dialog and keeps the entered input", async () => {
+    const dialog = calendarPage();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
+        <form data-calendar-form action="/admission/421?calendar_dialog=1">
+          <input name="notes" value=""><button type="submit">保存する</button>
+        </form>` })
+      .mockResolvedValueOnce({ ok: false, status: 409, headers: new globalThis.Headers({ "X-Save-Conflict": "1" }),
+        text: async () => `<div data-ui="save_conflict"><a href="/admission/421/900" target="_blank">最新の内容を別タブで開く</a></div>
+        <form data-calendar-form action="/admission/421?calendar_dialog=1">
+          <input name="notes" value="入力した備考"><button type="submit">保存する</button>
+        </form>` });
+    vi.stubGlobal("fetch", fetchMock);
+    await loadCalendarScript();
+
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
+    dialog.querySelector('[name="notes"]').value = "入力した備考";
+    dialog.querySelector("form[data-calendar-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(dialog.querySelector('[data-ui="save_conflict"] a')?.getAttribute("href")).toBe("/admission/421/900"));
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector('[name="notes"]').value).toBe("入力した備考");
+  });
+
   it("includes the clicked action when the calendar disables its submitter", async () => {
     const dialog = calendarPage();
     const fetchMock = vi.fn()
