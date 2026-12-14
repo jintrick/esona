@@ -4476,6 +4476,12 @@ def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client,
     assert all(word not in str(excretion) for word in ("日数", "回数", "日付", "－日で内服", "使用"))
 
 
+def test_nursing_print_keeps_a_laxative_recorded_without_days_or_amount(client, ptid, cleanup):
+    """使用の印だけを記録した下剤も、薬の名前を印刷する。"""
+    page = _printed_nursing(client, ptid, cleanup, [("written_on", "2026-11-19"), ("gezai_pico", "1")])
+    assert ("ラキソベロン", "") in page.sections["排せつ"]
+
+
 def test_nursing_print_preserves_history_note_below_past_history(client, ptid, cleanup):
     """既往歴の備考は入所中の経過セクションへ混ぜず、入所中の経過だけが記述行として出る。"""
     printed = _printed_nursing(client, ptid, cleanup, [

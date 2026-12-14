@@ -340,7 +340,8 @@ def _formatted_items(
     """formatter の結果から値の無い欄と行を除く。
 
     値の無い欄でも、出どころに印刷に出すものがあれば残し、参考値か状態を入れる。行の中の欄は
-    formatter が出すと決めたものなので、行の欄がすべて空のときだけ行ごと除く。
+    formatter が出すと決めたものなので除かない。行は、名前が無く欄がすべて空のときだけ除く
+    （名前のある行は、名前だけでも記録があることを示す）。
     """
     fields = {field.key: field for field in g.fields}
     entries = [formatted] if isinstance(formatted, (PrintCell, PrintLine)) else list(formatted)
@@ -348,7 +349,7 @@ def _formatted_items(
     for entry in entries:
         if isinstance(entry, PrintLine):
             cells = tuple(replace(cell, value=cell.value.strip()) for cell in entry.cells)
-            if any(cell.value for cell in cells):
+            if entry.name or any(cell.value for cell in cells):
                 items.append(replace(entry, cells=cells))
             continue
         cell = replace(entry, value=entry.value.strip())
