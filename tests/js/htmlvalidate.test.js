@@ -38,6 +38,7 @@ describe("rendered UI lint rules", () => {
       "js/incremental.js",
       "js/resident-picker.js",
       "js/form-messages.js",
+      "js/toast.js",
     ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
     const findings = await validatePages([{
       name: "styleguide",
@@ -60,6 +61,7 @@ describe("rendered UI lint rules", () => {
       "js/incremental.js",
       "js/resident-picker.js",
       "js/form-messages.js",
+      "js/toast.js",
     ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
     const findings = await validatePages([
       {
@@ -111,6 +113,7 @@ describe("rendered UI lint rules", () => {
       "js/incremental.js",
       "js/resident-picker.js",
       "js/form-messages.js",
+      "js/toast.js",
     ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
     const findings = await validatePages([
       {

@@ -226,7 +226,7 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 .error-summary__list { margin: 0; padding-left: var(--space-5); }
 .error-summary__list a { color: var(--color-danger); }
 @media print {
-  .msg, .field-group__messages, .error-summary, .copy-panel { display: none !important; }
+  .msg, .field-group__messages, .error-summary, .copy-panel, .toast-region { display: none !important; }
 }
 
 /* --- 整形文のコピーパネル（ui.copy_panel） --- */
@@ -249,3 +249,15 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 .copy-panel__footer { display: flex; justify-content: flex-end; margin-top: var(--space-1); }
 .copy-panel__bytes { font-size: var(--font-xs); color: var(--color-muted); }
 .copy-panel__bytes--over-limit { color: var(--color-danger); font-weight: 700; }
+
+/* --- トースト通知（static/js/toast.js） --- */
+.toast-region { position: fixed; top: var(--space-3); right: var(--space-3); z-index: 1000; display: flex; flex-direction: column; gap: var(--space-2); width: min(24rem, calc(100% - var(--space-4))); max-height: calc(100% - var(--space-4)); overflow: auto; }
+.toast { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2); border: var(--border-width-thin) solid; border-left-width: var(--border-width-thick); border-radius: var(--radius-sm); font-size: var(--font-sm); }
+.toast--warning { color: var(--color-caution-ink); background: var(--color-caution-bg); border-color: var(--color-caution); }
+.toast__icon { flex: none; font-weight: 700; }
+.toast__text { flex: 1; min-width: 0; }
+.toast__count { flex: none; font-size: var(--font-xs); font-weight: 700; }
+.toast__close { flex: none; }
+.toast--repeat { animation: toast-repeat 0.6s ease-out; }
+@keyframes toast-repeat { from { background-color: var(--color-caution-line); } }
+@media (prefers-reduced-motion: reduce) { .toast--repeat { animation: none; } }

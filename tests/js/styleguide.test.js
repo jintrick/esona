@@ -35,3 +35,31 @@ describe("style guide message examples", () => {
     expect(messages()).toHaveLength(0);
   });
 });
+
+describe("style guide toast examples", () => {
+  it("repeats one toast and shows another one inside the sample dialog", async () => {
+    document.body.innerHTML = [
+      '<button data-toast-demo="repeat">同じ通知を繰り返す</button>',
+      '<button data-toast-demo="dialog">ダイアログの中で出す</button>',
+      '<dialog data-toast-demo-dialog><button data-toast-demo="in-dialog">出す</button></dialog>',
+    ].join("");
+    const dialog = document.querySelector("dialog");
+    dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
+    delete window.Toast;
+    vi.resetModules();
+    await import("../../app/static/js/wizard.js");
+    await import("../../app/static/js/toast.js");
+    await import("../../app/static/js/styleguide.js");
+
+    const repeat = document.querySelector('[data-toast-demo="repeat"]');
+    repeat.click();
+    repeat.click();
+    expect(document.querySelectorAll(".toast")).toHaveLength(1);
+    expect(document.querySelector(".toast").dataset.toastCount).toBe("2");
+
+    document.querySelector('[data-toast-demo="dialog"]').click();
+    document.querySelector('[data-toast-demo="in-dialog"]').click();
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelectorAll(".toast")).toHaveLength(2);
+  });
+});
