@@ -408,9 +408,9 @@ def _edit_version(response):
 
 
 def _provenance_state(response):
-    hidden = BeautifulSoup(response.text, "html.parser").select_one('input[type="hidden"][name="_provenance_state"]')
-    assert hidden is not None
-    return hidden["value"]
+    state = field_value(BeautifulSoup(response.text, "html.parser"), "_provenance_state")
+    assert state is not None
+    return state
 
 
 def test_declared_added_fields_survive_post_print_edit_update_and_error_redisplay(monkeypatch):

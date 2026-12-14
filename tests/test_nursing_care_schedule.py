@@ -1,5 +1,4 @@
 import re
-from collections import defaultdict
 from datetime import datetime, timezone
 
 import pytest
@@ -8,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import db, importer
 from app.main import app
+from tests.html_query import field_values
 
 
 class SchedulePage:
@@ -17,18 +17,16 @@ class SchedulePage:
         page = BeautifulSoup(response.text, "html.parser")
         self.links = [link.get("href", "") for link in page.select("a")]
         self.save_url = None
-        for form in page.select('form[method="post"]'):
-            self.save_url = form["action"]
-        self.controls = defaultdict(list)
-        for hidden in page.select('input[type="hidden"]'):
-            self.controls[hidden["name"]].append(hidden["value"])
+        self.controls = {}
         self.checked = set()
-        self.resident_ids = set()
-        for box in page.select('input[name="selected"]'):
-            resident, _procedure = map(int, box["value"].split(":"))
-            self.resident_ids.add(resident)
-            if box.has_attr("checked"):
-                self.checked.add(box["value"])
+        # 曜日・フロアを選ぶ GET のフォームにも同じ name の欄があるので、保存フォームの中だけを読む
+        form = page.select_one('form[method="post"]')
+        if form is not None:
+            self.save_url = form["action"]
+            for hidden in form.select('input[type="hidden"]'):
+                self.controls[hidden["name"]] = field_values(form, hidden["name"])
+            self.checked = set(field_values(form, "selected"))
+        self.resident_ids = {int(box["value"].split(":")[0]) for box in page.select('input[name="selected"]')}
         self.counts = self._counts(page)
 
     @staticmethod

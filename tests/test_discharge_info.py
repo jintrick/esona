@@ -14,6 +14,7 @@ from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.print_layout import PrintChoice, PrintNode
 from app.main import _fetch_for_form, templates
+from tests.html_query import field_values
 
 
 def test_discharge_info_keeps_complete_input_fields_and_shared_mapping():
@@ -42,7 +43,6 @@ def test_cognition_option_labels_leave_radio_values_as_codes():
         rendered = BeautifulSoup(str(control(field, "2")), "html.parser")
 
         option_values = set()
-        selected_values = []
         for label in rendered.select("label"):
             radios = label.select('input[type="radio"]')
             if not radios or radios[0].get("name") != key:
@@ -54,11 +54,9 @@ def test_cognition_option_labels_leave_radio_values_as_codes():
             option_values.add(value)
             label_text = label.get_text().strip()
             assert label_text and label_text != value
-            if radio.has_attr("checked"):
-                selected_values.append(value)
 
         assert option_values == set(field.options)
-        assert selected_values == ["2"]
+        assert field_values(rendered, key) == ["2"]
 
 
 def test_choice_without_labels_displays_its_value():

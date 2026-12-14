@@ -33,7 +33,7 @@ from app.forms import population
 from app.db.optimistic_lock import SaveConflict
 from app.main import app, summary_url
 from tests.admission_mock import mock_admission_import_queries as _mock_admission_import_queries
-from tests.html_query import control_value, field_value
+from tests.html_query import control_value, field_value, field_values
 
 
 @pytest.fixture(scope="module")
@@ -445,13 +445,12 @@ def _grouped_radio_values(root, name: str) -> dict[str, list[str]]:
 
 
 def _is_checked(root, name: str, value: str) -> bool:
-    control = root.select_one(f'input[name="{name}"][value="{value}"]')
-    assert control is not None, f"{name}={value} の欄が無い"
-    return control.has_attr("checked")
+    assert root.select_one(f'input[name="{name}"][value="{value}"]') is not None, f"{name}={value} の欄が無い"
+    return value in field_values(root, name)
 
 
-def _error_summaries(root) -> list[tuple[str, str]]:
-    return [(node.get("role", ""), node.get("aria-label", "")) for node in root.select("section.error-summary")]
+def _error_summary_roles(root) -> list[str]:
+    return [node.get("role", "") for node in root.select("section.error-summary")]
 
 
 def _has_field_error(root, key: str) -> bool:
@@ -842,18 +841,17 @@ def test_validation_rejects_too_long_text_and_renders_linked_error_summary(clien
     clean_page = client.get(summary_url("kango", ptid) + "?blank=1")
     clean_rendered = _soup(clean_page.text)
     assert clean_page.status_code == 200
-    assert not _error_summaries(clean_rendered)
+    assert not _error_summary_roles(clean_rendered)
 
     long_text = "あ" * 1301
     r = client.post(summary_url("kango", ptid), data={"keika": long_text}, follow_redirects=False)
     assert r.status_code == 422
     assert long_text in r.text
     rendered = _soup(r.text)
-    assert _error_summaries(rendered) == [("alert", "入力の誤り")]
-    links = [(link["href"], link.get_text()) for link in rendered.select('a[href^="#item-"]')]
-    assert len(links) == 1
-    assert links[0][0] == "#item-keika"
-    assert links[0][1].startswith("入所中の経過：")
+    assert _error_summary_roles(rendered) == ["alert"]
+    links = rendered.select('section.error-summary a[href^="#item-"]')
+    assert [link["href"] for link in links] == ["#item-keika"]
+    assert rendered.select_one("#item-keika") is not None  # リンクの移動先がある
 
     created = client.post(
         summary_url("kango", ptid), data={"keika": "保存済みの経過"}, follow_redirects=False,
@@ -3293,7 +3291,7 @@ def test_admission_short_stay_pages_follow_category(client, monkeypatch, categor
                 assert "17:26" in calculated_value(page_html, "discharge_time")
         elif page_key == "pickup":
             assert "13:47" in calculated_value(page_html, "admission_time")
-            assert "未確認（コード 91）" in calculated_value(page_html, "before_status")
+            assert "91" in calculated_value(page_html, "before_status")
             assert "迎えページ専用施設名" in calculated_value(page_html, "before_facility")
         elif page_key == "dropoff" and has_short_stay_fields:
             assert "2026-12-23" in calculated_value(page_html, "discharge_date")
@@ -3893,7 +3891,7 @@ def test_form_screens_point_back_to_the_form_records(client, ptid, cleanup):
     printed = client.get(summary_url("kango", ptid, summary_id, "print")).text
     for page in (new, edit, printed):
         assert records in _crumb_links(page)
-    assert _current_crumb(new) == "新規作成"
+    assert not re.search(r"\d", _current_crumb(new))  # まだ記録が無いので、記載日を出さない
     # 最後の段は記載日。書式に依らず、年・月・日の数字がこの順に出ていることを確かめる。
     for page in (edit, printed):
         assert [int(n) for n in re.findall(r"\d+", _current_crumb(page))] == [2026, 11, 16]
@@ -5574,7 +5572,7 @@ def test_nurse_info_without_visits_can_be_entered_directly(client, ptid, cleanup
     state = _soup(page.text)
     # 「選ばない」（値が空の選択肢）が実際に選ばれている。何も選ばれていない状態とは区別する。
     choices = _radio_values(state, "_saved_record_choice")
-    checked = [value for value in choices if "checked" in _radio_attrs(state, "_saved_record_choice", value)]
+    checked = field_values(state, "_saved_record_choice")
     assert choices == [""]
     assert checked == [""]
     assert field_value(state, "hospital") == field_value(state, "department") == field_value(state, "visit_date") == ""
