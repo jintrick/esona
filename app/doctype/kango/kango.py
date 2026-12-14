@@ -814,23 +814,13 @@ def format_month_day(value: Any) -> str:
     return text
 
 
-def _compact_unit(f: Field, value: Any) -> str:
-    if value in (None, "", [], False):
-        return ""
-    text = str(value)
-    has_numeric_unit = f.kind == "number"
-    if f.unit and has_numeric_unit and not text.endswith(f.unit):
-        return f"{text}{f.unit}"
-    return text
-
-
 def _field_value(field: Field, values: dict[str, Any]) -> str:
     value = values.get(field.key)
     if field.kind == "check":
         return field.checked if value else ""
     if field.kind in {"date", "multi"}:
         return display(field, value)
-    return _compact_unit(field, value)
+    return "" if value in (None, "", [], False) else str(value)
 
 
 _INFECTION_PRINT_LABELS = (
@@ -897,24 +887,16 @@ def _format_appointment(values: Mapping[str, Any], fields: Mapping[str, Field]) 
 def _format_suction(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
     status = display(fields["kyuin"], values.get("kyuin"))
     cells = [PrintCell("kyuin", status)] if status else []
-    if status != "なし" and (count := _compact_unit(fields["kyuin_count"], values.get("kyuin_count"))):
+    if status != "なし" and (count := _field_value(fields["kyuin_count"], values)):
         cells.append(PrintCell("kyuin_count", count))
     return PrintLine(tuple(cells))
 
 
 def _format_bowel_frequency(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
-    days = _compact_unit(fields["haiben_days"], values.get("haiben_days"))
-    count = _compact_unit(fields["haiben_count"], values.get("haiben_count"))
-    if days.endswith("日に"):
-        days = days[:-2]
-    if count.endswith("回"):
-        count = count[:-1]
-    cells: list[PrintCell] = []
-    if days:
-        cells.append(PrintCell("haiben_days", f"{days}日"))
-    if count:
-        cells.append(PrintCell("haiben_count", f"{count}回"))
-    return PrintLine(tuple(cells))
+    return PrintLine(tuple(
+        PrintCell(key, text) for key in ("haiben_days", "haiben_count")
+        if (text := _field_value(fields[key], values))
+    ))
 
 
 def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) -> list[PrintLine]:
@@ -924,10 +906,11 @@ def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) ->
             continue
         days = display(fields[days_key], values.get(days_key))
         amount = _field_value(fields[amount_key], values) if amount_key else ""
-        days = re.sub(r"日$", "", days.strip())
+        # 単位の「日」は欄の単位として出すので、数字に続けて書かれたものは値から除く。
+        days = re.sub(r"(?<=\d)日$", "", days.strip())
         cells: list[PrintCell] = []
         if days:
-            cells.append(PrintCell(days_key, f"{days}日"))
+            cells.append(PrintCell(days_key, days))
         if amount:
             cells.append(PrintCell(amount_key, amount))
         # 日数も量も無いときは、使用の欄で使っていることを示す。
@@ -1322,7 +1305,7 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "排便頻度",
                     (
-                        PrintControl("haiben_days", short="日数"),
+                        PrintControl("haiben_days", short="日数", unit="日"),
                         PrintControl("haiben_count", short="回数"),
                     ),
                     formatter=_format_bowel_frequency,
@@ -1343,15 +1326,15 @@ PRINT_LAYOUT = (
                     (
                         PrintControl("gezai_pico", short="使用"),
                         PrintControl("gezai_pico_drops", short="量"),
-                        PrintControl("gezai_pico_days", short="－日で内服"),
+                        PrintControl("gezai_pico_days", short="－日で内服", unit="日"),
                         PrintControl("gezai_senno", short="使用"),
                         PrintControl("gezai_senno_tabs", short="量"),
-                        PrintControl("gezai_senno_days", short="－日で内服"),
+                        PrintControl("gezai_senno_days", short="－日で内服", unit="日"),
                         PrintControl("gezai_mg", short="使用"),
                         PrintControl("gezai_mg_mg", short="量"),
-                        PrintControl("gezai_mg_days", short="－日で内服"),
+                        PrintControl("gezai_mg_days", short="－日で内服", unit="日"),
                         PrintControl("gezai_zayaku", short="使用"),
-                        PrintControl("gezai_zayaku_days", short="－日で使用"),
+                        PrintControl("gezai_zayaku_days", short="－日で使用", unit="日"),
                         PrintControl("gezai_other"),
                     ),
                     formatter=_format_laxatives,

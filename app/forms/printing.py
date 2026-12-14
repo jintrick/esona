@@ -172,24 +172,22 @@ def _choices(value: Any) -> tuple[str, ...]:
 
 
 def _cell_value(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
-    """欄の値。複数選択は選んだ値の並び、チェックされた項目は定義の状態の文字にする。"""
+    """欄の値。複数選択は選んだ値の並び、チェックされた項目は定義の状態の文字にする。単位は付けない。"""
     value = values.get(field.key)
     if field.kind == "multi":
         return _choices(value)
     if field.kind == "check" and value:
         return field.checked
+    if field.kind == "number":
+        return "" if value is None or value == "" or value == [] else str(value)
     return display(field, value)
 
 
 def _field_text(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
-    """_cell_value と同じ。ただし時刻は h:mm にし、数値と単位の間を空けない。"""
-    value = values.get(field.key)
+    """_cell_value と同じ。ただし時刻は h:mm にする。"""
     if field.kind == "time":
-        return format_short_time(value)
-    if field.kind in {"check", "date", "multi"}:
-        return _cell_value(field, values)
-    text = str(value) if value is not None and value != "" and value != [] else ""
-    return f"{text}{field.unit}" if text and field.kind == "number" and field.unit else text
+        return format_short_time(values.get(field.key))
+    return _cell_value(field, values)
 
 
 def format_field_pairs(
@@ -437,14 +435,22 @@ def _as_printed(item: PrintItem, group_key: str) -> PrintItem:
     return replace(item, key=f"{group_key}-row")
 
 
-def _with_name(item: PrintItem, fields: Mapping[str, Field]) -> PrintItem:
-    """名前の無い欄に、定義の短い名前（無ければラベル）を入れる。紙に出すかは CSS が決める。"""
+def _unit_of(field: Field, value: str | tuple[str, ...]) -> str:
+    """値に付ける単位。自由記述の値は、数字で終わるときだけ単位を付ける。"""
+    if not (field.unit and isinstance(value, str) and value):
+        return ""
+    return field.unit if field.kind != "text" or value[-1].isdigit() else ""
+
+
+def _with_definition(item: PrintItem, fields: Mapping[str, Field]) -> PrintItem:
+    """欄に、定義の単位と、名前が無ければ定義の短い名前（無ければラベル）を入れる。
+
+    名前を紙に出すか、単位をどう並べるかは CSS が決める。
+    """
     if isinstance(item, PrintLine):
-        return replace(item, cells=tuple(_with_name(cell, fields) for cell in item.cells))
-    if item.name:
-        return item
+        return replace(item, cells=tuple(_with_definition(cell, fields) for cell in item.cells))
     field = fields[item.key]
-    return replace(item, name=field.short or field.label)
+    return replace(item, name=item.name or field.short or field.label, unit=_unit_of(field, item.value))
 
 
 def print_group_items(
@@ -460,7 +466,7 @@ def print_group_items(
     items += _unrepresented_source_items(g, items, values, provenance)
     fields = {field.key: field for field in g.fields}
     return [
-        _with_name(_as_printed(item, g.key), fields)
+        _with_definition(_as_printed(item, g.key), fields)
         for item in _with_provenance(items, g, provenance, values)
     ]
 

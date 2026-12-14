@@ -188,10 +188,28 @@ def test_common_print_pages_with_every_value_follow_ui_rules():
     for key in ("kango", "kaigo", "nurse_info", "discharge_guidance", "specified_disease"):
         form = FORM_DEFINITIONS[key]
         values = {name: _value_of(definition) for name, definition in form.schema.all_fields.items()}
+        units = {
+            control.key: control.unit or form.schema.all_fields[control.key].unit
+            for section in form.print_sections if section.printed
+            for group in section.groups for control in group.fields
+            if control.unit or form.schema.all_fields[control.key].unit
+        }
+        values.update({name: 3 for name in units})
         response = _render_print(request, form, {"id": 1, "ptid": 1, "written_on": None, "created_at": None},
                                  form.prepare_values(values), basic, [], {})
         html_text = response.body.decode("utf-8")
-        for cell in BeautifulSoup(html_text, "html.parser").select('[data-print-role="cell"]'):
+        page = BeautifulSoup(html_text, "html.parser")
+        unit_cells = [
+            cell for cell in page.select('[data-print-role="cell"]') if cell["data-print-id"] in units
+        ]
+        assert bool(unit_cells) == bool(units), f"{key} の単位を持つ欄がありません"
+        for cell in unit_cells:
+            # 単位は値の要素の文字に含めず、別の要素にする。
+            unit = units[cell["data-print-id"]]
+            parts = [(part["data-print-role"], part.get_text()) for part in cell.find_all(recursive=False)]
+            assert [role for role, _ in parts] == ["value", "unit"], f"{key} の欄 {cell['data-print-id']}: {parts}"
+            assert parts[1][1] == unit and unit not in parts[0][1], f"{key} の欄 {cell['data-print-id']}: {parts}"
+        for cell in page.select('[data-print-role="cell"]'):
             # 欄の直前は、その欄の名前の dt。行の名前や様式の文字の dt は data-print-role を持つ。
             name = cell.find_previous_sibling()
             assert (

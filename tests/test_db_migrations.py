@@ -8,6 +8,7 @@ import psycopg2
 import psycopg2.extras
 import psycopg2.sql
 import pytest
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from app import config, db, doctype, importer
@@ -283,7 +284,9 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
             assert 'name="vital_bp_diastolic" value="80"' in edit.text
             assert "発症日不詳" in edit.text
             assert printed.status_code == 200
-            assert "120mmHg" in printed.text and "80mmHg" in printed.text
+            printed_page = BeautifulSoup(printed.text, "html.parser")
+            for key, value in (("vital_bp_systolic", "120"), ("vital_bp_diastolic", "80")):
+                assert printed_page.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text() == value
 
             version = re.search(r'name="_save_version" value="(\d+)"', edit.text).group(1)
             saved = client.post(

@@ -466,7 +466,7 @@ def _format_drug(prefix: str):
         if period:
             cells.append(PrintCell(f"{prefix}_period", period, "期間"))
         if days not in (None, ""):
-            cells.append(PrintCell(f"{prefix}_days", f"{days}日分", "日数"))
+            cells.append(PrintCell(f"{prefix}_days", str(days), "日数"))
         return cells
 
     return _formatter
@@ -499,14 +499,14 @@ def _done(used_key: str, fields: Mapping[str, PrintField], cells: list[PrintCell
     return PrintLine(tuple(cells) or (PrintCell(used_key, fields[used_key].checked),))
 
 
-def _format_infusion(prefix: str, unit_label: str):
+def _format_infusion(prefix: str):
     def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
         if not values.get(f"{prefix}_used"):
             return PrintLine(())
         amount = values.get(f"{prefix}_amount", "")
         cells: list[PrintCell] = []
         if amount != "":
-            cells.append(PrintCell(f"{prefix}_amount", f"{amount} {unit_label}".strip()))
+            cells.append(PrintCell(f"{prefix}_amount", str(amount)))
         if period := str(values.get(f"{prefix}_period") or ""):
             cells.append(PrintCell(f"{prefix}_period", period))
         return _done(f"{prefix}_used", fields, cells)
@@ -521,9 +521,9 @@ def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
     times = values.get("unasyn_times", "")
     cells: list[PrintCell] = []
     if amount != "":
-        cells.append(PrintCell("unasyn_amount", f"{amount} g".strip()))
+        cells.append(PrintCell("unasyn_amount", str(amount)))
     if times != "":
-        cells.append(PrintCell("unasyn_times", f"{times} 回/日".strip()))
+        cells.append(PrintCell("unasyn_times", str(times)))
     if period := str(values.get("unasyn_period") or ""):
         cells.append(PrintCell("unasyn_period", period))
     return _done("unasyn_used", fields, cells)
@@ -535,7 +535,7 @@ def _format_oxygen(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
     flow = values.get("oxygen_flow", "")
     cells: list[PrintCell] = []
     if flow != "":
-        cells.append(PrintCell("oxygen_flow", f"{flow} ℓ".strip()))
+        cells.append(PrintCell("oxygen_flow", str(flow)))
     if device := str(values.get("oxygen_device") or ""):
         cells.append(PrintCell("oxygen_device", device))
     return _done("oxygen_used", fields, cells)
@@ -545,15 +545,15 @@ def _format_nebulizer(values: Mapping[str, Any], fields: Mapping[str, PrintField
     if not values.get("nebulizer_used"):
         return PrintLine(())
     cells: list[PrintCell] = []
-    for key, name, unit in (
-        ("nebulizer_times", "", " 回/日"),
-        ("nebulizer_days", "", " 日間"),
-        ("nebulizer_saline", "生食", "ml"),
-        ("nebulizer_bisolvon", "ビソルボン", "ml"),
-        ("nebulizer_benetolin", "ベネトリン", "ml"),
+    for key, name in (
+        ("nebulizer_times", ""),
+        ("nebulizer_days", ""),
+        ("nebulizer_saline", "生食"),
+        ("nebulizer_bisolvon", "ビソルボン"),
+        ("nebulizer_benetolin", "ベネトリン"),
     ):
         if (value := values.get(key, "")) != "":
-            cells.append(PrintCell(key, f"{value}{unit}", name))
+            cells.append(PrintCell(key, str(value), name))
     return _done("nebulizer_used", fields, cells)
 
 
@@ -668,7 +668,7 @@ PRINT_LAYOUT = (
                         PrintControl("lactec_d_delay", short="開始日遅延"),
                         PrintControl("lactec_d_period", short="期間"),
                     ),
-                    formatter=_format_infusion("lactec_d", "本/日"),
+                    formatter=_format_infusion("lactec_d"),
                     key="infusion-lactec-d",
                 ),
                 PrintGroup(
@@ -680,7 +680,7 @@ PRINT_LAYOUT = (
                         PrintControl("lactec_delay", short="開始日遅延"),
                         PrintControl("lactec_period", short="期間"),
                     ),
-                    formatter=_format_infusion("lactec", "本/日"),
+                    formatter=_format_infusion("lactec"),
                     key="infusion-lactec",
                 ),
                 PrintGroup(
@@ -692,7 +692,7 @@ PRINT_LAYOUT = (
                         PrintControl("ceftriaxone_delay", short="開始日遅延"),
                         PrintControl("ceftriaxone_period", short="期間"),
                     ),
-                    formatter=_format_infusion("ceftriaxone", "g/日"),
+                    formatter=_format_infusion("ceftriaxone"),
                     key="infusion-saline-ceftriaxone",
                 ),
                 PrintGroup(

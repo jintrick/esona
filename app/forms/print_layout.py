@@ -18,7 +18,8 @@ class PrintCell:
 
     value はその項目の値だけにする。複数選択の項目は、選んだ値の並びにする。name は項目の名前
     （空なら印刷処理が定義の短い名前かラベルを入れる）、reference は値が無いときの参考値、state は
-    値が無いときの状態、note は出どころの注記。どれも欄とは別の要素になる。
+    値が無いときの状態、note は出どころの注記。どれも欄とは別の要素になる。unit は値の単位で、
+    印刷処理が定義から入れる（value には含めない）。欄の中で値とは別の要素になる。
     """
 
     key: str
@@ -27,6 +28,7 @@ class PrintCell:
     note: str = ""
     state: str = ""
     reference: str = ""
+    unit: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,11 +57,13 @@ class PrintControl:
     """印刷に出す項目。short は欄の名前（空なら定義のラベル）。
 
     checked はチェックの項目がチェックされたときの欄の値。名前と違う意味（状態）の文字にする。
+    unit は印刷する値の単位。空なら定義の単位。
     """
 
     key: str
     short: str = ""
     checked: str = "あり"
+    unit: str = ""
 
 
 @dataclass(frozen=True)
@@ -195,6 +199,11 @@ class PrintField:
     short: str
     option_groups: tuple[tuple[str, tuple[str, ...]], ...]
     checked: str = "あり"
+    print_unit: str = ""
+
+    @property
+    def unit(self) -> str:
+        return self.print_unit or self.definition.unit
 
     def __getattr__(self, name: str):
         return getattr(self.definition, name)
@@ -359,7 +368,7 @@ def resolve(
                     (title, tuple(definition.options[i] for i in members))
                     for title, members in indexes
                 )
-                resolved = PrintField(definition, control.short, options, control.checked)
+                resolved = PrintField(definition, control.short, options, control.checked, control.unit)
                 fields.append(resolved)
                 all_fields[control.key] = resolved
             groups.append(
