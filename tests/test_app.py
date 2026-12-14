@@ -580,10 +580,15 @@ def test_specified_disease_drug_groups_keep_headings_non_selectable_and_blank_fo
     rendered = _soup(page.text)
 
     assert {"肺炎", "慢性心不全の増悪", ""} <= set(_radio_values(rendered, "disease_name"))
+    guidance = json.loads(rendered.select_one("script#disease-drugs").string)
     for field_key in ("drug_1", "drug_2"):
         groups = _grouped_radio_values(rendered, field_key)
-        assert "レボフロキサシン錠５００ｍｇ" in groups["抗菌薬（内服）"]
-        assert "バラシクロビル錠５００ｍｇ" in groups["特定感染症治療薬（内服）"]
+        group_of = {drug: title for title, drugs in groups.items() for drug in drugs}
+        # 案内の薬はどれもまとまりの中にある。肺炎の薬（抗菌薬）は同じまとまりで、帯状疱疹の薬は別のまとまり
+        assert {drug for drugs in guidance.values() for drug in drugs} <= set(group_of)
+        antibiotic_groups = {group_of[drug] for drug in guidance["肺炎"]}
+        assert len(antibiotic_groups) == 1
+        assert group_of[guidance["帯状疱疹"][0]] not in antibiotic_groups
         assert "" in _radio_values(rendered, field_key)
         assert not (set(groups) & set(_radio_values(rendered, field_key)))
 
@@ -3291,7 +3296,7 @@ def test_admission_short_stay_pages_follow_category(client, monkeypatch, categor
                 assert "17:26" in calculated_value(page_html, "discharge_time")
         elif page_key == "pickup":
             assert "13:47" in calculated_value(page_html, "admission_time")
-            assert "91" in calculated_value(page_html, "before_status")
+            assert "未確認（コード 91）" in calculated_value(page_html, "before_status")
             assert "迎えページ専用施設名" in calculated_value(page_html, "before_facility")
         elif page_key == "dropoff" and has_short_stay_fields:
             assert "2026-12-23" in calculated_value(page_html, "discharge_date")
