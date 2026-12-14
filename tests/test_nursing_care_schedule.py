@@ -1,74 +1,51 @@
 import re
 from collections import defaultdict
 from datetime import datetime, timezone
-from html.parser import HTMLParser
 
 import pytest
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from app import db, importer
 from app.main import app
 
 
-class SchedulePage(HTMLParser):
+class SchedulePage:
     def __init__(self, response, *, status=200):
-        super().__init__()
         assert response.status_code == status, response.text
         self.url = response.url
-        self.links = []
+        page = BeautifulSoup(response.text, "html.parser")
+        self.links = [link.get("href", "") for link in page.select("a")]
+        self.save_url = None
+        for form in page.select('form[method="post"]'):
+            self.save_url = form["action"]
         self.controls = defaultdict(list)
+        for hidden in page.select('input[type="hidden"]'):
+            self.controls[hidden["name"]].append(hidden["value"])
         self.checked = set()
         self.resident_ids = set()
-        self.save_url = None
-        self._procedure_columns = {}
-        self._totals = {}
-        self._section = None
-        self._column = 0
-        self._cell_width = 1
-        self._cell_text = None
-        self.feed(response.text)
-        self.counts = {
-            procedure: self._totals[column]
-            for procedure, column in self._procedure_columns.items()
-        }
-
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        if tag == "a":
-            self.links.append(attributes.get("href", ""))
-        if tag == "form" and attributes.get("method") == "post":
-            self.save_url = attributes["action"]
-        if tag == "input" and attributes.get("type") == "hidden":
-            self.controls[attributes["name"]].append(attributes["value"])
-        if tag == "input" and attributes.get("name") == "selected":
-            value = attributes["value"]
-            resident, procedure = map(int, value.split(":"))
+        for box in page.select('input[name="selected"]'):
+            resident, _procedure = map(int, box["value"].split(":"))
             self.resident_ids.add(resident)
-            self._procedure_columns[procedure] = self._column
-            if "checked" in attributes:
-                self.checked.add(value)
-        if tag in {"tbody", "tfoot"}:
-            self._section = tag
-        if self._section and tag == "tr":
-            self._column = 0
-        if self._section and tag in {"th", "td"}:
-            self._cell_width = int(attributes.get("colspan", 1))
-            if self._section == "tfoot" and tag == "td":
-                self._cell_text = []
+            if box.has_attr("checked"):
+                self.checked.add(box["value"])
+        self.counts = self._counts(page)
 
-    def handle_data(self, data):
-        if self._cell_text is not None:
-            self._cell_text.append(data)
-
-    def handle_endtag(self, tag):
-        if self._section and tag in {"th", "td"}:
-            if self._cell_text is not None:
-                [count] = re.findall(r"\d+", "".join(self._cell_text))
-                self._totals[self._column] = int(count)
-                self._cell_text = None
-            self._column += self._cell_width
-        if tag == self._section:
-            self._section = None
+    @staticmethod
+    def _counts(page):
+        """処置 → 合計欄の人数。合計欄と選択欄は、colspan を数えた列番号で対応させる。"""
+        procedure_columns = {}
+        totals = {}
+        for row in page.select("tbody tr, tfoot tr"):
+            column = 0
+            for cell in row.find_all(["th", "td"], recursive=False):
+                for box in cell.select('input[name="selected"]'):
+                    procedure_columns[int(box["value"].split(":")[1])] = column
+                if cell.name == "td" and row.find_parent("tfoot"):
+                    [count] = re.findall(r"\d+", cell.get_text())
+                    totals[column] = int(count)
+                column += int(cell.get("colspan", 1))
+        return {procedure: totals[column] for procedure, column in procedure_columns.items()}
 
     def save(self, client, *selected, status=303):
         response = client.post(

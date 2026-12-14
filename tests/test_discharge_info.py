@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import replace
-from html.parser import HTMLParser
 from unittest.mock import patch
+
+from bs4 import BeautifulSoup
 
 from app import access_migration
 from app.doctype import FORM_DEFINITIONS
@@ -38,26 +39,22 @@ def test_cognition_option_labels_leave_radio_values_as_codes():
         "cognition_supervision", "cognition_orientation", "cognition_memory", "cognition_execution",
     ):
         field = form.all_fields[key]
-        parser = _PrintHtmlParser()
-        parser.feed(control(field, "2"))
+        rendered = BeautifulSoup(str(control(field, "2")), "html.parser")
 
         option_values = set()
         selected_values = []
-        for label in _nodes_with_tag(parser.root, "label"):
-            radios = [
-                node for node in _nodes_with_tag(label, "input")
-                if node["attrs"].get("type") == "radio"
-            ]
-            if not radios or radios[0]["attrs"].get("name") != key:
+        for label in rendered.select("label"):
+            radios = label.select('input[type="radio"]')
+            if not radios or radios[0].get("name") != key:
                 continue
             radio = radios[0]
-            value = radio["attrs"].get("value", "")
+            value = radio.get("value", "")
             if not value:
                 continue
             option_values.add(value)
-            label_text = _node_text(label).strip()
+            label_text = label.get_text().strip()
             assert label_text and label_text != value
-            if "checked" in radio["attrs"]:
+            if radio.has_attr("checked"):
                 selected_values.append(value)
 
         assert option_values == set(field.options)
@@ -66,93 +63,23 @@ def test_cognition_option_labels_leave_radio_values_as_codes():
 
 def test_choice_without_labels_displays_its_value():
     field = input_layout.resolve(FORM.schema, FORM.input_sections).all_fields["writer_floor"]
-    parser = _PrintHtmlParser()
-    parser.feed(templates.env.get_template("_ui.html").module.field_control(field, "2F"))
+    rendered = BeautifulSoup(str(templates.env.get_template("_ui.html").module.field_control(field, "2F")), "html.parser")
 
     visible_options = {}
-    for label in _nodes_with_tag(parser.root, "label"):
-        radios = [
-            node for node in _nodes_with_tag(label, "input")
-            if node["attrs"].get("type") == "radio"
-        ]
-        if radios and radios[0]["attrs"].get("name") == "writer_floor":
-            value = radios[0]["attrs"].get("value", "")
+    for label in rendered.select("label"):
+        radios = label.select('input[type="radio"]')
+        if radios and radios[0].get("name") == "writer_floor":
+            value = radios[0].get("value", "")
             if value:
-                visible_options[value] = _node_text(label).strip()
+                visible_options[value] = label.get_text().strip()
 
     assert visible_options == {value: value for value in field.options}
 
 
-class _PrintHtmlParser(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.root = {"attrs": {}, "children": [], "text": ""}
-        self.stack = [self.root]
-
-    def handle_starttag(self, tag, attrs):
-        node = {"tag": tag, "attrs": dict(attrs), "children": [], "text": ""}
-        self.stack[-1]["children"].append(node)
-        void_elements = {
-            "area", "base", "br", "col", "embed", "hr", "img", "input",
-            "link", "meta", "param", "source", "track", "wbr",
-        }
-        if tag not in void_elements:
-            self.stack.append(node)
-
-    def handle_endtag(self, tag):
-        while len(self.stack) > 1:
-            node = self.stack.pop()
-            if node["tag"] == tag:
-                break
-
-    def handle_data(self, data):
-        self.stack[-1]["text"] += data
-
-
-def _nodes_with_identifier(node, identifier):
-    matches = []
-    if node["attrs"].get("data-print-id") == identifier:
-        matches.append(node)
-    for child in node["children"]:
-        matches.extend(_nodes_with_identifier(child, identifier))
-    return matches
-
-
 def _single_node_with_identifier(node, identifier):
-    matches = _nodes_with_identifier(node, identifier)
+    matches = node.select(f'[data-print-id="{identifier}"]')
     assert len(matches) == 1
     return matches[0]
-
-
-def _nodes_with_attribute(node, name, value):
-    matches = []
-    if node["attrs"].get(name) == value:
-        matches.append(node)
-    for child in node["children"]:
-        matches.extend(_nodes_with_attribute(child, name, value))
-    return matches
-
-
-def _nodes_with_class(node, class_name):
-    matches = []
-    if class_name in node["attrs"].get("class", "").split():
-        matches.append(node)
-    for child in node["children"]:
-        matches.extend(_nodes_with_class(child, class_name))
-    return matches
-
-
-def _nodes_with_tag(node, tag):
-    matches = []
-    if node.get("tag") == tag:
-        matches.append(node)
-    for child in node["children"]:
-        matches.extend(_nodes_with_tag(child, tag))
-    return matches
-
-
-def _node_text(node):
-    return node["text"] + "".join(_node_text(child) for child in node["children"])
 
 
 def _assert_selected_choices(cell, selected_values):
@@ -160,10 +87,10 @@ def _assert_selected_choices(cell, selected_values):
         expected_values = list(selected_values)
     else:
         expected_values = [selected_values]
-    options = _nodes_with_class(cell, "print-option")
+    options = cell.select(".print-option")
     assert len(options) == len(expected_values)
-    assert not _nodes_with_class(cell, "print-choice-mark")
-    rendered_text = _node_text(cell)
+    assert not cell.select(".print-choice-mark")
+    rendered_text = cell.get_text()
     for value in expected_values:
         assert value in rendered_text
 
@@ -265,28 +192,18 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         values=values,
         print_doc=print_document,
     )
-    parser = _PrintHtmlParser()
-    parser.feed(html)
+    page = BeautifulSoup(html, "html.parser")
 
-    identifiers = []
-
-    def collect_identifiers(node):
-        identifier = node["attrs"].get("data-print-id")
-        if identifier:
-            identifiers.append(identifier)
-        for child in node["children"]:
-            collect_identifiers(child)
-
-    collect_identifiers(parser.root)
+    identifiers = [node["data-print-id"] for node in page.select("[data-print-id]") if node["data-print-id"]]
     assert len(identifiers) == len(set(identifiers))
-    assert parser.root["children"]
-    article = _nodes_with_attribute(parser.root, "data-print-form", "discharge-info")[0]
-    sections = _nodes_with_attribute(article, "data-print-role", "document")
+    assert page.contents
+    article = page.select('[data-print-form="discharge-info"]')[0]
+    sections = article.select('[data-print-role="document"]')
     assert len(sections) == 1
-    assert len(_nodes_with_attribute(sections[0], "data-print-role", "section")) == 10
-    assert not _nodes_with_tag(article, "table")
-    assert len(_nodes_with_identifier(sections[0], "section-1")) == 1
-    assert len(_nodes_with_identifier(sections[0], "section-10")) == 1
+    assert len(sections[0].select('[data-print-role="section"]')) == 10
+    assert not article.select("table")
+    assert len(sections[0].select('[data-print-id="section-1"]')) == 1
+    assert len(sections[0].select('[data-print-id="section-10"]')) == 1
 
     selected_choice_values = {
         "section-1-disability-handbook": ["精神", "身体"],
@@ -336,36 +253,36 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
     }
     for field_id, input_value in detail_values.items():
         cell = _single_node_with_identifier(sections[0], field_id)
-        assert input_value in _node_text(cell)
-        assert _nodes_with_class(cell, "print-value")
+        assert input_value in cell.get_text()
+        assert cell.select(".print-value")
     interval_cell = _single_node_with_identifier(sections[0], "section-7-bedsore-care")
     assert any(
-        "2" in _node_text(value)
-        for value in _nodes_with_class(interval_cell, "print-value")
+        "2" in value.get_text()
+        for value in interval_cell.select(".print-value")
     )
-    assert not _nodes_with_identifier(sections[0], "section-7-position-change-interval")
+    assert not sections[0].select('[data-print-id="section-7-position-change-interval"]')
 
     family_cell = _single_node_with_identifier(sections[0], "section-2-primary-relationship")
-    assert "長男" in _node_text(family_cell)
-    assert "70" in _node_text(family_cell)
+    assert "長男" in family_cell.get_text()
+    assert "70" in family_cell.get_text()
 
     cognition_group = _single_node_with_identifier(sections[0], "section-7-cognition")
     cognition_rows = [
-        child for child in cognition_group["children"]
-        if child["attrs"].get("data-print-role") == "row"
+        child for child in cognition_group.find_all(recursive=False)
+        if child.get("data-print-role") == "row"
     ]
     assert len(cognition_rows) == 4
     for row in cognition_rows:
         cells = [
-            child for child in row["children"]
-            if child["attrs"].get("data-print-role") == "cell"
+            child for child in row.find_all(recursive=False)
+            if child.get("data-print-role") == "cell"
         ]
         assert len(cells) == 1
-        assert not _nodes_with_class(cells[0], "print-choice-mark")
-        assert not _nodes_with_class(cells[0], "print-choice-label")
-        printed_values = _nodes_with_class(cells[0], "print-value")
+        assert not cells[0].select(".print-choice-mark")
+        assert not cells[0].select(".print-choice-label")
+        printed_values = cells[0].select(".print-value")
         assert len(printed_values) == 1
-        rendered_value = _node_text(printed_values[0]).strip()
+        rendered_value = printed_values[0].get_text().strip()
         assert rendered_value
         assert rendered_value not in {"0", "1", "2", "3", "4"}
 
@@ -376,19 +293,19 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
         "section-9-doctor-2": "医師B",
     }
     for field_id, expected_value in field_values.items():
-        assert expected_value in _node_text(_single_node_with_identifier(sections[0], field_id))
+        assert expected_value in _single_node_with_identifier(sections[0], field_id).get_text()
     for field_id, other_value in (
         ("section-9-hospital-1", "医師A"),
         ("section-9-doctor-1", "病院A"),
         ("section-9-hospital-2", "医師B"),
         ("section-9-doctor-2", "病院B"),
     ):
-        assert other_value not in _node_text(_single_node_with_identifier(sections[0], field_id))
+        assert other_value not in _single_node_with_identifier(sections[0], field_id).get_text()
 
     for field_id in (
         "document-date-written", "document-date-discharge", "document-date-provided",
     ):
-        assert _node_text(_single_node_with_identifier(sections[0], field_id)).strip()
+        assert _single_node_with_identifier(sections[0], field_id).get_text().strip()
 
 
 def test_print_node_marks_members_of_multi_selection_and_keeps_scalar_values():
