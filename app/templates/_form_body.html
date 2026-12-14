@@ -20,7 +20,7 @@
   {% set single = fields|length == 1 %}
   {% set visibility = namespace(missing=false) %}
   {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
-  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}"{% if g.header %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if not wizard_enabled and g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if not wizard_enabled and g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if not wizard_enabled and g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
+  <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}{% if g.header %} field-group--header{% endif %}"{% if g.header %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if not wizard_enabled and g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if not wizard_enabled and g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if not wizard_enabled and g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
     <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}
@@ -56,7 +56,7 @@
 {# 連絡文と予定の操作は、ウィザードでは見直すページにだけ出す（入力の途中のページでは使わない）。 #}
 {% set show_record_panels = not wizard_enabled or wizard_review %}
 {# 見出しの帯。ポップアップでは DialogContent.show が中身を「閉じる」のある行へ移し、全画面ではここがそのまま帯になる。 #}
-<div data-form-header>
+<div class="form-header" data-form-header>
   {{ ui.page_title(form_heading, wizard_page_title if wizard_enabled else ((floor_day.date|ymd ~ " " ~ floor_day.floor ~ " ") if floor_day else "") ~ ("修正" if summary else "新規作成")) }}
   {% for section in form.sections %}{% for g in section.groups if g.header %}
     {% if wizard_enabled %}{% set fields = g.fields + g.context_fields %}{% else %}{% set fields = g.fields|rejectattr("key", "in", hidden_fields)|list %}{% endif %}
