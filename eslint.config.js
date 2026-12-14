@@ -34,6 +34,7 @@ export default defineConfig([
         KeyboardEvent: "readonly",
         IntersectionObserver: "readonly",
         FormMessages: "readonly",
+        MutationObserver: "readonly",
         setTimeout: "readonly",
         clearTimeout: "readonly",
         confirm: "readonly",

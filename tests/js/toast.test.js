@@ -93,7 +93,7 @@ describe("Toast", () => {
     expect(Array.from(toasts(), textOf)).toEqual(["一つ目", "二つ目"]);
   });
 
-  it("shows inside the open dialog and stays on the page after the dialog closes", () => {
+  it("shows inside the open dialog and stays on the page after the dialog closes", async () => {
     const dialog = openDialog();
     warn("ダイアログ内の警告", "a");
 
@@ -101,10 +101,28 @@ describe("Toast", () => {
     expect(dialog.contains(toasts()[0].querySelector(".toast__close"))).toBe(true);
 
     dialog.removeAttribute("open");
-    dialog.dispatchEvent(new Event("close"));
+    await Promise.resolve(); // MutationObserver の通知を待つ
 
     expect(toasts()).toHaveLength(1);
     expect(document.querySelector(".toast-region").parentElement).toBe(document.body);
+  });
+
+  it("moves a toast already on the page into a dialog opened later, and back when it closes", async () => {
+    warn("ページの警告", "a");
+    const dialog = openDialog();
+    await Promise.resolve();
+
+    expect(dialog.contains(toasts()[0])).toBe(true);
+
+    dialog.removeAttribute("open");
+    await Promise.resolve();
+    expect(toasts()).toHaveLength(1);
+    expect(document.querySelector(".toast-region").parentElement).toBe(document.body);
+
+    openDialog();
+    await Promise.resolve();
+    dialog.querySelector(".toast__close").click();
+    expect(toasts()).toHaveLength(0);
   });
 
   it.each([

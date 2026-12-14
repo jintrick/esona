@@ -152,10 +152,11 @@
     if (!region || !region.contains(event.target)) lastFocusOutside = event.target;
   }, true);
 
-  // ダイアログを閉じても、閉じていない通知は見えるままにする。close イベントは泡立たないので capture で受ける。
-  document.addEventListener('close', (event) => {
-    if (region && region.parentElement === event.target) placeRegion();
-  }, true);
+  // ダイアログの開閉（open 属性の変化）に合わせて置き場を移す。出したあとに開いたダイアログの背後に残らず、
+  // ダイアログを閉じても、閉じていない通知は見えるままになる。
+  new MutationObserver((records) => {
+    if (region?.isConnected && records.some((record) => record.target.tagName === 'DIALOG')) placeRegion();
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['open'] });
 
   window.Toast = Object.freeze({ show, dismiss });
 })();
