@@ -284,7 +284,8 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 | 欄（`PrintCell`） | `dd`。その項目の値だけを持つ | 項目のキー |
 
 - 欄は1項目1要素にする。何項目かの値を Python で1つの文字列につながない。formatter は `PrintCell`・`PrintLine` を返す。
-- 値の前に置く名前（項目の名前、下剤の薬の名前、治療期間の「～」）は `dt`、出どころの注記は値とは別の `dd`（`data-print-role="note"`）にする。
+- 欄はすべて、直前の `dt` に項目の名前（定義の短い名前、無ければラベル）を持つ。紙に出すかは CSS が決める。
+- 行の名前（下剤の薬の名前など）は `dt[data-print-role="row-name"]`、様式の文字（治療期間の「～」）は `dt[data-print-role="mark"]`、出どころの注記は値とは別の `dd[data-print-role="note"]` にする。
 - 項目の間に、区切りの空白・読点を置かない。単位など値の書き方の一部は欄に入れる。
 - 帳票の定義は、出す項目・並び・まとまりと名前だけを持つ。見た目を決める値は持たず、CSS が `data-print-id` で指して決める。
 - 印刷に出さない区分は `PrintSection(printed=False)` で表す。区分の見出しの文字で判定しない。

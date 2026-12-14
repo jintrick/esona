@@ -423,6 +423,16 @@ def _as_printed(item: PrintItem, group_key: str) -> PrintItem:
     return replace(item, key=f"{group_key}-row")
 
 
+def _with_name(item: PrintItem, fields: Mapping[str, Field]) -> PrintItem:
+    """名前の無い欄に、定義の短い名前（無ければラベル）を入れる。紙に出すかは CSS が決める。"""
+    if isinstance(item, PrintLine):
+        return replace(item, cells=tuple(_with_name(cell, fields) for cell in item.cells))
+    if item.name:
+        return item
+    field = fields[item.key]
+    return replace(item, name=field.short or field.label)
+
+
 def print_group_items(
     g: Group, values: dict[str, Any], provenance: dict[str, dict[str, Any]] | None = None
 ) -> list[PrintItem]:
@@ -434,7 +444,11 @@ def print_group_items(
         formatted = g.formatter(values, {field.key: field for field in g.fields})
         items = _formatted_items(g, formatted, values, provenance)
     items += _unrepresented_source_items(g, items, values, provenance)
-    return [_as_printed(item, g.key) for item in _with_provenance(items, g, provenance, values)]
+    fields = {field.key: field for field in g.fields}
+    return [
+        _with_name(_as_printed(item, g.key), fields)
+        for item in _with_provenance(items, g, provenance, values)
+    ]
 
 
 def build_print_sections(form: PrintForm, values: dict[str, Any],

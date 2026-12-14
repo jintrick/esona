@@ -178,7 +178,7 @@ def _value_of(definition):
 
 
 def test_common_print_pages_with_every_value_follow_ui_rules():
-    """共通の作りの印刷は、全項目に値があっても、行と欄の名前の欠け・重なりがない。"""
+    """共通の作りの印刷は、全項目に値があっても、行と欄の名前の欠け・重なりがなく、欄が名前を持つ。"""
     pages: list[dict[str, str]] = []
     basic = {"name": "架空 太郎", "kana": "カクウ タロウ", "ptid": 1, "birth_date": "1940-01-01",
              "sex": "男", "care_level": "要介護3"}
@@ -190,7 +190,15 @@ def test_common_print_pages_with_every_value_follow_ui_rules():
         values = {name: _value_of(definition) for name, definition in form.schema.all_fields.items()}
         response = _render_print(request, form, {"id": 1, "ptid": 1, "written_on": None, "created_at": None},
                                  form.prepare_values(values), basic, [], {})
-        pages.append({"name": f"{key}-print-full", "html": response.body.decode("utf-8")})
+        html_text = response.body.decode("utf-8")
+        for cell in BeautifulSoup(html_text, "html.parser").select('[data-print-role="cell"]'):
+            # 欄の直前は、その欄の名前の dt。行の名前や様式の文字の dt は data-print-role を持つ。
+            name = cell.find_previous_sibling()
+            assert (
+                name is not None and name.name == "dt" and not name.has_attr("data-print-role")
+                and name.get_text().strip()
+            ), f"{key} の欄 {cell['data-print-id']} に項目の名前がありません"
+        pages.append({"name": f"{key}-print-full", "html": html_text})
     _validate_rendered_pages(pages)
 
 

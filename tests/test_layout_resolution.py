@@ -666,18 +666,16 @@ def test_empty_value_with_only_a_source_keeps_the_group_name():
     from app.importer import DATED_SOURCE_KEYS
 
     fields = (FieldDefinition("measured_on", "項目側の名前", kind="date"),)
-    texts = _printed_texts(
+    page = _printed_page(
         fields,
-        (PrintGroup("架空日時", (PrintControl("measured_on"),)),),
+        (PrintSection("架空区分", (PrintGroup("架空日時", (PrintControl("measured_on"),), key="measured"),)),),
         {"measured_on": None},
         {"measured_on": _imedic_source("2025-04-17", status="missing")},
         {"measured_on": sorted(DATED_SOURCE_KEYS)[0]},
     )
 
-    assert texts[0] == "架空日時"
-    assert _date_numbers("2025-04-17") <= _numbers_in(_after(texts, "架空日時"))
-    assert len(texts) == 2
-    assert all("項目側の名前" not in text for text in texts)
+    assert _only(page, "measured").select_one("h3").get_text() == "架空日時"
+    assert _date_numbers("2025-04-17") <= _numbers_in(_note_of(_only(page, "measured_on")))
 
 
 def test_reference_value_from_an_undated_source_prints_under_the_group_name():
@@ -690,7 +688,8 @@ def test_reference_value_from_an_undated_source_prints_under_the_group_name():
         {"tooth": "fictional_undated_source"},
     )
 
-    assert texts == ["架空の歯", "部分床"]
+    assert texts[0] == "架空の歯"
+    assert texts[-1] == "部分床"
 
 
 @pytest.mark.parametrize("checked", [False, True])
@@ -744,13 +743,13 @@ def _fields_of(*keys: str) -> tuple[FieldDefinition, ...]:
     )
 
 
-@pytest.mark.parametrize(("formatter", "keys", "values", "named"), [
-    (None, ("a", "b"), ("値a", "値b"), True),
-    (format_field_summary, ("a", "b"), ("値a", "値b"), False),
-    (format_other_choice, ("choice", "choice_other"), ("値a", "値b"), False),
-    (format_presence_details, ("a", "b"), ("値a", "値b"), True),
+@pytest.mark.parametrize(("formatter", "keys", "values"), [
+    (None, ("a", "b"), ("値a", "値b")),
+    (format_field_summary, ("a", "b"), ("値a", "値b")),
+    (format_other_choice, ("choice", "choice_other"), ("値a", "値b")),
+    (format_presence_details, ("a", "b"), ("値a", "値b")),
 ])
-def test_values_shown_on_one_line_are_separate_fields_wrapped_by_a_row(formatter, keys, values, named):
+def test_values_shown_on_one_line_are_separate_fields_wrapped_by_a_row(formatter, keys, values):
     given = dict(zip(keys, values))
     if "choice" in given:
         given["choice"] = [given["choice"], "その他"]
@@ -767,9 +766,8 @@ def test_values_shown_on_one_line_are_separate_fields_wrapped_by_a_row(formatter
     for key, value, short in zip(keys, values, ("甲", "乙")):
         cell = _only(row, key)
         assert cell.get_text() == value
-        if named:
-            name = cell.find_previous_sibling()
-            assert (name.name, name.get_text()) == ("dt", short)
+        name = cell.find_previous_sibling()
+        assert (name.name, name.get_text()) == ("dt", short)
     # 項目の間に、区切りの文字を置かない
     assert not "".join(row.find_all(string=True, recursive=False)).strip()
 

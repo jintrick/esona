@@ -16,14 +16,16 @@ if TYPE_CHECKING:
 class PrintCell:
     """1つの項目の値を持つ欄。
 
-    value はその項目の値だけにする。name は値の前に置く文字（項目の名前や、様式の「～」）で、
-    note は出どころの注記。どちらも欄とは別の要素になる。
+    value はその項目の値だけにする。name は項目の名前（空なら印刷処理が定義の短い名前かラベルを
+    入れる）、mark は欄の前に置く様式の文字（「～」など）、note は出どころの注記。どれも欄とは
+    別の要素になる。
     """
 
     key: str
     value: str
     name: str = ""
     note: str = ""
+    mark: str = ""
 
 
 @dataclass(frozen=True)

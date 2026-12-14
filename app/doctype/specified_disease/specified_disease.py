@@ -452,7 +452,7 @@ def _format_period(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
     if not (start or end):
         return PrintLine(())
     # 「～」は様式の文字として、終了の欄の前に置く。片方が空でも両方の欄を置く。
-    return PrintLine((PrintCell("treatment_from", start), PrintCell("treatment_to", end, "～")))
+    return PrintLine((PrintCell("treatment_from", start), PrintCell("treatment_to", end, mark="～")))
 
 
 def _format_drug(prefix: str):
