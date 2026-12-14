@@ -15,6 +15,7 @@ from app.forms.print_layout import (
     PrintPair,
     PrintRow,
     FormattedText,
+    RenderedPrintGroup,
     RenderedPrintSection,
     ResolvedPrintGroup as Group,
     ResolvedPrintSection as Section,
@@ -485,19 +486,6 @@ def print_group_rows(
     return _with_subheading(g, _with_group_label(g.label, rows))
 
 
-def print_rows(section: Section, values: dict[str, Any],
-               provenance: dict[str, dict[str, Any]] | None = None) -> list[PrintRow]:
-    """印刷用に、区分の中身を「まとまりごとに1行」にまとめる。値の無いまとまりは出さない。"""
-    rows = [
-        PrintRow(layout="notes", items=note_list.items, bulleted=note_list.bulleted)
-        for note_list in section.notes
-        if note_list.items
-    ]
-    for g in section.groups:
-        rows.extend(print_group_rows(g, values, provenance))
-    return rows
-
-
 def build_print_sections(form: PrintForm, values: dict[str, Any],
                          provenance: dict[str, dict[str, Any]] | None = None) -> tuple[RenderedPrintSection, ...]:
     """全帳票共通の既定規則で印刷セクション一覧を組み立てる。"""
@@ -509,9 +497,18 @@ def build_print_sections(form: PrintForm, values: dict[str, Any],
             continue
         if section.hide_when is not None and values.get(section.hide_when[0]) == section.hide_when[1]:
             continue
-        sections.append(RenderedPrintSection(
-            section.title, tuple(print_rows(section, values, provenance)), section.pair_list_layout,
-        ))
+        notes = tuple(
+            PrintRow(layout="notes", items=note_list.items, bulleted=note_list.bulleted)
+            for note_list in section.notes
+            if note_list.items
+        )
+        # 値の無いまとまりは出さない。
+        groups = tuple(
+            RenderedPrintGroup(g.key, tuple(rows), section.pair_list_layout, tuple(f.key for f in g.fields))
+            for g in section.groups
+            if (rows := print_group_rows(g, values, provenance))
+        )
+        sections.append(RenderedPrintSection(section.title, section.key, notes, groups))
     return tuple(sections)
 
 

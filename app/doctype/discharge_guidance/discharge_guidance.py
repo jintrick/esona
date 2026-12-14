@@ -169,21 +169,21 @@ INPUT_LAYOUT = (
 # 長い文章は値だけの段落（paragraph）で出す。何の指導内容かは区分の見出しで分かるので、まとまりの名前は空にする。
 PRINT_LAYOUT = (
     PrintSection("医師・薬剤師", (
-        PrintGroup("医師", (PrintControl("医師名"),)),
-        PrintGroup("薬剤師", (PrintControl("薬剤師名"),)),
-        PrintGroup("病状・服薬における注意点", (PrintControl("指導内容_医師薬剤師"),), layout="multiline"),
-    )),
+        PrintGroup("医師", (PrintControl("医師名"),), key="doctor"),
+        PrintGroup("薬剤師", (PrintControl("薬剤師名"),), key="pharmacist"),
+        PrintGroup("病状・服薬における注意点", (PrintControl("指導内容_医師薬剤師"),), layout="multiline", key="medical-cautions"),
+    ), key="doctor-and-pharmacist"),
     PrintSection("看護師", (
-        PrintGroup("記載者（看護サマリー）", (PrintControl("kango_writer"),)),
-        PrintGroup("家族指導", (PrintControl("kango_kazoku_shido"),), layout="multiline"),
-    )),
+        PrintGroup("記載者（看護サマリー）", (PrintControl("kango_writer"),), key="nursing-writer"),
+        PrintGroup("家族指導", (PrintControl("kango_kazoku_shido"),), layout="multiline", key="nursing-family-guidance"),
+    ), key="nursing"),
     PrintSection("相談員", (
-        PrintGroup("相談員", (PrintControl("相談員名"),)),
-        PrintGroup("", (PrintControl("指導内容_相談員"),), layout="paragraph"),
-    )),
+        PrintGroup("相談員", (PrintControl("相談員名"),), key="counselor-name"),
+        PrintGroup("", (PrintControl("指導内容_相談員"),), layout="paragraph", key="counselor-guidance"),
+    ), key="counseling"),
     PrintSection("介護支援専門員", (
-        PrintGroup("", (PrintControl("指導内容_介護支援専門員"),), layout="paragraph"),
-    )),
+        PrintGroup("", (PrintControl("指導内容_介護支援専門員"),), layout="paragraph", key="care-manager-guidance"),
+    ), key="care-management"),
     PrintSection(
         "看護サマリーより",
         (
@@ -192,27 +192,31 @@ PRINT_LAYOUT = (
                 PrintControl("kango_inf_hcv", short="HCV"),
                 PrintControl("kango_inf_wa", short="W氏"),
                 PrintControl("kango_inf_mrsa", short="MRSA"),
-            )),
-            PrintGroup("薬剤アレルギー", (PrintControl("kango_allergy_drug"),)),
-            PrintGroup("食物アレルギー", (PrintControl("kango_allergy_food"),)),
+            ), key="infections"),
+            PrintGroup("薬剤アレルギー", (PrintControl("kango_allergy_drug"),), key="drug-allergy"),
+            PrintGroup("食物アレルギー", (PrintControl("kango_allergy_food"),), key="food-allergy"),
             PrintGroup("コロナワクチン", (
                 PrintControl("kango_vac_corona_count", short="回目"),
                 PrintControl("kango_vac_corona_date", short="接種日"),
-            )),
-            PrintGroup("肺炎球菌ワクチン", (PrintControl("kango_vac_haien_date", short="接種日"),)),
+            ), key="vaccine-covid"),
+            PrintGroup("肺炎球菌ワクチン", (PrintControl("kango_vac_haien_date", short="接種日"),), key="vaccine-pneumococcal"),
             *(
                 PrintGroup(f"次回受診{_MARKS[n]}", tuple(
                     PrintControl(f"kango_jushin_{n}_{part}", short=label) for part, label in _JUSHIN_PARTS
-                ))
+                ), key=f"next-visit-{n}")
                 for n in (1, 2, 3, 4)
             ),
             PrintGroup("服薬方法", (
                 PrintControl("kango_fukuyaku", short="方法"),
                 PrintControl("kango_fukuyaku_other", short="その他の内容"),
-            )),
-            PrintGroup("", (PrintControl("kango_shochi"),), layout="paragraph"),
+            ), key="medication-method"),
+            PrintGroup("", (PrintControl("kango_shochi"),), layout="paragraph", key="treatments"),
             *(
-                PrintGroup(f"使用下剤 {name}", tuple(PrintControl(key, short=label) for key, label in controls))
+                PrintGroup(
+                    f"使用下剤 {name}", tuple(PrintControl(key, short=label) for key, label in controls),
+                    # 先頭の項目キー（kango_gezai_<薬>_…）の薬の部分で、下剤ごとに違う名前にする。
+                    key=f"laxative-{controls[0][0].split('_')[2]}",
+                )
                 for name, controls in _GEZAI
             ),
         ),
@@ -222,6 +226,7 @@ PRINT_LAYOUT = (
                 "※何かご不便なことがございましたら、相談員またはケアマネジャーまでご連絡下さい。",
             )),
         ),
+        key="from-nursing-summary",
     ),
 )
 

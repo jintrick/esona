@@ -562,13 +562,14 @@ PRINT_LAYOUT = (
                     bulleted=True,
                 ),
             ),
+            key="billing-requirements",
         ),
         PrintSection(
             "診断・治療",
             (
-                PrintGroup("医師名", (PrintControl("doctor_name"),)),
-                PrintGroup("病名", (PrintControl("disease_name"),)),
-                PrintGroup("診断日", (PrintControl("diagnosis_date"),)),
+                PrintGroup("医師名", (PrintControl("doctor_name"),), key="doctor"),
+                PrintGroup("病名", (PrintControl("disease_name"),), key="diagnosis-name"),
+                PrintGroup("診断日", (PrintControl("diagnosis_date"),), key="diagnosis-day"),
                 PrintGroup(
                     "治療期間",
                     (
@@ -576,8 +577,10 @@ PRINT_LAYOUT = (
                         PrintControl("treatment_to", short="終了"),
                     ),
                     formatter=_format_period,
+                    key="treatment-period",
                 ),
             ),
+            key="diagnosis-and-treatment",
         ),
         PrintSection(
             "投薬",
@@ -592,6 +595,7 @@ PRINT_LAYOUT = (
                     ),
                     layout="pair-list",
                     formatter=_format_drug("drug_1"),
+                    key="medication-1",
                 ),
                 PrintGroup(
                     "",
@@ -603,8 +607,10 @@ PRINT_LAYOUT = (
                     ),
                     layout="pair-list",
                     formatter=_format_drug("drug_2"),
+                    key="medication-2",
                 ),
             ),
+            key="medication",
         ),
         PrintSection(
             "検査",
@@ -618,20 +624,24 @@ PRINT_LAYOUT = (
                         PrintControl("urine_protein", short="蛋白"),
                     ),
                     formatter=_format_urine_test,
+                    key="urine-examination",
                 ),
                 PrintGroup(
                     "血液検査",
                     (PrintControl("blood_test"), PrintControl("blood_test_note")),
                     layout="multiline",
                     formatter=_format_checked_note("blood_test", "blood_test_note", empty_text="実施"),
+                    key="blood-examination",
                 ),
                 PrintGroup(
                     "",
                     (PrintControl("other_test"), PrintControl("other_test_note")),
                     layout="paragraph",
                     formatter=_format_checked_note("other_test", "other_test_note"),
+                    key="other-examinations",
                 ),
             ),
+            key="tests",
         ),
         PrintSection(
             "点滴",
@@ -646,6 +656,7 @@ PRINT_LAYOUT = (
                         PrintControl("lactec_d_period", short="期間"),
                     ),
                     formatter=_format_infusion("lactec_d", "本/日"),
+                    key="infusion-lactec-d",
                 ),
                 PrintGroup(
                     "ラクテック 500ml",
@@ -657,6 +668,7 @@ PRINT_LAYOUT = (
                         PrintControl("lactec_period", short="期間"),
                     ),
                     formatter=_format_infusion("lactec", "本/日"),
+                    key="infusion-lactec",
                 ),
                 PrintGroup(
                     "生食100ml＋セフトリアキソンNa",
@@ -668,6 +680,7 @@ PRINT_LAYOUT = (
                         PrintControl("ceftriaxone_period", short="期間"),
                     ),
                     formatter=_format_infusion("ceftriaxone", "g/日"),
+                    key="infusion-saline-ceftriaxone",
                 ),
                 PrintGroup(
                     "ユナスピン",
@@ -680,6 +693,7 @@ PRINT_LAYOUT = (
                         PrintControl("unasyn_period", short="期間"),
                     ),
                     formatter=_format_unasyn,
+                    key="infusion-unasyn",
                 ),
                 PrintGroup(
                     "",
@@ -689,8 +703,10 @@ PRINT_LAYOUT = (
                     ),
                     layout="paragraph",
                     formatter=_format_checked_note("other_infusion_used", "other_infusion_note"),
+                    key="infusion-other",
                 ),
             ),
+            key="infusions",
         ),
         PrintSection(
             "処置",
@@ -703,6 +719,7 @@ PRINT_LAYOUT = (
                         PrintControl("oxygen_device", short="デバイス"),
                     ),
                     formatter=_format_oxygen,
+                    key="oxygen-therapy",
                 ),
                 PrintGroup(
                     "ネブライザー",
@@ -715,6 +732,7 @@ PRINT_LAYOUT = (
                         PrintControl("nebulizer_benetolin", short="ベネトリン"),
                     ),
                     formatter=_format_nebulizer,
+                    key="nebulizer",
                 ),
                 PrintGroup(
                     "",
@@ -724,8 +742,10 @@ PRINT_LAYOUT = (
                     ),
                     layout="paragraph",
                     formatter=_format_checked_note("other_procedure_used", "other_procedure_note"),
+                    key="other-procedures",
                 ),
             ),
+            key="procedures",
         ),
         PrintSection(
             "記載",
@@ -737,8 +757,10 @@ PRINT_LAYOUT = (
                         PrintControl("writer_floor", short="フロア"),
                         PrintControl("writer", short="記載者"),
                     ),
+                    key="record-entry",
                 ),
             ),
+            key="record",
         ),
     )
 SOURCE_KEYS = {}

@@ -5,7 +5,8 @@ appearance.
 """
 
 from __future__ import annotations
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence
 
 if TYPE_CHECKING:
@@ -38,6 +39,8 @@ class PrintControl:
 class PrintGroup:
     """印刷のまとまり。
 
+    key は印刷のまとまりの要素が持つ data-print-id。帳票の中で、区分・項目のキーと重ならない値にする。
+
     label は印刷に出す名前で、空でなければ必ず出し、空なら出さない。layout・formatter の
     結果の形・値の有無・出どころの有無は、名前を出すかどうかを変えない。
     """
@@ -48,6 +51,7 @@ class PrintGroup:
     pair_list_layout: str = ""
     subheading: str = ""
     formatter: PrintFormatter | None = None
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -157,6 +161,7 @@ class PrintSection:
     when: Callable[[dict[str, Any]], bool] | None = None
     hide_when: tuple[str, Any] | None = None
     repeat_fields: bool = False
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -186,6 +191,7 @@ class ResolvedPrintGroup:
     pair_list_layout: str = ""
     subheading: str = ""
     formatter: PrintFormatter | None = None
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -196,6 +202,7 @@ class ResolvedPrintSection:
     pair_list_layout: str = ""
     when: Callable[[dict[str, Any]], bool] | None = None
     hide_when: tuple[str, Any] | None = None
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -221,6 +228,8 @@ class PrintRow:
     items: tuple[str, ...] = ()
     bulleted: bool = False
     source_keys: tuple[str, ...] | None = None
+    # 1つの項目だけを表す行の、欄の data-print-id（その項目のキー）。RenderedPrintGroup.blocks が入れる。
+    print_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -233,18 +242,23 @@ class PrintBlock:
     text: str = ""
     items: tuple[str, ...] = ()
     bulleted: bool = False
+    print_id: str = ""
 
 
 @dataclass(frozen=True)
-class RenderedPrintSection:
-    title: str
+class RenderedPrintGroup:
+    """値のある印刷のまとまり1件。印刷では1つの要素になる。"""
+
+    key: str = ""
     rows: tuple[PrintRow, ...] = ()
     # 区分の項目ペアをまとめる定義リストの配置（ResolvedPrintSection.pair_list_layout）。
     pair_list_layout: str = ""
+    # まとまりに含まれる項目のキー。行がどの欄を表すかを決めるのに使う。
+    field_keys: tuple[str, ...] = ()
 
     @property
     def blocks(self) -> tuple[PrintBlock, ...]:
-        """連続する項目ペアを 1 つの定義リストへ束ねて描画単位にする。
+        """まとまりの中の連続する項目ペアを 1 つの定義リストへ束ねて描画単位にする。
 
         区分の pair_list_layout は、その定義リストに付けるだけで、見出し・段落・
         まとまりの組の一覧など、ほかの種類の行は変えない。
@@ -268,6 +282,7 @@ class RenderedPrintSection:
                         text=pair.text,
                         layout="inline" if pair.label else "value-only",
                         source_keys=(pair.source_key,) if pair.source_key else None,
+                        print_id=pair.source_key or "",
                     )
                     for pair in row.pairs
                 )
@@ -283,13 +298,59 @@ class RenderedPrintSection:
                 flush_pairs()
                 if row.items:
                     result.append(PrintBlock(kind="notes", items=row.items, bulleted=row.bulleted))
-            elif row.layout in ("subheading", "paragraph"):
+            elif row.layout == "subheading":
                 flush_pairs()
                 result.append(PrintBlock(kind=row.layout, text=row.text))
+            elif row.layout == "paragraph":
+                flush_pairs()
+                result.append(PrintBlock(kind=row.layout, text=row.text, print_id=self._field_of(row)))
             else:
-                pending_pairs.append(row)
+                pending_pairs.append(replace(row, print_id=self._field_of(row)))
         flush_pairs()
-        return tuple(result)
+        return _without_shared_print_ids(tuple(result))
+
+    def _field_of(self, row: PrintRow) -> str:
+        """行が1つの項目だけを表すなら、その項目のキー。それ以外は空。"""
+        keys = self.field_keys if row.source_keys is None else row.source_keys
+        return keys[0] if len(keys) == 1 else ""
+
+
+def _without_shared_print_ids(blocks: tuple[PrintBlock, ...]) -> tuple[PrintBlock, ...]:
+    """同じ項目が2つ以上の行になるときは、どの行にも欄の名前を付けない。"""
+    counts = Counter(
+        print_id
+        for block in blocks
+        for print_id in (block.print_id, *(row.print_id for row in block.rows))
+        if print_id
+    )
+    shared = {print_id for print_id, count in counts.items() if count > 1}
+    if not shared:
+        return blocks
+    return tuple(
+        replace(
+            block,
+            print_id="" if block.print_id in shared else block.print_id,
+            rows=tuple(replace(row, print_id="") if row.print_id in shared else row for row in block.rows),
+        )
+        for block in blocks
+    )
+
+
+@dataclass(frozen=True)
+class RenderedPrintSection:
+    title: str
+    key: str = ""
+    notes: tuple[PrintRow, ...] = ()
+    groups: tuple[RenderedPrintGroup, ...] = ()
+
+    @property
+    def note_blocks(self) -> tuple[PrintBlock, ...]:
+        return tuple(PrintBlock(kind="notes", items=row.items, bulleted=row.bulleted) for row in self.notes)
+
+    @property
+    def rows(self) -> tuple[PrintRow, ...]:
+        """区分の全部の行を、印刷に出る順に並べる。"""
+        return (*self.notes, *(row for group in self.groups for row in group.rows))
 
 
 @dataclass(frozen=True)
@@ -355,9 +416,10 @@ def resolve(
             PrintSection(
                 "項目",
                 tuple(
-                    PrintGroup(item.label, (PrintControl(item.key),))
+                    PrintGroup(item.label, (PrintControl(item.key),), key=f"group-{item.key}")
                     for item in schema.fields
                 ),
+                key="fields",
             ),
         )
     choice_groups = choice_groups or {}
@@ -406,6 +468,7 @@ def resolve(
                     group.pair_list_layout,
                     group.subheading,
                     group.formatter,
+                    group.key,
                 )
             )
         resolved_sections.append(
@@ -416,6 +479,7 @@ def resolve(
                 section.pair_list_layout,
                 section.when,
                 section.hide_when,
+                section.key,
             )
         )
     if print_callout_field:
@@ -431,9 +495,10 @@ def resolve(
             ResolvedPrintSection(
                 "その他",
                 tuple(
-                    ResolvedPrintGroup(item.label, (PrintField(item, "", ()),))
+                    ResolvedPrintGroup(item.label, (PrintField(item, "", ()),), key=f"group-{item.key}")
                     for item in missing
                 ),
+                key="other",
             )
         )
         all_fields.update({item.key: PrintField(item, "", ()) for item in missing})

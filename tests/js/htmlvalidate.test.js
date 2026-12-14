@@ -158,4 +158,24 @@ describe("rendered UI lint rules", () => {
     expect(invalidFindings.length).toBeGreaterThanOrEqual(7);
     expect(validFindings).toEqual([]);
   });
+
+  it("reports print structure elements that lack or repeat data-print-id", async () => {
+    const lines = [
+      '<section data-print-role="section">区分</section>',
+      '<div data-print-role="group" data-print-id="">まとまり</div>',
+      '<div data-print-role="cell" data-print-id="a">欄</div>',
+      '<div data-print-role="cell" data-print-id="a">欄</div>',
+      '<div data-print-role="value">値</div>',
+    ];
+    const html = pageWith("", `\n${lines.join("\n")}\n`);
+    const firstLine = html.split("\n").findIndex((line) => line === lines[0]) + 1;
+    const findings = await validatePages([{ name: "print-names", html }]);
+
+    // 土台の HTML に対する指摘は除き、上の5行の要素を指す指摘だけを見る。
+    const inLines = findings
+      .map((finding) => ({ offset: finding.line - firstLine, message: finding.message }))
+      .filter(({ offset }) => offset >= 0 && offset < lines.length);
+    expect(inLines.map(({ offset }) => offset).sort()).toEqual([0, 1, 3]);
+    expect(inLines.find(({ offset }) => offset === 3).message).toContain('"a"');
+  });
 });

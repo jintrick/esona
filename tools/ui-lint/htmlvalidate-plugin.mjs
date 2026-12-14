@@ -27,6 +27,7 @@ const schemaKindClasses = new Set([
   "kind-textarea",
   "kind-time",
 ]);
+const namedPrintRoles = new Set(["section", "group", "row", "cell"]);
 let cachedClasses;
 
 function listCssFiles(directory) {
@@ -226,6 +227,24 @@ export class ResonaUiRule extends Rule {
 
       for (const font of preloadedFonts) {
         this.localStaticPath(font, "href");
+      }
+
+      // 印刷の区分・サブセクション・行・欄は、CSS が並びの位置に頼らず指定できる名前を持つ。
+      for (const element of document.querySelectorAll("[data-print-role]")) {
+        if (isCodeSample(element)) continue;
+        const role = attributeValue(element, "data-print-role");
+        if (namedPrintRoles.has(role) && !attributeValue(element, "data-print-id")) {
+          report(this, element, `Print ${role} element must have data-print-id`);
+        }
+      }
+
+      const printIds = new Set();
+      for (const element of document.querySelectorAll("[data-print-id]")) {
+        if (isCodeSample(element)) continue;
+        const id = attributeValue(element, "data-print-id");
+        if (!id) continue;
+        if (printIds.has(id)) report(this, element, `Duplicate data-print-id "${id}"`);
+        printIds.add(id);
       }
 
       for (const panel of document.querySelectorAll("[data-copy-panel]")) {

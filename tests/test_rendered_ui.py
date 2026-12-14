@@ -103,6 +103,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
             "urine_test": "1",
         },
         "discharge_info": {"written_on": "2026-12-03"},
+        "discharge_guidance": {"written_on": "2026-11-18", "writer": "テスト記載者", "医師名": "架空医師"},
     }
     for key, payload in payloads.items():
         response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
@@ -132,6 +133,17 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
                 r'<ruby\b[^>]*>\s*<rb>[^<]+</rb>\s*<rt\b[^>]*>[^<]+</rt>\s*</ruby>',
                 identity.group(1),
             ), f"{key} の印刷 HTML にフリガナのルビがありません"
+
+    # 看護師情報提供書は印刷だけを検査する。入力画面には、この検査の対象外の既存の指摘がある。
+    nurse_info = client.post(
+        summary_url("nurse_info", ptid),
+        data={"written_on": "2026-11-18", "writer": "テスト記載者", "keika": "架空の経過"},
+        follow_redirects=False,
+    )
+    assert nurse_info.status_code == 303, "nurse_info のテスト用の記録を保存できません"
+    nurse_info_id = int(re.search(r"/(\d+)/print$", nurse_info.headers["location"]).group(1))
+    cleanup.append(nurse_info_id)
+    get_page("nurse_info-print", summary_url("nurse_info", ptid, nurse_info_id, "print"))
 
     invalid = client.post(
         summary_url("kango", ptid),
@@ -254,6 +266,10 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     assert "data-copy-panel" in reopened.text
     assert "data-external-guidance=" in reopened.text
     pages.append(wrap_dialog("admission-saved-dialog", reopened.text))
+
+    printed = client.get(summary_url("admission", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    pages.append({"name": "admission-print", "html": printed.text})
 
     full_page = client.get(summary_url("admission", ptid, summary_id))
     assert full_page.status_code == 200

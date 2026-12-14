@@ -4364,13 +4364,6 @@ def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_in
         ("薬剤アレルギー", "なし", "inline"),
         ("食物アレルギー", "なし", "inline"),
     ]
-    assert re.search(
-        r'<dl\b[^>]*>(?:(?!</dl>).)*<dt class="field-label">薬剤アレルギー</dt>'
-        r'(?:(?!</dl>).)*<dt class="field-label">食物アレルギー</dt>'
-        r'(?:(?!</dl>).)*</dl>',
-        page.html,
-        re.DOTALL,
-    )
 
 
 def test_nursing_print_rejects_infection_field_without_a_label(client, ptid, cleanup, monkeypatch):

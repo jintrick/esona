@@ -287,14 +287,15 @@ Toast.dismiss("admission-cancel");{% endraw %}</pre>
     {"kind": "pair_list", "pair_list_layout": "", "rows": [
       {"label": "吸引", "text": "あり　3回/日位", "layout": "inline"},
       {"label": "処置内容", "text": "吸引後に口腔ケアを実施。", "layout": "multiline"}
-    ]},
-    {"kind": "subheading", "text": "下剤"},
-    {"kind": "paragraph", "text": "ラキソベロン　-3日で10滴"}
+    ]}
   ] %}
-  {{ ui.report_section("処置・排せつ（例）", sg_blocks) }}
-  {{ ui.report_section("空のセクション（例）", []) }}
+  {{ ui.report_section({"title": "処置・排せつ（例）", "key": "sample-care", "note_blocks": [], "groups": [
+    {"key": "sample-suction", "blocks": sg_blocks},
+    {"key": "sample-laxative", "blocks": [{"kind": "subheading", "text": "下剤"}, {"kind": "paragraph", "text": "ラキソベロン　-3日で10滴"}]}
+  ]}) }}
+  {{ ui.report_section({"title": "空のセクション（例）", "key": "sample-empty", "note_blocks": [], "groups": []}) }}
   <pre class="sg-code">{% raw %}{% for section in print_doc.sections %}
-  {{ ui.report_section(section.title, section.blocks) }}
+  {{ ui.report_section(section) }}
 {% endfor %}{% endraw %}</pre>
 {% endcall %}
 

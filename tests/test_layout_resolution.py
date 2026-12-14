@@ -15,6 +15,7 @@ from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.importer import Imported
 from app.forms.input_layout import Control, Group, Section, ValueCondition
+from app.forms.printing import format_field_pairs
 from app.forms.print_layout import (
     PrintControl,
     PrintGroup,
@@ -22,7 +23,7 @@ from app.forms.print_layout import (
     PrintPair,
     PrintRow,
     PrintSection,
-    RenderedPrintSection,
+    RenderedPrintGroup,
 )
 
 
@@ -180,9 +181,8 @@ def test_input_and_print_layouts_reject_references_to_missing_fields():
 
 
 def test_rendered_print_section_blocks_preserve_order_across_row_kinds():
-    section = RenderedPrintSection(
-        "混合セクション",
-        (
+    group = RenderedPrintGroup(
+        rows=(
             PrintRow("項目A", "値A"),
             PrintRow("項目B", "値B"),
             PrintRow(text="小見出し", layout="subheading"),
@@ -196,7 +196,7 @@ def test_rendered_print_section_blocks_preserve_order_across_row_kinds():
         ),
     )
 
-    blocks = section.blocks
+    blocks = group.blocks
 
     assert [(b.kind, b.pair_list_layout, b.text) for b in blocks] == [
         ("pair_list", "", ""),
@@ -276,7 +276,7 @@ def test_build_print_sections_renders_notes_and_custom_group_formatters():
         ),
         ("詳細", ()),
     ]
-    assert [(b.kind, b.items, b.bulleted) for b in omitted[0].blocks] == [
+    assert [(b.kind, b.items, b.bulleted) for b in omitted[0].note_blocks] == [
         ("notes", ("区分A", "区分B"), False),
         ("notes", ("注意書き1", "注意書き2"), True),
     ]
@@ -400,12 +400,13 @@ def test_common_print_sections_support_when_subheading_and_section_pair_list():
     )
     assert [s.title for s in hidden_doc.sections] == ["横並びまとめ", "小見出し付き"]
     assert hidden_doc.past_history_note == "備考メモ"
-    assert hidden_doc.sections[0].blocks[0].pair_list_layout == "vitals"
-    assert [(r.label, r.text, r.layout) for r in hidden_doc.sections[0].blocks[0].rows] == [
+    pair_lists = [block for group in hidden_doc.sections[0].groups for block in group.blocks]
+    assert [block.pair_list_layout for block in pair_lists] == ["vitals", "vitals"]
+    assert [(r.label, r.text, r.layout) for block in pair_lists for r in block.rows] == [
         ("", "10:00", "value-only"),
         ("重さ", "50kg", "inline"),
     ]
-    assert [(b.kind, b.text) for b in hidden_doc.sections[1].blocks] == [
+    assert [(b.kind, b.text) for group in hidden_doc.sections[1].groups for b in group.blocks] == [
         ("subheading", "小見出し"),
         ("paragraph", "状態: なし"),
     ]
@@ -610,7 +611,7 @@ def _printed_texts(
     texts: list[str] = []
     for section in document.sections:
         if section.title == "架空区分":
-            rendered = BeautifulSoup(str(report_section(section.title, section.blocks)), "html.parser")
+            rendered = BeautifulSoup(str(report_section(section)), "html.parser")
             texts.extend(rendered.stripped_strings)
     assert texts[0] == "架空区分"
     return texts[1:]
@@ -811,3 +812,60 @@ def test_joined_group_prints_a_check_short_only_when_it_is_checked(checked):
     value = _after(texts, "架空の障害")
     assert "軽度" in value
     assert ("あり" in value) is checked
+
+
+# --- 区分・まとまり・欄の名前（data-print-id） ---
+
+def _printed_page(fields: tuple[FieldDefinition, ...], sections: tuple[PrintSection, ...], values: dict) -> BeautifulSoup:
+    """架空の帳票の全区分を、共通の印刷処理とテンプレートで描く。"""
+    from app.forms import print_layout
+
+    schema = FormSchema(key="name_probe", title="名前確認帳票", revised="2026年1月1日", fields=fields)
+    form = FormDefinition(schema=schema, print_sections=sections)
+    document = form.build_print_document(print_layout.resolve(schema, sections), values)
+    report_section = main.templates.env.get_template("_ui.html").module.report_section
+    return BeautifulSoup("".join(str(report_section(section)) for section in document.sections), "html.parser")
+
+
+def _only(page, name: str):
+    found = page.select(f'[data-print-id="{name}"]')
+    assert len(found) == 1, f"{name} の要素が {len(found)} 個あります"
+    return found[0]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_print_id_selects_one_section_group_and_field_wherever_they_are_placed(reverse):
+    fields = (
+        FieldDefinition("a", "甲"), FieldDefinition("b", "乙"), FieldDefinition("memo", "記録", kind="textarea"),
+    )
+    sections = (
+        PrintSection("第一", (PrintGroup(
+            "まとまり", (PrintControl("a"), PrintControl("b")), formatter=format_field_pairs, key="pair-group",
+        ),), key="first"),
+        PrintSection("第二", (PrintGroup("", (PrintControl("memo"),), layout="paragraph", key="memo-group"),),
+                     key="second"),
+    )
+    page = _printed_page(fields, tuple(reversed(sections)) if reverse else sections,
+                         {"a": "甲の値", "b": "乙の値", "memo": "長い文章"})
+
+    assert _only(page, "second").select_one("h2").get_text() == "第二"
+    group = _only(page, "pair-group")
+    assert "まとまり" in group.get_text()
+    _only(page, "a")
+    _only(page, "b")
+    assert "甲の値" in _only(group, "a").get_text()
+    assert "乙の値" in _only(group, "b").get_text()
+    assert "長い文章" in _only(page, "memo").get_text()
+
+
+def test_print_id_is_not_repeated_when_one_field_prints_as_several_rows():
+    sections = (PrintSection("区分", (PrintGroup(
+        "", (PrintControl("memo"),), formatter=lambda values, _fields: ["一行目", "二行目"], key="list-group",
+    ),), key="only"),)
+
+    page = _printed_page((FieldDefinition("memo", "記録"),), sections, {"memo": "x"})
+
+    names = [node["data-print-id"] for node in page.select("[data-print-id]")]
+    assert len(names) == len(set(names))
+    group = _only(page, "list-group")
+    assert "一行目" in group.get_text() and "二行目" in group.get_text()
