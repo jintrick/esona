@@ -1,5 +1,5 @@
 @echo off
-rem Import legacy Access forms without prompts and write esona.log.
+rem Import selected legacy Access forms and write esona.log.
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"

@@ -431,6 +431,7 @@ def test_admission_import_main_logs_results_errors_and_never_writes_pii_or_passw
     monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())
     monkeypatch.setattr(store, "existing_external_record_keys", lambda *_args: set())
 
+    monkeypatch.setattr(access_migration, "_choose_forms", lambda: tuple(access_migration.FORM_DEFINITIONS.values()))
     monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda *_args: None)
     monkeypatch.setattr(access_reader, "read_tables", lambda _path, _specs, **_kwargs: [[], [row], [ride]])
     ok_code = access_migration.main(["--path", str(mdb_path)], log_path=log_path)
