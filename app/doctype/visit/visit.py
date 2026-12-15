@@ -386,6 +386,7 @@ FORM = FormDefinition(
     input_sections=INPUT_SECTIONS,
     print_sections=(),
     print_structure=PRINT_STRUCTURE,
+    print_stylesheets=("css/pages/print-visit.css",),
     source_keys={
         "resident_id": VisitImportKey.RESIDENT_ID,
         "resident_name": VisitImportKey.RESIDENT_NAME,

@@ -1,0 +1,531 @@
+/* 入所連絡票固有の印刷スタイル。 */
+[data-print-id="admission-sheet"],
+[data-print-id="transport-sheet"] {
+  box-sizing: border-box;
+  width: var(--print-page-width);
+  height: var(--page-height-a4);
+  padding: var(--space-print-page-inset);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sheet);
+}
+/* --- 入所連絡票（admission-sheet） --- */
+[data-print-id="admission-sheet"] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  gap: 0;
+}
+
+[data-print-id="admission-header"],
+[data-print-id="admission-consent-row"],
+[data-print-id="admission-medication-row"],
+[data-print-id="admission-notes-row"],
+[data-print-id="pre-admission-status-row"],
+[data-print-id="pre-admission-facility-row"],
+[data-print-id="pickup-ticket-date-row"],
+[data-print-id="dropoff-ticket-date-row"],
+[data-print-id="pickup-ticket-wheelchair-row"],
+[data-print-id="dropoff-ticket-wheelchair-row"],
+[data-print-id="pickup-ticket-destination-row"],
+[data-print-id="dropoff-ticket-destination-row"],
+[data-print-id="pickup-ticket-companions-row"],
+[data-print-id="dropoff-ticket-companions-row"],
+[data-print-id="pickup-ticket-driver-row"],
+[data-print-id="dropoff-ticket-driver-row"],
+[data-print-id="pickup-ticket-notes-row"],
+[data-print-id="dropoff-ticket-notes-row"] {
+  display: contents;
+}
+
+[data-print-id="admission-floor"] {
+  grid-column: 1;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  justify-self: start;
+  min-width: calc(var(--space-6) * 3);
+  padding: var(--space-1) var(--space-4);
+  border: var(--border-width-thin) solid var(--print-ink);
+  font-size: var(--font-print-heading);
+  font-weight: 700;
+  text-align: center;
+}
+
+[data-print-id="admission-heading"] {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  justify-self: center;
+  font-size: var(--font-print-title);
+  font-weight: 700;
+  letter-spacing: .15em;
+}
+
+[data-print-id="admission-identity"] {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-3);
+  justify-self: end;
+  margin-top: var(--space-2);
+  padding: 0 var(--space-2) var(--space-0-5);
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
+  line-height: 1.1;
+}
+[data-print-id="admission-identity"] [data-print-id="resident-id"],
+[data-print-id="admission-identity"] [data-print-id="resident-room"] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: var(--font-print);
+}
+[data-print-id="admission-identity"] [data-print-id="resident-room"] > .print-value {
+  font-size: var(--font-print-label);
+}
+[data-print-id="admission-identity"] [data-print-id="resident-name"] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-left: var(--space-3);
+}
+[data-print-id="admission-identity"] [data-print-id="resident-name"] > .print-value {
+  font-size: var(--font-print-name);
+  font-weight: 700;
+}
+[data-print-id="admission-identity"] [data-print-id="resident-name"] > [data-print-role="text"] {
+  font-size: var(--font-print-label);
+}
+
+[data-print-id="admission-consent"] {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin-top: var(--space-1-5);
+  margin-bottom: var(--space-1);
+  padding-left: var(--space-5);
+  font-size: var(--font-print-label);
+  font-weight: 600;
+}
+
+[data-print-id="admission-schedule"] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  border-top: var(--border-width-medium) solid var(--print-ink);
+  border-left: var(--border-width-medium) solid var(--print-ink);
+  border-right: var(--border-width-medium) solid var(--print-ink);
+}
+
+[data-print-id="admission-datetime"],
+[data-print-id="discharge-datetime"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+  line-height: 1;
+}
+[data-print-id="admission-date"],
+[data-print-id="discharge-date"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  line-height: 1;
+}
+[data-print-id="admission-date"] > [data-print-role="text"],
+[data-print-id="discharge-date"] > [data-print-role="text"] {
+  display: flex;
+  width: calc(var(--space-6) * 4);
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: var(--space-1-5) var(--space-2);
+  margin-right: var(--space-1);
+  border-right: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print);
+  line-height: 1;
+}
+[data-print-id="admission-date"] > .print-value,
+[data-print-id="discharge-date"] > .print-value {
+  margin-left: var(--space-1);
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+[data-print-id="admission-time"],
+[data-print-id="discharge-time"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  margin-left: var(--space-4);
+  line-height: 1;
+}
+[data-print-id="admission-time"] > .print-value,
+[data-print-id="discharge-time"] > .print-value {
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+[data-print-id="arrival-time"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  margin-left: var(--space-3);
+  font-size: var(--font-print-sm);
+  line-height: 1;
+}
+[data-print-id="arrival-time"] > .print-value {
+  font-size: var(--font-print-label);
+  line-height: 1;
+}
+
+[data-print-id="admission-medication"],
+[data-print-id="admission-notes"],
+[data-print-id="heavy-care-addition"] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: calc(var(--space-6) * 4) 1fr;
+  align-items: stretch;
+  border-left: var(--border-width-medium) solid var(--print-ink);
+  border-right: var(--border-width-medium) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+  padding: 0;
+}
+[data-print-id="heavy-care-addition"] {
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+}
+
+[data-print-id="admission-medication"] > .print-label,
+[data-print-id="admission-notes"] > .print-label,
+[data-print-id="heavy-care-addition"] > .print-label {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-right: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print);
+}
+[data-print-id="admission-medication"] > .print-value,
+[data-print-id="admission-notes"] > .print-value,
+[data-print-id="heavy-care-row"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-print);
+  line-height: 1.4;
+}
+[data-print-id="admission-medication"] > .print-value {
+  min-height: calc(var(--space-6) * 2);
+}
+[data-print-id="admission-notes"] > .print-value {
+  min-height: calc(var(--space-6) * 4);
+}
+[data-print-id="heavy-care-row"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: auto;
+}
+[data-print-id="heavy-care-row"] > [data-print-role="cell"] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+[data-print-id="pre-admission-status"],
+[data-print-id="pre-admission-facility"] {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-right: var(--space-6);
+  font-size: var(--font-print-sm);
+}
+[data-print-id="pre-admission-status"] {
+  margin-top: var(--space-1);
+}
+
+/* --- 送迎票（transport-sheet） --- */
+[data-print-id="transport-sheet"] {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+  break-before: page;
+}
+
+[data-print-id="pickup-ticket"],
+[data-print-id="dropoff-ticket"] {
+  display: grid;
+  align-content: start;
+  grid-template-columns: 1fr;
+  gap: 0;
+  border: 0;
+  padding: 0;
+}
+
+[data-print-id="pickup-ticket"] > h2.print-label,
+[data-print-id="dropoff-ticket"] > h2.print-label {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0 0 var(--space-0-5);
+  padding-left: var(--space-3);
+  font-size: var(--font-print-heading);
+  font-weight: 400;
+  letter-spacing: .2em;
+}
+
+[data-print-id="pickup-ticket-date"],
+[data-print-id="dropoff-ticket-date"] {
+  display: none;
+}
+
+[data-print-id="pickup-ticket-departure"],
+[data-print-id="dropoff-ticket-departure"],
+[data-print-id="pickup-ticket-resident"],
+[data-print-id="dropoff-ticket-resident"],
+[data-print-id="pickup-ticket-wheelchair"],
+[data-print-id="dropoff-ticket-wheelchair"],
+[data-print-id="pickup-ticket-destination"],
+[data-print-id="dropoff-ticket-destination"],
+[data-print-id="pickup-ticket-companions"],
+[data-print-id="dropoff-ticket-companions"],
+[data-print-id="pickup-ticket-driver"],
+[data-print-id="dropoff-ticket-driver"],
+[data-print-id="pickup-ticket-notes"],
+[data-print-id="dropoff-ticket-notes"] {
+  grid-column: 1;
+  display: flex;
+  align-items: stretch;
+  border-left: var(--border-width-medium) solid var(--print-ink);
+  border-right: var(--border-width-medium) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+}
+
+[data-print-id="pickup-ticket-departure"],
+[data-print-id="dropoff-ticket-departure"] {
+  border-top: var(--border-width-medium) solid var(--print-ink);
+  align-items: baseline;
+  line-height: 1;
+}
+
+[data-print-id="pickup-ticket-notes"],
+[data-print-id="dropoff-ticket-notes"] {
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+  min-height: calc(var(--space-6) * 3.5);
+}
+
+/* 送迎票の左ラベル列の統一幅・右寄せ・縦罫線 */
+[data-print-id="pickup-ticket-departure-date"] > [data-print-role="text"],
+[data-print-id="dropoff-ticket-departure-date"] > [data-print-role="text"],
+[data-print-id="pickup-ticket-resident-name"] > .print-label,
+[data-print-id="dropoff-ticket-resident-name"] > .print-label,
+[data-print-id="pickup-ticket-wheelchair"] > .print-label,
+[data-print-id="dropoff-ticket-wheelchair"] > .print-label,
+[data-print-id="pickup-ticket-destination"] > .print-label,
+[data-print-id="dropoff-ticket-destination"] > .print-label,
+[data-print-id="pickup-ticket-companions"] > .print-label,
+[data-print-id="dropoff-ticket-companions"] > .print-label,
+[data-print-id="pickup-ticket-driver"] > .print-label,
+[data-print-id="dropoff-ticket-driver"] > .print-label,
+[data-print-id="pickup-ticket-notes"] > .print-label,
+[data-print-id="dropoff-ticket-notes"] > .print-label {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  width: calc(var(--space-6) * 4);
+  flex-shrink: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border-right: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print);
+}
+[data-print-id="pickup-ticket-departure-date"] > [data-print-role="text"],
+[data-print-id="dropoff-ticket-departure-date"] > [data-print-role="text"] {
+  align-items: baseline;
+  line-height: 1;
+}
+[data-print-id="pickup-ticket-notes"] > .print-label,
+[data-print-id="dropoff-ticket-notes"] > .print-label {
+  align-items: center;
+}
+
+/* 送迎票：出発日時 */
+[data-print-id="pickup-ticket-departure-date"],
+[data-print-id="dropoff-ticket-departure-date"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  line-height: 1;
+}
+[data-print-id="pickup-ticket-departure-date"] > .print-value,
+[data-print-id="dropoff-ticket-departure-date"] > .print-value {
+  margin-left: var(--space-2);
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+[data-print-id="pickup-ticket-departure-time"],
+[data-print-id="dropoff-ticket-departure-time"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  margin-left: var(--space-5);
+  line-height: 1;
+}
+[data-print-id="pickup-ticket-departure-time"] > .print-value,
+[data-print-id="dropoff-ticket-departure-time"] > .print-value {
+  font-size: var(--font-print-heading);
+  line-height: 1;
+}
+
+/* 送迎票：利用者氏名 */
+[data-print-id="pickup-ticket-resident"],
+[data-print-id="dropoff-ticket-resident"] {
+  gap: 0;
+  align-items: stretch;
+}
+[data-print-id="pickup-ticket-resident-name"],
+[data-print-id="dropoff-ticket-resident-name"] {
+  display: flex;
+  align-items: baseline;
+}
+[data-print-id="pickup-ticket-resident-name"] > .print-value,
+[data-print-id="dropoff-ticket-resident-name"] > .print-value {
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  font-size: var(--font-print-name);
+  font-weight: 400;
+}
+[data-print-id="pickup-ticket-honorific"],
+[data-print-id="dropoff-ticket-honorific"] {
+  display: flex;
+  align-items: baseline;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-print-label);
+}
+[data-print-id="pickup-ticket-floor"],
+[data-print-id="dropoff-ticket-floor"] {
+  display: flex;
+  align-items: baseline;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-print-heading);
+}
+[data-print-id="pickup-ticket-resident-id"],
+[data-print-id="dropoff-ticket-resident-id"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-print-label);
+}
+
+/* 送迎票：車椅子・行き先・同乗者・運転者・備考の値 */
+[data-print-id="pickup-ticket-wheelchair"],
+[data-print-id="dropoff-ticket-wheelchair"] {
+  align-items: center;
+  gap: var(--space-4);
+}
+[data-print-id="pickup-ticket-wheelchair"] > .print-label,
+[data-print-id="dropoff-ticket-wheelchair"] > .print-label {
+  margin-right: calc(-1 * var(--space-2));
+}
+[data-print-id="pickup-ticket-destination"] > .print-value,
+[data-print-id="dropoff-ticket-destination"] > .print-value,
+[data-print-id="pickup-ticket-companions"] > .print-value,
+[data-print-id="dropoff-ticket-companions"] > .print-value,
+[data-print-id="pickup-ticket-driver"] > .print-value,
+[data-print-id="dropoff-ticket-driver"] > .print-value {
+  display: flex;
+  align-items: center;
+  padding: var(--space-1-5) var(--space-2);
+  font-size: var(--font-print-label);
+}
+[data-print-id="pickup-ticket-notes"] > .print-value,
+[data-print-id="dropoff-ticket-notes"] > .print-value {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: var(--space-2);
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-print);
+  line-height: 1.4;
+}
+
+/* 送迎票：右下の記録欄（日付・受取者・記入者） */
+[data-print-id="pickup-ticket-record"],
+[data-print-id="dropoff-ticket-record"] {
+  grid-column: 1;
+  justify-self: end;
+  display: grid;
+  grid-template-columns: repeat(3, calc(var(--space-6) * 3));
+  gap: 0;
+  margin-top: calc(-1 * var(--border-width-thin));
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+[data-print-id="pickup-ticket-record-date"],
+[data-print-id="dropoff-ticket-record-date"],
+[data-print-id="pickup-ticket-recipient"],
+[data-print-id="dropoff-ticket-recipient"],
+[data-print-id="pickup-ticket-writer"],
+[data-print-id="dropoff-ticket-writer"] {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border-top: var(--border-width-thin) solid var(--print-ink);
+  border-right: var(--border-width-thin) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
+  padding: 0;
+  text-align: center;
+}
+[data-print-id="pickup-ticket-record-date"] > [data-print-role="text"],
+[data-print-id="dropoff-ticket-record-date"] > [data-print-role="text"],
+[data-print-id="pickup-ticket-recipient"] > .print-label,
+[data-print-id="dropoff-ticket-recipient"] > .print-label,
+[data-print-id="pickup-ticket-writer"] > .print-label,
+[data-print-id="dropoff-ticket-writer"] > .print-label {
+  display: block;
+  padding: var(--space-0-5) var(--space-1);
+  border-bottom: var(--border-width-thin) solid var(--print-muted);
+  font-size: var(--font-print-sm);
+  text-align: center;
+}
+[data-print-id="pickup-ticket-record-date"],
+[data-print-id="dropoff-ticket-record-date"] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+[data-print-id="pickup-ticket-record-date"] > [data-print-role="text"],
+[data-print-id="dropoff-ticket-record-date"] > [data-print-role="text"] {
+  flex: 0 0 100%;
+}
+[data-print-id="pickup-ticket-recipient"] > .print-value,
+[data-print-id="dropoff-ticket-recipient"] > .print-value,
+[data-print-id="pickup-ticket-writer"] > .print-value,
+[data-print-id="dropoff-ticket-writer"] > .print-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--space-6) + var(--space-2));
+  padding: var(--space-1);
+  font-size: var(--font-print);
+}
+
+[data-print-id="admission-document"],
+[data-print-id="admission-document"] [data-print-role="row"],
+[data-print-id="admission-document"] [data-print-role="cell"] { min-width: 0; }
+
+@media print {
+  [data-print-id="admission-sheet"],
+  [data-print-id="transport-sheet"] { box-shadow: none; }
+}

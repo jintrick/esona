@@ -1010,6 +1010,7 @@ FORM = FormDefinition(
     print_callout_field="disease_name",
     input_sections=INPUT_LAYOUT,
     print_sections=PRINT_LAYOUT,
+    print_stylesheets=("css/pages/print-specified_disease.css",),
     carry_overrides=CARRY_OVERRIDES,
     hooks=FormHooks(
         initialize=initialize_new,

@@ -2342,7 +2342,7 @@ def styleguide(request: Request):
     """色・文字・部品の見本。新しいページはここにある部品で組み立てる。"""
     example = PrintNode(
         "cell",
-        identifier="admission-notes",
+        identifier="sample-notes",
         label="備考：",
         value_key="notes",
     )

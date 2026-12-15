@@ -1,0 +1,99 @@
+/* 受診予定固有の印刷スタイル。 */
+[data-print-id="visit-document"] {
+  box-sizing: border-box;
+  width: var(--print-page-width);
+  height: var(--page-height-a4);
+  padding: var(--space-print-page-inset);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sheet);
+}
+
+[data-print-id="transport-date-and-transport"],
+[data-print-id="appointment-date-and-transport"],
+[data-print-id="transport-wheelchair-row"],
+[data-print-id="appointment-wheelchair-row"],
+[data-print-id="transport-remarks-group"],
+[data-print-id="appointment-remarks-group"],
+[data-print-id="transport-remarks-heading-row"],
+[data-print-id="appointment-remarks-heading-row"] {
+  display: contents;
+}
+
+[data-print-id="visit-document"] {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+[data-print-id="visit-transport-ticket"],
+[data-print-id="visit-appointment-sheet"] {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-2);
+  border: var(--border-width-thin) solid var(--print-ink);
+  padding: var(--space-2);
+}
+[data-print-id="transport-heading-row"],
+[data-print-id="appointment-heading-row"] { grid-column: 1 / -1; }
+[data-print-id="transport-visit-date"],
+[data-print-id="appointment-visit-date"],
+[data-print-id="transport-transport-options"],
+[data-print-id="appointment-transport-options"],
+[data-print-id="transport-visit-times"],
+[data-print-id="appointment-visit-times"],
+[data-print-id="transport-visit-resident"],
+[data-print-id="appointment-visit-resident"],
+[data-print-id="transport-wheelchair-options"],
+[data-print-id="appointment-wheelchair-options"],
+[data-print-id="transport-visit-hospital"],
+[data-print-id="appointment-visit-hospital"],
+[data-print-id="visit-writer"],
+[data-print-id="driver-section"],
+[data-print-id="document-checklist"],
+[data-print-id="vital-signs"] { grid-column: 1 / -1; }
+[data-print-id="transport-visit-date"],
+[data-print-id="appointment-visit-date"],
+[data-print-id="transport-transport-options"],
+[data-print-id="appointment-transport-options"],
+[data-print-id="transport-visit-times"],
+[data-print-id="appointment-visit-times"],
+[data-print-id="transport-visit-resident"],
+[data-print-id="appointment-visit-resident"],
+[data-print-id="transport-wheelchair-options"],
+[data-print-id="appointment-wheelchair-options"],
+[data-print-id="transport-visit-hospital"],
+[data-print-id="appointment-visit-hospital"],
+[data-print-id="visit-writer"],
+[data-print-id="driver-section"],
+[data-print-id="vital-signs"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+[data-print-id="transport-remarks-heading"],
+[data-print-id="appointment-remarks-heading"] { grid-column: 1 / -1; border-top: var(--border-width-thin) solid var(--print-ink); }
+[data-print-id="transport-remarks"],
+[data-print-id="appointment-remarks"] { grid-column: 1 / -1; min-height: 18mm; white-space: pre-wrap; }
+[data-print-id="visit-ticket-record"] { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+[data-print-id="visit-written-date"],
+[data-print-id="visit-written-by"],
+[data-print-id="visit-received-date"],
+[data-print-id="visit-received-by"] { border: var(--border-width-thin) solid var(--print-ink); padding: var(--space-1); }
+[data-print-id="document-checklist"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-print-id="social-worker-and-submission-row"],
+[data-print-id="document-preparation-and-outside-row"],
+[data-print-id="meal-reservation-and-stop-row"] { display: contents; }
+[data-print-id="appointment-resident-name"] { display: flex; align-items: baseline; gap: var(--space-1); }
+[data-print-id="meal-stop"] { display: inline-flex; align-items: baseline; gap: var(--space-1); }
+[data-print-id="pre-visit-vitals"],
+[data-print-id="return-vitals"] { display: flex; align-items: baseline; gap: var(--space-2); }
+
+[data-print-id="visit-document"] [data-print-role="section"],
+[data-print-id="visit-document"] [data-print-role="group"],
+[data-print-id="visit-document"] [data-print-role="row"],
+[data-print-id="visit-document"] [data-print-role="cell"] { min-width: 0; }
+
+@media print {
+  [data-print-id="visit-document"] { box-shadow: none; }
+}

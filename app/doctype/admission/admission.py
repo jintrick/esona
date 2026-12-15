@@ -707,6 +707,7 @@ FORM = FormDefinition(
     ),
     print_sections=(),
     print_structure=PRINT_STRUCTURE,
+    print_stylesheets=("css/pages/print-admission.css",),
     source_keys={
         "resident_id": AdmissionImportKey.RESIDENT_ID,
         "resident_name": AdmissionImportKey.RESIDENT_NAME,

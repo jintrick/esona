@@ -260,7 +260,8 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 帳票の印刷構造は `PrintNode`（`app/forms/print_layout.py`）で定義し、`ui.print_node`（`app/templates/_ui.html`）が HTML にします。
 
 - 帳票ごとの定義は、意味の分かる役割名で項目・表示順・まとまりを表す。値や選択肢、条件付き表示もこの構造に含める。
-- Python の定義、テンプレート、HTML の属性には、位置・大きさ・罫線・文字の大きさ・寄せ方・余白を書かない。これらの見た目は `app/static/css/pages/print.css` に置く。
+- Python の定義、テンプレート、HTML の属性には、位置・大きさ・罫線・文字の大きさ・寄せ方・余白を書かない。これらの見た目は印刷のスタイルシートに置く。
+- 1つの帳票にだけ効く印刷の規則は、その帳票の `app/static/css/pages/print-<帳票キー>.css` に置く。`app/static/css/pages/print.css` には2つ以上の帳票に効く規則だけを置く。
 - 固定高欄の寸法・折り返しは CSS に置く。印刷構造から文字の大きさを変更する動作を指定しない。
 - 項目から印刷用表示値を組み立てる処理は、帳票定義の `print_extras` に置く。配置や装飾は行わない。
 

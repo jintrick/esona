@@ -748,6 +748,7 @@ FORM = FormDefinition(
     slug="cw_summary",
     input_sections=INPUT_LAYOUT,
     print_sections=PRINT_LAYOUT,
+    print_stylesheets=("css/pages/print-kaigo.css",),
     source_keys=SOURCE_KEYS,
     carry_overrides=CARRY_OVERRIDES,
     show_address=True,
