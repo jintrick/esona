@@ -275,22 +275,22 @@ PRINT_STRUCTURE = (PrintNode("document", identifier="visit-document", children=(
         _visit_hospital_row("appointment"),
         PrintNode("group", identifier="document-checklist", children=(
             PrintNode("row", identifier="provider-information-letter-row", children=(
-                PrintNode("cell", identifier="provider-information-letter", choices=(PrintChoice(None, "Dr情報提供書（/）"),)),
+                PrintNode("cell", identifier="provider-information-letter", choices=(PrintChoice(None, "Dr情報提供書（　　/　　）"),)),
                 PrintNode("cell", identifier="provider-information-letter-copy", choices=(PrintChoice(None, "コピー"),)),
             )),
             PrintNode("row", identifier="nursing-information-letter-row", children=(
-                PrintNode("cell", identifier="nursing-information-letter", choices=(PrintChoice(None, "Ns情報提供書（/）"),)),
+                PrintNode("cell", identifier="nursing-information-letter", choices=(PrintChoice(None, "Ns情報提供書（　　/　　）"),)),
                 PrintNode("cell", identifier="nursing-information-letter-copy", choices=(PrintChoice(None, "コピー"),)),
             )),
             PrintNode("row", identifier="social-worker-and-submission-row", children=(
                 PrintNode("cell", identifier="social-worker-copy", choices=(PrintChoice(None, "相談員用コピー"),)),
-                PrintNode("cell", identifier="document-submission", choices=(PrintChoice(None, "提出（/）"),)),
+                PrintNode("cell", identifier="document-submission", choices=(PrintChoice(None, "提出（　　/　　）"),)),
             )),
             PrintNode("row", identifier="family-contact-row", children=(
-                PrintNode("cell", identifier="family-contact", choices=(PrintChoice(None, "家族連絡（/）"),)),
+                PrintNode("cell", identifier="family-contact", choices=(PrintChoice(None, "家族連絡（　　/　　）"),)),
             )),
             PrintNode("row", identifier="prescription-copy-row", children=(
-                PrintNode("cell", identifier="prescription-copy", choices=(PrintChoice(None, "処方箋コピー（/）"),)),
+                PrintNode("cell", identifier="prescription-copy", choices=(PrintChoice(None, "処方箋コピー（　　/　　）"),)),
             )),
             PrintNode("row", identifier="document-preparation-and-outside-row", children=(
                 PrintNode("cell", identifier="document-preparation", choices=(PrintChoice(None, "書類準備"),)),
