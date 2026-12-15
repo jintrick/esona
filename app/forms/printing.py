@@ -377,17 +377,15 @@ def _formatted_items(
             item = provenance.get(cell.key)
             if item is None or not _prints_source(item, fields[cell.key], values):
                 continue
-            cell = _without_value(cell, item, fields[cell.key], values)
+            cell = _without_value(cell, item)
         items.append(cell)
     return items
 
 
-def _without_value(
-    cell: PrintCell, item: dict[str, Any], field: Field, values: Mapping[str, Any]
-) -> PrintCell:
+def _without_value(cell: PrintCell, item: dict[str, Any]) -> PrintCell:
     """値の無い項目の欄。値は空のまま、参考値か状態の文字を欄の外に持たせる。"""
     reference_value = item.get("reference_value")
-    if reference_value not in (None, "") and not _source_note(item, field, values):
+    if reference_value not in (None, ""):
         return replace(cell, reference=str(reference_value))
     return replace(cell, state=_provenance_placeholder(item) or "空欄")
 
@@ -410,7 +408,7 @@ def _unrepresented_source_items(
             continue
         cell = PrintCell(field.key, field_text(field, values), field.short)
         if not cell.value:
-            cell = _without_value(cell, provenance[field.key], field, values)
+            cell = _without_value(cell, provenance[field.key])
         result.append(cell)
     return result
 

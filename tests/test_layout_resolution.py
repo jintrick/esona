@@ -714,14 +714,18 @@ def test_empty_value_with_only_a_source_keeps_the_group_name():
     assert state is not None and state.get_text().strip() == "記録なし"
 
 
-def test_reference_value_from_an_undated_source_prints_apart_from_the_empty_value():
+@pytest.mark.parametrize("dated", [False, True])
+def test_reference_value_prints_apart_from_the_empty_value(dated):
+    from app.importer import DATED_SOURCE_KEYS
+
     fields = (FieldDefinition("tooth", "項目側の名前", kind="choice", options=("上", "下")),)
+    source_key = sorted(DATED_SOURCE_KEYS)[0] if dated else "fictional_undated_source"
     page = _printed_page(
         fields,
         (PrintSection("架空区分", (PrintGroup("架空の歯", (PrintControl("tooth"),), key="teeth"),)),),
         {"tooth": None},
         {"tooth": _imedic_source("2025-04-17", status="reference_only", reference_value="部分床")},
-        {"tooth": "fictional_undated_source"},
+        {"tooth": source_key},
     )
 
     assert _only(page, "teeth").select_one("h3").get_text() == "架空の歯"
@@ -729,6 +733,8 @@ def test_reference_value_from_an_undated_source_prints_apart_from_the_empty_valu
     assert cell.get_text() == ""
     reference = cell.find_next_sibling()
     assert (reference["data-print-role"], reference.get_text()) == ("reference", "部分床")
+    assert page.select('dd[data-print-role="state"]') == []
+    assert page.select('dd[data-print-role="note"]') == []
 
 
 @pytest.mark.parametrize(("checked", "expected_text", "expected_unchecked"), [

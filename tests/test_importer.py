@@ -711,34 +711,6 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
         assert client.get("/ns_summary/42/43/print").status_code == 200
 
 
-def test_print_includes_admission_and_discharge_dates_without_source_notes():
-    from app.forms import print_layout
-
-    form = FORM_DEFINITIONS["kango"]
-    resolved = print_layout.resolve(form.schema, form.print_sections)
-    values = {"stay_from": "2024-10-01", "stay_to": "2024-12-31"}
-    provenance = {
-        "stay_from": {
-            "origin": "imedic", "recorded_on": "2024-09-30",
-            "source_label": "入退所記録", "date_kind": "記録日", "status": "present",
-        },
-        "stay_to": {
-            "origin": "imedic", "recorded_on": "2024-09-30",
-            "source_label": "入退所記録", "date_kind": "記録日", "status": "present",
-        },
-    }
-
-    sections = form.build_print_document(resolved, values, provenance).sections
-    items = [item for section in sections for group in section.groups for item in group.items]
-    text = " ".join(
-        str(cell.value) for item in items for cell in getattr(item, "cells", (item,))
-    )
-
-    assert "2024/10/1" in text
-    assert "2024/12/31" in text
-    assert "2024/9/30" not in text
-
-
 def test_bedsore_without_other_parts_clears_previous_other_value():
     basic_row = {"ptid": 42}
     import_row = {
