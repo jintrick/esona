@@ -509,37 +509,44 @@ PRINT_LAYOUT = (
                         PrintControl("writer_floor", short="フロア"),
                         PrintControl("writer", short="記載者"),
                     ),
+                    key="record-entry",
                 ),
             ),
+            key="record",
+            printed=False,
         ),
         PrintSection(
             "食事",
             (
-                PrintGroup("介助", (PrintControl("shokuji_kaijo"),)),
+                PrintGroup("介助", (PrintControl("shokuji_kaijo"),), key="meal-assistance"),
                 PrintGroup(
                     "食欲・むせ込み",
                     (
                         PrintControl("shokuyoku", short="食欲"),
                         PrintControl("musekomi", short="むせ込み"),
                     ),
+                    key="appetite-and-choking",
                 ),
-                PrintGroup("嫌食", (PrintControl("kenshoku"),)),
-                PrintGroup("食事 備考", (PrintControl("shokuji_note"),)),
+                PrintGroup("嫌食", (PrintControl("kenshoku"),), key="disliked-food"),
+                PrintGroup("食事 備考", (PrintControl("shokuji_note"),), key="meal-note"),
             ),
+            key="meals",
         ),
         PrintSection(
             "口腔ケア",
             (
-                PrintGroup("介助", (PrintControl("koku_kaijo"),)),
+                PrintGroup("介助", (PrintControl("koku_kaijo"),), key="oral-care-assistance"),
                 PrintGroup(
                     "義歯",
                     (
                         PrintControl("gishi", short="種類"),
                         PrintControl("gishi_pos", short="位置"),
                     ),
+                    key="dentures",
                 ),
-                PrintGroup("口腔ケア 備考", (PrintControl("koku_note"),)),
+                PrintGroup("口腔ケア 備考", (PrintControl("koku_note"),), key="oral-care-note"),
             ),
+            key="oral-care",
         ),
         PrintSection(
             "排せつ",
@@ -547,10 +554,11 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "尿意・便意・失禁",
                     (
-                        PrintControl("nyoi", short="尿意あり"),
-                        PrintControl("beni", short="便意あり"),
-                        PrintControl("shikkin", short="失禁あり"),
+                        PrintControl("nyoi", short="尿意"),
+                        PrintControl("beni", short="便意"),
+                        PrintControl("shikkin", short="失禁"),
                     ),
+                    key="continence",
                 ),
                 PrintGroup(
                     "日中 着用",
@@ -562,8 +570,9 @@ PRINT_LAYOUT = (
                         PrintControl("hai_day_size_pad", short="パッドのサイズ"),
                         PrintControl("hai_day_size_omutsu", short="オムツのサイズ"),
                     ),
+                    key="daytime-wear",
                 ),
-                PrintGroup("日中 手段", (PrintControl("hai_day_how"),)),
+                PrintGroup("日中 手段", (PrintControl("hai_day_how"),), key="daytime-method"),
                 PrintGroup(
                     "夜間 着用",
                     (
@@ -574,19 +583,22 @@ PRINT_LAYOUT = (
                         PrintControl("hai_night_size_pad", short="パッドのサイズ"),
                         PrintControl("hai_night_size_omutsu", short="オムツのサイズ"),
                     ),
+                    key="nighttime-wear",
                 ),
-                PrintGroup("夜間 手段", (PrintControl("hai_night_how"),)),
-                PrintGroup("排せつ 備考", (PrintControl("haisetsu_note"),)),
+                PrintGroup("夜間 手段", (PrintControl("hai_night_how"),), key="nighttime-method"),
+                PrintGroup("排せつ 備考", (PrintControl("haisetsu_note"),), key="excretion-note"),
             ),
+            key="excretion",
         ),
         PrintSection(
             "入浴",
             (
-                PrintGroup("介助", (PrintControl("nyuyoku_kaijo"),)),
-                PrintGroup("浴槽", (PrintControl("yokuso"),)),
-                PrintGroup("最終入浴", (PrintControl("nyuyoku_last"),)),
-                PrintGroup("入浴 備考", (PrintControl("nyuyoku_note"),)),
+                PrintGroup("介助", (PrintControl("nyuyoku_kaijo"),), key="bathing-assistance"),
+                PrintGroup("浴槽", (PrintControl("yokuso"),), key="bathtub"),
+                PrintGroup("最終入浴", (PrintControl("nyuyoku_last"),), key="last-bath"),
+                PrintGroup("入浴 備考", (PrintControl("nyuyoku_note"),), key="bathing-note"),
             ),
+            key="bathing",
         ),
         PrintSection(
             "移動",
@@ -598,6 +610,7 @@ PRINT_LAYOUT = (
                         PrintControl("ido_hoko_kaijo", short="歩行の介助"),
                         PrintControl("ido_kuruma_kaijo", short="車いすの介助"),
                     ),
+                    key="mobility-method",
                 ),
                 PrintGroup(
                     "補助具",
@@ -605,35 +618,40 @@ PRINT_LAYOUT = (
                         PrintControl("hojogu", short="種類"),
                         PrintControl("hojogu_other", short="その他の内容"),
                     ),
+                    key="mobility-aids",
                 ),
-                PrintGroup("移動 備考", (PrintControl("ido_note"),)),
+                PrintGroup("移動 備考", (PrintControl("ido_note"),), key="mobility-note"),
             ),
+            key="mobility",
         ),
         PrintSection(
             "起居移乗",
             (
-                PrintGroup("寝返り", (PrintControl("negaeri"),)),
-                PrintGroup("起き上がり", (PrintControl("okiagari"),)),
-                PrintGroup("立ち上がり", (PrintControl("tachiagari"),)),
-                PrintGroup("座位保持", (PrintControl("zai"),)),
-                PrintGroup("立位保持", (PrintControl("ritsui"),)),
-                PrintGroup("起居移乗 備考", (PrintControl("kikyo_note"),)),
+                PrintGroup("寝返り", (PrintControl("negaeri"),), key="rolling-over"),
+                PrintGroup("起き上がり", (PrintControl("okiagari"),), key="sitting-up"),
+                PrintGroup("立ち上がり", (PrintControl("tachiagari"),), key="standing-up"),
+                PrintGroup("座位保持", (PrintControl("zai"),), key="sitting-balance"),
+                PrintGroup("立位保持", (PrintControl("ritsui"),), key="standing-balance"),
+                PrintGroup("起居移乗 備考", (PrintControl("kikyo_note"),), key="bed-and-transfer-note"),
             ),
+            key="bed-and-transfer",
         ),
         PrintSection(
             "更衣",
             (
-                PrintGroup("介助", (PrintControl("koi_kaijo"),)),
-                PrintGroup("パジャマ更衣", (PrintControl("pajama"),)),
-                PrintGroup("更衣 備考", (PrintControl("koi_note"),)),
+                PrintGroup("介助", (PrintControl("koi_kaijo"),), key="dressing-assistance"),
+                PrintGroup("パジャマ更衣", (PrintControl("pajama"),), key="pajama-change"),
+                PrintGroup("更衣 備考", (PrintControl("koi_note"),), key="dressing-note"),
             ),
+            key="dressing",
         ),
         PrintSection(
             "睡眠",
             (
-                PrintGroup("状況", (PrintControl("suimin"),)),
-                PrintGroup("睡眠 備考", (PrintControl("suimin_note"),)),
+                PrintGroup("状況", (PrintControl("suimin"),), key="sleep-status"),
+                PrintGroup("睡眠 備考", (PrintControl("suimin_note"),), key="sleep-note"),
             ),
+            key="sleep",
         ),
         PrintSection(
             "身体状況",
@@ -641,53 +659,61 @@ PRINT_LAYOUT = (
                 PrintGroup(
                     "麻痺",
                     (
-                        PrintControl("mahi", short="あり"),
+                        PrintControl("mahi", short="麻痺"),
                         PrintControl("mahi_note", short="備考"),
                     ),
+                    key="paralysis",
                 ),
                 PrintGroup(
                     "拘縮",
                     (
-                        PrintControl("koshuku", short="あり"),
+                        PrintControl("koshuku", short="拘縮"),
                         PrintControl("koshuku_note", short="備考"),
                     ),
+                    key="contracture",
                 ),
                 PrintGroup(
                     "言語障害",
                     (
-                        PrintControl("gengo", short="あり"),
+                        PrintControl("gengo", short="言語障害"),
                         PrintControl("gengo_note", short="備考"),
                     ),
+                    key="speech-impairment",
                 ),
                 PrintGroup(
                     "視力障害",
                     (
-                        PrintControl("shiryoku", short="あり"),
+                        PrintControl("shiryoku", short="視力障害"),
                         PrintControl("shiryoku_note", short="備考"),
                     ),
+                    key="vision-impairment",
                 ),
                 PrintGroup(
                     "聴力障害",
                     (
-                        PrintControl("choryoku", short="あり"),
+                        PrintControl("choryoku", short="聴力障害"),
                         PrintControl("choryoku_note", short="備考"),
                     ),
+                    key="hearing-impairment",
                 ),
                 PrintGroup(
                     "認知症状",
                     (
-                        PrintControl("ninchi_shojo", short="問題あり"),
+                        PrintControl("ninchi_shojo", short="認知症状", checked="問題あり"),
                         PrintControl("ninchi_shojo_note", short="備考"),
                     ),
+                    key="cognitive-symptoms",
                 ),
             ),
+            key="physical-condition",
         ),
         PrintSection(
             "問題行動・その他／リハビリより",
             (
-                PrintGroup("問題行動、その他", (PrintControl("mondai"),)),
-                PrintGroup("リハビリより", (PrintControl("riha"),)),
+                PrintGroup("問題行動、その他", (PrintControl("mondai"),), key="problem-behavior"),
+                PrintGroup("リハビリより", (PrintControl("riha"),), key="from-rehabilitation"),
             ),
+            key="behavior-and-rehabilitation",
         ),
     )
 PRINT_CHOICE_GROUPS = {}

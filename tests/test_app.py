@@ -4150,14 +4150,13 @@ def test_specified_disease_print_shows_disease_callout_and_medication_pairs(clie
     })
 
     assert page.callout == "帯状疱疹"
-    assert ("病名", "帯状疱疹", "inline") in page.sections["診断・治療"]
+    assert ("disease_name", "帯状疱疹") in page.sections["診断・治療"]
     drugs = page.sections["投薬"]
-    assert ("薬剤名", "バラシクロビル錠５００ｍｇ", "inline") in drugs
-    assert ("期間", "2024/3/11 ～ 2024/3/13", "inline") in drugs
-    assert ("日数", "3日分", "inline") in drugs
-    assert ("薬剤名", "クラリスロマイシン錠２００ｍｇ", "inline") in drugs
-    assert ("期間", "2024/3/12 ～ 2024/3/14", "inline") in drugs
-    assert all(label not in {"投薬1", "投薬2"} for label, _, _ in drugs)
+    assert ("drug_1", "バラシクロビル錠５００ｍｇ") in drugs
+    assert ("drug_1_period", "2024/3/11 ～ 2024/3/13") in drugs
+    assert ("drug_1_days", "3日分") in drugs
+    assert ("drug_2", "クラリスロマイシン錠２００ｍｇ") in drugs
+    assert ("drug_2_period", "2024/3/12 ～ 2024/3/14") in drugs
     assert "投薬1" not in page.html and "投薬2" not in page.html
 
 
@@ -4181,14 +4180,12 @@ def test_specified_disease_print_renders_blood_multiline_other_notes_and_selecte
     })
 
     tests = page.sections["検査"]
-    assert ("尿検査（ウロペーパー）", "潜血 ＋　蛋白 ＋＋", "inline") in tests
-    assert "白血球" not in str(tests)
-    assert ("血液検査", "WBC 12000\nCRP 5.2", "multiline") in tests
-    assert ("", "胸部X線撮影", "paragraph") in tests
-    assert ("", "維持輸液 500ml", "paragraph") in page.sections["点滴"]
-    assert ("", "吸引処置", "paragraph") in page.sections["処置"]
-    for hidden_label in ("その他検査", "点滴その他", "処置その他"):
-        assert hidden_label not in page.html
+    assert ("urine_blood", "＋") in tests and ("urine_protein", "＋＋") in tests
+    assert "urine_leukocyte" not in dict(tests)
+    assert ("blood_test_note", "WBC 12000\nCRP 5.2") in tests
+    assert ("other_test_note", "胸部X線撮影") in tests
+    assert ("other_infusion_note", "維持輸液 500ml") in page.sections["点滴"]
+    assert ("other_procedure_note", "吸引処置") in page.sections["処置"]
 
 
 def test_specified_disease_print_shows_blood_status_and_omits_empty_others(client, ptid, cleanup):
@@ -4204,9 +4201,29 @@ def test_specified_disease_print_shows_blood_status_and_omits_empty_others(clien
     })
 
     assert page.callout == ""
-    assert page.sections["検査"] == [("血液検査", "実施", "multiline")]
+    assert page.sections["検査"] == [("blood_test", "実施")]
     assert page.sections["点滴"] == []
     assert page.sections["処置"] == []
+
+
+def test_specified_disease_print_treats_amounts_left_blank_as_empty(client, ptid, cleanup):
+    """実施だけを記録して量や回数を空にした記録は、その欄を出さず、実施の欄を出す。"""
+    blank = (
+        "lactec_d_amount", "lactec_amount", "ceftriaxone_amount", "unasyn_amount", "unasyn_times",
+        "oxygen_flow", "nebulizer_times", "nebulizer_days", "nebulizer_saline",
+        "nebulizer_bisolvon", "nebulizer_benetolin",
+    )
+    used = ("lactec_d_used", "lactec_used", "ceftriaxone_used", "unasyn_used", "oxygen_used", "nebulizer_used")
+    page = _printed_specified_disease(client, ptid, cleanup, {
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+        **{key: "1" for key in used},
+        **{key: "" for key in blank},
+    })
+
+    printed = {key for section in ("点滴", "処置") for key, _ in page.sections[section]}
+    assert not printed & set(blank)
+    assert {"oxygen_used", "nebulizer_used"} <= printed
 
 
 # ---------------------------------------------------------------------------
@@ -4216,7 +4233,8 @@ def test_specified_disease_print_shows_blood_status_and_omits_empty_others(clien
 class _RenderedReport(NamedTuple):
     html: str
     callout: str
-    sections: dict[str, list[tuple[str, str, str]]]
+    # 区分の見出し → 欄ごとの（項目のキー, 値）を印刷の順に並べたもの
+    sections: dict[str, list[tuple[str, str]]]
 
 
 def _rendered_report(html_text: str) -> _RenderedReport:
@@ -4225,23 +4243,15 @@ def _rendered_report(html_text: str) -> _RenderedReport:
     def text_of(node) -> str:
         return node.get_text().strip() if node else ""
 
-    sections: dict[str, list[tuple[str, str, str]]] = {}
+    sections: dict[str, list[tuple[str, str]]] = {}
     for section in page.select("section.report-section"):
         title = text_of(section.select_one("h2.section-heading"))
         if not title:
             continue
-        rows: list[tuple[str, str, str]] = []
-        for node in section.select("div.field-pair, p.field-value, h3.report-subheading"):
-            if node.name == "div":
-                layout = next((name.removeprefix("field-pair--") for name in node["class"]
-                               if name.startswith("field-pair--")), "inline")
-                rows.append((text_of(node.select_one("dt.field-label")),
-                             text_of(node.select_one("dd.field-value")), layout))
-            elif node.name == "h3":
-                rows.append(("", text_of(node), "subheading"))
-            elif text_of(node):
-                rows.append(("", text_of(node), "paragraph"))
-        sections[title] = rows
+        cells = section.select('[data-print-role="cell"]')
+        sections[title] = [
+            (cell["data-print-id"], text_of(value)) for cell in cells for value in cell.select("li") or [cell]
+        ]
     return _RenderedReport(html_text, text_of(page.select_one('div[data-ui="report_callout"]')), sections)
 
 
@@ -4264,7 +4274,7 @@ def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[s
     return _rendered_report(printed.text)
 
 
-def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | None = None):
+def _reorder_nursing_print_fields(monkeypatch):
     from app import main as application
 
     resolve = application.print_layout.resolve
@@ -4281,8 +4291,6 @@ def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | 
                 keys = {field.key for field in group.fields}
                 if keys & {"inf_hbs", "vital_bt"}:
                     fields = tuple(reversed(group.fields))
-                    if "inf_hbs" in keys and unmapped_infection_key:
-                        fields += (form.all_fields[unmapped_infection_key],)
                     group = replace(group, fields=fields)
                 reordered_groups.append(group)
             reordered_sections.append(replace(section, groups=tuple(reordered_groups)))
@@ -4292,7 +4300,7 @@ def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | 
 
 
 def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup, monkeypatch):
-    """自立度、ワクチン、受診、バイタルは印刷 HTML に要求されたラベルと値で出る。"""
+    """自立度、ワクチン、受診、バイタルは印刷 HTML の各項目の欄に値が出る。"""
     _reorder_nursing_print_fields(monkeypatch)
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"),
@@ -4313,35 +4321,31 @@ def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup,
     ])
 
     body = page.sections["自立度・身体"]
-    assert {(label, text, layout) for label, text, layout in body} == {
-        ("寝たきり度", "J2", "inline"), ("認知度", "Ⅱa", "inline"),
-        ("長谷川式", "21/30点　2026/11/10", "inline"),
-        ("身長", "152cm", "inline"), ("体重", "48kg", "inline"),
-    }
+    assert body == [
+        ("netakiri", "J2"), ("ninchi", "Ⅱa"),
+        ("hdsr", "21/30点"), ("hdsr_date", "2026/11/10"),
+        ("height", "152cm"), ("weight", "48kg"),
+    ]
 
     vaccines = page.sections["ワクチン接種日"]
-    assert {(label, text) for label, text, _ in vaccines} == {
-        ("コロナ", "2025/1/10"), ("肺炎球菌", "2025/2/3"),
-        ("インフルエンザ", "2024年秋"),
-    }
+    assert vaccines == [
+        ("vac_corona_count", "4回目"), ("vac_corona_date", "2025/1/10"), ("vac_corona_when", "秋"),
+        ("vac_haien_date", "2025/2/3"), ("vac_influ_when", "2024年秋"),
+    ]
 
     infections = page.sections["感染症・アレルギー"]
-    assert {(label, text, layout) for label, text, layout in infections} == {
-        ("MRSA", "－", "inline"), ("W氏", "＋", "inline"),
-        ("HCV", "－", "inline"), ("HBs抗原", "＋", "inline"),
-    }
+    assert set(infections) == {("inf_mrsa", "－"), ("inf_wa", "＋"), ("inf_hcv", "－"), ("inf_hbs", "＋")}
 
     appointments = page.sections["次回受診予定"]
-    assert {(label, text, layout) for label, text, layout in appointments} == {
-        ("", "11/25　中央病院　内科　定期受診", "paragraph"),
-        ("", "検査結果確認", "paragraph"),
-        ("", "12/1　東部医院　整形外科　結果説明", "paragraph"),
-    }
+    assert [value for _, value in appointments] == [
+        "11/25", "中央病院", "内科", "定期受診",
+        "検査結果確認",
+        "12/1", "東部医院", "整形外科", "結果説明",
+    ]
     vital = page.sections["最終バイタル"]
-    assert {(label, text, layout) for label, text, layout in vital} == {
-        ("", "2026/11/5 9:05", "value-only"), ("SpO2", "95％", "inline"),
-        ("P", "72回/分", "inline"), ("最高血圧", "120mmHg", "inline"),
-        ("最低血圧", "70mmHg", "inline"), ("BT", "36.5℃", "inline"),
+    assert set(vital) == {
+        ("vital_date", "2026/11/5"), ("vital_time", "9:05"), ("vital_spo2", "95％"), ("vital_p", "72回/分"),
+        ("vital_bp_systolic", "120mmHg"), ("vital_bp_diastolic", "70mmHg"), ("vital_bt", "36.5℃"),
     }
 
 
@@ -4355,48 +4359,38 @@ def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_in
     ])
 
     food = page.sections["食事"]
-    assert ("補食", "15時にヨーグルト", "inline") in food
-    assert ("禁食", "検査前は禁食", "inline") in food
-    assert all(label != "補食・禁食" for label, _, _ in food)
+    assert ("hoshoku", "15時にヨーグルト") in food
+    assert ("kinshoku", "検査前は禁食") in food
 
     allergies = page.sections["感染症・アレルギー"]
-    assert allergies == [
-        ("薬剤アレルギー", "なし", "inline"),
-        ("食物アレルギー", "なし", "inline"),
-    ]
-    assert re.search(
-        r'<dl\b[^>]*>(?:(?!</dl>).)*<dt class="field-label">薬剤アレルギー</dt>'
-        r'(?:(?!</dl>).)*<dt class="field-label">食物アレルギー</dt>'
-        r'(?:(?!</dl>).)*</dl>',
-        page.html,
-        re.DOTALL,
+    assert allergies == [("allergy_drug", "なし"), ("allergy_food", "なし")]
+
+
+def test_nursing_print_prints_a_recorded_zero(client, ptid, cleanup):
+    keys = (
+        "vac_corona_count", "kyuin_count", "chiryoshoku1_kcal", "irou_asa_water",
+        "gezai_pico_drops", "haiben_count",
     )
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"), ("kyuin", "あり"), ("irou", "あり"), ("gezai_pico", "1"),
+        *((key, "0") for key in keys),
+    ])
 
-
-def test_nursing_print_rejects_infection_field_without_a_label(client, ptid, cleanup, monkeypatch):
-    created = client.post(
-        summary_url("kango", ptid), data={"written_on": "2026-11-19"}, follow_redirects=False
-    )
-    assert created.status_code == 303, created.text
-    match = re.search(r"/(\d+)/(\d+)/print$", created.headers["location"])
-    assert match
-    summary_id = int(match.group(2))
-    cleanup.append(summary_id)
-
-    _reorder_nursing_print_fields(monkeypatch, unmapped_infection_key="allergy_drug")
-    with pytest.raises(ValueError, match="allergy_drug"):
-        client.get(summary_url("kango", ptid, summary_id, "print"))
+    printed = _soup(page.html)
+    for key in keys:
+        value = printed.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert value is not None and value.get_text() == "0", key
 
 
 def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, cleanup):
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("vac_influ_none", "1"),
     ])
-    assert page.sections["ワクチン接種日"] == [("インフルエンザ", "未接種", "inline")]
+    assert page.sections["ワクチン接種日"] == [("vac_influ_none", "未接種")]
 
 
 def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, ptid, cleanup):
-    """選択肢と「その他」の重複語を除き、記述欄を印刷 HTML で別行にする。"""
+    """「その他」は選択の項目の欄に、自由記述はその項目の欄に出し、記述欄を印刷 HTML で別の欄にする。"""
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("kyuin", "なし"), ("kyuin_count", "3"),
         ("jokuso_part", "仙骨部"), ("jokuso_part", "その他"), ("jokuso_other", "尾骨部"),
@@ -4411,42 +4405,38 @@ def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, 
     ])
 
     treatment = page.sections["処置"]
-    assert ("吸引", "なし", "inline") in treatment
-    assert ("褥瘡部位", "仙骨部、尾骨部", "inline") in treatment
-    assert all(label != "部位" for label, _, _ in treatment)
-    assert all(text != "その他" for _, text, _ in treatment)
-    procedure = next(row for row in treatment if row[0] == "処置内容")
-    assert procedure[1:] == ("吸引後に口腔ケア", "multiline")
+    assert ("kyuin", "なし") in treatment
+    assert "kyuin_count" not in dict(treatment)
+    assert [value for key, value in treatment if key.startswith("jokuso_")] == ["仙骨部", "その他", "尾骨部"]
+    assert ("shochi", "吸引後に口腔ケア") in treatment
 
     food = page.sections["食事"]
-    assert ("治療食①", "糖尿食　1200kcal", "inline") in food
-    assert ("主食", "常食大盛", "inline") in food
-    assert ("副食", "キザミ", "inline") in food
-    assert ("服薬方法", "粉砕して服用", "inline") in food
-    assert ("治療食②（自由記述）", "腎臓食の内容を施設で調整", "multiline") in food
-    assert ("摂取量", "不良", "inline") in food
-    assert ("", "半量を摂取", "paragraph") in food
-    assert all(label not in {"種類", "カロリー", "形態", "その他の内容", "方法"} for label, _, _ in food)
-    assert ("食事 自由記述", "水分にとろみを付ける", "multiline") in food
-    assert ("", "日中は穏やかに過ごされた。", "paragraph") in page.sections["入所中の経過"]
-    assert ("備考", "家族へ電話連絡", "multiline") in page.sections["添付書類・備考・家族指導"]
-    assert ("家族指導", "服薬介助の手順を説明", "multiline") in page.sections["添付書類・備考・家族指導"]
+    for cell in (
+        ("chiryoshoku1", "糖尿食"), ("chiryoshoku1_kcal", "1200kcal"), ("shushoku_other", "常食大盛"),
+        ("fukushoku", "キザミ"), ("fukuyaku_other", "粉砕して服用"), ("chiryoshoku2", "腎臓食の内容を施設で調整"),
+        ("sesshu", "不良"), ("sesshu_note", "半量を摂取"), ("shokuji_note", "水分にとろみを付ける"),
+    ):
+        assert cell in food
+    for key in ("shushoku", "fukuyaku"):
+        assert (key, "その他") in food
+    assert ("keika", "日中は穏やかに過ごされた。") in page.sections["入所中の経過"]
+    assert ("biko", "家族へ電話連絡") in page.sections["添付書類・備考・家族指導"]
+    assert ("kazoku_shido", "服薬介助の手順を説明") in page.sections["添付書類・備考・家族指導"]
 
 
 def test_nursing_print_formats_each_pressure_ulcer_choice(client, ptid, cleanup):
     """褥瘡は仙骨部だけ・入力部位だけ・両方の各状態を入力内容だけで表示する。"""
     for choices, other, expected in (
-        (["仙骨部"], "", "仙骨部"),
-        (["その他"], "踵の外側", "踵の外側"),
-        (["仙骨部", "その他"], "踵の外側", "仙骨部、踵の外側"),
+        (["仙骨部"], "", ["仙骨部"]),
+        (["その他"], "踵の外側", ["その他", "踵の外側"]),
+        (["仙骨部", "その他"], "踵の外側", ["仙骨部", "その他", "踵の外側"]),
     ):
         fields = [("written_on", "2026-11-19")]
         fields.extend(("jokuso_part", choice) for choice in choices)
         if other:
             fields.append(("jokuso_other", other))
         page = _printed_nursing(client, ptid, cleanup, fields)
-        assert ("褥瘡部位", expected, "inline") in page.sections["処置"]
-        assert all(text != "その他" for _, text, _ in page.sections["処置"])
+        assert [value for key, value in page.sections["処置"] if key.startswith("jokuso_")] == expected
 
 
 def test_nursing_print_hides_gastrostomy_and_balloon_when_none(client, ptid, cleanup):
@@ -4456,7 +4446,7 @@ def test_nursing_print_hides_gastrostomy_and_balloon_when_none(client, ptid, cle
         ("irou_made", "2024-01-03"), ("irou_asa_name", "メイフロー"),
         ("balloon", "なし"), ("balloon_fr", "16"), ("balloon_changed", "2025-02-01"),
     ])
-    assert all(label != "バルーンカテーテル" for label, _, _ in page.sections["排せつ"])
+    assert "バルーンカテーテル" not in page.html
     assert "16Fr" not in str(page.sections["排せつ"])
 
 
@@ -4474,25 +4464,31 @@ def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client,
         ("gezai_senno", "1"), ("gezai_senno_tabs", "2"), ("gezai_senno_days", "1"),
         ("gezai_other", "必要時に坐薬"),
     ])
-    assert ("造設日", "2024/1/3", "inline") in page.sections["胃ろう"]
-    assert ("朝", "メイフロー　300kcal", "inline") in page.sections["胃ろう"]
-    assert ("胃ろう 自由記述", "注入後に白湯を追加", "multiline") in page.sections["胃ろう"]
+    for cell in (
+        ("irou_made", "2024/1/3"), ("irou_asa_name", "メイフロー"), ("irou_asa_kcal", "300kcal"),
+        ("irou_note", "注入後に白湯を追加"),
+    ):
+        assert cell in page.sections["胃ろう"]
 
     excretion = page.sections["排せつ"]
-    assert (
-        "バルーンカテーテル",
-        "径 12Fr　最終交換日 2026/11/3　尿量 1500ml/日",
-        "wide",
-    ) in excretion
-    assert ("排便頻度", "3日に1回", "inline") in excretion
-    assert [row for row in excretion if row[0] == "最終排便"] == [
-        ("最終排便", "2026/11/18", "inline"),
+    for cell in (
+        ("balloon_fr", "12Fr"), ("balloon_changed", "2026/11/3"), ("nyoryo", "1500ml/日"),
+        ("haiben_days", "3日"), ("haiben_count", "1回"), ("haiben_last", "2026/11/18"),
+        ("haisetsu_note", "排泄後に皮膚を確認"),
+    ):
+        assert cell in excretion
+    assert [key for key, _ in excretion if key in {"haiben_last", "haiben_form", "haiben_amount"}] == ["haiben_last"]
+    assert [cell for cell in excretion if cell[0].startswith("gezai_")] == [
+        ("gezai_pico_days", "3日"), ("gezai_pico_drops", "10滴"),
+        ("gezai_senno_days", "1日"), ("gezai_senno_tabs", "2錠"), ("gezai_other", "必要時に坐薬"),
     ]
-    assert ("排せつ 自由記述", "排泄後に皮膚を確認", "multiline") in excretion
-    laxatives = [text for label, text, layout in excretion if layout == "paragraph"]
-    assert laxatives == ["ラキソベロン　-3日で10滴", "センノシド　-1日で2錠", "必要時に坐薬"]
-    assert ("", "下剤", "subheading") in excretion
-    assert all(word not in str(excretion) for word in ("日数", "回数", "日付", "－日で内服", "使用"))
+    assert "下剤" in page.html and "ラキソベロン" in page.html and "センノシド" in page.html
+
+
+def test_nursing_print_keeps_a_laxative_recorded_without_days_or_amount(client, ptid, cleanup):
+    """使用の印だけを記録した下剤も、薬の名前を印刷する。"""
+    page = _printed_nursing(client, ptid, cleanup, [("written_on", "2026-11-19"), ("gezai_pico", "1")])
+    assert "ラキソベロン" in page.html
 
 
 def test_nursing_print_preserves_history_note_below_past_history(client, ptid, cleanup):
@@ -4501,7 +4497,7 @@ def test_nursing_print_preserves_history_note_below_past_history(client, ptid, c
         ("written_on", "2026-11-19"), ("kiou_note", "小児喘息は完治"),
         ("keika", "バイタル安定している。"),
     ])
-    assert printed.sections["入所中の経過"] == [("", "バイタル安定している。", "paragraph")]
+    assert printed.sections["入所中の経過"] == [("keika", "バイタル安定している。")]
 
 
 def test_care_summary_print_renders_sections_and_multiline_free_text(client, ptid, cleanup):
@@ -4527,10 +4523,10 @@ def test_care_summary_print_renders_sections_and_multiline_free_text(client, pti
     assert printed.status_code == 200
     page = _rendered_report(printed.text)
 
-    assert page.sections["食事"] == [("介助", "一部介助", "inline")]
+    assert page.sections["食事"] == [("shokuji_kaijo", "一部介助")]
     assert page.sections["問題行動・その他／リハビリより"] == [
-        ("問題行動、その他", "夜間の徘徊あり。", "multiline"),
-        ("リハビリより", "歩行訓練を継続。", "multiline"),
+        ("mondai", "夜間の徘徊あり。"),
+        ("riha", "歩行訓練を継続。"),
     ]
     assert page.sections["入浴"] == []
 

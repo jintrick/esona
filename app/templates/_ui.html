@@ -30,10 +30,13 @@
 
 {# 印刷帳票の項目ペア（ラベル＋値）。値は value 引数または {% call %} ブロックで渡す。
    layout: wide / multiline / value-only（省略時は通常の横並び）
-   nowrap: true のとき値の折り返しを禁止する #}
-{% macro field_pair(label="", value="", layout="", nowrap=false) -%}
-{%- set cls = "field-pair" ~ (" field-pair--" ~ layout if layout else "") ~ (" field-pair--value-only" if not label and layout != "value-only" else "") -%}
-<div class="{{ cls }}" data-ui="field_pair">{% if label %}<dt class="field-label">{{ label }}</dt>{% endif %}<dd class="field-value{% if nowrap %} field-value--single-line{% endif %}">{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd></div>
+   nowrap: true のとき値の折り返しを禁止する
+   labelled: 指定したときは、{% call %} の中身を dt と dd としてそのまま入れる。値は dt があるかどうか。
+   print_role・print_id: ペアの data-print-role と data-print-id #}
+{% macro field_pair(label="", value="", layout="", nowrap=false, labelled=none, print_role="", print_id="") -%}
+{%- set has_label = label if labelled is none else labelled -%}
+{%- set cls = "field-pair" ~ (" field-pair--" ~ layout if layout else "") ~ (" field-pair--value-only" if not has_label and layout != "value-only" else "") -%}
+<div class="{{ cls }}" data-ui="field_pair"{% if print_role %} data-print-role="{{ print_role }}"{% endif %}{% if print_id %} data-print-id="{{ print_id }}"{% endif %}>{% if labelled is not none %}{{ caller() }}{% else %}{% if label %}<dt class="field-label">{{ label }}</dt>{% endif %}<dd class="field-value{% if nowrap %} field-value--single-line{% endif %}">{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd>{% endif %}</div>
 {%- endmacro %}
 
 {# 印刷帳票の項目ペア（field_pair）を並べるリスト。 #}
@@ -117,27 +120,32 @@
 {% endif %}
 {%- endmacro %}
 
-{# 印刷帳票のセクション。見出し（空なら出さない）と、行の種類（ペア群・小見出し・段落・参照用リスト）に応じた中身を描く。 #}
-{% macro report_section(title, blocks=()) -%}
-<section class="report-section" data-ui="report_section">
-  {% if title %}<h2 class="section-heading">{{ title }}</h2>{% endif %}
-  {% if blocks %}
-    {% for block in blocks %}
-      {% if block.kind == "pair_list" %}
-        {% call field_pair_dl(layout=block.pair_list_layout) %}
-          {% for row in block.rows %}
-            {{ field_pair(row.label, row.text, layout=row.layout if row.layout in ("wide", "multiline", "value-only") else "") }}
-          {% endfor %}
-        {% endcall %}
-      {% elif block.kind == "subheading" %}
-        <h3 class="report-subheading">{{ block.text }}</h3>
-      {% elif block.kind == "paragraph" %}
-        <p class="field-value">{{ block.text }}</p>
-      {% elif block.kind == "notes" %}
-        {{ report_notes(block.items, bulleted=block.bulleted) }}
-      {% endif %}
-    {% endfor %}
-  {% else %}
+{# 印刷帳票のセクション。見出し（空なら出さない）、参照用リスト、まとまりを順に描く。section は RenderedPrintSection。
+   区分・まとまり・行・欄の要素は data-print-role と、帳票の定義で付けた名前の data-print-id を持つ。
+   まとまりは、小見出しと属するすべての行・欄を包む1つの要素にする。欄（dd）はその項目の値だけを持つ。
+   欄はそれぞれ直前の dt に項目の名前を持つ。行の名前の dt は data-print-role で見分ける。
+   複数選択の値は欄の中の ul にする。値が無いときの参考値・状態と、出どころの注記は、それぞれ別の dd にする。単位があるときは、欄の中で値と単位を別の要素にする。並べ方と間隔は CSS に任せる。 #}
+{% macro report_section(section) -%}
+<section class="report-section" data-ui="report_section" data-print-role="section"{% if section.key %} data-print-id="{{ section.key }}"{% endif %}>
+  {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
+  {% for note_list in section.notes %}
+    {{ report_notes(note_list["items"], bulleted=note_list.bulleted) }}
+  {% endfor %}
+  {% for group in section.groups %}
+    <div data-print-role="group"{% if group.key %} data-print-id="{{ group.key }}"{% endif %}>
+    {% if group.label %}<h3 class="report-subheading">{{ group.label }}</h3>{% endif %}
+    {% call field_pair_dl() %}
+      {% for item in group["items"] %}
+        {% if item.cells is defined %}
+          {% call field_pair(labelled=(item.name or item.cells|selectattr("name")|list), print_role="row", print_id=item.key) %}{% if item.name %}<dt class="field-label" data-print-role="row-name">{{ item.name }}</dt>{% endif %}{% for cell in item.cells %}{% if cell.name %}<dt class="field-label">{{ cell.name }}</dt>{% endif %}<dd class="field-value" data-print-role="cell"{% if cell.key %} data-print-id="{{ cell.key }}"{% endif %}>{% if cell.unit %}<span data-print-role="value">{{ cell.value }}</span><span data-print-role="unit">{{ cell.unit }}</span>{% elif cell.value is string %}{{ cell.value }}{% else %}<ul>{% for choice in cell.value %}<li>{{ choice }}</li>{% endfor %}</ul>{% endif %}</dd>{% if cell.reference %}<dd data-print-role="reference">{{ cell.reference }}</dd>{% endif %}{% if cell.state %}<dd data-print-role="state">{{ cell.state }}</dd>{% endif %}{% if cell.note %}<dd data-print-role="note">{{ cell.note }}</dd>{% endif %}{% endfor %}{% if item.note %}<dd data-print-role="note">{{ item.note }}</dd>{% endif %}{% endcall %}
+        {% else %}
+          {% call field_pair(labelled=item.name) %}{% if item.name %}<dt class="field-label">{{ item.name }}</dt>{% endif %}<dd class="field-value" data-print-role="cell"{% if item.key %} data-print-id="{{ item.key }}"{% endif %}>{% if item.unit %}<span data-print-role="value">{{ item.value }}</span><span data-print-role="unit">{{ item.unit }}</span>{% elif item.value is string %}{{ item.value }}{% else %}<ul>{% for choice in item.value %}<li>{{ choice }}</li>{% endfor %}</ul>{% endif %}</dd>{% if item.reference %}<dd data-print-role="reference">{{ item.reference }}</dd>{% endif %}{% if item.state %}<dd data-print-role="state">{{ item.state }}</dd>{% endif %}{% if item.note %}<dd data-print-role="note">{{ item.note }}</dd>{% endif %}{% endcall %}
+        {% endif %}
+      {% endfor %}
+    {% endcall %}
+    </div>
+  {% endfor %}
+  {% if not section.notes and not section.groups %}
     <p class="empty-state">記載なし</p>
   {% endif %}
 </section>
@@ -156,13 +164,13 @@
 {% set extra_class = "" if node.role in ("section", "value", "choices", "document", "header", "row", "cell", "group", "heading") else " print-node--" ~ node.role %}
 {% if node.children %}
 {% set element = "div" if node.role in ("document", "header", "row", "cell", "group") else "section" %}
-<{{ element }} class="print-node{{ extra_class }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label | replace('\n', '') }}{{ node.label_suffix }}"{% endif %}{% if node.identifier %} data-print-role="{{ node.role }}" data-print-id="{{ node.identifier }}"{% endif %}>
+<{{ element }} class="print-node{{ extra_class }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label | replace('\n', '') }}{{ node.label_suffix }}"{% endif %}{% if node.identifier or node.role in ("section", "group", "row", "cell") %} data-print-role="{{ node.role }}"{% endif %}{% if node.identifier %} data-print-id="{{ node.identifier }}"{% endif %}>
   {% if node.identifier and node.role == "cell" and node.label %}<span class="print-label">{{ label }}</span>
   {% elif node.label %}<h2 class="print-label">{{ label }}</h2>{% endif %}
   {% for child in node.children %}{{ print_node(child, values) }}{% endfor %}
 </{{ element }}>
 {% elif node.choices %}
-<div class="print-node{{ extra_class }}" data-ui="print_node"{% if node.identifier %} data-print-role="{{ node.role }}" data-print-id="{{ node.identifier }}"{% endif %}>
+<div class="print-node{{ extra_class }}" data-ui="print_node"{% if node.identifier or node.role in ("section", "group", "row", "cell") %} data-print-role="{{ node.role }}"{% endif %}{% if node.identifier %} data-print-id="{{ node.identifier }}"{% endif %}>
   {% if node.label %}<span class="print-label">{{ label }}</span>{% endif %}
   {% if node.value_prefix %}<span class="print-label" data-print-role="prefix">{{ node.value_prefix | nl2br }}</span>{% endif %}
   {% for choice in node.choices %}
@@ -172,7 +180,7 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="print-node{{ extra_class }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node"{% if node.identifier %} data-print-role="{{ node.role }}" data-print-id="{{ node.identifier }}"{% endif %}>
+<div class="print-node{{ extra_class }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node"{% if node.identifier or node.role in ("section", "group", "row", "cell") %} data-print-role="{{ node.role }}"{% endif %}{% if node.identifier %} data-print-id="{{ node.identifier }}"{% endif %}>
   {% if node.identifier and node.role == "heading" %}<h1 class="print-label">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</h1>
   {% else %}
     {% if node.label %}<span class="print-label">{{ label }}</span>{% endif %}

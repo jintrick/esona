@@ -13,41 +13,73 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class PrintPair:
-    label: str
-    text: str
-    source_key: str | None = None
+class PrintCell:
+    """1つの項目の値を持つ欄。
+
+    value はその項目の値だけにする。複数選択の項目は、選んだ値の並びにする。name は項目の名前
+    （空なら印刷処理が定義の短い名前かラベルを入れる）、reference は値が無いときの参考値、state は
+    値が無いときの状態、note は出どころの注記。どれも欄とは別の要素になる。unit は値の単位で、
+    印刷処理が定義から入れる（value には含めない）。欄の中で値とは別の要素になる。
+    """
+
+    key: str
+    value: str | tuple[str, ...]
+    name: str = ""
+    note: str = ""
+    state: str = ""
+    reference: str = ""
+    unit: str = ""
 
 
 @dataclass(frozen=True)
-class FormattedText:
-    text: str
-    source_keys: tuple[str, ...] = ()
+class PrintLine:
+    """何項目かの欄を1行に見せる行。
+
+    key は行の data-print-id（空なら印刷処理が「<まとまりの key>-row」を付ける）。name は行の
+    先頭に置く文字。note は、行の全部の欄の出どころが同じときに印刷処理が入れる注記。
+    covers_group はまとまりの全部の項目を表す行。False の行がある間だけ、欄に表れない項目の
+    出どころを欄として足せる。
+    """
+
+    cells: tuple[PrintCell, ...]
+    key: str = ""
+    name: str = ""
+    note: str = ""
+    covers_group: bool = True
 
 
-GroupFormatted = str | FormattedText | Sequence[str] | Sequence[tuple[str, str]] | Sequence[PrintPair]
+PrintItem = PrintCell | PrintLine
+GroupFormatted = PrintItem | Sequence[PrintItem]
 
 
 @dataclass(frozen=True)
 class PrintControl:
+    """印刷に出す項目。short は欄の名前（空なら定義のラベル）。
+
+    checked はチェックの項目がチェックされたときの欄の値。名前と違う意味（状態）の文字にする。
+    unit は印刷する値の単位。空なら定義の単位。
+    """
+
     key: str
     short: str = ""
+    checked: str = "あり"
+    unit: str = ""
 
 
 @dataclass(frozen=True)
 class PrintGroup:
     """印刷のまとまり。
 
-    label は印刷に出す名前で、空でなければ必ず出し、空なら出さない。layout・formatter の
-    結果の形・値の有無・出どころの有無は、名前を出すかどうかを変えない。
+    key は印刷のまとまりの要素が持つ data-print-id。帳票の中で、区分・項目のキーと重ならない値にする。
+
+    label は印刷に出す名前で、空でなければ必ず出し、空なら出さない。formatter の結果の形・
+    値の有無・出どころの有無は、名前を出すかどうかを変えない。
     """
 
     label: str
     fields: tuple[PrintControl, ...]
-    layout: str = ""
-    pair_list_layout: str = ""
-    subheading: str = ""
     formatter: PrintFormatter | None = None
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -153,10 +185,12 @@ class PrintSection:
     title: str
     groups: tuple[PrintGroup, ...] = ()
     notes: tuple[PrintNoteList, ...] = ()
-    pair_list_layout: str = ""
     when: Callable[[dict[str, Any]], bool] | None = None
     hide_when: tuple[str, Any] | None = None
     repeat_fields: bool = False
+    key: str = ""
+    # False の区分は印刷に出さない（入力と保存だけに使う）。
+    printed: bool = True
 
 
 @dataclass(frozen=True)
@@ -164,6 +198,12 @@ class PrintField:
     definition: FieldDefinition
     short: str
     option_groups: tuple[tuple[str, tuple[str, ...]], ...]
+    checked: str = "あり"
+    print_unit: str = ""
+
+    @property
+    def unit(self) -> str:
+        return self.print_unit or self.definition.unit
 
     def __getattr__(self, name: str):
         return getattr(self.definition, name)
@@ -182,10 +222,8 @@ PrintFormatter = Callable[[Mapping[str, Any], Mapping[str, PrintField]], GroupFo
 class ResolvedPrintGroup:
     label: str
     fields: tuple[PrintField, ...]
-    layout: str = ""
-    pair_list_layout: str = ""
-    subheading: str = ""
     formatter: PrintFormatter | None = None
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -193,103 +231,37 @@ class ResolvedPrintSection:
     title: str
     groups: tuple[ResolvedPrintGroup, ...] = ()
     notes: tuple[PrintNoteList, ...] = ()
-    pair_list_layout: str = ""
     when: Callable[[dict[str, Any]], bool] | None = None
     hide_when: tuple[str, Any] | None = None
+    key: str = ""
+    printed: bool = True
 
 
 @dataclass(frozen=True)
-class PrintRow:
-    """印刷セクション内の1行。
+class RenderedPrintGroup:
+    """値のある印刷のまとまり1件。印刷では1つの要素になる。"""
 
-    layout:
-      - "inline" / "wide" / "multiline" / "value-only": field_pair_dl 内の項目ペア（label が空なら名前の無いペア）
-      - "pair-list": 専用の field_pair_dl にまとめるペア群
-      - "paragraph": 値だけの独立段落
-      - "subheading": セクション内の小見出し
-      - "notes": 参照用の箇条書きリスト
-
-    label を出すのは項目ペアの行だけである。"pair-list"・"paragraph" の行は label を持たず、
-    まとまりの名前は印刷処理（app/forms/printing.py）が "subheading" の行として前に置く。
-    """
-
+    key: str = ""
     label: str = ""
-    text: str = ""
-    layout: str = "inline"
-    pairs: tuple[PrintPair, ...] = ()
-    pair_list_layout: str = ""
-    items: tuple[str, ...] = ()
-    bulleted: bool = False
-    source_keys: tuple[str, ...] | None = None
-
-
-@dataclass(frozen=True)
-class PrintBlock:
-    """テンプレートがそのまま描画できるセクション内の並び単位。"""
-
-    kind: str
-    rows: tuple[PrintRow, ...] = ()
-    pair_list_layout: str = ""
-    text: str = ""
-    items: tuple[str, ...] = ()
-    bulleted: bool = False
+    items: tuple[PrintItem, ...] = ()
 
 
 @dataclass(frozen=True)
 class RenderedPrintSection:
     title: str
-    rows: tuple[PrintRow, ...] = ()
-    # 区分の項目ペアをまとめる定義リストの配置（ResolvedPrintSection.pair_list_layout）。
-    pair_list_layout: str = ""
+    key: str = ""
+    notes: tuple[PrintNoteList, ...] = ()
+    groups: tuple[RenderedPrintGroup, ...] = ()
 
     @property
-    def blocks(self) -> tuple[PrintBlock, ...]:
-        """連続する項目ペアを 1 つの定義リストへ束ねて描画単位にする。
-
-        区分の pair_list_layout は、その定義リストに付けるだけで、見出し・段落・
-        まとまりの組の一覧など、ほかの種類の行は変えない。
-        """
-        result: list[PrintBlock] = []
-        pending_pairs: list[PrintRow] = []
-
-        def flush_pairs() -> None:
-            if pending_pairs:
-                result.append(PrintBlock(
-                    kind="pair_list", rows=tuple(pending_pairs), pair_list_layout=self.pair_list_layout,
-                ))
-                pending_pairs.clear()
-
-        for row in self.rows:
-            if row.layout == "pair-list":
-                flush_pairs()
-                pair_rows = tuple(
-                    PrintRow(
-                        label=pair.label,
-                        text=pair.text,
-                        layout="inline" if pair.label else "value-only",
-                        source_keys=(pair.source_key,) if pair.source_key else None,
-                    )
-                    for pair in row.pairs
-                )
-                if pair_rows:
-                    result.append(
-                        PrintBlock(
-                            kind="pair_list",
-                            rows=pair_rows,
-                            pair_list_layout=row.pair_list_layout,
-                        )
-                    )
-            elif row.layout == "notes":
-                flush_pairs()
-                if row.items:
-                    result.append(PrintBlock(kind="notes", items=row.items, bulleted=row.bulleted))
-            elif row.layout in ("subheading", "paragraph"):
-                flush_pairs()
-                result.append(PrintBlock(kind=row.layout, text=row.text))
-            else:
-                pending_pairs.append(row)
-        flush_pairs()
-        return tuple(result)
+    def values(self) -> tuple[str | tuple[str, ...], ...]:
+        """区分の全部の欄の値を、印刷に出る順に並べる。"""
+        return tuple(
+            cell.value
+            for group in self.groups
+            for item in group.items
+            for cell in (item.cells if isinstance(item, PrintLine) else (item,))
+        )
 
 
 @dataclass(frozen=True)
@@ -355,9 +327,10 @@ def resolve(
             PrintSection(
                 "項目",
                 tuple(
-                    PrintGroup(item.label, (PrintControl(item.key),))
+                    PrintGroup(item.label, (PrintControl(item.key),), key=f"group-{item.key}")
                     for item in schema.fields
                 ),
+                key="fields",
             ),
         )
     choice_groups = choice_groups or {}
@@ -395,17 +368,15 @@ def resolve(
                     (title, tuple(definition.options[i] for i in members))
                     for title, members in indexes
                 )
-                resolved = PrintField(definition, control.short, options)
+                resolved = PrintField(definition, control.short, options, control.checked, control.unit)
                 fields.append(resolved)
                 all_fields[control.key] = resolved
             groups.append(
                 ResolvedPrintGroup(
                     group.label,
                     tuple(fields),
-                    group.layout,
-                    group.pair_list_layout,
-                    group.subheading,
                     group.formatter,
+                    group.key,
                 )
             )
         resolved_sections.append(
@@ -413,9 +384,10 @@ def resolve(
                 section.title,
                 tuple(groups),
                 section.notes,
-                section.pair_list_layout,
                 section.when,
                 section.hide_when,
+                section.key,
+                section.printed,
             )
         )
     if print_callout_field:
@@ -431,9 +403,10 @@ def resolve(
             ResolvedPrintSection(
                 "その他",
                 tuple(
-                    ResolvedPrintGroup(item.label, (PrintField(item, "", ()),))
+                    ResolvedPrintGroup(item.label, (PrintField(item, "", ()),), key=f"group-{item.key}")
                     for item in missing
                 ),
+                key="other",
             )
         )
         all_fields.update({item.key: PrintField(item, "", ()) for item in missing})

@@ -9,11 +9,12 @@ from pathlib import Path
 
 import pytest
 from bs4 import BeautifulSoup
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app import config, db
 from app.doctype import FORM_DEFINITIONS
-from app.main import app, summary_url
+from app.main import _render_print, app, summary_url
 from tests.admission_mock import mock_admission_import_queries
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -103,6 +104,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
             "urine_test": "1",
         },
         "discharge_info": {"written_on": "2026-12-03"},
+        "discharge_guidance": {"written_on": "2026-11-18", "writer": "テスト記載者", "医師名": "架空医師"},
     }
     for key, payload in payloads.items():
         response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
@@ -133,6 +135,17 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
                 identity.group(1),
             ), f"{key} の印刷 HTML にフリガナのルビがありません"
 
+    # 看護師情報提供書は印刷だけを検査する。入力画面には、この検査の対象外の既存の指摘がある。
+    nurse_info = client.post(
+        summary_url("nurse_info", ptid),
+        data={"written_on": "2026-11-18", "writer": "テスト記載者", "keika": "架空の経過"},
+        follow_redirects=False,
+    )
+    assert nurse_info.status_code == 303, "nurse_info のテスト用の記録を保存できません"
+    nurse_info_id = int(re.search(r"/(\d+)/print$", nurse_info.headers["location"]).group(1))
+    cleanup.append(nurse_info_id)
+    get_page("nurse_info-print", summary_url("nurse_info", ptid, nurse_info_id, "print"))
+
     invalid = client.post(
         summary_url("kango", ptid),
         data={"keika": "あ" * 1301},
@@ -144,6 +157,66 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     for page in pages:
         for form in (f for f in FORM_DEFINITIONS.values() if f.subject == "resident"):
             assert f'href="/{form.slug}/"' not in page["html"], f"{page['name']} に /{form.slug}/ へのリンクがあります"
+    _validate_rendered_pages(pages)
+
+
+def _value_of(definition):
+    """項目の種類に合う架空の値。印刷に出る行と欄がなるべく全部そろうように選ぶ。"""
+    if definition.kind == "date":
+        return "2026-11-05"
+    if definition.kind == "time":
+        return "09:05"
+    if definition.kind == "number":
+        return 3
+    if definition.kind == "check":
+        return True
+    if definition.kind == "multi":
+        return list(definition.options[:2])
+    if definition.kind == "choice":
+        return "あり" if "あり" in definition.options else definition.options[0]
+    return f"値{definition.key}"
+
+
+def test_common_print_pages_with_every_value_follow_ui_rules():
+    """共通の作りの印刷は、全項目に値があっても、行と欄の名前の欠け・重なりがなく、欄が名前を持つ。"""
+    pages: list[dict[str, str]] = []
+    basic = {"name": "架空 太郎", "kana": "カクウ タロウ", "ptid": 1, "birth_date": "1940-01-01",
+             "sex": "男", "care_level": "要介護3"}
+    request = Request({"type": "http", "app": app, "method": "GET", "path": "/", "headers": [],
+                       "query_string": b"", "router": app.router, "root_path": "", "scheme": "http",
+                       "server": ("testserver", 80)})
+    for key in ("kango", "kaigo", "nurse_info", "discharge_guidance", "specified_disease"):
+        form = FORM_DEFINITIONS[key]
+        values = {name: _value_of(definition) for name, definition in form.schema.all_fields.items()}
+        units = {
+            control.key: control.unit or form.schema.all_fields[control.key].unit
+            for section in form.print_sections if section.printed
+            for group in section.groups for control in group.fields
+            if control.unit or form.schema.all_fields[control.key].unit
+        }
+        values.update({name: 3 for name in units})
+        response = _render_print(request, form, {"id": 1, "ptid": 1, "written_on": None, "created_at": None},
+                                 form.prepare_values(values), basic, [], {})
+        html_text = response.body.decode("utf-8")
+        page = BeautifulSoup(html_text, "html.parser")
+        unit_cells = [
+            cell for cell in page.select('[data-print-role="cell"]') if cell["data-print-id"] in units
+        ]
+        assert bool(unit_cells) == bool(units), f"{key} の単位を持つ欄がありません"
+        for cell in unit_cells:
+            # 単位は値の要素の文字に含めず、別の要素にする。
+            unit = units[cell["data-print-id"]]
+            parts = [(part["data-print-role"], part.get_text()) for part in cell.find_all(recursive=False)]
+            assert [role for role, _ in parts] == ["value", "unit"], f"{key} の欄 {cell['data-print-id']}: {parts}"
+            assert parts[1][1] == unit and unit not in parts[0][1], f"{key} の欄 {cell['data-print-id']}: {parts}"
+        for cell in page.select('[data-print-role="cell"]'):
+            # 欄の直前は、その欄の名前の dt。行の名前や様式の文字の dt は data-print-role を持つ。
+            name = cell.find_previous_sibling()
+            assert (
+                name is not None and name.name == "dt" and not name.has_attr("data-print-role")
+                and name.get_text().strip()
+            ), f"{key} の欄 {cell['data-print-id']} に項目の名前がありません"
+        pages.append({"name": f"{key}-print-full", "html": html_text})
     _validate_rendered_pages(pages)
 
 
@@ -254,6 +327,10 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     assert "data-copy-panel" in reopened.text
     assert "data-external-guidance=" in reopened.text
     pages.append(wrap_dialog("admission-saved-dialog", reopened.text))
+
+    printed = client.get(summary_url("admission", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    pages.append({"name": "admission-print", "html": printed.text})
 
     full_page = client.get(summary_url("admission", ptid, summary_id))
     assert full_page.status_code == 200

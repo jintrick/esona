@@ -804,24 +804,34 @@ def test_visit_input_is_one_untitled_table_with_the_planned_month_rule_and_witho
     assert page.count('rows="1"') == 2 and page.count("data-autogrow") == 2   # 内容・備考は1行分から始まり、伸びる
 
 
-def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values():
-    printable = print_layout.resolve(
-        FORM.schema, FORM.print_sections, print_title=FORM.print_title,
-        show_writer=FORM.show_writer, show_resident_basic=FORM.show_resident_basic,
-    )
+def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values(monkeypatch):
     values = {"visit_date": "2026-12-03", "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2階"}
-    provenance = {
-        key: {"origin": "imedic", "recorded_on": "2026-11-20", "source_label": "利用者台帳",
-              "date_kind": "記録日", "status": "present", "note": ""}
-        for key in ("resident_id", "resident_name", "resident_floor")
+    saved = {
+        "id": 501, "ptid": 421, "form_type": "visit", "version": 1, "written_on": None, "created_at": None,
+        "field_values": values,
+        "field_provenance": {
+            key: {"origin": "imedic", "recorded_on": "2026-11-20", "source_label": "利用者台帳",
+                  "date_kind": "記録日", "status": "present", "note": ""}
+            for key in ("resident_id", "resident_name", "resident_floor")
+        },
+        "imedic_snapshot": {"basic": {"ptid": 421}, "diseases": []},
     }
-    document = FORM.build_print_document(printable, values, provenance)
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main.store, "get", lambda *_: saved)
 
-    text = " ".join(
-        [row.text for section in document.sections for row in section.rows]
-        + [pair.text for section in document.sections for row in section.rows for pair in row.pairs]
-    )
-    assert "開発用花子" in text
+    from bs4 import BeautifulSoup
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        response = client.get("/visit/421/501/print")
+
+    assert response.status_code == 200
+    residents = BeautifulSoup(response.text, "html.parser").select(".print-node--visit-resident")
+    assert residents
+    for resident in residents:
+        text = resident.get_text()
+        assert "開発用花子" in text
+        assert not resident.select('[data-print-role="note"]')
+        assert not [written for written in ("利用者台帳", "記録日", "11/20", "11月20日") if written in text]
 
 
 def test_new_visit_does_not_carry_anything_over_from_the_previous_visit(monkeypatch):

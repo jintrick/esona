@@ -101,16 +101,16 @@ PRINT_LAYOUT = (
         PrintGroup("", (
             PrintControl("height", short="身長"),
             PrintControl("weight", short="体重"),
-        ), formatter=format_field_pairs),
-    )),
+        ), formatter=format_field_pairs, key="body-measurements"),
+    ), key="basic-info"),
     PrintSection("受診先", (
-        PrintGroup("病院名", (PrintControl("hospital"),)),
-        PrintGroup("診療科", (PrintControl("department"),)),
-        PrintGroup("受診日", (PrintControl("visit_date"),)),
-    )),
+        PrintGroup("病院名", (PrintControl("hospital"),), key="destination-hospital"),
+        PrintGroup("診療科", (PrintControl("department"),), key="destination-department"),
+        PrintGroup("受診日", (PrintControl("visit_date"),), key="destination-date"),
+    ), key="visit-destination"),
     PrintSection("経過", (
-        PrintGroup("", (PrintControl("keika"),), layout="paragraph"),
-    )),
+        PrintGroup("", (PrintControl("keika"),), key="progress-text"),
+    ), key="progress"),
     PrintSection(
         "最終バイタル",
         # 様式の順（BT、BP、P、SPO₂、測定日時）。
@@ -121,29 +121,33 @@ PRINT_LAYOUT = (
                 PrintControl("vital_bp_diastolic", short="最低血圧"),
                 PrintControl("vital_p", short="P"),
                 PrintControl("vital_spo2", short="SPO₂"),
-            ), formatter=format_field_pairs),
+            ), formatter=format_field_pairs, key="vitals-values"),
             PrintGroup("測定日時", (
                 PrintControl("vital_date", short="測定日"),
                 PrintControl("vital_time", short="時刻"),
-            ), formatter=format_field_summary),
+            ), formatter=format_field_summary, key="vitals-measured-at"),
         ),
-        pair_list_layout="vitals",
+        key="latest-vitals",
     ),
     PrintSection("知覚・言語", tuple(
         PrintGroup(label, (
-            PrintControl(key, short="あり／なし"),
+            PrintControl(key, short=label),
             PrintControl(f"{key}_note", short="備考"),
-        ))
-        for key, label in (("shiryoku", "視力障害"), ("choryoku", "聴力障害"), ("gengo", "言語障害"))
-    )),
+        ), key=group_key)
+        for key, label, group_key in (
+            ("shiryoku", "視力障害", "vision-impairment"),
+            ("choryoku", "聴力障害", "hearing-impairment"),
+            ("gengo", "言語障害", "speech-impairment"),
+        )
+    ), key="perception-and-language"),
     # 様式の末尾の「看護師」「記入日」には、記載者・記載日を出す（新しい入力欄は作らない）。
     PrintSection("", (
         PrintGroup("看護師", (
             PrintControl("writer_floor", short="フロア"),
             PrintControl("writer", short="記載者"),
-        )),
-        PrintGroup("記入日", (PrintControl("written_on"),)),
-    )),
+        ), key="signature-nurse"),
+        PrintGroup("記入日", (PrintControl("written_on"),), key="signature-date"),
+    ), key="nurse-signature"),
 )
 
 SOURCE_KEYS = {

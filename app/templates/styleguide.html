@@ -282,19 +282,22 @@ Toast.dismiss("admission-cancel");{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("report_section（印刷帳票のセクション）") %}
-  <p>セクション見出しの上に細い線を引き、中の行の種類（ラベル＋値、値のみ、改行自由記述、小見出し、単独段落、空状態）を共通で描きます。</p>
-  {% set sg_blocks = [
-    {"kind": "pair_list", "pair_list_layout": "", "rows": [
-      {"label": "吸引", "text": "あり　3回/日位", "layout": "inline"},
-      {"label": "処置内容", "text": "吸引後に口腔ケアを実施。", "layout": "multiline"}
+  <p>セクション見出しの上に細い線を引き、まとまりごとに小見出しと項目の名前（dt）・値の欄（dd）を並べます。欄はそれぞれ項目の名前を持ちます。何項目かを1行に見せる行は、項目ごとの名前と欄を1つのペアに入れます。出どころの注記は値と別の要素です。</p>
+  {{ ui.report_section({"title": "処置・排せつ（例）", "key": "sample-care", "notes": [], "groups": [
+    {"key": "sample-suction", "label": "吸引", "items": [
+      {"key": "sample-suction-status", "value": "あり", "name": "有無", "note": "架空の記録 2026/11/5"},
+      {"key": "sample-position", "value": ["仙骨部", "踵部"], "name": "部位", "note": ""}
     ]},
-    {"kind": "subheading", "text": "下剤"},
-    {"kind": "paragraph", "text": "ラキソベロン　-3日で10滴"}
-  ] %}
-  {{ ui.report_section("処置・排せつ（例）", sg_blocks) }}
-  {{ ui.report_section("空のセクション（例）", []) }}
+    {"key": "sample-laxative", "label": "下剤", "items": [
+      {"key": "sample-laxative-row", "name": "ラキソベロン", "note": "", "cells": [
+        {"key": "sample-laxative-days", "value": "-3日で", "name": "－日で内服", "note": ""},
+        {"key": "sample-laxative-amount", "value": "10滴", "name": "量", "note": ""}
+      ]}
+    ]}
+  ]}) }}
+  {{ ui.report_section({"title": "空のセクション（例）", "key": "sample-empty", "notes": [], "groups": []}) }}
   <pre class="sg-code">{% raw %}{% for section in print_doc.sections %}
-  {{ ui.report_section(section.title, section.blocks) }}
+  {{ ui.report_section(section) }}
 {% endfor %}{% endraw %}</pre>
 {% endcall %}
 

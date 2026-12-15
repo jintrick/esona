@@ -264,6 +264,37 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 固定高欄の寸法・折り返しは CSS に置く。印刷構造から文字の大きさを変更する動作を指定しない。
 - 項目から印刷用表示値を組み立てる処理は、帳票定義の `print_extras` に置く。配置や装飾は行わない。
 
+### 印刷の区分・サブセクション・欄の構造と名前
+
+全帳票で、印刷の区分・サブセクション・欄の要素は、帳票の定義で付けた名前を `data-print-id` 属性に持つ。
+
+- 要素の役割は `data-print-role`（`section`・`group`・`row`・`cell`）で示す。
+- CSS で特定の区分・サブセクション・行・欄を指定するときは `[data-print-id="<名前>"]` を使い、並びの位置（`:nth-child`・隣接結合子など）で特定しない。
+- html-validate の規則（`tools/ui-lint/htmlvalidate-plugin.mjs`）が、`tests/test_rendered_ui.py` で描かせた印刷の HTML で、名前の無い `section`・`group`・`row`・`cell` の要素と、名前の重なりを報告する。確かめるのはこの規則だけで、名前に誤りがあっても印刷を開いた画面はエラーにしない。
+- 入所連絡票・訪問の印刷は、名前を `PrintNode` の `role` に書いていて `data-print-id` 属性を持たないため、この規則では守られない。
+- 構造化印刷の名前は `PrintNode.identifier` で付ける。
+
+共通の印刷（`ui.report_section`）の構造:
+
+| 部分 | 要素 | 名前の出どころ |
+|---|---|---|
+| 区分（`PrintSection`） | `section` | `PrintSection.key` |
+| サブセクション（`PrintGroup`） | 小見出しと属するすべての行・欄を包む `div` | `PrintGroup.key` |
+| 何項目かを1行に見せる行（`PrintLine`） | `div.field-pair` | `PrintLine.key`。空なら `<まとまりの key>-row` |
+| 欄（`PrintCell`） | `dd`。その項目の値だけを持つ | 項目のキー |
+
+- 定義が行としてまとめた所（formatter が `PrintLine` を返す所と、formatter の無い何項目かのまとまり）は、値のある欄が1つでも行の要素にする。
+- 欄は1項目1要素にする。何項目かの値を Python で1つの文字列につながない。formatter は `PrintCell`・`PrintLine` を返す。
+- 欄はすべて、直前の `dt` に項目の名前（定義の短い名前、無ければラベル）を持つ。紙に出すかは CSS が決める。
+- 行の名前（下剤の薬の名前など）は `dt[data-print-role="row-name"]` にする。
+- チェックの項目は、名前（項目）と値（状態）が別の意味になる組にする。`PrintControl` の `short` が名前、`checked` がチェックされたときの値の文字（既定は「あり」）。
+- 値と単位は1つの文字列につながず、欄の中の `span[data-print-role="value"]` と `span[data-print-role="unit"]` にする。単位は定義（`FieldDefinition.unit`。印刷だけ違うときは `PrintControl.unit`）から印刷処理が入れ、formatter は値だけを返す。
+- 複数選択の値は、欄の中の `ul`/`li` にする。「、」でつながない。
+- 値が無いときの参考値は `dd[data-print-role="reference"]`（欄は空のまま）、状態は `dd[data-print-role="state"]`、出どころの注記は `dd[data-print-role="note"]` にする。行の全部の欄の注記が同じなら行に1つ、違えば欄ごとに付ける。
+- 区切りの空白・読点・「～」や、注記を囲む括弧など、見た目のための文字を置かない。
+- 帳票の定義は、出す項目・並び・まとまりと名前だけを持つ。見た目を決める値は持たず、CSS が `data-print-id` で指して決める。
+- 印刷に出さない区分は `PrintSection(printed=False)` で表す。区分の見出しの文字で判定しない。
+
 ## 6.6 クリップボードへのコピーと値の複製は言葉を分ける
 
 画面のボタン・案内・状態表示では、「クリップボードに入れる操作」と「帳票の値を別の欄へ写す操作」を言葉で明確に分ける。「コピー」とだけ書かない。

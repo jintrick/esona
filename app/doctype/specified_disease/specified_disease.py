@@ -14,13 +14,15 @@ from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import (
+    PrintCell,
     PrintControl,
     PrintGroup,
+    PrintLine,
     PrintNoteList,
     PrintSection,
     PrintField,
 )
-from app.forms.printing import display, era_month
+from app.forms.printing import display, era_month, field_text
 
 SPECIFIED_DISEASE = FormSchema(
     key="specified_disease",
@@ -444,100 +446,111 @@ INPUT_LAYOUT = (
             ),
         ),
     )
-def _format_period(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> str:
+def _format_period(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     start = display(fields["treatment_from"], values.get("treatment_from"))
     end = display(fields["treatment_to"], values.get("treatment_to"))
-    return f"{start} ～ {end}".strip() if (start or end) else ""
+    if not (start or end):
+        return PrintLine(())
+    # 期間は開始と終了の組なので、片方が空でも両方の欄を置く。
+    return PrintLine((PrintCell("treatment_from", start), PrintCell("treatment_to", end)))
 
 
 def _format_drug(prefix: str):
-    def _formatter(values: Mapping[str, Any], _fields: Mapping[str, PrintField]) -> list[tuple[str, str]]:
+    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> list[PrintCell]:
         drug = values.get(prefix)
         if not drug:
             return []
-        days = values.get(f"{prefix}_days")
-        period = str(values.get(f"{prefix}_period") or "")
-        days_text = f"{days}日分" if days not in (None, "") else ""
-        pairs: list[tuple[str, str]] = [("薬剤名", str(drug))]
+        days = field_text(fields[f"{prefix}_days"], values)
+        period = field_text(fields[f"{prefix}_period"], values)
+        cells = [PrintCell(prefix, str(drug), "薬剤名")]
         if period:
-            pairs.append(("期間", period))
-        if days_text:
-            pairs.append(("日数", days_text))
-        return pairs
+            cells.append(PrintCell(f"{prefix}_period", period, "期間"))
+        if days:
+            cells.append(PrintCell(f"{prefix}_days", days, "日数"))
+        return cells
 
     return _formatter
 
 
-def _format_urine_test(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> str:
+def _format_urine_test(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("urine_test"):
-        return ""
-    return "　".join(
-        f"{fields[key].short} {value}"
+        return PrintLine(())
+    return PrintLine(tuple(
+        PrintCell(key, text, fields[key].short)
         for key in ("urine_blood", "urine_leukocyte", "urine_protein")
-        if (value := values.get(key))
-    )
+        if (text := field_text(fields[key], values))
+    ))
 
 
-def _format_checked_note(flag_key: str, note_key: str, *, empty_text: str = ""):
-    def _formatter(values: Mapping[str, Any], _fields: Mapping[str, PrintField]) -> str:
+def _format_checked_note(flag_key: str, note_key: str, *, show_done: bool = False):
+    """内容があれば内容の欄を、無くて show_done なら実施の欄に状態の文字を出す。"""
+    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
         if not values.get(flag_key):
-            return ""
-        return str(values.get(note_key) or "").strip() or empty_text
+            return PrintLine(())
+        if note := field_text(fields[note_key], values).strip():
+            return PrintLine((PrintCell(note_key, note),))
+        return PrintLine((PrintCell(flag_key, fields[flag_key].checked),) if show_done else ())
 
     return _formatter
 
 
-def _format_infusion(prefix: str, unit_label: str):
-    def _formatter(values: Mapping[str, Any], _fields: Mapping[str, PrintField]) -> str:
+def _done(used_key: str, fields: Mapping[str, PrintField], cells: list[PrintCell]) -> PrintLine:
+    """内容の欄が1つも無ければ、実施の欄に状態の文字を出す。"""
+    return PrintLine(tuple(cells) or (PrintCell(used_key, fields[used_key].checked),))
+
+
+def _format_infusion(prefix: str):
+    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
         if not values.get(f"{prefix}_used"):
-            return ""
-        amount = values.get(f"{prefix}_amount", "")
-        period = str(values.get(f"{prefix}_period") or "")
-        amount_text = f"{amount} {unit_label}".strip() if amount != "" else ""
-        return "　".join(part for part in (amount_text, period) if part) or "実施"
+            return PrintLine(())
+        cells: list[PrintCell] = []
+        if amount := field_text(fields[f"{prefix}_amount"], values):
+            cells.append(PrintCell(f"{prefix}_amount", amount))
+        if period := field_text(fields[f"{prefix}_period"], values):
+            cells.append(PrintCell(f"{prefix}_period", period))
+        return _done(f"{prefix}_used", fields, cells)
 
     return _formatter
 
 
-def _format_unasyn(values: Mapping[str, Any], _fields: Mapping[str, PrintField]) -> str:
+def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("unasyn_used"):
-        return ""
-    amount = values.get("unasyn_amount", "")
-    times = values.get("unasyn_times", "")
-    period = str(values.get("unasyn_period") or "")
-    parts = [
-        f"{amount} g".strip() if amount != "" else "",
-        f"{times} 回/日".strip() if times != "" else "",
-        period,
-    ]
-    return "　".join(part for part in parts if part) or "実施"
+        return PrintLine(())
+    cells: list[PrintCell] = []
+    if amount := field_text(fields["unasyn_amount"], values):
+        cells.append(PrintCell("unasyn_amount", amount))
+    if times := field_text(fields["unasyn_times"], values):
+        cells.append(PrintCell("unasyn_times", times))
+    if period := field_text(fields["unasyn_period"], values):
+        cells.append(PrintCell("unasyn_period", period))
+    return _done("unasyn_used", fields, cells)
 
 
-def _format_oxygen(values: Mapping[str, Any], _fields: Mapping[str, PrintField]) -> str:
+def _format_oxygen(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("oxygen_used"):
-        return ""
-    flow = values.get("oxygen_flow", "")
-    device = str(values.get("oxygen_device") or "")
-    flow_text = f"{flow} ℓ".strip() if flow != "" else ""
-    return "　".join(part for part in (flow_text, device) if part) or "実施"
+        return PrintLine(())
+    cells: list[PrintCell] = []
+    if flow := field_text(fields["oxygen_flow"], values):
+        cells.append(PrintCell("oxygen_flow", flow))
+    if device := field_text(fields["oxygen_device"], values):
+        cells.append(PrintCell("oxygen_device", device))
+    return _done("oxygen_used", fields, cells)
 
 
-def _format_nebulizer(values: Mapping[str, Any], _fields: Mapping[str, PrintField]) -> str:
+def _format_nebulizer(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("nebulizer_used"):
-        return ""
-    times = values.get("nebulizer_times", "")
-    days = values.get("nebulizer_days", "")
-    saline = values.get("nebulizer_saline", "")
-    bisolvon = values.get("nebulizer_bisolvon", "")
-    benetolin = values.get("nebulizer_benetolin", "")
-    parts = [
-        f"{times} 回/日".strip() if times != "" else "",
-        f"{days} 日間".strip() if days != "" else "",
-        f"生食 {saline}ml" if saline != "" else "",
-        f"ビソルボン {bisolvon}ml" if bisolvon != "" else "",
-        f"ベネトリン {benetolin}ml" if benetolin != "" else "",
-    ]
-    return "　".join(part for part in parts if part) or "実施"
+        return PrintLine(())
+    cells: list[PrintCell] = []
+    for key, name in (
+        ("nebulizer_times", ""),
+        ("nebulizer_days", ""),
+        ("nebulizer_saline", "生食"),
+        ("nebulizer_bisolvon", "ビソルボン"),
+        ("nebulizer_benetolin", "ベネトリン"),
+    ):
+        if text := field_text(fields[key], values):
+            cells.append(PrintCell(key, text, name))
+    return _done("nebulizer_used", fields, cells)
 
 
 PRINT_LAYOUT = (
@@ -562,13 +575,14 @@ PRINT_LAYOUT = (
                     bulleted=True,
                 ),
             ),
+            key="billing-requirements",
         ),
         PrintSection(
             "診断・治療",
             (
-                PrintGroup("医師名", (PrintControl("doctor_name"),)),
-                PrintGroup("病名", (PrintControl("disease_name"),)),
-                PrintGroup("診断日", (PrintControl("diagnosis_date"),)),
+                PrintGroup("医師名", (PrintControl("doctor_name"),), key="doctor"),
+                PrintGroup("病名", (PrintControl("disease_name"),), key="diagnosis-name"),
+                PrintGroup("診断日", (PrintControl("diagnosis_date"),), key="diagnosis-day"),
                 PrintGroup(
                     "治療期間",
                     (
@@ -576,8 +590,10 @@ PRINT_LAYOUT = (
                         PrintControl("treatment_to", short="終了"),
                     ),
                     formatter=_format_period,
+                    key="treatment-period",
                 ),
             ),
+            key="diagnosis-and-treatment",
         ),
         PrintSection(
             "投薬",
@@ -590,8 +606,8 @@ PRINT_LAYOUT = (
                         PrintControl("drug_1_delay", short="開始日遅延"),
                         PrintControl("drug_1_period", short="投与期間"),
                     ),
-                    layout="pair-list",
                     formatter=_format_drug("drug_1"),
+                    key="medication-1",
                 ),
                 PrintGroup(
                     "",
@@ -601,10 +617,11 @@ PRINT_LAYOUT = (
                         PrintControl("drug_2_delay", short="開始日遅延"),
                         PrintControl("drug_2_period", short="投与期間"),
                     ),
-                    layout="pair-list",
                     formatter=_format_drug("drug_2"),
+                    key="medication-2",
                 ),
             ),
+            key="medication",
         ),
         PrintSection(
             "検査",
@@ -618,20 +635,22 @@ PRINT_LAYOUT = (
                         PrintControl("urine_protein", short="蛋白"),
                     ),
                     formatter=_format_urine_test,
+                    key="urine-examination",
                 ),
                 PrintGroup(
                     "血液検査",
-                    (PrintControl("blood_test"), PrintControl("blood_test_note")),
-                    layout="multiline",
-                    formatter=_format_checked_note("blood_test", "blood_test_note", empty_text="実施"),
+                    (PrintControl("blood_test", checked="実施"), PrintControl("blood_test_note")),
+                    formatter=_format_checked_note("blood_test", "blood_test_note", show_done=True),
+                    key="blood-examination",
                 ),
                 PrintGroup(
                     "",
                     (PrintControl("other_test"), PrintControl("other_test_note")),
-                    layout="paragraph",
                     formatter=_format_checked_note("other_test", "other_test_note"),
+                    key="other-examinations",
                 ),
             ),
+            key="tests",
         ),
         PrintSection(
             "点滴",
@@ -645,7 +664,8 @@ PRINT_LAYOUT = (
                         PrintControl("lactec_d_delay", short="開始日遅延"),
                         PrintControl("lactec_d_period", short="期間"),
                     ),
-                    formatter=_format_infusion("lactec_d", "本/日"),
+                    formatter=_format_infusion("lactec_d"),
+                    key="infusion-lactec-d",
                 ),
                 PrintGroup(
                     "ラクテック 500ml",
@@ -656,7 +676,8 @@ PRINT_LAYOUT = (
                         PrintControl("lactec_delay", short="開始日遅延"),
                         PrintControl("lactec_period", short="期間"),
                     ),
-                    formatter=_format_infusion("lactec", "本/日"),
+                    formatter=_format_infusion("lactec"),
+                    key="infusion-lactec",
                 ),
                 PrintGroup(
                     "生食100ml＋セフトリアキソンNa",
@@ -667,7 +688,8 @@ PRINT_LAYOUT = (
                         PrintControl("ceftriaxone_delay", short="開始日遅延"),
                         PrintControl("ceftriaxone_period", short="期間"),
                     ),
-                    formatter=_format_infusion("ceftriaxone", "g/日"),
+                    formatter=_format_infusion("ceftriaxone"),
+                    key="infusion-saline-ceftriaxone",
                 ),
                 PrintGroup(
                     "ユナスピン",
@@ -680,6 +702,7 @@ PRINT_LAYOUT = (
                         PrintControl("unasyn_period", short="期間"),
                     ),
                     formatter=_format_unasyn,
+                    key="infusion-unasyn",
                 ),
                 PrintGroup(
                     "",
@@ -687,10 +710,11 @@ PRINT_LAYOUT = (
                         PrintControl("other_infusion_used", short="実施"),
                         PrintControl("other_infusion_note", short="内容"),
                     ),
-                    layout="paragraph",
                     formatter=_format_checked_note("other_infusion_used", "other_infusion_note"),
+                    key="infusion-other",
                 ),
             ),
+            key="infusions",
         ),
         PrintSection(
             "処置",
@@ -703,6 +727,7 @@ PRINT_LAYOUT = (
                         PrintControl("oxygen_device", short="デバイス"),
                     ),
                     formatter=_format_oxygen,
+                    key="oxygen-therapy",
                 ),
                 PrintGroup(
                     "ネブライザー",
@@ -715,6 +740,7 @@ PRINT_LAYOUT = (
                         PrintControl("nebulizer_benetolin", short="ベネトリン"),
                     ),
                     formatter=_format_nebulizer,
+                    key="nebulizer",
                 ),
                 PrintGroup(
                     "",
@@ -722,10 +748,11 @@ PRINT_LAYOUT = (
                         PrintControl("other_procedure_used", short="実施"),
                         PrintControl("other_procedure_note", short="内容"),
                     ),
-                    layout="paragraph",
                     formatter=_format_checked_note("other_procedure_used", "other_procedure_note"),
+                    key="other-procedures",
                 ),
             ),
+            key="procedures",
         ),
         PrintSection(
             "記載",
@@ -737,8 +764,11 @@ PRINT_LAYOUT = (
                         PrintControl("writer_floor", short="フロア"),
                         PrintControl("writer", short="記載者"),
                     ),
+                    key="record-entry",
                 ),
             ),
+            key="record",
+            printed=False,
         ),
     )
 SOURCE_KEYS = {}
