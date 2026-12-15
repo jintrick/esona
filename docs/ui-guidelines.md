@@ -271,7 +271,6 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 要素の役割は `data-print-role`（`section`・`group`・`row`・`cell`）で示す。
 - CSS で特定の区分・サブセクション・行・欄を指定するときは `[data-print-id="<名前>"]` を使い、並びの位置（`:nth-child`・隣接結合子など）で特定しない。
 - html-validate の規則（`tools/ui-lint/htmlvalidate-plugin.mjs`）が、`tests/test_rendered_ui.py` で描かせた印刷の HTML で、名前の無い `section`・`group`・`row`・`cell` の要素と、名前の重なりを報告する。確かめるのはこの規則だけで、名前に誤りがあっても印刷を開いた画面はエラーにしない。
-- 入所連絡票・訪問の印刷は、名前を `PrintNode` の `role` に書いていて `data-print-id` 属性を持たないため、この規則では守られない。
 - 構造化印刷の名前は `PrintNode.identifier` で付ける。
 
 共通の印刷（`ui.report_section`）の構造:

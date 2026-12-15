@@ -283,7 +283,7 @@ export class ResonaUiRule extends Rule {
       }
 
       for (const element of document.querySelectorAll("*")) {
-        if (isExcludedTextContainer(element)) continue;
+        if (isExcludedTextContainer(element) || element.closest("[data-print-document]")) continue;
         if (isBoundaryElement(element)) {
           for (const segment of findAmbiguousCopyWording(collectBoundaryText(element))) {
             report(

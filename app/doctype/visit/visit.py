@@ -1,12 +1,14 @@
 """病院受診予定の帳票定義。"""
 
+import re
+
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema, TimeSlotRule, time_slots
 from app.forms.hospital_catalog import hospital_department_suggestions
 from app.forms.errors import FormErrors
 from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
-from app.forms.printing import format_print_date, format_print_floor, format_print_time
+from app.forms.printing import format_print_date, format_print_time_parts
 from app.forms.access_migration import (
     AccessColumn, AccessDuplicateRule, AccessMigration, AccessTable,
 )
@@ -82,128 +84,235 @@ INPUT_SECTIONS = (
 )
 
 def _print_extras(values):
-    """印刷用の連結備考と、意味構造テンプレートで使う表示値を作る。"""
-    lines = []
-    if values.get("family_meeting_place"):
-        lines.append(f"家族待ち合わせ場所：{values['family_meeting_place']}")
-    for key in ("visit_reason", "notes"):
-        if values.get(key):
-            lines.append(str(values[key]))
+    """意味構造テンプレートで使う表示値を作る。"""
+    departure_hour, departure_minute = format_print_time_parts(values.get("departure_time"))
+    appointment_hour, appointment_minute = format_print_time_parts(values.get("appointment_time"))
+    floor_raw = str(values.get("resident_floor") or "")
+    floor_match = re.match(r"^(\d+)F$", floor_raw)
+    resident_floor_number = floor_match[1] if floor_match else floor_raw
     return {
-        "remarks": "\n".join(lines),
         "visit_year": format_print_date(values.get("visit_date"), "year"),
         "visit_month": format_print_date(values.get("visit_date"), "month"),
         "visit_day": format_print_date(values.get("visit_date"), "day"),
-        "visit_weekday": format_print_date(values.get("visit_date"), "weekday"),
-        "departure_time_display": format_print_time(values.get("departure_time")),
-        "appointment_time_display": format_print_time(values.get("appointment_time")),
-        "resident_floor_display": format_print_floor(values.get("resident_floor")),
+        "visit_weekday": format_print_date(values.get("visit_date"), "weekday_name"),
+        "departure_time_hour": departure_hour,
+        "departure_time_minute": departure_minute,
+        "appointment_time_hour": appointment_hour,
+        "appointment_time_minute": appointment_minute,
+        "resident_floor_number": resident_floor_number,
         "written_on_display": format_print_date(values.get("written_on"), "md"),
     }
 
 
-_VISIT_DATE = PrintNode("visit-date", children=(
-    *date_print_nodes("visit", "日付"),
-    PrintNode("date-weekday", value_key="visit_weekday"),
-))
+def _has_visit_date(values) -> bool:
+    return bool(values.get("visit_date"))
 
-_TRANSPORT_CHOICES = PrintNode("transport-options", value_key="transport", choices=(
-    PrintChoice("公用車あり", "公用車"),
-    PrintChoice("自家用車", "自家用車"),
-    PrintChoice("介護タクシー", "介護タクシー"),
-))
 
-_VISIT_TIMES = PrintNode("visit-times", children=(
-    PrintNode("departure-time", label="出発時間", value_key="departure_time_display"),
-    PrintNode("appointment-time", label="予約時間", value_key="appointment_time_display"),
-))
+def _has_departure_time(values) -> bool:
+    return bool(values.get("departure_time"))
 
-_VISIT_RESIDENT = PrintNode("visit-resident", children=(
-    PrintNode("resident-name", label="利用者氏名", value_key="resident_name"),
-    PrintNode("resident-id", label="ID:", value_key="resident_id"),
-    PrintNode("resident-floor", value_key="resident_floor_display"),
-))
 
-_VISIT_WHEELCHAIR = PrintNode("wheelchair-options", label="車椅子", value_key="wheelchair", choices=(
-    PrintChoice("車椅子", "車椅子"),
-    PrintChoice("リクライニング車椅子", "リクライニング車椅子"),
-    PrintChoice("ストレッチャー", "ストレッチャー"),
-))
+def _has_appointment_time(values) -> bool:
+    return bool(values.get("appointment_time"))
 
-_VISIT_HOSPITAL = PrintNode("visit-hospital", children=(
-    PrintNode("hospital-name", label="病院名", value_key="hospital"),
-    PrintNode("department-name", label="科", value_key="department"),
-))
 
-_VISIT_WRITER = PrintNode("visit-writer", children=(
-    PrintNode("written-date", label="記入日", value_key="written_on_display"),
-    PrintNode("writer-name", label="記入者", value_key="writer"),
-))
+def _has_floor(values) -> bool:
+    return bool(str(values.get("resident_floor") or ""))
 
-PRINT_STRUCTURE = (PrintNode("visit-document", children=(
-    PrintNode("visit-transport-ticket", children=(
-        PrintNode("visit-heading", text="送迎票（病院受診専用）"),
-        _VISIT_DATE,
-        _TRANSPORT_CHOICES,
-        _VISIT_TIMES,
-        _VISIT_RESIDENT,
-        _VISIT_WHEELCHAIR,
-        _VISIT_HOSPITAL,
-        PrintNode("driver-section", children=(
-            PrintNode("driver-label", text="運転者"),
-            PrintNode("driver-departure", text="送"),
-            PrintNode("driver-return", text="迎"),
-            PrintNode("driver-handwritten"),
+
+def _visit_date_and_transport_row(prefix: str) -> PrintNode:
+    return PrintNode("row", identifier=f"{prefix}-date-and-transport", children=(
+        PrintNode("cell", identifier=f"{prefix}-visit-date", children=(
+            *date_print_nodes("visit", "日付", when=_has_visit_date),
+            PrintNode("text", text="(", when=_has_visit_date),
+            PrintNode("value", value_key="visit_weekday", when=_has_visit_date),
+            PrintNode("text", text=")", when=_has_visit_date),
         )),
-        PrintNode("visit-remarks-heading", text="備　考"),
-        PrintNode("visit-remarks", value_key="remarks"),
-        PrintNode("visit-ticket-record", children=(
-            PrintNode("visit-written-date", label="記入日", value_key="written_on_display"),
-            PrintNode("visit-written-by", label="記入者", value_key="writer"),
-            PrintNode("visit-received-date", label="受取日"),
-            PrintNode("visit-received-by", label="受取者"),
+        PrintNode("cell", identifier=f"{prefix}-transport-options", value_key="transport", choices=(
+            PrintChoice("公用車あり", "公用車"),
+            PrintChoice("自家用車", "自家用車"),
+            PrintChoice("介護タクシー", "介護タクシー"),
+        )),
+    ))
+
+
+def _time_cell(cell_id: str, label: str, time_prefix: str, when) -> PrintNode:
+    return PrintNode("cell", identifier=cell_id, children=(
+        PrintNode("text", text=label),
+        PrintNode("value", value_key=f"{time_prefix}_hour", when=when),
+        PrintNode("unit", text="時", when=when),
+        PrintNode("value", value_key=f"{time_prefix}_minute", when=when),
+        PrintNode("unit", text="分", when=when),
+    ))
+
+
+def _visit_times_row(prefix: str) -> PrintNode:
+    return PrintNode("row", identifier=f"{prefix}-visit-times", children=(
+        _time_cell(f"{prefix}-departure-time", "出発時間", "departure_time", _has_departure_time),
+        _time_cell(f"{prefix}-appointment-time", "予約時間", "appointment_time", _has_appointment_time),
+    ))
+
+
+def _visit_resident_row(prefix: str, *, with_honorific: bool) -> PrintNode:
+    name_node = (
+        PrintNode("cell", identifier=f"{prefix}-resident-name", label="利用者氏名", children=(
+            PrintNode("value", value_key="resident_name"),
+            PrintNode("text", text="様"),
+        ))
+        if with_honorific
+        else PrintNode("cell", identifier=f"{prefix}-resident-name", label="利用者氏名", value_key="resident_name")
+    )
+    return PrintNode("row", identifier=f"{prefix}-visit-resident", children=(
+        name_node,
+        PrintNode("cell", identifier=f"{prefix}-resident-id", label="ID:", value_key="resident_id"),
+        PrintNode("cell", identifier=f"{prefix}-resident-floor", children=(
+            PrintNode("value", value_key="resident_floor_number"),
+            PrintNode("unit", text="階", when=_has_floor),
+        )),
+    ))
+
+
+def _visit_wheelchair_row(prefix: str) -> PrintNode:
+    return PrintNode("row", identifier=f"{prefix}-wheelchair-row", children=(
+        PrintNode("cell", identifier=f"{prefix}-wheelchair-options", label="車椅子", value_key="wheelchair", choices=(
+            PrintChoice("車椅子", "車椅子"),
+            PrintChoice("リクライニング車椅子", "リクライニング車椅子"),
+            PrintChoice("ストレッチャー", "ストレッチャー"),
+        )),
+    ))
+
+
+def _visit_hospital_row(prefix: str) -> PrintNode:
+    return PrintNode("row", identifier=f"{prefix}-visit-hospital", children=(
+        PrintNode("cell", identifier=f"{prefix}-hospital-name", label="病院名", value_key="hospital"),
+        PrintNode("cell", identifier=f"{prefix}-department-name", label="科", value_key="department"),
+    ))
+
+
+def _remarks_group(prefix: str, heading_text: str) -> PrintNode:
+    return PrintNode("group", identifier=f"{prefix}-remarks-group", children=(
+        PrintNode("row", identifier=f"{prefix}-remarks-heading-row", children=(
+            PrintNode("cell", identifier=f"{prefix}-remarks-heading", text=heading_text),
+        )),
+        PrintNode("row", identifier=f"{prefix}-remarks", children=(
+            PrintNode(
+                "cell",
+                identifier=f"{prefix}-remarks-family-meeting-place",
+                label="家族待ち合わせ場所",
+                value_key="family_meeting_place",
+                when=lambda v: bool(v.get("family_meeting_place")),
+            ),
+            PrintNode(
+                "cell",
+                identifier=f"{prefix}-remarks-visit-reason",
+                value_key="visit_reason",
+                when=lambda v: bool(v.get("visit_reason")),
+            ),
+            PrintNode(
+                "cell",
+                identifier=f"{prefix}-remarks-notes",
+                value_key="notes",
+                when=lambda v: bool(v.get("notes")),
+            ),
+        )),
+    ))
+
+
+def _vitals_group(prefix: str, label: str) -> PrintNode:
+    return PrintNode("group", identifier=f"{prefix}-vitals", label=label, children=(
+        PrintNode("row", identifier=f"{prefix}-vitals-row-1", children=(
+            PrintNode("cell", identifier=f"{prefix}-temperature", children=(
+                PrintNode("text", text="KT"),
+                PrintNode("unit", text="℃"),
+            )),
+            PrintNode("cell", identifier=f"{prefix}-pulse", text="P"),
+            PrintNode("cell", identifier=f"{prefix}-blood-pressure", children=(
+                PrintNode("text", text="BP"),
+                PrintNode("unit", text="mmHg"),
+            )),
+        )),
+        PrintNode("row", identifier=f"{prefix}-vitals-row-2", children=(
+            PrintNode("cell", identifier=f"{prefix}-oxygen-saturation", children=(
+                PrintNode("text", text="SpO₂"),
+                PrintNode("unit", text="%"),
+            )),
+        )),
+    ))
+
+
+PRINT_STRUCTURE = (PrintNode("document", identifier="visit-document", children=(
+    PrintNode("section", identifier="visit-transport-ticket", children=(
+        PrintNode("row", identifier="transport-heading-row", children=(
+            PrintNode("cell", identifier="transport-heading", text="送迎票（病院受診専用）"),
+        )),
+        _visit_date_and_transport_row("transport"),
+        _visit_times_row("transport"),
+        _visit_resident_row("transport", with_honorific=False),
+        _visit_wheelchair_row("transport"),
+        _visit_hospital_row("transport"),
+        PrintNode("row", identifier="driver-section", children=(
+            PrintNode("cell", identifier="driver-label", text="運転者"),
+            PrintNode("cell", identifier="driver-departure", text="送"),
+            PrintNode("cell", identifier="driver-return", text="迎"),
+            PrintNode("cell", identifier="driver-handwritten"),
+        )),
+        _remarks_group("transport", "備考"),
+        PrintNode("row", identifier="visit-ticket-record", children=(
+            PrintNode("cell", identifier="visit-written-date", label="記入日", value_key="written_on_display"),
+            PrintNode("cell", identifier="visit-written-by", label="記入者", value_key="writer"),
+            PrintNode("cell", identifier="visit-received-date", label="受取日"),
+            PrintNode("cell", identifier="visit-received-by", label="受取者"),
         )),
     )),
-    PrintNode("visit-appointment-sheet", children=(
-        PrintNode("visit-heading", text="受診票"),
-        _VISIT_DATE,
-        _TRANSPORT_CHOICES,
-        _VISIT_TIMES,
-        _VISIT_RESIDENT,
-        _VISIT_WHEELCHAIR,
-        _VISIT_HOSPITAL,
-        PrintNode("document-checklist", children=(
-            PrintNode("provider-information-letter", choices=(PrintChoice(None, "Dr情報提供書（　　/　　）"), PrintChoice(None, "コピー"))),
-            PrintNode("nursing-information-letter", choices=(PrintChoice(None, "Ns情報提供書（　　/　　）"), PrintChoice(None, "コピー"))),
-            PrintNode("social-worker-copy", choices=(PrintChoice(None, "相談員用コピー"),)),
-            PrintNode("document-submission", choices=(PrintChoice(None, "提出（　　/　　）"),)),
-            PrintNode("family-contact", choices=(PrintChoice(None, "家族連絡（　　/　　）"),)),
-            PrintNode("prescription-copy", choices=(PrintChoice(None, "処方箋コピー（　　/　　）"),)),
-            PrintNode("document-preparation", choices=(PrintChoice(None, "書類準備"),)),
-            PrintNode("outside-notification", choices=(PrintChoice(None, "外出届"),)),
-            PrintNode("meal-reservation", choices=(PrintChoice(None, "当日食事取り置き連絡"),)),
-            PrintNode("meal-stop", choices=(PrintChoice(None, "食事中止時 食事箋"),)),
+    PrintNode("section", identifier="visit-appointment-sheet", children=(
+        PrintNode("row", identifier="appointment-heading-row", children=(
+            PrintNode("cell", identifier="appointment-heading", text="受診票"),
         )),
-        PrintNode("appointment-remarks-heading", text="備考"),
-        PrintNode("appointment-remarks", value_key="remarks"),
-        _VISIT_WRITER,
-        PrintNode("vital-signs", children=(
-            PrintNode("pre-visit-vitals", label="受診前V/S", children=(
-                PrintNode("temperature", label="KT"),
-                PrintNode("temperature-pulse", text="℃   P"),
-                PrintNode("blood-pressure", label="BP"),
-                PrintNode("blood-pressure-unit", text="mmHg"),
-                PrintNode("oxygen-saturation", label="SpO₂"),
-                PrintNode("oxygen-saturation-unit", text="%"),
+        _visit_date_and_transport_row("appointment"),
+        _visit_times_row("appointment"),
+        _visit_resident_row("appointment", with_honorific=True),
+        _visit_wheelchair_row("appointment"),
+        _visit_hospital_row("appointment"),
+        PrintNode("group", identifier="document-checklist", children=(
+            PrintNode("row", identifier="provider-information-letter-row", children=(
+                PrintNode("cell", identifier="provider-information-letter", choices=(PrintChoice(None, "Dr情報提供書（　　/　　）"),)),
+                PrintNode("cell", identifier="provider-information-letter-copy", choices=(PrintChoice(None, "コピー"),)),
             )),
-            PrintNode("return-vitals", label="帰所時V/S", children=(
-                PrintNode("temperature", label="KT"),
-                PrintNode("temperature-pulse", text="℃   P"),
-                PrintNode("blood-pressure", label="BP"),
-                PrintNode("blood-pressure-unit", text="mmHg"),
-                PrintNode("oxygen-saturation", label="SpO₂"),
-                PrintNode("oxygen-saturation-unit", text="%"),
+            PrintNode("row", identifier="nursing-information-letter-row", children=(
+                PrintNode("cell", identifier="nursing-information-letter", choices=(PrintChoice(None, "Ns情報提供書（　　/　　）"),)),
+                PrintNode("cell", identifier="nursing-information-letter-copy", choices=(PrintChoice(None, "コピー"),)),
             )),
+            PrintNode("row", identifier="social-worker-and-submission-row", children=(
+                PrintNode("cell", identifier="social-worker-copy", choices=(PrintChoice(None, "相談員用コピー"),)),
+                PrintNode("cell", identifier="document-submission", choices=(PrintChoice(None, "提出（　　/　　）"),)),
+            )),
+            PrintNode("row", identifier="family-contact-row", children=(
+                PrintNode("cell", identifier="family-contact", choices=(PrintChoice(None, "家族連絡（　　/　　）"),)),
+            )),
+            PrintNode("row", identifier="prescription-copy-row", children=(
+                PrintNode("cell", identifier="prescription-copy", choices=(PrintChoice(None, "処方箋コピー（　　/　　）"),)),
+            )),
+            PrintNode("row", identifier="document-preparation-and-outside-row", children=(
+                PrintNode("cell", identifier="document-preparation", choices=(PrintChoice(None, "書類準備"),)),
+                PrintNode("cell", identifier="outside-notification", choices=(PrintChoice(None, "外出届"),)),
+            )),
+            PrintNode("row", identifier="meal-reservation-and-stop-row", children=(
+                PrintNode("cell", identifier="meal-reservation", choices=(PrintChoice(None, "当日食事取り置き連絡"),)),
+                PrintNode("cell", identifier="meal-stop", children=(
+                    PrintNode("text", text="□"),
+                    PrintNode("text", text="食事中止時"),
+                    PrintNode("text", text="食事箋"),
+                )),
+            )),
+        )),
+        _remarks_group("appointment", "備考"),
+        PrintNode("row", identifier="visit-writer", children=(
+            PrintNode("cell", identifier="written-date", label="記入日", value_key="written_on_display"),
+            PrintNode("cell", identifier="writer-name", label="記入者", value_key="writer"),
+        )),
+        PrintNode("group", identifier="vital-signs", children=(
+            _vitals_group("pre-visit", "受診前V/S"),
+            _vitals_group("return", "帰所時V/S"),
         )),
     )),
 )),)

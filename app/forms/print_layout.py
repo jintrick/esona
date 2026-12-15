@@ -115,6 +115,7 @@ class PrintNode:
     label_suffix: str = ""
     value_prefix: str = ""
     value_suffix: str = ""
+    state: Callable[[Mapping[str, Any]], str] | None = None
 
     def selects(self, values: Mapping[str, Any], choice: PrintChoice) -> bool:
         """Check a scalar or multi-select value using the same shared renderer path."""
@@ -167,12 +168,12 @@ def date_print_nodes(
     when: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> tuple[PrintNode, ...]:
     """Build the shared semantic date parts used by printed forms."""
-    nodes = [PrintNode("date-label", text=label)] if label else []
+    nodes = [PrintNode("text", text=label)] if label else []
     parts = ("year", "month", "day") if include_year else ("month", "day")
     units = {"year": "年", "month": "月", "day": "日"}
     for part in parts:
-        nodes.append(PrintNode(f"date-{part}", value_key=f"{value_prefix}_{part}", when=when))
-        nodes.append(PrintNode(f"date-{part}-unit", text=units[part], when=when))
+        nodes.append(PrintNode("value", value_key=f"{value_prefix}_{part}", when=when))
+        nodes.append(PrintNode("unit", text=units[part], when=when))
     return tuple(nodes)
 
 

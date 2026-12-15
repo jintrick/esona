@@ -180,7 +180,8 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="print-node{{ extra_class }}{% if node.role in ('date-year-unit', 'date-month-unit', 'date-day-unit', 'time-hour-unit', 'time-minute-unit') %} print-unit{% endif %}" data-ui="print_node"{% if node.identifier or node.role in ("section", "group", "row", "cell") %} data-print-role="{{ node.role }}"{% endif %}{% if node.identifier %} data-print-id="{{ node.identifier }}"{% endif %}>
+{% set node_state = node.state(values) if node.state else "" %}
+<div class="print-node{{ extra_class }}" data-ui="print_node"{% if node.identifier or node.role in ("section", "group", "row", "cell") %} data-print-role="{{ node.role }}"{% endif %}{% if node.identifier %} data-print-id="{{ node.identifier }}"{% endif %}{% if node_state %} data-print-state="{{ node_state }}"{% endif %}>
   {% if node.identifier and node.role == "heading" %}<h1 class="print-label">{{ node.text if node.text else values.get(node.value_key, "") or "" }}</h1>
   {% else %}
     {% if node.label %}<span class="print-label">{{ label }}</span>{% endif %}

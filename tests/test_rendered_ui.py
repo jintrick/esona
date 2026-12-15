@@ -332,6 +332,45 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     assert printed.status_code == 200
     pages.append({"name": "admission-print", "html": printed.text})
 
+    admission_form = FORM_DEFINITIONS["admission"]
+    admission_transport_html = _render_print(
+        Request({"type": "http", "method": "GET", "path": "/", "headers": []}),
+        admission_form,
+        {"id": summary_id, "ptid": ptid, "written_on": None, "created_at": None},
+        {
+            "resident_id": ptid, "resident_name": "開発用花子", "admission_category": "S",
+            "admission_date": "2026-12-01", "admission_time": "10:00", "arrival_time": "09:40",
+            "discharge_date": "2026-12-05", "discharge_time": "15:00", "room_name": "2-01",
+            "admission_transport": "公用車", "discharge_transport": "公用車",
+            "pickup_departure_date": "2026-12-01", "pickup_departure_time": "09:30",
+            "pickup_destination": "見本駅", "pickup_wheelchair": "普通",
+            "dropoff_departure_date": "2026-12-05", "dropoff_departure_time": "15:00",
+            "dropoff_destination": "自宅", "dropoff_wheelchair": "なし",
+            "ventilator": True, "sputum_suction": False,
+            "written_on": "2026-11-27", "writer": "架空看護師",
+        },
+        basic={"ptid": ptid, "name": "開発用花子"},
+        diseases=[],
+    ).body.decode("utf-8")
+    pages.append({"name": "admission-print-with-transport", "html": admission_transport_html})
+
+    visit_form = FORM_DEFINITIONS["visit"]
+    visit_html = _render_print(
+        Request({"type": "http", "method": "GET", "path": "/", "headers": []}),
+        visit_form,
+        {"id": 1, "ptid": ptid, "written_on": None, "created_at": None},
+        {
+            "visit_date": "2026-12-03", "departure_time": "09:45", "appointment_time": "10:30",
+            "resident_id": ptid, "resident_name": "開発用花子", "resident_floor": "2F",
+            "transport": "公用車あり", "wheelchair": "車椅子", "hospital": "見本病院", "department": "内科",
+            "family_meeting_place": "施設", "visit_reason": "架空の検査", "notes": "架空の備考",
+            "written_on": "2026-11-26", "writer": "架空看護師",
+        },
+        basic={"ptid": ptid, "name": "開発用花子"},
+        diseases=[],
+    ).body.decode("utf-8")
+    pages.append({"name": "visit-print", "html": visit_html})
+
     full_page = client.get(summary_url("admission", ptid, summary_id))
     assert full_page.status_code == 200
     pages.append({"name": "admission-full-page", "html": full_page.text})

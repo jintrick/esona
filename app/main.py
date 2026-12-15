@@ -2341,7 +2341,8 @@ def _design_tokens() -> dict[str, Any]:
 def styleguide(request: Request):
     """色・文字・部品の見本。新しいページはここにある部品で組み立てる。"""
     example = PrintNode(
-        "admission-notes",
+        "cell",
+        identifier="admission-notes",
         label="備考：",
         value_key="notes",
     )
