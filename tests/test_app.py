@@ -5395,13 +5395,35 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     summary_id = _create_guidance(client, ptid, cleanup, kango_allergy_drug="偽の値")
     saved = store.get(summary_id)
     assert saved["field_values"]["kango_allergy_drug"] == "セフェム系"
+    for source_key in ("gezai_pico", "gezai_pico_drops", "fukuyaku", "vac_corona_date"):
+        assert saved["field_values"][f"kango_{source_key}"] == store.get(chosen)["field_values"][source_key]
+        assert type(saved["field_values"][f"kango_{source_key}"]) is type(store.get(chosen)["field_values"][source_key])
     assert saved["field_values"]["医師名"] == "架空医師"
     assert saved["field_provenance"]["kango_allergy_drug"]["source_record_id"] == chosen
     assert saved["field_provenance"]["kango_allergy_drug"]["recorded_on"] == "2026-08-10"
+    edit = client.get(summary_url("discharge_guidance", ptid, summary_id))
+    printed = client.get(summary_url("discharge_guidance", ptid, summary_id, "print"))
+    for text in ("粉砕、その他", "2026/3/4", "10 滴"):
+        assert text in edit.text and text in printed.text
+
+
+def test_new_guidance_save_uses_latest_nursing_values_including_false_and_zero(client, ptid, cleanup):
+    _saved_kango(ptid, cleanup, written_on="2026-08-01", gezai_pico=True, gezai_pico_drops=10)
+    assert client.get(summary_url("discharge_guidance", ptid)).status_code == 200
+    source = _saved_kango(ptid, cleanup, written_on="2026-09-01", gezai_pico=False, gezai_pico_drops=0)
+    summary_id = _create_guidance(client, ptid, cleanup)
+    saved = store.get(summary_id)
+    assert saved["field_values"]["kango_gezai_pico"] is False
+    assert saved["field_values"]["kango_gezai_pico_drops"] == 0
+    for key in ("kango_gezai_pico", "kango_gezai_pico_drops"):
+        assert saved["field_provenance"][key]["status"] == "present"
+        assert saved["field_provenance"][key]["source_record_id"] == source
 
 
 def test_saved_discharge_guidance_keeps_copied_values_after_nursing_summary_changes(client, ptid, cleanup):
-    source = _saved_kango(ptid, cleanup, written_on="2026-08-10", allergy_drug="セフェム系")
+    source = _saved_kango(ptid, cleanup, written_on="2026-08-10", allergy_drug="セフェム系",
+                          fukuyaku=["粉砕"], vac_corona_date="2026-03-04",
+                          gezai_pico=False, gezai_pico_drops=0)
     summary_id = _create_guidance(client, ptid, cleanup)
 
     store.update(source, {"written_on": "2026-08-10", "allergy_drug": "変更後"}, {"basic": {}, "diseases": []},
@@ -5427,6 +5449,10 @@ def test_saved_discharge_guidance_keeps_copied_values_after_nursing_summary_chan
     saved = store.get(summary_id)
     assert saved["field_values"]["医師名"] == "直した医師名"
     assert saved["field_values"]["kango_allergy_drug"] == "セフェム系"
+    assert saved["field_values"]["kango_fukuyaku"] == ["粉砕"]
+    assert saved["field_values"]["kango_vac_corona_date"] == "2026-03-04"
+    assert saved["field_values"]["kango_gezai_pico"] is False
+    assert saved["field_values"]["kango_gezai_pico_drops"] == 0
     assert saved["field_provenance"]["kango_allergy_drug"]["source_record_id"] == source
 
     fresh = client.get(summary_url("discharge_guidance", ptid))

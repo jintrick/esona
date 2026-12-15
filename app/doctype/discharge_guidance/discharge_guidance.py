@@ -66,7 +66,7 @@ SCHEMA = FormSchema(
     ),
 )
 
-# 写し先の項目 → 看護サマリーの項目。写し先は表示専用（calculated）で、値は写し元の表示文字列。
+# 写し先の項目 → 看護サマリーの項目。写し先は表示専用で、値は写し元と同じ形で保存する。
 SAVED_FORM_COPY = SavedFormCopy(
     source_form="kango",
     fields=(

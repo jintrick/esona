@@ -313,7 +313,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         snap = summary["imedic_snapshot"]
         basic, diseases, refs = snap.get("basic", {}), snap.get("diseases", []), {}
     values = form.prepare_values(values)
-    rendered_values = {**values, **(display_values or {})}
+    rendered_values = saved_form_copy.copied_display_values(form, values, FORM_DEFINITIONS)
+    rendered_values.update(display_values or {})
     if form.wizard or external_state:
         rendered_values["_is_cancelled"] = external_cancelled
     provenance = provenance or {}
@@ -506,6 +507,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
             "facility.tel": config.facility_tel(),
             "facility.fax": config.facility_fax(),
         }
+    values = saved_form_copy.copied_display_values(form, values, FORM_DEFINITIONS)
     print_doc = form.build_print_document(resolved_form, values, provenance, print_context)
     return templates.TemplateResponse(request, "print.html", {
         "form": resolved_form, "summary": summary, "values": values,

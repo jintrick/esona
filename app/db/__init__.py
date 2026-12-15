@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import re
+import os
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -150,6 +152,32 @@ def imedic_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
 
 
 def init_app_db() -> None:
+    from app.batch_log import default_log_path
+
     schema = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
+    run_id = uuid.uuid4().hex
+    log_path = default_log_path()
+
+    def record_result(stage: str, report: Any) -> None:
+        converted_records = len({row_id for row_id, _ in report.converted})
+        unresolved_records = len({row_id for row_id, _ in report.unresolved})
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(
+                f"退所時指導書の値の変換 {run_id} {stage} "
+                f"変換 {converted_records}件・{len(report.converted)}項目 "
+                f"復元不能 {unresolved_records}件・{len(report.unresolved)}項目\n"
+            )
+            for row_id, key in report.unresolved:
+                log.write(f"記録ID {row_id} 項目 {key}\n")
+            log.flush()
+
     with app_cursor() as cur:
-        initialize_schema(cur, schema)
+        report = initialize_schema(cur, schema)
+        should_log = bool(os.environ.get("ESONA_LOG_DIR") or report.converted or report.unresolved)
+        if should_log:
+            record_result("予定", report)
+    if should_log:
+        try:
+            record_result("確定", report)
+        except OSError as exc:
+            raise RuntimeError("値の変換は確定しましたが、記録ファイルへの確定結果の追記に失敗しました。") from exc

@@ -58,7 +58,101 @@ def _legacy_tables(cur):
     """)
 
 
-def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monkeypatch, caplog):
+def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_values(monkeypatch, tmp_path):
+    settings = config.app_db()
+    schema_name = f"copy157_{uuid.uuid4().hex}"
+    admin = _connect(settings)
+    admin.autocommit = True
+    try:
+        with admin.cursor() as cur:
+            cur.execute(psycopg2.sql.SQL("CREATE SCHEMA {}").format(psycopg2.sql.Identifier(schema_name)))
+        monkeypatch.setenv("ESONA_LOG_DIR", str(tmp_path))
+        monkeypatch.setattr(db, "_connect", lambda settings, **kwargs: _connect(settings, search_path=schema_name))
+        db.init_app_db()
+        old = {
+            "kango_fukuyaku": "粉砕、その他", "kango_vac_corona_date": "2026/3/4",
+            "kango_gezai_pico": "なし", "kango_gezai_pico_drops": "1.5 滴",
+            "kango_vac_haien_date": "個人情報を含む不正日付",
+            "kango_gezai_senno_tabs": "2 不正単位", "future": "残す",
+        }
+        invalid_choice = "粉砕、選択肢にない値"
+        with db.app_cursor() as cur:
+            cur.execute("INSERT INTO summary (form_type, ptid, field_values) VALUES (%s, %s, %s) RETURNING id",
+                        ("discharge_guidance", 9001, psycopg2.extras.Json(old)))
+            row_id = cur.fetchone()["id"]
+            cur.execute("INSERT INTO summary_revision (summary_id, field_values, imedic_snapshot, valid_from) "
+                        "VALUES (%s, %s, '{}'::jsonb, now())", (row_id, psycopg2.extras.Json(old)))
+            cur.execute("INSERT INTO summary (form_type, ptid, field_values) VALUES (%s, %s, %s) RETURNING id",
+                        ("discharge_guidance", 9002, psycopg2.extras.Json({"kango_fukuyaku": invalid_choice})))
+            invalid_id = cur.fetchone()["id"]
+        from app import batch_log
+
+        with monkeypatch.context() as patch:
+            patch.setattr(batch_log, "default_log_path", lambda: tmp_path)
+            with pytest.raises(OSError):
+                db.init_app_db()
+        with db.app_cursor() as cur:
+            cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
+            assert cur.fetchone()["field_values"] == old
+        db.init_app_db()
+        with db.app_cursor() as cur:
+            cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
+            migrated = cur.fetchone()["field_values"]
+            cur.execute("SELECT field_values FROM summary_revision WHERE summary_id = %s", (row_id,))
+            assert cur.fetchone()["field_values"] == old
+            cur.execute("SELECT field_values FROM summary WHERE id = %s", (invalid_id,))
+            assert cur.fetchone()["field_values"]["kango_fukuyaku"] == invalid_choice
+        assert migrated["kango_fukuyaku"] == ["粉砕", "その他"]
+        assert migrated["kango_vac_corona_date"] == "2026-03-04"
+        assert migrated["kango_gezai_pico"] is False
+        assert migrated["kango_gezai_pico_drops"] == 1.5
+        assert migrated["kango_vac_haien_date"] == old["kango_vac_haien_date"]
+        assert migrated["kango_gezai_senno_tabs"] == old["kango_gezai_senno_tabs"]
+        assert migrated["future"] == old["future"]
+        log = (tmp_path / "esona.log").read_text(encoding="utf-8")
+        assert str(row_id) in log and "kango_vac_haien_date" in log
+        assert str(invalid_id) in log and "kango_fukuyaku" in log
+        assert old["kango_vac_haien_date"] not in log and invalid_choice not in log
+        counts = [re.findall(r"\d+", line.split(maxsplit=3)[-1]) for line in log.splitlines()
+                  if "確定" in line]
+        assert ["1", "4", "2", "3"] in counts
+        db.init_app_db()
+        log = (tmp_path / "esona.log").read_text(encoding="utf-8")
+        counts = [re.findall(r"\d+", line.split(maxsplit=3)[-1]) for line in log.splitlines()
+                  if "確定" in line]
+        assert counts[-1] == ["0", "0", "2", "3"]
+        with db.app_cursor() as cur:
+            cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
+            assert cur.fetchone()["field_values"] == migrated
+        with db.app_cursor() as cur:
+            cur.execute("INSERT INTO summary (form_type, ptid, field_values) VALUES (%s, %s, %s) RETURNING id",
+                        ("discharge_guidance", 9003, psycopg2.extras.Json({"kango_gezai_pico": "あり"})))
+            committed_id = cur.fetchone()["id"]
+        from pathlib import Path
+
+        original_open = Path.open
+        log_opens = 0
+
+        def fail_second_log_open(path, *args, **kwargs):
+            nonlocal log_opens
+            if path == tmp_path / "esona.log" and args and args[0] == "a":
+                log_opens += 1
+                if log_opens == 2:
+                    raise OSError("架空の記録失敗")
+            return original_open(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "open", fail_second_log_open)
+            with pytest.raises(RuntimeError, match="確定"):
+                db.init_app_db()
+        with db.app_cursor() as cur:
+            cur.execute("SELECT field_values FROM summary WHERE id = %s", (committed_id,))
+            assert cur.fetchone()["field_values"]["kango_gezai_pico"] is True
+    finally:
+        with admin.cursor() as cur:
+            cur.execute(psycopg2.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(psycopg2.sql.Identifier(schema_name)))
+        admin.close()
+def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monkeypatch, caplog, capsys):
     settings = config.app_db()
     schema_name = f"issue50_{uuid.uuid4().hex}"
     admin = _connect(settings)
@@ -191,7 +285,10 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
                     "vital_bp_diastolic": None,
                     LEGACY_BLOOD_PRESSURE_RAW_KEY: "120/x",
                 }
-                assert "120/x" in caplog.text
+                assert "120/x" not in caplog.text
+                assert "2" in caplog.text
+                captured = capsys.readouterr()
+                assert "120/x" not in captured.out and "120/x" not in captured.err
                 assert revision["writer"] is None
                 assert revision["field_provenance"] == {}
                 assert revision["field_values"] == {
