@@ -271,7 +271,10 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
                     LEGACY_BLOOD_PRESSURE_RAW_KEY: "120/x",
                 }
                 assert "120/x" not in caplog.text
-                assert any(record.levelno == logging.WARNING and 2 in record.args for record in caplog.records)
+                assert any(
+                    record.levelno == logging.WARNING and re.search(r"(?<!\d)2(?!\d)", record.getMessage())
+                    for record in caplog.records
+                )
                 captured = capsys.readouterr()
                 assert "120/x" not in captured.out and "120/x" not in captured.err
                 assert revision["writer"] is None
