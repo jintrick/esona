@@ -528,13 +528,6 @@ def _only(page, name: str):
     return found[0]
 
 
-def _note_of(cell) -> str:
-    """欄のすぐ後にある、出どころの注記の文字。"""
-    note = cell.find_next_sibling()
-    assert note is not None and note.get("data-print-role") == "note"
-    return note.get_text()
-
-
 def _printed_texts(
     fields: tuple[FieldDefinition, ...],
     groups: tuple[PrintGroup, ...],
@@ -552,15 +545,6 @@ def _printed_texts(
 def _after(texts: list[str], text: str) -> str:
     """ある文字（名前）のすぐ後に出る文字（その名前の値）。"""
     return texts[texts.index(text) + 1]
-
-
-def _date_numbers(iso: str) -> set[int]:
-    """年月日の数字。表記（区切りや「年」「月」）に依らず、日付が出ているかを確かめるのに使う。"""
-    return {int(part) for part in iso.split("-")}
-
-
-def _numbers_in(text: str) -> set[int]:
-    return {int(number) for number in re.findall(r"\d+", text)}
 
 
 def _imedic_source(recorded_on: str, **extra) -> dict:
@@ -611,40 +595,91 @@ def _dated_source_keys() -> dict[str, str]:
     return {"mahi_x": dated[0], "mahi_x_note": dated[1]}
 
 
-def test_group_with_different_record_dates_keeps_its_name_above_each_items_date():
-    page = _printed_page(
-        _PARALYSIS_FIELDS, (PrintSection("架空区分", (_PARALYSIS_GROUP,)),),
-        {"mahi_x": True, "mahi_x_note": "右上肢"},
-        {"mahi_x": _imedic_source("2025-04-17"), "mahi_x_note": _imedic_source("2026-09-23")},
-        _dated_source_keys(),
+def test_print_omits_provenance_notes_while_keeping_values_and_states():
+    from app.importer import DATED_SOURCE_KEYS
+
+    dated = sorted(DATED_SOURCE_KEYS)
+    fields = _PARALYSIS_FIELDS + (
+        FieldDefinition("prev_memo", "前回引き継ぎメモ"),
+        FieldDefinition("multi_wear", "複数選択項目", kind="multi", options=("オムツ", "パッド")),
+        FieldDefinition("measured_on", "項目側の名前", kind="date"),
     )
-
-    group = _only(page, "paralysis")
-    assert list(group.stripped_strings)[0] == "架空の麻痺"
-    checked = _numbers_in(_note_of(_only(group, "mahi_x")))
-    note_cell = _only(group, "mahi_x_note")
-    note = _numbers_in(_note_of(note_cell))
-    assert note_cell.get_text() == "右上肢"
-    assert _date_numbers("2025-04-17") <= checked
-    assert not _date_numbers("2026-09-23") & checked
-    assert _date_numbers("2026-09-23") <= note
-    assert not _date_numbers("2025-04-17") & note
-
-
-def test_group_with_one_record_date_stays_one_row_with_one_note():
-    page = _printed_page(
-        _PARALYSIS_FIELDS, (PrintSection("架空区分", (_PARALYSIS_GROUP,)),),
-        {"mahi_x": True, "mahi_x_note": "右上肢"},
-        {"mahi_x": _imedic_source("2025-04-17"), "mahi_x_note": _imedic_source("2025-04-17")},
-        _dated_source_keys(),
+    sections = (
+        PrintSection("架空区分", (
+            _PARALYSIS_GROUP,
+            PrintGroup("前回メモ", (PrintControl("prev_memo"),), key="prev-group"),
+            PrintGroup("複数選択", (PrintControl("multi_wear"),), key="multi-group"),
+            PrintGroup("架空日時", (PrintControl("measured_on"),), key="measured"),
+        )),
     )
+    values = {
+        "mahi_x": True,
+        "mahi_x_note": "右上肢",
+        "prev_memo": "前回からの引き継ぎ文",
+        "multi_wear": ["オムツ", "パッド"],
+        "measured_on": None,
+    }
+    provenance = {
+        "mahi_x": _imedic_source("2025-04-17"),
+        "mahi_x_note": _imedic_source("2026-09-23"),
+        "prev_memo": {"origin": "prev", "recorded_on": "2026-10-18", "source_label": "前回サマリー",
+                      "date_kind": "記載日", "status": "present"},
+        "multi_wear": {
+            "origin": "imedic", "status": "partial",
+            "selections": {
+                "オムツ": _imedic_source("2026-11-20", source_label="排せつ支援計画", date_kind="評価日"),
+                "パッド": {"origin": "prev", "recorded_on": "2026-10-18", "source_label": "前回サマリー",
+                           "date_kind": "記載日", "status": "present"},
+            },
+        },
+        "measured_on": _imedic_source("2026-12-01", status="missing"),
+    }
+    source_keys = {
+        **_dated_source_keys(),
+        "prev_memo": dated[2],
+        "multi_wear": dated[3],
+        "measured_on": dated[0],
+    }
 
-    row = _only(page, "paralysis-row")
-    _only(row, "mahi_x")
-    assert _only(row, "mahi_x_note").get_text() == "右上肢"
-    [note] = page.select('[data-print-role="note"]')
-    assert note.parent is row
-    assert _date_numbers("2025-04-17") <= _numbers_in(note.get_text())
+    page = _printed_page(fields, sections, values, provenance, source_keys)
+
+    assert page.select('dd[data-print-role="note"]') == []
+    full_text = page.get_text()
+    for forbidden in ("i-MEDIC", "前回サマリー", "記録日", "記載日", "評価日", "2025", "2026"):
+        assert forbidden not in full_text
+
+    assert _only(page, "paralysis").select_one("h3").get_text() == "架空の麻痺"
+    assert _only(page, "mahi_x").get_text() == "あり"
+    assert _only(page, "mahi_x_note").get_text() == "右上肢"
+    assert _only(page, "prev_memo").get_text() == "前回からの引き継ぎ文"
+    assert [li.get_text() for li in _only(page, "multi_wear").select("ul > li")] == ["オムツ", "パッド"]
+
+    assert _only(page, "measured").select_one("h3").get_text() == "架空日時"
+    without_value = _only(page, "measured_on")
+    assert without_value.get_text() == ""
+    state = without_value.find_next_sibling()
+    assert state is not None and state["data-print-role"] == "state"
+    assert state.get_text().strip() == "記録なし"
+
+
+def test_nurse_info_print_omits_empty_source_status_and_reference():
+    from app.doctype import FORM_DEFINITIONS
+    from app.forms import print_layout
+
+    form = FORM_DEFINITIONS["nurse_info"]
+    resolved = print_layout.resolve(form.schema, form.print_sections)
+    values = {"height": None, "gengo": None}
+    provenance = {
+        "height": _imedic_source("2026-12-01", status="missing"),
+        "gengo": _imedic_source("2026-12-01", status="reference_only", reference_value="部分床"),
+    }
+    document = form.build_print_document(resolved, values, provenance)
+    report_section = main.templates.env.get_template("_ui.html").module.report_section
+    page = BeautifulSoup("".join(str(report_section(section)) for section in document.sections), "html.parser")
+
+    assert page.select('dd[data-print-role="state"]') == []
+    assert page.select('dd[data-print-role="reference"]') == []
+    assert page.select('dd[data-print-role="note"]') == []
 
 
 def test_access_migrated_record_prints_like_a_record_without_sources():
@@ -675,18 +710,22 @@ def test_empty_value_with_only_a_source_keeps_the_group_name():
     )
 
     assert _only(page, "measured").select_one("h3").get_text() == "架空日時"
-    note = _only(page, "measured_on").find_next_sibling(attrs={"data-print-role": "note"})
-    assert _date_numbers("2025-04-17") <= _numbers_in(note.get_text())
+    state = _only(page, "measured_on").find_next_sibling(attrs={"data-print-role": "state"})
+    assert state is not None and state.get_text().strip() == "記録なし"
 
 
-def test_reference_value_from_an_undated_source_prints_apart_from_the_empty_value():
+@pytest.mark.parametrize("dated", [False, True])
+def test_reference_value_prints_apart_from_the_empty_value(dated):
+    from app.importer import DATED_SOURCE_KEYS
+
     fields = (FieldDefinition("tooth", "項目側の名前", kind="choice", options=("上", "下")),)
+    source_key = sorted(DATED_SOURCE_KEYS)[0] if dated else "fictional_undated_source"
     page = _printed_page(
         fields,
         (PrintSection("架空区分", (PrintGroup("架空の歯", (PrintControl("tooth"),), key="teeth"),)),),
         {"tooth": None},
         {"tooth": _imedic_source("2025-04-17", status="reference_only", reference_value="部分床")},
-        {"tooth": "fictional_undated_source"},
+        {"tooth": source_key},
     )
 
     assert _only(page, "teeth").select_one("h3").get_text() == "架空の歯"
@@ -694,6 +733,8 @@ def test_reference_value_from_an_undated_source_prints_apart_from_the_empty_valu
     assert cell.get_text() == ""
     reference = cell.find_next_sibling()
     assert (reference["data-print-role"], reference.get_text()) == ("reference", "部分床")
+    assert page.select('dd[data-print-role="state"]') == []
+    assert page.select('dd[data-print-role="note"]') == []
 
 
 @pytest.mark.parametrize(("checked", "expected_text", "expected_unchecked"), [
@@ -844,29 +885,6 @@ def test_rows_from_one_formatter_are_selected_by_their_own_names():
         assert row.select_one("dt").get_text() == name
         _only(row, own)
         assert not row.select(f'[data-print-id="{other}"]')
-
-
-def test_source_note_is_printed_apart_from_the_value():
-    from app.importer import DATED_SOURCE_KEYS
-
-    dated = sorted(DATED_SOURCE_KEYS)
-    group = PrintGroup("まとまり", (PrintControl("a"), PrintControl("b")), key="sourced")
-    page = _printed_page(
-        _fields_of("a", "b"), (PrintSection("区分", (group,)),), {"a": "値a", "b": None},
-        {"a": _imedic_source("2026-12-01"), "b": _imedic_source("2026-12-01", status="missing")},
-        {"a": dated[0], "b": dated[1]},
-    )
-
-    with_value = _only(page, "a")
-    assert with_value.get_text() == "値a"
-    note = _note_of(with_value)
-    assert _date_numbers("2026-12-01") <= _numbers_in(note)
-    assert not note.startswith("（") and not note.endswith("）")
-    without_value = _only(page, "b")
-    assert without_value.get_text() == ""
-    state = without_value.find_next_sibling()
-    assert state["data-print-role"] == "state"
-    assert state.get_text().strip()
 
 
 def test_sections_left_out_of_print_are_decided_by_the_definition_not_the_heading():

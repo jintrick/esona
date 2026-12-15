@@ -188,7 +188,7 @@ FORM = FormDefinition(
     input_sections=INPUT_LAYOUT,
     print_sections=PRINT_LAYOUT,
     print_stylesheets=("css/pages/print-nurse_info.css",),
-    print_show_provenance=False,
+    print_empty_source_status=False,
     source_keys=SOURCE_KEYS,
     carry_overrides=CARRY_OVERRIDES,
     hooks=FormHooks(input_context=lambda: hospital_department_suggestions("hospital", "department")),

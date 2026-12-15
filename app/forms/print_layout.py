@@ -18,7 +18,7 @@ class PrintCell:
 
     value はその項目の値だけにする。複数選択の項目は、選んだ値の並びにする。name は項目の名前
     （空なら印刷処理が定義の短い名前かラベルを入れる）、reference は値が無いときの参考値、state は
-    値が無いときの状態、note は出どころの注記。どれも欄とは別の要素になる。unit は値の単位で、
+    値が無いときの状態。どれも欄とは別の要素になる。unit は値の単位で、
     印刷処理が定義から入れる（value には含めない）。欄の中で値とは別の要素になる。unchecked は
     未チェック（False）のチェック項目かを表し、テンプレートが data-print-state="unchecked" を付ける。
     """
@@ -26,7 +26,6 @@ class PrintCell:
     key: str
     value: str | tuple[str, ...]
     name: str = ""
-    note: str = ""
     state: str = ""
     reference: str = ""
     unit: str = ""
@@ -38,7 +37,7 @@ class PrintLine:
     """何項目かの欄を1行に見せる行。
 
     key は行の data-print-id（空なら印刷処理が「<まとまりの key>-row」を付ける）。name は行の
-    先頭に置く文字。note は、行の全部の欄の出どころが同じときに印刷処理が入れる注記。
+    先頭に置く文字。
     covers_group はまとまりの全部の項目を表す行。False の行がある間だけ、欄に表れない項目の
     出どころを欄として足せる。
     """
@@ -46,7 +45,6 @@ class PrintLine:
     cells: tuple[PrintCell, ...]
     key: str = ""
     name: str = ""
-    note: str = ""
     covers_group: bool = True
 
 

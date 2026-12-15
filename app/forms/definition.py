@@ -77,7 +77,9 @@ class FormDefinition:
     print_structure: tuple[PrintNode, ...] = ()
     print_document_identifier: str = ""
     print_complete_structure: bool = False
-    print_show_provenance: bool = True
+    # 値が無い項目について、記録の状態（dd[data-print-role="state"]）と参考値（dd[data-print-role="reference"]）を
+    # 印刷に出すかどうか。取り込み元と記録日の注記は本設定によらず全帳票で印刷しない（ADR 0025）。
+    print_empty_source_status: bool = True
     print_choice_groups: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = field(default_factory=dict)
     source_keys: dict[str, str] = field(default_factory=dict)
     # 以前の保存形式で項目がなければ、保存時の基本情報にある同じ値を使う。
@@ -199,7 +201,7 @@ class FormDefinition:
     def build_print_document(self, form: PrintForm, values: dict[str, Any],
                              provenance: dict[str, dict[str, Any]] | None = None,
                              print_context: dict[str, Any] | None = None) -> PrintDocument:
-        print_provenance = self.apply_source_display_policy(provenance) if self.print_show_provenance else None
+        print_provenance = self.apply_source_display_policy(provenance) if self.print_empty_source_status else None
         print_values = dict(values)
         print_values.update(print_context or {})
         if self.hooks.print_extras is not None:
