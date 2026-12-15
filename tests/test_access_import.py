@@ -326,6 +326,7 @@ def test_visit_import_main_logs_results_errors_and_never_writes_pii_or_passwords
         importer, "fetch_visit_residents",
         lambda _ptids: {test_ptid: resident},
     )
+    monkeypatch.setattr(access_migration, "_choose_forms", lambda: tuple(access_migration.FORM_DEFINITIONS.values()))
     monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda *_args: None)
     monkeypatch.setattr(db, "init_app_db", lambda: None)
     monkeypatch.setattr(store, "access_source_ids", lambda _ids: set())

@@ -1205,6 +1205,12 @@ def run(
     if not definitions:
         raise RuntimeError("Access移行の対応表が登録されていません。")
 
+    say = log.say if log is not None else print
+    selected_labels = [_form_choice_label(form, migration) for form, migration in definitions]
+    say(f"選んだ帳票（{len(definitions)}件）: {'、'.join(selected_labels)}")
+    if log is not None:
+        log.set_context(選んだ帳票="、".join(selected_labels))
+
     def stage(name: str) -> None:
         if log is not None:
             log.set_stage(name)
@@ -1436,6 +1442,139 @@ def _prepare_access_runtime(log: batch_log.BatchLogger | None = None) -> None:
     trial_setup.prepare_access_runtime(runtime_root, wheels_dir)
 
 
+def _form_choice_label(form: FormDefinition, migration: AccessMigration) -> str:
+    if form.title == migration.primary_table:
+        return form.title
+    return f"{form.title}（{migration.primary_table}）"
+
+
+def _build_form_selector_dialog(
+    root: Any,
+    definitions: tuple[tuple[FormDefinition, AccessMigration], ...],
+) -> dict[str, Any]:
+    import tkinter as tk
+
+    if hasattr(root, "title"):
+        root.title("移行する帳票の選択")
+    if hasattr(root, "resizable"):
+        root.resizable(False, False)
+
+    container = tk.Frame(root, padx=16, pady=12)
+    container.pack(fill="both", expand=True)
+
+    tk.Label(
+        container,
+        text="移行する帳票を選んでください（複数選択可）",
+        anchor="w",
+    ).pack(fill="x", pady=(0, 8))
+
+    bulk_frame = tk.Frame(container)
+    bulk_frame.pack(fill="x", pady=(0, 8))
+
+    list_frame = tk.Frame(container)
+    list_frame.pack(fill="x", pady=(0, 12))
+
+    action_frame = tk.Frame(container)
+    action_frame.pack(fill="x")
+
+    result: dict[str, tuple[FormDefinition, ...] | None] = {"selected": None}
+    items: list[tuple[FormDefinition, tk.BooleanVar]] = []
+    checkbuttons: dict[str, tk.Checkbutton] = {}
+
+    def update_state() -> None:
+        any_selected = any(var.get() for _form, var in items)
+        start_button.configure(state="normal" if any_selected else "disabled")
+
+    def select_all() -> None:
+        for _form, var in items:
+            var.set(True)
+        update_state()
+
+    def clear_all() -> None:
+        for _form, var in items:
+            var.set(False)
+        update_state()
+
+    def confirm() -> None:
+        chosen = tuple(form for form, var in items if var.get())
+        if not chosen:
+            return
+        result["selected"] = chosen
+        root.quit()
+
+    def cancel() -> None:
+        result["selected"] = None
+        root.quit()
+
+    select_all_button = tk.Button(bulk_frame, text="すべて選択", command=select_all)
+    select_all_button.pack(side="left", padx=(0, 6))
+    clear_all_button = tk.Button(bulk_frame, text="すべて解除", command=clear_all)
+    clear_all_button.pack(side="left")
+
+    for form, migration in definitions:
+        var = tk.BooleanVar(master=root, value=False)
+        items.append((form, var))
+        button = tk.Checkbutton(
+            list_frame,
+            text=_form_choice_label(form, migration),
+            variable=var,
+            command=update_state,
+            anchor="w",
+        )
+        button.pack(fill="x", pady=2)
+        checkbuttons[form.key] = button
+
+    close_button = tk.Button(action_frame, text="閉じる", command=cancel)
+    close_button.pack(side="right")
+    start_button = tk.Button(
+        action_frame,
+        text="移行を開始",
+        state="disabled",
+        command=confirm,
+    )
+    start_button.pack(side="right", padx=(0, 8))
+
+    if hasattr(root, "protocol"):
+        root.protocol("WM_DELETE_WINDOW", cancel)
+
+    return {
+        "vars": {form.key: var for form, var in items},
+        "checkbuttons": checkbuttons,
+        "select_all_button": select_all_button,
+        "clear_all_button": clear_all_button,
+        "start_button": start_button,
+        "close_button": close_button,
+        "get_result": lambda: result["selected"],
+    }
+
+
+def choose_access_forms(
+    forms: Iterable[FormDefinition] | None = None,
+) -> tuple[FormDefinition, ...] | None:
+    selected_forms = tuple(FORM_DEFINITIONS.values()) if forms is None else tuple(forms)
+    definitions = _forms_with_mappings(selected_forms)
+    if not definitions:
+        raise RuntimeError("Access移行の対応表が登録されていません。")
+    try:
+        import tkinter as tk
+
+        root = tk.Tk()
+        try:
+            dialog = _build_form_selector_dialog(root, definitions)
+            root.mainloop()
+            return dialog["get_result"]()
+        finally:
+            root.destroy()
+    except Exception as error:
+        raise RuntimeError(
+            "帳票選択画面を開けませんでした。Windowsの画面からバッチを実行してください。"
+        ) from error
+
+
+def _choose_forms() -> tuple[FormDefinition, ...] | None:
+    return choose_access_forms()
+
+
 def _choose_access_file() -> Path | None:
     from app.access_import import choose_access_file
 
@@ -1444,9 +1583,14 @@ def _choose_access_file() -> Path | None:
 
 def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
     def run_with_runtime(path: Path, log: batch_log.BatchLogger) -> int:
+        log.set_stage("移行する帳票の選択", heartbeat=False)
+        selected_forms = _choose_forms()
+        if not selected_forms:
+            log.say("帳票が選ばれませんでした。データベースは変更していません。")
+            return 0
         log.set_stage("Access読み取り用Python環境の確認")
         _prepare_access_runtime(log)
-        return run(path, log)
+        return run(path, log, forms=selected_forms)
 
     return batch_log.run_batch(
         description="Accessの受診予定と入所記録を一括で移行します",

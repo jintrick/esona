@@ -849,3 +849,301 @@ def test_access_source_lookup_returns_empty_before_app_schema_is_created(monkeyp
 
     assert store.access_source_ids(["legacy:受診予定:NEW-01"]) == set()
     assert cursor.fetch_count == 1
+
+
+def test_form_selector_dialog_lists_only_mapped_forms_starts_unselected_and_toggles_selection():
+    import tkinter as tk
+
+    from app.forms.access_migration import AccessColumn, AccessMigration, AccessTable
+    from app.forms.form_schema import FieldDefinition
+
+    custom_form = FormDefinition(
+        schema=FormSchema(
+            "custom_mapped",
+            "追加帳票",
+            "追加帳票",
+            (FieldDefinition("title", "題名", "text"),),
+        ),
+        access_migration=AccessMigration(
+            primary_table="追加Access表",
+            patient_number_column="利用者ID",
+            access_id_column="ID",
+            access_id_type="integer",
+            tables=(AccessTable("追加Access表", ("ID", "利用者ID", "題名"), ("ID", "利用者ID", "題名")),),
+            columns=(AccessColumn("題名", "title"),),
+        ),
+    )
+    unmapped_form = FormDefinition(
+        schema=FormSchema("unmapped_only", "対応表なし帳票", "", ()),
+        access_migration=None,
+    )
+    definitions = access_migration._forms_with_mappings(
+        (FORM_DEFINITIONS["visit"], unmapped_form, FORM_DEFINITIONS["daily_log"], custom_form),
+    )
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        dialog = access_migration._build_form_selector_dialog(root, definitions)
+
+        assert list(dialog["checkbuttons"]) == ["visit", "daily_log", "custom_mapped"]
+        assert "unmapped_only" not in dialog["checkbuttons"]
+        assert {key: var.get() for key, var in dialog["vars"].items()} == {
+            "visit": False,
+            "daily_log": False,
+            "custom_mapped": False,
+        }
+        assert str(dialog["start_button"].cget("state")) == "disabled"
+
+        dialog["select_all_button"].invoke()
+        assert all(var.get() for var in dialog["vars"].values())
+        assert str(dialog["start_button"].cget("state")) == "normal"
+
+        dialog["clear_all_button"].invoke()
+        assert not any(var.get() for var in dialog["vars"].values())
+        assert str(dialog["start_button"].cget("state")) == "disabled"
+
+        dialog["checkbuttons"]["visit"].invoke()
+        assert str(dialog["start_button"].cget("state")) == "normal"
+        dialog["checkbuttons"]["custom_mapped"].invoke()
+        dialog["start_button"].invoke()
+
+        assert dialog["get_result"]() == (FORM_DEFINITIONS["visit"], custom_form)
+    finally:
+        root.destroy()
+
+
+def test_form_selector_dialog_cancel_returns_none_and_empty_confirm_does_not_submit():
+    import tkinter as tk
+
+    definitions = access_migration._forms_with_mappings(
+        (FORM_DEFINITIONS["visit"], FORM_DEFINITIONS["daily_log"]),
+    )
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        dialog = access_migration._build_form_selector_dialog(root, definitions)
+        dialog["start_button"].invoke()
+        assert dialog["get_result"]() is None
+
+        dialog["checkbuttons"]["visit"].invoke()
+        dialog["close_button"].invoke()
+        assert dialog["get_result"]() is None
+    finally:
+        root.destroy()
+
+
+def test_main_aborts_without_changes_when_no_forms_selected(monkeypatch, tmp_path):
+    mdb_path = tmp_path / "sample.mdb"
+    mdb_path.write_bytes(b"placeholder")
+    log_path = tmp_path / "esona.log"
+
+    monkeypatch.setattr(access_migration, "_choose_forms", lambda: None)
+    monkeypatch.setattr(
+        access_migration,
+        "_prepare_access_runtime",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("runtime should not be prepared")),
+    )
+    monkeypatch.setattr(
+        access_reader,
+        "read_tables",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Access should not be read")),
+    )
+    monkeypatch.setattr(
+        store,
+        "import_access_rows",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("DB should not be written")),
+    )
+
+    code = access_migration.main(["--path", str(mdb_path)], log_path=log_path)
+
+    assert code == 0
+    content = log_path.read_text(encoding="utf-8")
+    assert "変更していません" in content
+
+
+def _sample_visit_and_daily_log_rows(monkeypatch):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"２Fフロア": ["２Fフロア"]}')
+    floor = "２Fフロア"
+    visit_row = {
+        "ID": "SELECTIVE-VISIT-01",
+        "last_update": dt.datetime(2026, 11, 24, 16, 30),
+        "利用者ID": 421,
+        "定期か緊急": "緊急",
+        "病院名": "見本病院",
+        "科": "内科",
+        "受診日": dt.datetime(2026, 12, 3),
+        "予定月": None,
+        "受診内容": "検査",
+        "診療情報提供書": True,
+        "予約時間": dt.datetime(2026, 12, 3, 10, 30),
+        "出発時間": dt.datetime(2026, 12, 3, 9, 45),
+        "送迎方法": "家族送迎",
+        "車椅子": "車椅子",
+        "公用車手配": False,
+        "家族待合せ場所": "病院",
+        "備考": None,
+        "入力者名": "架空職員",
+        "create_date": dt.datetime(2026, 10, 9, 8, 15),
+    }
+    daily_log_row = {
+        "レポートID": 501,
+        "フロア": floor,
+        "日付": dt.datetime(2026, 11, 10),
+        "責任者_介護": "架空介護",
+        "責任者_看護": "架空看護",
+    }
+    for source in FORM_DEFINITIONS["daily_log"].access_migration.columns:
+        daily_log_row.setdefault(source.column, None)
+    return visit_row, daily_log_row, floor
+
+
+def test_main_runs_form_selection_on_dev_path_logs_selected_form_and_preserves_unselected_records(
+    monkeypatch, tmp_path,
+):
+    mdb_path = tmp_path / "sample.mdb"
+    mdb_path.write_bytes(b"placeholder")
+    log_path = tmp_path / "esona.log"
+    visit_row, daily_log_row, floor = _sample_visit_and_daily_log_rows(monkeypatch)
+
+    existing_id = store.create_floor_day(
+        "daily_log",
+        floor,
+        dt.date(2026, 11, 10),
+        {"floor": floor, "log_date": "2026-11-10", "manager_care": "既存の記録"},
+        {"basic": {}, "diseases": []},
+        {},
+    )
+    assert existing_id is not None
+
+    try:
+        read_tables_calls = []
+        rows_by_table = {"受診予定": [visit_row], "日次レポート": [daily_log_row]}
+
+        def fake_read_tables(_path, specs, **_kwargs):
+            read_tables_calls.append([spec["table"] for spec in specs])
+            return [rows_by_table[spec["table"]] for spec in specs]
+
+        monkeypatch.setattr(access_reader, "read_tables", fake_read_tables)
+        monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+        monkeypatch.setattr(
+            importer,
+            "fetch_visit_residents",
+            lambda _ptids: {
+                9001: SimpleNamespace(
+                    basic={"ptid": 9001, "name": "架空利用者"},
+                    diseases=[],
+                    items={},
+                )
+            },
+        )
+        monkeypatch.setattr(access_migration, "_prepare_access_runtime", lambda *_args: None)
+        choose_calls = []
+        monkeypatch.setattr(
+            access_migration,
+            "_choose_forms",
+            lambda: (choose_calls.append(True) or (FORM_DEFINITIONS["visit"],)),
+        )
+
+        code = access_migration.main(["--path", str(mdb_path)], log_path=log_path)
+
+        assert code == 0
+        assert choose_calls == [True]
+        assert read_tables_calls == [["受診予定"]]
+
+        preserved = store.get(existing_id)
+        assert preserved is not None
+        assert preserved["field_values"]["manager_care"] == "既存の記録"
+        with db.app_cursor() as cur:
+            cur.execute("SELECT form_type, access_source_id FROM summary ORDER BY id")
+            rows = [(row["form_type"], row["access_source_id"]) for row in cur.fetchall()]
+        assert ("daily_log", None) in rows
+        assert ("visit", "legacy:受診予定:SELECTIVE-VISIT-01") in rows
+
+        content = log_path.read_text(encoding="utf-8")
+        assert "選んだ帳票" in content
+        assert "受診予定" in content
+        assert "日次レポート" not in content
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute(
+                "DELETE FROM summary_revision WHERE summary_id IN ("
+                "SELECT id FROM summary WHERE id = %s OR access_source_id = %s)",
+                (existing_id, "legacy:受診予定:SELECTIVE-VISIT-01"),
+            )
+            cur.execute(
+                "DELETE FROM summary WHERE id = %s OR access_source_id = %s",
+                (existing_id, "legacy:受診予定:SELECTIVE-VISIT-01"),
+            )
+
+
+def test_staged_and_reordered_migration_produces_identical_records(monkeypatch):
+    visit_row, daily_log_row, _floor = _sample_visit_and_daily_log_rows(monkeypatch)
+    rows_by_table = {"受診予定": [visit_row], "日次レポート": [daily_log_row]}
+
+    monkeypatch.setattr(
+        access_reader,
+        "read_tables",
+        lambda _path, specs, **_kwargs: [rows_by_table[spec["table"]] for spec in specs],
+    )
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(
+        importer,
+        "fetch_visit_residents",
+        lambda _ptids: {
+            9001: SimpleNamespace(
+                basic={"ptid": 9001, "name": "架空利用者"},
+                diseases=[],
+                items={},
+            )
+        },
+    )
+
+    visit_form = FORM_DEFINITIONS["visit"]
+    daily_log_form = FORM_DEFINITIONS["daily_log"]
+
+    def snapshot_summary_rows():
+        with db.app_cursor() as cur:
+            cur.execute(
+                """
+                SELECT form_type, ptid, subject_floor, subject_date, access_source_id, field_values
+                FROM summary
+                ORDER BY form_type, access_source_id
+                """
+            )
+            return [
+                (
+                    row["form_type"],
+                    row["ptid"],
+                    row["subject_floor"],
+                    row["subject_date"],
+                    row["access_source_id"],
+                    row["field_values"],
+                )
+                for row in cur.fetchall()
+            ]
+
+    def reset_summary():
+        with db.app_cursor() as cur:
+            cur.execute("TRUNCATE summary RESTART IDENTITY CASCADE")
+
+    try:
+        reset_summary()
+        assert access_migration.run(Path("fictional.mdb"), forms=(visit_form, daily_log_form)) == 0
+        all_at_once = snapshot_summary_rows()
+
+        reset_summary()
+        assert access_migration.run(Path("fictional.mdb"), forms=(visit_form,)) == 0
+        assert access_migration.run(Path("fictional.mdb"), forms=(daily_log_form,)) == 0
+        visit_then_daily = snapshot_summary_rows()
+
+        reset_summary()
+        assert access_migration.run(Path("fictional.mdb"), forms=(daily_log_form,)) == 0
+        assert access_migration.run(Path("fictional.mdb"), forms=(visit_form,)) == 0
+        daily_then_visit = snapshot_summary_rows()
+
+        assert len(all_at_once) == 2
+        assert visit_then_daily == all_at_once
+        assert daily_then_visit == all_at_once
+    finally:
+        reset_summary()
