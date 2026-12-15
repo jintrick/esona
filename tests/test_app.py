@@ -2976,23 +2976,60 @@ def test_admission_calendar_print_uses_saved_values_and_conditional_transport(
     printed = client.get(print_url)
     assert printed.status_code == 200
     assert '<article class="print-document" data-print-document>' in printed.text
-    assert "4F" in printed.text and str(ptid) in printed.text and "4-12" in printed.text
-    assert "架空利用者" in printed.text and "試験の持参薬" in printed.text
-    assert all(value in printed.text for value in ("2026", "年", "12", "月", "1", "日"))
-    assert all(f"print-node--date-{part}-unit print-unit" in printed.text for part in ("year", "month", "day"))
+    soup = BeautifulSoup(printed.text, "html.parser")
+    floor_cell = soup.select_one('[data-print-id="admission-floor"]')
+    assert floor_cell is not None
+    assert floor_cell.select_one('[data-print-role="value"]').get_text() == "4"
+    assert floor_cell.select_one('[data-print-role="unit"]').get_text() == "F"
+    assert soup.select_one('[data-print-id="resident-id"] .print-value').get_text() == str(ptid)
+    assert soup.select_one('[data-print-id="resident-room"] .print-value').get_text() == "4-12"
+    assert soup.select_one('[data-print-id="resident-name"] .print-value').get_text() == "架空利用者"
+    assert soup.select_one('[data-print-id="admission-medication"] .print-value').get_text() == "試験の持参薬"
+
+    admission_date = soup.select_one('[data-print-id="admission-date"]')
+    assert [el.get_text() for el in admission_date.select('[data-print-role="value"]')][:3] == ["2026", "12", "1"]
+    assert [el.get_text() for el in admission_date.select('[data-print-role="unit"]')] == ["年", "月", "日"]
+
+    assert soup.select_one('[data-print-id="ventilator"]:not([data-print-state="unchecked"]) .print-value').get_text() == "あり"
+    assert soup.select_one('[data-print-id="stoma_care"]:not([data-print-state="unchecked"]) .print-value').get_text() == "あり"
+    assert soup.select_one('[data-print-id="sputum_suction"][data-print-state="unchecked"] .print-value').get_text() == "なし"
 
     if expect_transport:
         assert all(value in printed.text for value in ("11", "月", "27", "日", "印刷試験の記載者"))
-        assert all(f"print-node--time-{part}-unit print-unit" in printed.text for part in ("hour", "minute"))
         assert printed.text.count("印刷試験の記載者") >= 2
         if admission_transport == "公用車":
-            assert all(value in printed.text for value in ("7", "15"))
+            pickup_time = soup.select_one('[data-print-id="pickup-ticket-departure-time"]')
+            assert [el.get_text() for el in pickup_time.select('[data-print-role="value"]')] == ["7", "15"]
+            assert [el.get_text() for el in pickup_time.select('[data-print-role="unit"]')] == ["時", "分"]
         if discharge_transport == "公用車":
-            assert all(value in printed.text for value in ("16", "45"))
+            dropoff_time = soup.select_one('[data-print-id="dropoff-ticket-departure-time"]')
+            assert [el.get_text() for el in dropoff_time.select('[data-print-role="value"]')] == ["16", "45"]
+            assert [el.get_text() for el in dropoff_time.select('[data-print-role="unit"]')] == ["時", "分"]
         assert ("試験の迎え先" in printed.text) == (admission_transport == "公用車")
         assert ("試験の送り先" in printed.text) == (discharge_transport == "公用車")
         assert ("試験の迎え同乗者" in printed.text) == (admission_transport == "公用車")
         assert ("試験の送り同乗者" in printed.text) == (discharge_transport == "公用車")
+
+
+def test_admission_print_omits_unset_heavy_care_fields(client, monkeypatch, cleanup):
+    ptid, record_id, _, record, _ = _mock_admission_import_queries(monkeypatch)
+    record["admission_category"] = "新"
+    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    first_page = client.get(path)
+    review_url, _review, wizard_id = _calendar_wizard_review(client, path, first_page, {
+        "transport": {"admission_transport": "家族", "discharge_transport": "家族"},
+        "medication": {"medication": "試験の持参薬"},
+        "notes": {"notes": "試験の連絡事項"},
+        "written": {"written_on": "2026-11-27", "writer": "印刷試験の記載者"},
+    })
+    summary_id = _calendar_wizard_confirm(client, review_url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
+
+    printed = client.get(summary_url("admission", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    soup = BeautifulSoup(printed.text, "html.parser")
+    assert soup.select_one('[data-print-id="heavy-care-row"]') is not None
+    assert soup.select('[data-print-id="heavy-care-row"] > [data-print-role="cell"]') == []
 
 
 def test_admission_print_text_fields_accept_legacy_storage_limits(client, monkeypatch, cleanup):

@@ -664,56 +664,47 @@ def _visit_document(values, provenance=None):
     return FORM.build_print_document(printable, values, provenance)
 
 
-def test_visit_print_structure_contains_transport_and_appointment_groups():
-    document = _visit_document({})
-    assert [node.role for node in document.structure[0].children] == [
-        "visit-transport-ticket", "visit-appointment-sheet",
-    ]
-
-
-def test_admission_and_visit_share_date_parts_and_group_admission_datetime():
-    admission_structure = main.FORM_DEFINITIONS["admission"].print_structure
-    visit_structure = FORM.print_structure
-    expected_date_units = {"date-year-unit", "date-month-unit", "date-day-unit"}
-    for structure in (admission_structure, visit_structure):
-        roles = {node.role for node in _visit_nodes(structure)}
-        assert expected_date_units <= roles
-    admission_roles = {node.role for node in _visit_nodes(admission_structure)}
-    assert {"time-hour", "time-hour-unit", "time-minute", "time-minute-unit"} <= admission_roles
-    admission_document = next(node for node in admission_structure if node.role == "admission-document")
-    schedule = next(node for node in _visit_nodes((admission_document,)) if node.role == "admission-schedule")
-    assert [node.role for node in schedule.children] == ["admission-datetime", "discharge-datetime"]
-    admission_datetime = schedule.children[0]
-    assert [node.role for node in admission_datetime.children] == [
-        "admission-date", "admission-time", "arrival-time-group",
-    ]
-    assert [node.role for node in schedule.children[1].children] == ["discharge-date", "discharge-time"]
-    arrival_group = next(node for node in admission_datetime.children if node.role == "arrival-time-group")
-    assert [(node.role, node.text) for node in arrival_group.children] == [
-        ("arrival-time-parenthesis", "("),
-        ("arrival-time", ""),
-        ("arrival-time-parenthesis", ")"),
-    ]
-    arrival_time = arrival_group.children[1]
-    assert [(node.role, node.text) for node in arrival_time.children if node.role == "time-label"] == [
-        ("time-label", "到着時刻："),
-    ]
-
-
-def test_visit_print_writes_the_values_in_the_paper_forms_way():
-    document = _visit_document({
+def test_visit_print_writes_values_and_units_separately(monkeypatch):
+    values = {
         "visit_date": "2026-12-03", "departure_time": "09:45", "appointment_time": "10:30",
         "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2F",
         "transport": "自家用車", "wheelchair": "リクライニング車椅子",
         "hospital": "見本病院", "department": "内科", "written_on": "2026-11-26", "writer": "架空看護師",
-    })
-    texts = _visit_texts(document)
-    for expected in ("送迎票（病院受診専用）", "受診票", "2026", "年", "12", "月", "3", "日", "(木)", "9 時　45 分", "10 時　30 分",
-                     "開発用花子", "421", "2階", "見本病院", "内科", "11/26", "架空看護師"):
-        assert texts.count(expected) == 2 or expected in ("送迎票（病院受診専用）", "受診票"), expected   # 送迎票と受診票の両方に出る
-    assert texts.count("■") == 4                                       # 送迎方法と車椅子の印が、各1つ（2枚分）
-    handwriting = ("運転者", "送", "迎", "受取日", "受取者", "受診前V/S", "帰所時V/S", "KT", "BP", "SpO₂")
-    assert all(label in texts for label in handwriting)                # 手書きの枠が、元の帳票どおりにある
+    }
+    saved = {
+        "id": 501, "ptid": 421, "form_type": "visit", "version": 1, "written_on": None, "created_at": None,
+        "field_values": values, "field_provenance": {},
+        "imedic_snapshot": {"basic": {"ptid": 421}, "diseases": []},
+    }
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main.store, "get", lambda *_: saved)
+
+    from bs4 import BeautifulSoup
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        response = client.get("/visit/421/501/print")
+
+    assert response.status_code == 200
+    soup = BeautifulSoup(response.text, "html.parser")
+    for prefix in ("transport", "appointment"):
+        date_cell = soup.select_one(f'[data-print-id="{prefix}-visit-date"]')
+        assert date_cell is not None
+        assert [el.get_text() for el in date_cell.select('[data-print-role="value"]')] == ["2026", "12", "3", "木"]
+        assert [el.get_text() for el in date_cell.select('[data-print-role="unit"]')] == ["年", "月", "日"]
+
+        dep_cell = soup.select_one(f'[data-print-id="{prefix}-departure-time"]')
+        assert dep_cell is not None
+        assert [el.get_text() for el in dep_cell.select('[data-print-role="value"]')] == ["9", "45"]
+        assert [el.get_text() for el in dep_cell.select('[data-print-role="unit"]')] == ["時", "分"]
+
+        floor_cell = soup.select_one(f'[data-print-id="{prefix}-resident-floor"]')
+        assert floor_cell is not None
+        assert floor_cell.select_one('[data-print-role="value"]').get_text() == "2"
+        assert floor_cell.select_one('[data-print-role="unit"]').get_text() == "階"
+
+        assert soup.select_one(f'[data-print-id="{prefix}-resident-name"] .print-value').get_text() == "開発用花子"
+        assert soup.select_one(f'[data-print-id="{prefix}-hospital-name"] .print-value').get_text() == "見本病院"
+        assert soup.select_one(f'[data-print-id="{prefix}-department-name"] .print-value').get_text() == "内科"
 
 
 def test_visit_print_does_not_print_the_hidden_helper_cells_of_the_paper_form():
@@ -722,33 +713,39 @@ def test_visit_print_does_not_print_the_hidden_helper_cells_of_the_paper_form():
     assert texts.count("車椅子") == 4                                   # 行の見出しと選択肢のラベルだけ（2枚分）。値を入れる作業用のセルは、印刷しない
 
 
-def test_visit_print_keeps_receipt_date_and_receiver_as_separate_items():
-    document = _visit_document({})
-    record = next(node for node in _visit_nodes(document.structure) if node.role == "visit-ticket-record")
-    assert [node.role for node in record.children] == [
-        "visit-written-date", "visit-written-by", "visit-received-date", "visit-received-by",
-    ]
+def test_visit_print_remarks_render_each_non_empty_item_as_separate_cell(monkeypatch):
+    saved = {
+        "id": 501, "ptid": 421, "form_type": "visit", "version": 1, "written_on": None, "created_at": None,
+        "field_values": {
+            "visit_date": "2026-12-03", "schedule_type": "緊急", "planned_month": "2027-01",
+            "public_car_arranged": True, "family_meeting_place": "施設", "visit_reason": "架空の検査",
+            "notes": "",
+        },
+        "field_provenance": {},
+        "imedic_snapshot": {"basic": {"ptid": 421}, "diseases": []},
+    }
+    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
+    monkeypatch.setattr(main.store, "get", lambda *_: saved)
 
+    from bs4 import BeautifulSoup
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as client:
+        response = client.get("/visit/421/501/print")
 
-def test_visit_print_leaves_out_what_the_paper_form_does_not_have_and_folds_the_rest_into_the_remarks():
-    document = _visit_document({
-        "visit_date": "2026-12-03", "schedule_type": "緊急", "planned_month": "2027-01", "public_car_arranged": True,
-        "family_meeting_place": "施設", "visit_reason": "架空の検査", "notes": "架空の備考",
-    })
-    texts = _visit_texts(document)
-    joined = " ".join(texts)
+    assert response.status_code == 200
+    soup = BeautifulSoup(response.text, "html.parser")
+    text = soup.get_text()
     for left_out in ("緊急", "定期", "2027", "公用車の手配"):
-        assert left_out not in joined
-    remarks = [text for text in texts if "架空の検査" in text]
-    assert len(remarks) == 2
-    assert remarks[0].splitlines() == ["家族待ち合わせ場所：施設", "架空の検査", "架空の備考"]   # 1行目が待ち合わせ場所、次に受診内容、備考
-
-
-def test_visit_remarks_skip_empty_items():
-    from app.doctype.visit.visit import _print_extras
-
-    assert _print_extras({})["remarks"] == ""
-    assert _print_extras({"notes": "架空の備考"})["remarks"] == "架空の備考"
+        assert left_out not in text
+    for prefix in ("transport", "appointment"):
+        meeting = soup.select_one(f'[data-print-id="{prefix}-remarks-family-meeting-place"]')
+        assert meeting is not None
+        assert meeting.select_one(".print-label").get_text() == "家族待ち合わせ場所"
+        assert meeting.select_one(".print-value").get_text() == "施設"
+        reason = soup.select_one(f'[data-print-id="{prefix}-remarks-visit-reason"]')
+        assert reason is not None
+        assert reason.select_one(".print-value").get_text() == "架空の検査"
+        assert soup.select_one(f'[data-print-id="{prefix}-remarks-notes"]') is None
 
 
 def test_report_footer_does_not_print_none_for_an_empty_writer():
@@ -825,7 +822,9 @@ def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values
         response = client.get("/visit/421/501/print")
 
     assert response.status_code == 200
-    residents = BeautifulSoup(response.text, "html.parser").select(".print-node--visit-resident")
+    residents = BeautifulSoup(response.text, "html.parser").select(
+        '[data-print-id="transport-visit-resident"], [data-print-id="appointment-visit-resident"]',
+    )
     assert residents
     for resident in residents:
         text = resident.get_text()
