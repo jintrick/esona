@@ -336,18 +336,6 @@ def _prints_source(item: dict[str, Any], field: Field, values: Mapping[str, Any]
     return bool(_source_note(item, field, values)) or item.get("reference_value") not in (None, "")
 
 
-def _source_placeholder_text(item: dict[str, Any], field: Field, values: Mapping[str, Any]) -> str:
-    """値の無い項目の代わりに出す文字。
-
-    出どころの文字を出す記録では、reference_value はその文字（「参考値 …」）に含まれるので、
-    状態だけを出す。出どころの文字を出さない記録では、reference_value を値として出す。
-    """
-    reference_value = item.get("reference_value")
-    if reference_value not in (None, "") and not _source_note(item, field, values):
-        return str(reference_value)
-    return _provenance_placeholder(item) or "空欄"
-
-
 def _field_items(g: Group, values: Mapping[str, Any]) -> list[PrintItem]:
     """formatter の無いまとまりの値を、項目ごとの欄にする。何項目かあれば1行にする。"""
     if len(g.fields) == 1:
@@ -427,33 +415,6 @@ def _unrepresented_source_items(
     return result
 
 
-def _with_provenance(
-    items: list[PrintItem], group: Group, provenance: Mapping[str, dict[str, Any]], values: Mapping[str, Any]
-) -> list[PrintItem]:
-    """欄に、その項目の出どころの注記を付ける。行の全部の欄が同じ注記なら、行に1つ付ける。"""
-    notes = {
-        field.key: _source_note(provenance[field.key], field, values)
-        for field in group.fields if field.key in provenance
-    }
-
-    def noted(cell: PrintCell) -> PrintCell:
-        return replace(cell, note=notes.get(cell.key, ""))
-
-    result: list[PrintItem] = []
-    for item in items:
-        if isinstance(item, PrintCell):
-            result.append(noted(item))
-            continue
-        cells = tuple(noted(cell) for cell in item.cells)
-        common = {cell.note for cell in cells}
-        if len(cells) > 1 and len(common) == 1:
-            cells = tuple(replace(cell, note="") for cell in cells)
-            result.append(replace(item, cells=cells, note=common.pop()))
-        else:
-            result.append(replace(item, cells=cells))
-    return result
-
-
 def _as_printed(item: PrintItem, group_key: str) -> PrintItem:
     """行に名前（data-print-id）を付ける。値のある欄が1つでも行のままにする。"""
     if not isinstance(item, PrintLine) or item.key or not group_key:
@@ -498,7 +459,7 @@ def print_group_items(
     fields = {field.key: field for field in g.fields}
     return [
         _with_definition(_as_printed(item, g.key), fields, values)
-        for item in _with_provenance(items, g, provenance, values)
+        for item in items
     ]
 
 

@@ -697,10 +697,13 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
         }, follow_redirects=False)
         assert created.status_code == 303
         printed = client.get("/ns_summary/42/43/print")
-        assert "2026/11/20" in printed.text
+        assert printed.status_code == 200
+        assert "2026/11/20" not in printed.text
 
+        edit_page = client.get("/ns_summary/42/43")
+        assert "2026/11/20" in edit_page.text
         changed = client.post("/ns_summary/42/43", data={
-            "_save_version": _edit_version(client.get("/ns_summary/42/43")),
+            "_save_version": _edit_version(edit_page),
             "written_on": "2026-11-24", "vital_bt": "36.8",
         }, follow_redirects=False)
         assert changed.status_code == 303
@@ -708,54 +711,7 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
         assert client.get("/ns_summary/42/43/print").status_code == 200
 
 
-def test_formatted_vital_rows_show_only_each_values_own_source_date():
-    from app.forms import print_layout
-    from app.forms.printing import build_print_sections
-
-    form = FORM_DEFINITIONS["kango"]
-    resolved_form = print_layout.resolve(
-        form.schema, form.print_sections, print_title=form.print_title,
-        print_title_field=form.print_title_field, print_callout_field=form.print_callout_field,
-        past_history_note_field=form.past_history_note_field,
-        choice_groups=form.print_choice_groups, show_address=form.show_address,
-        show_diseases=form.show_diseases, show_keyperson=form.show_keyperson,
-        show_writer=form.show_writer,
-    )
-    values = {
-        "vital_bt": 36.5,
-        "vital_bp_systolic": 120,
-        "vital_bp_diastolic": None,
-        "vital_p": 72,
-        "vital_spo2": 98,
-    }
-    provenance = {
-        "vital_bt": {"origin": "imedic", "recorded_on": "2026-11-20", "source_label": "バイタル", "date_kind": "測定日", "status": "present"},
-        "vital_bp_systolic": {"origin": "imedic", "recorded_on": "2026-11-21", "source_label": "バイタル", "date_kind": "測定日", "status": "present"},
-        "vital_bp_diastolic": {"origin": "imedic", "recorded_on": "2026-11-22", "source_label": "バイタル", "date_kind": "測定日", "status": "empty"},
-        "vital_p": {"origin": "imedic", "recorded_on": "2026-11-23", "source_label": "バイタル", "date_kind": "測定日", "status": "present"},
-        "vital_spo2": {"origin": "imedic", "recorded_on": "2026-11-24", "source_label": "バイタル", "date_kind": "測定日", "status": "present"},
-    }
-    sections = build_print_sections(resolved_form, values, form.apply_source_display_policy(provenance))
-    cells = {
-        cell.key: cell
-        for section in sections for group in section.groups for item in group.items
-        for cell in getattr(item, "cells", (item,))
-    }
-
-    expected_dates = {
-        "vital_bt": "2026/11/20",
-        "vital_bp_systolic": "2026/11/21",
-        "vital_bp_diastolic": "2026/11/22",
-        "vital_p": "2026/11/23",
-        "vital_spo2": "2026/11/24",
-    }
-    for key, expected_date in expected_dates.items():
-        printed = f"{cells[key].value} {cells[key].note}"
-        assert expected_date in printed
-        assert all(date == expected_date or date not in printed for date in expected_dates.values())
-
-
-def test_print_includes_admission_and_discharge_dates_with_their_sources():
+def test_print_includes_admission_and_discharge_dates_without_source_notes():
     from app.forms import print_layout
 
     form = FORM_DEFINITIONS["kango"]
@@ -775,13 +731,12 @@ def test_print_includes_admission_and_discharge_dates_with_their_sources():
     sections = form.build_print_document(resolved, values, provenance).sections
     items = [item for section in sections for group in section.groups for item in group.items]
     text = " ".join(
-        [item.note for item in items]
-        + [f"{cell.value} {cell.note}" for item in items for cell in getattr(item, "cells", (item,))]
+        str(cell.value) for item in items for cell in getattr(item, "cells", (item,))
     )
 
     assert "2024/10/1" in text
     assert "2024/12/31" in text
-    assert "2024/9/30" in text
+    assert "2024/9/30" not in text
 
 
 def test_bedsore_without_other_parts_clears_previous_other_value():
