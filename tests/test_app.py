@@ -4254,7 +4254,7 @@ def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[s
     return _rendered_report(printed.text)
 
 
-def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | None = None):
+def _reorder_nursing_print_fields(monkeypatch):
     from app import main as application
 
     resolve = application.print_layout.resolve
@@ -4271,8 +4271,6 @@ def _reorder_nursing_print_fields(monkeypatch, *, unmapped_infection_key: str | 
                 keys = {field.key for field in group.fields}
                 if keys & {"inf_hbs", "vital_bt"}:
                     fields = tuple(reversed(group.fields))
-                    if "inf_hbs" in keys and unmapped_infection_key:
-                        fields += (form.all_fields[unmapped_infection_key],)
                     group = replace(group, fields=fields)
                 reordered_groups.append(group)
             reordered_sections.append(replace(section, groups=tuple(reordered_groups)))
@@ -4348,19 +4346,20 @@ def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_in
     assert allergies == [("allergy_drug", "なし"), ("allergy_food", "なし")]
 
 
-def test_nursing_print_rejects_infection_field_without_a_label(client, ptid, cleanup, monkeypatch):
-    created = client.post(
-        summary_url("kango", ptid), data={"written_on": "2026-11-19"}, follow_redirects=False
+def test_nursing_print_prints_a_recorded_zero(client, ptid, cleanup):
+    keys = (
+        "vac_corona_count", "kyuin_count", "chiryoshoku1_kcal", "irou_asa_water",
+        "gezai_pico_drops", "haiben_count",
     )
-    assert created.status_code == 303, created.text
-    match = re.search(r"/(\d+)/(\d+)/print$", created.headers["location"])
-    assert match
-    summary_id = int(match.group(2))
-    cleanup.append(summary_id)
+    page = _printed_nursing(client, ptid, cleanup, [
+        ("written_on", "2026-11-19"), ("kyuin", "あり"), ("irou", "あり"), ("gezai_pico", "1"),
+        *((key, "0") for key in keys),
+    ])
 
-    _reorder_nursing_print_fields(monkeypatch, unmapped_infection_key="allergy_drug")
-    with pytest.raises(ValueError, match="allergy_drug"):
-        client.get(summary_url("kango", ptid, summary_id, "print"))
+    printed = _soup(page.html)
+    for key in keys:
+        value = printed.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert value is not None and value.get_text() == "0", key
 
 
 def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, cleanup):

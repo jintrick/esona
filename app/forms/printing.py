@@ -183,8 +183,8 @@ def _cell_value(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...
     return display(field, value)
 
 
-def _field_text(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
-    """_cell_value と同じ。ただし時刻は h:mm にする。"""
+def field_text(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
+    """欄の値の文字。_cell_value と同じ。ただし時刻は h:mm にする。帳票固有の formatter もこれを使う。"""
     if field.kind == "time":
         return format_short_time(values.get(field.key))
     return _cell_value(field, values)
@@ -195,7 +195,7 @@ def format_field_pairs(
 ) -> list[PrintCell]:
     """各項目を、項目の名前を持つ個別の欄にする。"""
     return [
-        PrintCell(field.key, _field_text(field, values), field.short or field.label)
+        PrintCell(field.key, field_text(field, values), field.short or field.label)
         for field in fields.values()
     ]
 
@@ -216,11 +216,11 @@ def _line(cells: list[PrintCell]) -> PrintLine:
 def format_field_summary(
     values: Mapping[str, Any], fields: Mapping[str, Field]
 ) -> PrintLine:
-    """値のある項目の欄を1行にまとめる。"""
+    """値のある項目の欄を1行にまとめる。チェックの項目は、チェックされたときだけ出す。"""
     return _line([
         PrintCell(field.key, text)
         for field in fields.values()
-        if (text := _field_text(field, values))
+        if (field.kind != "check" or values.get(field.key)) and (text := field_text(field, values))
     ])
 
 
@@ -231,7 +231,7 @@ def format_date_only(
     return _line([
         PrintCell(field.key, text)
         for field in fields.values()
-        if field.kind == "date" and (text := _field_text(field, values))
+        if field.kind == "date" and (text := field_text(field, values))
     ])
 
 
@@ -288,7 +288,7 @@ def format_presence_details(
     return _line([
         PrintCell(field.key, text, field.short or field.label)
         for field in fields.values()
-        if field is not presence and (text := _field_text(field, values))
+        if field is not presence and (text := field_text(field, values))
     ])
 
 
@@ -390,7 +390,7 @@ def _unrepresented_source_items(
         if (field.key not in provenance or field.key in represented
                 or not _prints_source(provenance[field.key], field, values)):
             continue
-        cell = PrintCell(field.key, _field_text(field, values), field.short)
+        cell = PrintCell(field.key, field_text(field, values), field.short)
         if not cell.value:
             cell = _without_value(cell, provenance[field.key], field, values)
         result.append(cell)

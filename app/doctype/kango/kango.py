@@ -21,12 +21,12 @@ from app.forms.print_layout import (
     PrintSection,
 )
 from app.forms.printing import (
-    display,
     format_date_only,
     format_field_pairs,
     format_field_summary,
     format_other_choice,
     format_presence_details,
+    field_text,
 )
 
 KANGO = FormSchema(
@@ -814,53 +814,12 @@ def format_month_day(value: Any) -> str:
     return text
 
 
-def _field_value(field: Field, values: dict[str, Any]) -> str:
-    value = values.get(field.key)
-    if field.kind == "check":
-        return field.checked if value else ""
-    if field.kind in {"date", "multi"}:
-        return display(field, value)
-    return "" if value in (None, "", [], False) else str(value)
-
-
-_INFECTION_PRINT_LABELS = (
-    ("inf_hbs", "HBs抗原"),
-    ("inf_hcv", "HCV"),
-    ("inf_wa", "W氏"),
-    ("inf_mrsa", "MRSA"),
-)
 _LAXATIVES = (
     ("gezai_pico", "gezai_pico_days", "gezai_pico_drops", "ラキソベロン"),
     ("gezai_senno", "gezai_senno_days", "gezai_senno_tabs", "センノシド"),
     ("gezai_mg", "gezai_mg_days", "gezai_mg_mg", "酸化マグネシウム"),
     ("gezai_zayaku", "gezai_zayaku_days", None, "テレミンソフト坐薬"),
 )
-
-
-def _format_values_compact(keys: tuple[str, ...]):
-    def _formatter(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
-        return PrintLine(tuple(
-            PrintCell(key, text) for key in keys if (text := _field_value(fields[key], values))
-        ))
-
-    return _formatter
-
-
-def _mapped_pairs(labels: tuple[tuple[str, str], ...]):
-    def _formatter(
-        values: Mapping[str, Any], fields: Mapping[str, Field]
-    ) -> list[PrintCell]:
-        label_keys = {key for key, _ in labels}
-        for key in fields:
-            if key not in label_keys:
-                raise ValueError(f"印刷ラベルが未定義です: {key}")
-        return [
-            PrintCell(key, text, label)
-            for key, label in labels
-            if (text := _field_value(fields[key], values))
-        ]
-
-    return _formatter
 
 
 def _key_with_suffix(fields: Mapping[str, Field], suffix: str) -> str | None:
@@ -878,25 +837,18 @@ def _format_appointment(values: Mapping[str, Any], fields: Mapping[str, Field]) 
         key = _key_with_suffix(fields, f"_{suffix}")
         if key is None:
             continue
-        text = display(fields[key], values.get(key))
+        text = field_text(fields[key], values)
         if text:
             cells.append(PrintCell(key, format_month_day(text) if suffix == "date" else text))
     return PrintLine(tuple(cells))
 
 
 def _format_suction(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
-    status = display(fields["kyuin"], values.get("kyuin"))
+    status = field_text(fields["kyuin"], values)
     cells = [PrintCell("kyuin", status)] if status else []
-    if status != "なし" and (count := _field_value(fields["kyuin_count"], values)):
+    if status != "なし" and (count := field_text(fields["kyuin_count"], values)):
         cells.append(PrintCell("kyuin_count", count))
     return PrintLine(tuple(cells))
-
-
-def _format_bowel_frequency(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
-    return PrintLine(tuple(
-        PrintCell(key, text) for key in ("haiben_days", "haiben_count")
-        if (text := _field_value(fields[key], values))
-    ))
 
 
 def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) -> list[PrintLine]:
@@ -904,8 +856,8 @@ def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) ->
     for check_key, days_key, amount_key, name in _LAXATIVES:
         if not values.get(check_key):
             continue
-        days = display(fields[days_key], values.get(days_key))
-        amount = _field_value(fields[amount_key], values) if amount_key else ""
+        days = field_text(fields[days_key], values)
+        amount = field_text(fields[amount_key], values) if amount_key else ""
         # 単位の「日」は欄の単位として出すので、数字に続けて書かれたものは値から除く。
         days = re.sub(r"(?<=\d)日$", "", days.strip())
         cells: list[PrintCell] = []
@@ -919,7 +871,7 @@ def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) ->
             key=f"laxative-{check_key.removeprefix('gezai_')}",
             name=name,
         ))
-    other = display(fields["gezai_other"], values.get("gezai_other"))
+    other = field_text(fields["gezai_other"], values)
     if other:
         lines.append(PrintLine((PrintCell("gezai_other", other),)))
     return lines
@@ -967,7 +919,7 @@ PRINT_LAYOUT = (
                         PrintControl("inf_wa", short="W氏"),
                         PrintControl("inf_mrsa", short="MRSA"),
                     ),
-                    formatter=_mapped_pairs(_INFECTION_PRINT_LABELS),
+                    formatter=format_field_pairs,
                     key="infections",
                 ),
                 PrintGroup("薬剤アレルギー", (PrintControl("allergy_drug"),), key="drug-allergy"),
@@ -1012,7 +964,7 @@ PRINT_LAYOUT = (
                         PrintControl("vac_corona_date", short="接種日"),
                         PrintControl("vac_corona_when", short="接種時期"),
                     ),
-                    formatter=_format_values_compact(("vac_corona_none", "vac_corona_count", "vac_corona_date", "vac_corona_when")),
+                    formatter=format_field_summary,
                     key="vaccine-covid",
                 ),
                 PrintGroup(
@@ -1022,7 +974,7 @@ PRINT_LAYOUT = (
                         PrintControl("vac_haien_date", short="接種日"),
                         PrintControl("vac_haien_when", short="接種時期"),
                     ),
-                    formatter=_format_values_compact(("vac_haien_none", "vac_haien_date", "vac_haien_when")),
+                    formatter=format_field_summary,
                     key="vaccine-pneumococcal",
                 ),
                 PrintGroup(
@@ -1032,7 +984,7 @@ PRINT_LAYOUT = (
                         PrintControl("vac_influ_date", short="接種日"),
                         PrintControl("vac_influ_when", short="接種時期"),
                     ),
-                    formatter=_format_values_compact(("vac_influ_none", "vac_influ_date", "vac_influ_when")),
+                    formatter=format_field_summary,
                     key="vaccine-influenza",
                 ),
                 PrintGroup("備考", (PrintControl("vac_note"),), key="vaccine-note"),
@@ -1157,7 +1109,7 @@ PRINT_LAYOUT = (
                         PrintControl("chiryoshoku1", short="種類"),
                         PrintControl("chiryoshoku1_kcal", short="カロリー"),
                     ),
-                    formatter=_format_values_compact(("chiryoshoku1", "chiryoshoku1_kcal")),
+                    formatter=format_field_summary,
                     key="therapeutic-diet-1",
                 ),
                 PrintGroup("治療食②（自由記述）", (PrintControl("chiryoshoku2"),), key="therapeutic-diet-2"),
@@ -1217,9 +1169,7 @@ PRINT_LAYOUT = (
                         PrintControl("irou_fr", short="径"),
                         PrintControl("irou_water", short="固定水"),
                     ),
-                    formatter=_format_values_compact(
-                        ("irou_type", "irou_fix", "irou_fr", "irou_water")
-                    ),
+                    formatter=format_field_summary,
                     key="gastrostomy-tube",
                 ),
                 PrintGroup(
@@ -1230,9 +1180,7 @@ PRINT_LAYOUT = (
                         PrintControl("irou_asa_packs", short="パック数"),
                         PrintControl("irou_asa_water", short="白湯"),
                     ),
-                    formatter=_format_values_compact(
-                        ("irou_asa_name", "irou_asa_kcal", "irou_asa_packs", "irou_asa_water")
-                    ),
+                    formatter=format_field_summary,
                     key="gastrostomy-morning",
                 ),
                 PrintGroup(
@@ -1243,9 +1191,7 @@ PRINT_LAYOUT = (
                         PrintControl("irou_hiru_packs", short="パック数"),
                         PrintControl("irou_hiru_water", short="白湯"),
                     ),
-                    formatter=_format_values_compact(
-                        ("irou_hiru_name", "irou_hiru_kcal", "irou_hiru_packs", "irou_hiru_water")
-                    ),
+                    formatter=format_field_summary,
                     key="gastrostomy-noon",
                 ),
                 PrintGroup(
@@ -1256,9 +1202,7 @@ PRINT_LAYOUT = (
                         PrintControl("irou_yu_packs", short="パック数"),
                         PrintControl("irou_yu_water", short="白湯"),
                     ),
-                    formatter=_format_values_compact(
-                        ("irou_yu_name", "irou_yu_kcal", "irou_yu_packs", "irou_yu_water")
-                    ),
+                    formatter=format_field_summary,
                     key="gastrostomy-evening",
                 ),
                 PrintGroup(
@@ -1269,9 +1213,7 @@ PRINT_LAYOUT = (
                         PrintControl("irou_min_packs", short="パック数"),
                         PrintControl("irou_min_water", short="白湯"),
                     ),
-                    formatter=_format_values_compact(
-                        ("irou_min_name", "irou_min_kcal", "irou_min_packs", "irou_min_water")
-                    ),
+                    formatter=format_field_summary,
                     key="gastrostomy-bedtime",
                 ),
                 PrintGroup(
@@ -1280,7 +1222,7 @@ PRINT_LAYOUT = (
                         PrintControl("irou_hospital", short="交換病院"),
                         PrintControl("irou_changed", short="最終交換日"),
                     ),
-                    formatter=_format_values_compact(("irou_hospital", "irou_changed")),
+                    formatter=format_field_summary,
                     key="gastrostomy-exchange",
                 ),
                 PrintGroup("胃ろう 自由記述", (PrintControl("irou_note"),), key="gastrostomy-note"),
@@ -1308,7 +1250,7 @@ PRINT_LAYOUT = (
                         PrintControl("haiben_days", short="日数", unit="日"),
                         PrintControl("haiben_count", short="回数"),
                     ),
-                    formatter=_format_bowel_frequency,
+                    formatter=format_field_summary,
                     key="bowel-frequency",
                 ),
                 PrintGroup(
