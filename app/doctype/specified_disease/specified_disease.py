@@ -22,7 +22,7 @@ from app.forms.print_layout import (
     PrintSection,
     PrintField,
 )
-from app.forms.printing import display, era_month
+from app.forms.printing import display, era_month, field_text
 
 SPECIFIED_DISEASE = FormSchema(
     key="specified_disease",
@@ -456,17 +456,17 @@ def _format_period(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
 
 
 def _format_drug(prefix: str):
-    def _formatter(values: Mapping[str, Any], _fields: Mapping[str, PrintField]) -> list[PrintCell]:
+    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> list[PrintCell]:
         drug = values.get(prefix)
         if not drug:
             return []
-        days = values.get(f"{prefix}_days")
-        period = str(values.get(f"{prefix}_period") or "")
+        days = field_text(fields[f"{prefix}_days"], values)
+        period = field_text(fields[f"{prefix}_period"], values)
         cells = [PrintCell(prefix, str(drug), "薬剤名")]
         if period:
             cells.append(PrintCell(f"{prefix}_period", period, "期間"))
-        if days not in (None, ""):
-            cells.append(PrintCell(f"{prefix}_days", str(days), "日数"))
+        if days:
+            cells.append(PrintCell(f"{prefix}_days", days, "日数"))
         return cells
 
     return _formatter
@@ -476,9 +476,9 @@ def _format_urine_test(values: Mapping[str, Any], fields: Mapping[str, PrintFiel
     if not values.get("urine_test"):
         return PrintLine(())
     return PrintLine(tuple(
-        PrintCell(key, str(value), fields[key].short)
+        PrintCell(key, text, fields[key].short)
         for key in ("urine_blood", "urine_leukocyte", "urine_protein")
-        if (value := values.get(key))
+        if (text := field_text(fields[key], values))
     ))
 
 
@@ -487,7 +487,7 @@ def _format_checked_note(flag_key: str, note_key: str, *, show_done: bool = Fals
     def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
         if not values.get(flag_key):
             return PrintLine(())
-        if note := str(values.get(note_key) or "").strip():
+        if note := field_text(fields[note_key], values).strip():
             return PrintLine((PrintCell(note_key, note),))
         return PrintLine((PrintCell(flag_key, fields[flag_key].checked),) if show_done else ())
 
@@ -503,11 +503,10 @@ def _format_infusion(prefix: str):
     def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
         if not values.get(f"{prefix}_used"):
             return PrintLine(())
-        amount = values.get(f"{prefix}_amount", "")
         cells: list[PrintCell] = []
-        if amount != "":
-            cells.append(PrintCell(f"{prefix}_amount", str(amount)))
-        if period := str(values.get(f"{prefix}_period") or ""):
+        if amount := field_text(fields[f"{prefix}_amount"], values):
+            cells.append(PrintCell(f"{prefix}_amount", amount))
+        if period := field_text(fields[f"{prefix}_period"], values):
             cells.append(PrintCell(f"{prefix}_period", period))
         return _done(f"{prefix}_used", fields, cells)
 
@@ -517,14 +516,12 @@ def _format_infusion(prefix: str):
 def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("unasyn_used"):
         return PrintLine(())
-    amount = values.get("unasyn_amount", "")
-    times = values.get("unasyn_times", "")
     cells: list[PrintCell] = []
-    if amount != "":
-        cells.append(PrintCell("unasyn_amount", str(amount)))
-    if times != "":
-        cells.append(PrintCell("unasyn_times", str(times)))
-    if period := str(values.get("unasyn_period") or ""):
+    if amount := field_text(fields["unasyn_amount"], values):
+        cells.append(PrintCell("unasyn_amount", amount))
+    if times := field_text(fields["unasyn_times"], values):
+        cells.append(PrintCell("unasyn_times", times))
+    if period := field_text(fields["unasyn_period"], values):
         cells.append(PrintCell("unasyn_period", period))
     return _done("unasyn_used", fields, cells)
 
@@ -532,11 +529,10 @@ def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
 def _format_oxygen(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("oxygen_used"):
         return PrintLine(())
-    flow = values.get("oxygen_flow", "")
     cells: list[PrintCell] = []
-    if flow != "":
-        cells.append(PrintCell("oxygen_flow", str(flow)))
-    if device := str(values.get("oxygen_device") or ""):
+    if flow := field_text(fields["oxygen_flow"], values):
+        cells.append(PrintCell("oxygen_flow", flow))
+    if device := field_text(fields["oxygen_device"], values):
         cells.append(PrintCell("oxygen_device", device))
     return _done("oxygen_used", fields, cells)
 
@@ -552,8 +548,8 @@ def _format_nebulizer(values: Mapping[str, Any], fields: Mapping[str, PrintField
         ("nebulizer_bisolvon", "ビソルボン"),
         ("nebulizer_benetolin", "ベネトリン"),
     ):
-        if (value := values.get(key, "")) != "":
-            cells.append(PrintCell(key, str(value), name))
+        if text := field_text(fields[key], values):
+            cells.append(PrintCell(key, text, name))
     return _done("nebulizer_used", fields, cells)
 
 

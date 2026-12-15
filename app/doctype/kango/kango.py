@@ -17,6 +17,7 @@ from app.forms.print_layout import (
     PrintField as Field,
     PrintCell,
     PrintGroup,
+    PrintItem,
     PrintLine,
     PrintSection,
 )
@@ -851,8 +852,8 @@ def _format_suction(values: Mapping[str, Any], fields: Mapping[str, Field]) -> P
     return PrintLine(tuple(cells))
 
 
-def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) -> list[PrintLine]:
-    lines: list[PrintLine] = []
+def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) -> list[PrintItem]:
+    lines: list[PrintItem] = []
     for check_key, days_key, amount_key, name in _LAXATIVES:
         if not values.get(check_key):
             continue
@@ -873,7 +874,7 @@ def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) ->
         ))
     other = field_text(fields["gezai_other"], values)
     if other:
-        lines.append(PrintLine((PrintCell("gezai_other", other),)))
+        lines.append(PrintCell("gezai_other", other))
     return lines
 
 

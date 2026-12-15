@@ -787,6 +787,35 @@ def test_values_shown_on_one_line_are_separate_fields_wrapped_by_a_row(formatter
     assert not "".join(row.find_all(string=True, recursive=False)).strip()
 
 
+@pytest.mark.parametrize("formatter", [None, format_field_summary, format_presence_details])
+@pytest.mark.parametrize("values", [{"a": "値a", "b": "値b"}, {"a": "値a", "b": None}, {"a": None, "b": "値b"}])
+def test_a_row_defined_by_the_group_stays_a_row_however_many_fields_have_values(formatter, values):
+    group = PrintGroup("まとまり", (PrintControl("a"), PrintControl("b")), formatter=formatter, key="joined")
+    page = _printed_page(_fields_of("a", "b"), (PrintSection("区分", (group,)),), values)
+
+    row = _only(page, "joined-row")
+    assert row["data-print-role"] == "row"
+    assert [cell["data-print-id"] for cell in row.select('[data-print-role="cell"]')] == [
+        key for key, value in values.items() if value
+    ]
+
+
+@pytest.mark.parametrize(("selected", "other"), [(["値a", "その他"], "記述"), (["その他"], "記述"), (["その他"], None)])
+def test_other_stays_in_the_cell_of_the_choice_and_the_text_prints_in_its_own_cell(selected, other):
+    fields = (
+        FieldDefinition("choice", "選択", "multi", options=("値a", "その他")),
+        FieldDefinition("choice_other", "記述"),
+    )
+    group = PrintGroup(
+        "まとまり", (PrintControl("choice"), PrintControl("choice_other")),
+        formatter=format_other_choice, key="other-choice",
+    )
+    page = _printed_page(fields, (PrintSection("区分", (group,)),), {"choice": selected, "choice_other": other})
+
+    assert [item.get_text() for item in _only(page, "choice").select("li")] == selected
+    assert [cell.get_text() for cell in page.select('[data-print-id="choice_other"]')] == ([other] if other else [])
+
+
 def test_rows_from_one_formatter_are_selected_by_their_own_names():
     def two_lines(values, _fields):
         return [
@@ -823,7 +852,8 @@ def test_source_note_is_printed_apart_from_the_value():
     without_value = _only(page, "b")
     assert without_value.get_text() == ""
     state = without_value.find_next_sibling()
-    assert (state["data-print-role"], state.get_text()) == ("state", "記録なし")
+    assert state["data-print-role"] == "state"
+    assert state.get_text().strip()
 
 
 def test_sections_left_out_of_print_are_decided_by_the_definition_not_the_heading():

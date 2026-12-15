@@ -283,6 +283,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 | 何項目かを1行に見せる行（`PrintLine`） | `div.field-pair` | `PrintLine.key`。空なら `<まとまりの key>-row` |
 | 欄（`PrintCell`） | `dd`。その項目の値だけを持つ | 項目のキー |
 
+- 定義が行としてまとめた所（formatter が `PrintLine` を返す所と、formatter の無い何項目かのまとまり）は、値のある欄が1つでも行の要素にする。
 - 欄は1項目1要素にする。何項目かの値を Python で1つの文字列につながない。formatter は `PrintCell`・`PrintLine` を返す。
 - 欄はすべて、直前の `dt` に項目の名前（定義の短い名前、無ければラベル）を持つ。紙に出すかは CSS が決める。
 - 行の名前（下剤の薬の名前など）は `dt[data-print-role="row-name"]` にする。

@@ -4206,6 +4206,26 @@ def test_specified_disease_print_shows_blood_status_and_omits_empty_others(clien
     assert page.sections["処置"] == []
 
 
+def test_specified_disease_print_treats_amounts_left_blank_as_empty(client, ptid, cleanup):
+    """実施だけを記録して量や回数を空にした記録は、その欄を出さず、実施の欄を出す。"""
+    blank = (
+        "lactec_d_amount", "lactec_amount", "ceftriaxone_amount", "unasyn_amount", "unasyn_times",
+        "oxygen_flow", "nebulizer_times", "nebulizer_days", "nebulizer_saline",
+        "nebulizer_bisolvon", "nebulizer_benetolin",
+    )
+    used = ("lactec_d_used", "lactec_used", "ceftriaxone_used", "unasyn_used", "oxygen_used", "nebulizer_used")
+    page = _printed_specified_disease(client, ptid, cleanup, {
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+        **{key: "1" for key in used},
+        **{key: "" for key in blank},
+    })
+
+    printed = {key for section in ("点滴", "処置") for key, _ in page.sections[section]}
+    assert not printed & set(blank)
+    assert {"oxygen_used", "nebulizer_used"} <= printed
+
+
 # ---------------------------------------------------------------------------
 # 看護サマリーの描画済み印刷画面（Issue #33）
 # ---------------------------------------------------------------------------
@@ -4370,7 +4390,7 @@ def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, 
 
 
 def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, ptid, cleanup):
-    """選択肢と「その他」の重複語を除き、記述欄を印刷 HTML で別行にする。"""
+    """「その他」は選択の項目の欄に、自由記述はその項目の欄に出し、記述欄を印刷 HTML で別の欄にする。"""
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("kyuin", "なし"), ("kyuin_count", "3"),
         ("jokuso_part", "仙骨部"), ("jokuso_part", "その他"), ("jokuso_other", "尾骨部"),
@@ -4387,8 +4407,7 @@ def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, 
     treatment = page.sections["処置"]
     assert ("kyuin", "なし") in treatment
     assert "kyuin_count" not in dict(treatment)
-    assert [value for key, value in treatment if key.startswith("jokuso_")] == ["仙骨部", "尾骨部"]
-    assert all(value != "その他" for _, value in treatment)
+    assert [value for key, value in treatment if key.startswith("jokuso_")] == ["仙骨部", "その他", "尾骨部"]
     assert ("shochi", "吸引後に口腔ケア") in treatment
 
     food = page.sections["食事"]
@@ -4398,7 +4417,8 @@ def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, 
         ("sesshu", "不良"), ("sesshu_note", "半量を摂取"), ("shokuji_note", "水分にとろみを付ける"),
     ):
         assert cell in food
-    assert all(value != "その他" for _, value in food)
+    for key in ("shushoku", "fukuyaku"):
+        assert (key, "その他") in food
     assert ("keika", "日中は穏やかに過ごされた。") in page.sections["入所中の経過"]
     assert ("biko", "家族へ電話連絡") in page.sections["添付書類・備考・家族指導"]
     assert ("kazoku_shido", "服薬介助の手順を説明") in page.sections["添付書類・備考・家族指導"]
@@ -4408,8 +4428,8 @@ def test_nursing_print_formats_each_pressure_ulcer_choice(client, ptid, cleanup)
     """褥瘡は仙骨部だけ・入力部位だけ・両方の各状態を入力内容だけで表示する。"""
     for choices, other, expected in (
         (["仙骨部"], "", ["仙骨部"]),
-        (["その他"], "踵の外側", ["踵の外側"]),
-        (["仙骨部", "その他"], "踵の外側", ["仙骨部", "踵の外側"]),
+        (["その他"], "踵の外側", ["その他", "踵の外側"]),
+        (["仙骨部", "その他"], "踵の外側", ["仙骨部", "その他", "踵の外側"]),
     ):
         fields = [("written_on", "2026-11-19")]
         fields.extend(("jokuso_part", choice) for choice in choices)
@@ -4417,7 +4437,6 @@ def test_nursing_print_formats_each_pressure_ulcer_choice(client, ptid, cleanup)
             fields.append(("jokuso_other", other))
         page = _printed_nursing(client, ptid, cleanup, fields)
         assert [value for key, value in page.sections["処置"] if key.startswith("jokuso_")] == expected
-        assert all(value != "その他" for _, value in page.sections["処置"])
 
 
 def test_nursing_print_hides_gastrostomy_and_balloon_when_none(client, ptid, cleanup):

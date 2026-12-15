@@ -245,7 +245,7 @@ def _field_with_suffix(fields: Mapping[str, Field], suffix: str) -> Field | None
 def format_other_choice(
     values: Mapping[str, Any], fields: Mapping[str, Field]
 ) -> PrintLine:
-    """選択項目と「その他」の自由記述を1行にまとめる。"""
+    """選択項目と「その他」の自由記述を1行にまとめる。選んだ「その他」は選択項目の欄に残す。"""
     choice_fields = [field for field in fields.values() if field.kind in {"choice", "multi"}]
     if len(choice_fields) != 1:
         raise ValueError("その他項目の整形には選択項目が1つ必要です")
@@ -256,10 +256,9 @@ def format_other_choice(
     selected = values.get(choice_field.key) or []
     if isinstance(selected, str):
         selected = [selected]
-    selected_values = [value for value in selected if value != "その他"]
     cells: list[PrintCell] = []
-    if selected_values:
-        value = tuple(selected_values) if choice_field.kind == "multi" else selected_values[0]
+    if selected:
+        value = tuple(selected) if choice_field.kind == "multi" else selected[0]
         cells.append(PrintCell(choice_field.key, value))
     other = display(other_field, values.get(other_field.key))
     if other and ("その他" in selected or not selected):
@@ -425,12 +424,8 @@ def _with_provenance(
 
 
 def _as_printed(item: PrintItem, group_key: str) -> PrintItem:
-    """欄が1つで行の名前の無い行は欄にし、行には名前（data-print-id）を付ける。"""
-    if not isinstance(item, PrintLine):
-        return item
-    if len(item.cells) == 1 and not item.name:
-        return item.cells[0]
-    if item.key or not group_key:
+    """行に名前（data-print-id）を付ける。値のある欄が1つでも行のままにする。"""
+    if not isinstance(item, PrintLine) or item.key or not group_key:
         return item
     return replace(item, key=f"{group_key}-row")
 
