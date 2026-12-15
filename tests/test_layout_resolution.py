@@ -20,14 +20,17 @@ from app.forms.printing import (
     format_field_summary,
     format_other_choice,
     format_presence_details,
+    print_group_items,
 )
 from app.forms.print_layout import (
     PrintControl,
+    PrintField,
     PrintGroup,
     PrintCell,
     PrintLine,
     PrintNoteList,
     PrintSection,
+    ResolvedPrintGroup,
 )
 
 
@@ -957,3 +960,25 @@ def test_unchecked_check_fields_are_printed_across_all_common_group_formats():
 
     for key in ("single_none", "multi_none", "summary_none", "presence_detail", "presence_none_flag", "presence_none_detail"):
         assert page.select(f'[data-print-id="{key}"]') == [], key
+
+
+def test_print_group_items_rejects_undefined_key_unless_marked_derived():
+    fields = (PrintField(FieldDefinition("known", "既知項目"), "既知", ()),)
+
+    undeclared = ResolvedPrintGroup(
+        "未定義確認",
+        fields,
+        formatter=lambda _v, _f: [PrintCell("missing_key", "値")],
+        key="g-undeclared",
+    )
+    with pytest.raises(KeyError):
+        print_group_items(undeclared, {})
+
+    derived_cell = PrintCell("derived_period_from", "2024/3/11", "開始", derived=True)
+    derived_group = ResolvedPrintGroup(
+        "派生欄確認",
+        fields,
+        formatter=lambda _v, _f: [derived_cell],
+        key="g-derived",
+    )
+    assert print_group_items(derived_group, {}) == [derived_cell]

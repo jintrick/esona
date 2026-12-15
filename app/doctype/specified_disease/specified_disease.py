@@ -460,8 +460,8 @@ def _period_cells(prefix: str, period: tuple[str, str] | None) -> tuple[PrintCel
     if not period:
         return ()
     return (
-        PrintCell(f"{prefix}_period_from", period[0], "開始"),
-        PrintCell(f"{prefix}_period_to", period[1], "終了"),
+        PrintCell(f"{prefix}_period_from", period[0], "開始", derived=True),
+        PrintCell(f"{prefix}_period_to", period[1], "終了", derived=True),
     )
 
 
