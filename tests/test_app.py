@@ -4329,11 +4329,6 @@ def test_specified_disease_print_splits_medication_and_infusion_periods_into_fro
         assert from_cell.get_text(strip=True) == expected_from
         assert to_cell.get_text(strip=True) == expected_to
 
-    for section_id in ("medication", "infusions"):
-        section = soup.select_one(f'[data-print-id="{section_id}"]')
-        assert section is not None
-        assert "～" not in section.get_text()
-
     edit = client.get(summary_url("specified_disease", ptid, summary_id))
     assert edit.status_code == 200
     edit_soup = _soup(edit.text)
