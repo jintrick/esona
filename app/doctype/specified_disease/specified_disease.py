@@ -472,9 +472,16 @@ def _format_drug(prefix: str):
     return _formatter
 
 
+def _unchecked_or_empty(key: str, values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
+    """未チェック（False）のときは「なし」の欄を返し、未入力（None 等）のときは空行を返す。"""
+    if values.get(key) is False:
+        return PrintLine((PrintCell(key, field_text(fields[key], values)),))
+    return PrintLine(())
+
+
 def _format_urine_test(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("urine_test"):
-        return PrintLine(())
+        return _unchecked_or_empty("urine_test", values, fields)
     return PrintLine(tuple(
         PrintCell(key, text, fields[key].short)
         for key in ("urine_blood", "urine_leukocyte", "urine_protein")
@@ -486,7 +493,7 @@ def _format_checked_note(flag_key: str, note_key: str, *, show_done: bool = Fals
     """内容があれば内容の欄を、無くて show_done なら実施の欄に状態の文字を出す。"""
     def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
         if not values.get(flag_key):
-            return PrintLine(())
+            return _unchecked_or_empty(flag_key, values, fields)
         if note := field_text(fields[note_key], values).strip():
             return PrintLine((PrintCell(note_key, note),))
         return PrintLine((PrintCell(flag_key, fields[flag_key].checked),) if show_done else ())
@@ -501,21 +508,22 @@ def _done(used_key: str, fields: Mapping[str, PrintField], cells: list[PrintCell
 
 def _format_infusion(prefix: str):
     def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-        if not values.get(f"{prefix}_used"):
-            return PrintLine(())
+        used_key = f"{prefix}_used"
+        if not values.get(used_key):
+            return _unchecked_or_empty(used_key, values, fields)
         cells: list[PrintCell] = []
         if amount := field_text(fields[f"{prefix}_amount"], values):
             cells.append(PrintCell(f"{prefix}_amount", amount))
         if period := field_text(fields[f"{prefix}_period"], values):
             cells.append(PrintCell(f"{prefix}_period", period))
-        return _done(f"{prefix}_used", fields, cells)
+        return _done(used_key, fields, cells)
 
     return _formatter
 
 
 def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("unasyn_used"):
-        return PrintLine(())
+        return _unchecked_or_empty("unasyn_used", values, fields)
     cells: list[PrintCell] = []
     if amount := field_text(fields["unasyn_amount"], values):
         cells.append(PrintCell("unasyn_amount", amount))
@@ -528,7 +536,7 @@ def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
 
 def _format_oxygen(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("oxygen_used"):
-        return PrintLine(())
+        return _unchecked_or_empty("oxygen_used", values, fields)
     cells: list[PrintCell] = []
     if flow := field_text(fields["oxygen_flow"], values):
         cells.append(PrintCell("oxygen_flow", flow))
@@ -539,7 +547,7 @@ def _format_oxygen(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
 
 def _format_nebulizer(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
     if not values.get("nebulizer_used"):
-        return PrintLine(())
+        return _unchecked_or_empty("nebulizer_used", values, fields)
     cells: list[PrintCell] = []
     for key, name in (
         ("nebulizer_times", ""),

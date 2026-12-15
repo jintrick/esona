@@ -691,7 +691,6 @@ def test_specified_disease_recalculates_derived_values_and_uses_its_print_sheet(
     assert "99歳" in printed.text
     assert "2024/3/13 ～ 2024/3/15" in printed.text
     assert "1999/1/1" not in printed.text and "999日分" not in printed.text
-    assert "ラクテックD 500ml" not in printed.text
     with db.app_cursor() as cur:
         cur.execute("SELECT field_values FROM summary WHERE id = %s", (summary_id,))
         saved = cur.fetchone()["field_values"]
@@ -4202,9 +4201,14 @@ def test_specified_disease_print_shows_blood_status_and_omits_empty_others(clien
     })
 
     assert page.callout == ""
-    assert page.sections["検査"] == [("blood_test", "実施")]
-    assert page.sections["点滴"] == []
-    assert page.sections["処置"] == []
+    tests = dict(page.sections["検査"])
+    assert tests.get("blood_test") == "実施"
+    for key in ("urine_blood", "urine_leukocyte", "urine_protein", "other_test", "other_test_note"):
+        assert key not in tests
+    assert "other_infusion_used" not in dict(page.sections["点滴"])
+    assert "other_infusion_note" not in dict(page.sections["点滴"])
+    assert "other_procedure_used" not in dict(page.sections["処置"])
+    assert "other_procedure_note" not in dict(page.sections["処置"])
 
 
 def test_specified_disease_print_treats_amounts_left_blank_as_empty(client, ptid, cleanup):
@@ -4328,11 +4332,11 @@ def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup,
         ("height", "152cm"), ("weight", "48kg"),
     ]
 
-    vaccines = page.sections["ワクチン接種日"]
-    assert vaccines == [
+    vaccines = set(page.sections["ワクチン接種日"])
+    assert {
         ("vac_corona_count", "4回目"), ("vac_corona_date", "2025/1/10"), ("vac_corona_when", "秋"),
         ("vac_haien_date", "2025/2/3"), ("vac_influ_when", "2024年秋"),
-    ]
+    } <= vaccines
 
     infections = page.sections["感染症・アレルギー"]
     assert set(infections) == {("inf_mrsa", "－"), ("inf_wa", "＋"), ("inf_hcv", "－"), ("inf_hbs", "＋")}
@@ -4387,7 +4391,8 @@ def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, 
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("vac_influ_none", "1"),
     ])
-    assert page.sections["ワクチン接種日"] == [("vac_influ_none", "未接種")]
+    assert ("vac_influ_none", "未接種") in page.sections["ワクチン接種日"]
+    assert all(key.endswith("_none") for key, _ in page.sections["ワクチン接種日"])
 
 
 def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, ptid, cleanup):
@@ -4481,7 +4486,9 @@ def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client,
     assert [key for key, _ in excretion if key in {"haiben_last", "haiben_form", "haiben_amount"}] == ["haiben_last"]
     assert [cell for cell in excretion if cell[0].startswith("gezai_")] == [
         ("gezai_pico_days", "3日"), ("gezai_pico_drops", "10滴"),
-        ("gezai_senno_days", "1日"), ("gezai_senno_tabs", "2錠"), ("gezai_other", "必要時に坐薬"),
+        ("gezai_senno_days", "1日"), ("gezai_senno_tabs", "2錠"),
+        ("gezai_mg", "なし"), ("gezai_zayaku", "なし"),
+        ("gezai_other", "必要時に坐薬"),
     ]
     assert "下剤" in page.html and "ラキソベロン" in page.html and "センノシド" in page.html
 
@@ -5791,3 +5798,81 @@ def test_saved_record_choice_works_for_any_form_by_declaration(ptid, cleanup):
     assert values["memo"] == "値Z"
     assert [option["value"] for option in view["options"]] == [str(newest)]
     assert [option["value"] for option in view["options"] if option["checked"]] == [str(newest)]
+
+
+def test_nursing_print_shows_unchecked_laxatives_with_unchecked_state_selector(client, ptid, cleanup):
+    """看護サマリーの下剤4種は、未チェック(False)のとき data-print-state="unchecked" で「なし」と出る。"""
+    summary_id = _saved_kango(
+        ptid, cleanup, written_on="2026-11-19",
+        gezai_pico=False, gezai_senno=False, gezai_mg=False, gezai_zayaku=False,
+    )
+    printed = client.get(summary_url("kango", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    soup = _soup(printed.text)
+    for key in ("gezai_pico", "gezai_senno", "gezai_mg", "gezai_zayaku"):
+        cells = soup.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
+        assert len(cells) == 1, key
+        assert cells[0].get_text(strip=True) == "なし"
+
+
+def test_specified_disease_print_shows_unchecked_items_with_unchecked_state_selector(client, ptid, cleanup):
+    """特定疾患の書式関数で、未チェック(False)・チェック済み(True)・未入力(None)が CSS セレクタで区別できる。"""
+    summary_id = store.create(
+        "specified_disease", ptid,
+        {
+            "treatment_from": "2024-03-10",
+            "treatment_to": "2024-03-12",
+            "urine_test": False,
+            "blood_test": True,
+            "other_test": None,
+            "lactec_d_used": False,
+            "lactec_used": False,
+            "ceftriaxone_used": False,
+            "unasyn_used": False,
+            "other_infusion_used": False,
+            "oxygen_used": False,
+            "nebulizer_used": False,
+            "other_procedure_used": False,
+        },
+        {"basic": {}, "diseases": []},
+    )
+    cleanup.append(summary_id)
+    printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    soup = _soup(printed.text)
+
+    for key in (
+        "urine_test", "lactec_d_used", "lactec_used", "ceftriaxone_used",
+        "unasyn_used", "other_infusion_used", "oxygen_used", "nebulizer_used", "other_procedure_used",
+    ):
+        cells = soup.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
+        assert len(cells) == 1, key
+        assert cells[0].get_text(strip=True) == "なし"
+
+    checked_cells = soup.select('dd[data-print-role="cell"][data-print-id="blood_test"]:not([data-print-state="unchecked"])')
+    assert len(checked_cells) == 1
+    assert checked_cells[0].get_text(strip=True) == "実施"
+    assert soup.select('[data-print-id="other_test"]') == []
+
+
+def test_discharge_guidance_print_shows_unchecked_copied_laxatives_even_when_amounts_empty(client, ptid, cleanup):
+    """退所時指導書で写した下剤4種が False で量・日数が空のときも、使用の欄が「なし」と出る。"""
+    summary_id = store.create(
+        "discharge_guidance", ptid,
+        {
+            "written_on": "2026-11-20",
+            "kango_gezai_pico": False,
+            "kango_gezai_senno": False,
+            "kango_gezai_mg": False,
+            "kango_gezai_zayaku": False,
+        },
+        {"basic": {}, "diseases": []},
+    )
+    cleanup.append(summary_id)
+    printed = client.get(summary_url("discharge_guidance", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    soup = _soup(printed.text)
+    for key in ("kango_gezai_pico", "kango_gezai_senno", "kango_gezai_mg", "kango_gezai_zayaku"):
+        cells = soup.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
+        assert len(cells) == 1, key
+        assert cells[0].get_text(strip=True) == "なし"

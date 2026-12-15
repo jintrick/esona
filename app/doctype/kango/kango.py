@@ -855,7 +855,15 @@ def _format_suction(values: Mapping[str, Any], fields: Mapping[str, Field]) -> P
 def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) -> list[PrintItem]:
     lines: list[PrintItem] = []
     for check_key, days_key, amount_key, name in _LAXATIVES:
-        if not values.get(check_key):
+        checked_value = values.get(check_key)
+        if checked_value is False:
+            lines.append(PrintLine(
+                (PrintCell(check_key, field_text(fields[check_key], values)),),
+                key=f"laxative-{check_key.removeprefix('gezai_')}",
+                name=name,
+            ))
+            continue
+        if not checked_value:
             continue
         days = field_text(fields[days_key], values)
         amount = field_text(fields[amount_key], values) if amount_key else ""

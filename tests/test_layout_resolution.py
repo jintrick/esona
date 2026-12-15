@@ -696,8 +696,14 @@ def test_reference_value_from_an_undated_source_prints_apart_from_the_empty_valu
     assert (reference["data-print-role"], reference.get_text()) == ("reference", "部分床")
 
 
-@pytest.mark.parametrize("checked", [False, True])
-def test_check_field_is_printed_only_when_checked_as_an_item_name_and_a_state(checked):
+@pytest.mark.parametrize(("checked", "expected_text", "expected_unchecked"), [
+    (True, "該当", False),
+    (False, "なし", True),
+])
+def test_check_field_is_printed_with_state_distinguishing_checked_unchecked_and_none(
+    checked, expected_text, expected_unchecked
+):
+    """チェック項目は True/False ともに項目名と状態の欄として出て、未入力(None)は出ない。"""
     fields = (
         FieldDefinition("trouble", "架空の障害 あり", kind="check"),
         FieldDefinition("trouble_note", "架空の障害 備考"),
@@ -708,10 +714,17 @@ def test_check_field_is_printed_only_when_checked_as_an_item_name_and_a_state(ch
     page = _printed_page(fields, (PrintSection("架空区分", (group,)),), {"trouble": checked, "trouble_note": "軽度"})
 
     assert _only(page, "trouble_note").get_text() == "軽度"
-    cells = page.select('[data-print-id="trouble"]')
-    assert len(cells) == int(checked)
-    for cell in cells:
-        assert (cell.find_previous_sibling("dt").get_text(), cell.get_text()) == ("障害", "該当")
+    cell = _only(page, "trouble")
+    assert (cell.find_previous_sibling("dt").get_text(), cell.get_text()) == ("障害", expected_text)
+    if expected_unchecked:
+        assert cell.get("data-print-state") == "unchecked"
+    else:
+        assert not cell.has_attr("data-print-state")
+
+    none_page = _printed_page(
+        fields, (PrintSection("架空区分", (group,)),), {"trouble": None, "trouble_note": "軽度"},
+    )
+    assert none_page.select('[data-print-id="trouble"]') == []
 
 
 def test_each_selected_choice_of_a_multi_value_is_its_own_element():
@@ -865,3 +878,64 @@ def test_sections_left_out_of_print_are_decided_by_the_definition_not_the_headin
 
     assert not page.select('[data-print-id="not-printed"]')
     _only(page, "printed-record")
+
+
+def test_unchecked_check_fields_are_printed_across_all_common_group_formats():
+    """共通印刷の単一・複数・format_field_summary・format_presence_details で未チェック(False)が
+    data-print-state="unchecked" 付きで出て、True と None と CSS セレクタで区別できる。
+    """
+    fields = (
+        FieldDefinition("single_false", "単一未", kind="check"),
+        FieldDefinition("single_true", "単一済", kind="check"),
+        FieldDefinition("single_none", "単一未入力", kind="check"),
+        FieldDefinition("multi_false", "複数未", kind="check"),
+        FieldDefinition("multi_true", "複数済", kind="check"),
+        FieldDefinition("multi_none", "複数未入力", kind="check"),
+        FieldDefinition("summary_false", "概要未", kind="check"),
+        FieldDefinition("summary_true", "概要済", kind="check"),
+        FieldDefinition("summary_none", "概要未入力", kind="check"),
+        FieldDefinition("presence_false", "有無未", kind="check"),
+        FieldDefinition("presence_detail", "付随", kind="text"),
+        FieldDefinition("presence_none_flag", "有無未入力", kind="check"),
+        FieldDefinition("presence_none_detail", "有無未入力付随", kind="text"),
+    )
+    sections = (
+        PrintSection("区分", (
+            PrintGroup("単一未", (PrintControl("single_false"),), key="g-sf"),
+            PrintGroup("単一済", (PrintControl("single_true"),), key="g-st"),
+            PrintGroup("単一未入力", (PrintControl("single_none"),), key="g-sn"),
+            PrintGroup("複数", (
+                PrintControl("multi_false"), PrintControl("multi_true"), PrintControl("multi_none"),
+            ), key="g-m"),
+            PrintGroup("概要", (
+                PrintControl("summary_false"), PrintControl("summary_true"), PrintControl("summary_none"),
+            ), formatter=format_field_summary, key="g-sum"),
+            PrintGroup("有無未", (
+                PrintControl("presence_false"), PrintControl("presence_detail"),
+            ), formatter=format_presence_details, key="g-pf"),
+            PrintGroup("有無未入力", (
+                PrintControl("presence_none_flag"), PrintControl("presence_none_detail"),
+            ), formatter=format_presence_details, key="g-pn"),
+        )),
+    )
+    values = {
+        "single_false": False, "single_true": True, "single_none": None,
+        "multi_false": False, "multi_true": True, "multi_none": None,
+        "summary_false": False, "summary_true": True, "summary_none": None,
+        "presence_false": False, "presence_detail": "出ない付随",
+        "presence_none_flag": None, "presence_none_detail": "出ない付随2",
+    }
+    page = _printed_page(fields, sections, values)
+
+    for key in ("single_false", "multi_false", "summary_false", "presence_false"):
+        cells = page.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
+        assert len(cells) == 1, key
+        assert cells[0].get_text() == "なし"
+
+    for key in ("single_true", "multi_true", "summary_true"):
+        cells = page.select(f'dd[data-print-role="cell"][data-print-id="{key}"]:not([data-print-state="unchecked"])')
+        assert len(cells) == 1, key
+        assert cells[0].get_text() == "あり"
+
+    for key in ("single_none", "multi_none", "summary_none", "presence_detail", "presence_none_flag", "presence_none_detail"):
+        assert page.select(f'[data-print-id="{key}"]') == [], key

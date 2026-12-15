@@ -287,7 +287,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 欄は1項目1要素にする。何項目かの値を Python で1つの文字列につながない。formatter は `PrintCell`・`PrintLine` を返す。
 - 欄はすべて、直前の `dt` に項目の名前（定義の短い名前、無ければラベル）を持つ。紙に出すかは CSS が決める。
 - 行の名前（下剤の薬の名前など）は `dt[data-print-role="row-name"]` にする。
-- チェックの項目は、名前（項目）と値（状態）が別の意味になる組にする。`PrintControl` の `short` が名前、`checked` がチェックされたときの値の文字（既定は「あり」）。
+- チェックの項目は、名前（項目）と値（状態）が別の意味になる組にする。`PrintControl` の `short` が名前、`checked` がチェックされたときの値の文字（既定は「あり」）。未チェック（`False`）の欄は値「なし」で HTML に出し、`dd` に `data-print-state="unchecked"` を付ける。未入力（`None`）は欄を出さない。紙で未チェックを隠すかは CSS が決める。
 - 値と単位は1つの文字列につながず、欄の中の `span[data-print-role="value"]` と `span[data-print-role="unit"]` にする。単位は定義（`FieldDefinition.unit`。印刷だけ違うときは `PrintControl.unit`）から印刷処理が入れ、formatter は値だけを返す。
 - 複数選択の値は、欄の中の `ul`/`li` にする。「、」でつながない。
 - 値が無いときの参考値は `dd[data-print-role="reference"]`（欄は空のまま）、状態は `dd[data-print-role="state"]`、出どころの注記は `dd[data-print-role="note"]` にする。行の全部の欄の注記が同じなら行に1つ、違えば欄ごとに付ける。
