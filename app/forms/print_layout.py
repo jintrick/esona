@@ -21,6 +21,7 @@ class PrintCell:
     値が無いときの状態。どれも欄とは別の要素になる。unit は値の単位で、
     印刷処理が定義から入れる（value には含めない）。欄の中で値とは別の要素になる。unchecked は
     未チェック（False）のチェック項目かを表し、テンプレートが data-print-state="unchecked" を付ける。
+    derived は項目定義に無い合成・派生欄であることを明示し、True のときだけ定義参照を省く。
     """
 
     key: str
@@ -30,6 +31,7 @@ class PrintCell:
     reference: str = ""
     unit: str = ""
     unchecked: bool = False
+    derived: bool = False
 
 
 @dataclass(frozen=True)

@@ -689,7 +689,9 @@ def test_specified_disease_recalculates_derived_values_and_uses_its_print_sheet(
     assert "肺炎" in edit.text
     assert 'class="source-reference"' not in edit.text
     assert "99歳" in printed.text
-    assert "2024/3/13 ～ 2024/3/15" in printed.text
+    printed_soup = _soup(printed.text)
+    assert printed_soup.select_one('[data-print-id="drug_2_period_from"]').get_text(strip=True) == "2024/3/13"
+    assert printed_soup.select_one('[data-print-id="drug_2_period_to"]').get_text(strip=True) == "2024/3/15"
     assert "1999/1/1" not in printed.text and "999日分" not in printed.text
     with db.app_cursor() as cur:
         cur.execute("SELECT field_values FROM summary WHERE id = %s", (summary_id,))
@@ -4190,10 +4192,12 @@ def test_specified_disease_print_shows_disease_callout_and_medication_pairs(clie
     assert ("disease_name", "帯状疱疹") in page.sections["診断・治療"]
     drugs = page.sections["投薬"]
     assert ("drug_1", "バラシクロビル錠５００ｍｇ") in drugs
-    assert ("drug_1_period", "2024/3/11 ～ 2024/3/13") in drugs
+    assert ("drug_1_period_from", "2024/3/11") in drugs
+    assert ("drug_1_period_to", "2024/3/13") in drugs
     assert ("drug_1_days", "3日分") in drugs
     assert ("drug_2", "クラリスロマイシン錠２００ｍｇ") in drugs
-    assert ("drug_2_period", "2024/3/12 ～ 2024/3/14") in drugs
+    assert ("drug_2_period_from", "2024/3/12") in drugs
+    assert ("drug_2_period_to", "2024/3/14") in drugs
     assert "投薬1" not in page.html and "投薬2" not in page.html
 
 
@@ -4266,6 +4270,82 @@ def test_specified_disease_print_treats_amounts_left_blank_as_empty(client, ptid
     printed = {key for section in ("点滴", "処置") for key, _ in page.sections[section]}
     assert not printed & set(blank)
     assert {"oxygen_used", "nebulizer_used"} <= printed
+
+
+def test_specified_disease_print_splits_medication_and_infusion_periods_into_from_and_to_cells(client, ptid, cleanup):
+    """投薬期間・点滴期間の開始日と終了日が同じ行内の別々の欄で印刷され、入力画面の期間表示は変わらないことを確かめる。"""
+    created = client.post(summary_url("specified_disease", ptid), data={
+        "disease_name": "帯状疱疹",
+        "treatment_from": "2024-03-10",
+        "treatment_to": "2024-03-12",
+        "drug_1": "バラシクロビル錠５００ｍｇ",
+        "drug_1_delay": "1",
+        "drug_2": "クラリスロマイシン錠２００ｍｇ",
+        "drug_2_delay": "2",
+        "lactec_d_used": "1",
+        "lactec_d_amount": "1",
+        "lactec_d_delay": "1",
+        "lactec_d_days": "2",
+        "lactec_used": "1",
+        "lactec_amount": "2",
+        "lactec_delay": "0",
+        "lactec_days": "0",
+        "ceftriaxone_used": "1",
+        "ceftriaxone_amount": "1",
+        "ceftriaxone_delay": "1",
+        "ceftriaxone_days": "3",
+        "unasyn_used": "1",
+        "unasyn_amount": "1.5",
+        "unasyn_times": "2",
+        "unasyn_delay": "2",
+        "unasyn_days": "1",
+    }, follow_redirects=False)
+    assert created.status_code == 303, created.text
+    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    cleanup.append(summary_id)
+
+    printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
+    assert printed.status_code == 200
+    soup = _soup(printed.text)
+
+    expected_periods = {
+        "drug_1_period": ("2024/3/11", "2024/3/13"),
+        "drug_2_period": ("2024/3/12", "2024/3/14"),
+        "lactec_d_period": ("2024/3/11", "2024/3/12"),
+        "lactec_period": ("2024/3/10", "2024/3/12"),
+        "ceftriaxone_period": ("2024/3/11", "2024/3/13"),
+        "unasyn_period": ("2024/3/12", "2024/3/12"),
+    }
+    for prefix, (expected_from, expected_to) in expected_periods.items():
+        from_cell = soup.select_one(f'[data-print-role="row"] dd[data-print-role="cell"][data-print-id="{prefix}_from"]')
+        to_cell = soup.select_one(f'[data-print-role="row"] dd[data-print-role="cell"][data-print-id="{prefix}_to"]')
+        assert from_cell is not None and to_cell is not None, prefix
+        assert from_cell.find_parent(attrs={"data-print-role": "row"}) is to_cell.find_parent(attrs={"data-print-role": "row"})
+        from_dt = from_cell.find_previous_sibling("dt")
+        to_dt = to_cell.find_previous_sibling("dt")
+        assert from_dt is not None and bool(from_dt.get_text(strip=True))
+        assert to_dt is not None and bool(to_dt.get_text(strip=True))
+        assert from_dt is not to_dt
+        assert from_cell.get_text(strip=True) == expected_from
+        assert to_cell.get_text(strip=True) == expected_to
+
+    edit = client.get(summary_url("specified_disease", ptid, summary_id))
+    assert edit.status_code == 200
+    edit_soup = _soup(edit.text)
+    assert edit_soup.select_one('[data-calculated="drug_1_period"]').get_text(strip=True) == "2024/3/11 ～ 2024/3/13"
+
+    # 治療期間が未入力で期間を計算できないときは、開始日・終了日の欄を出さない。
+    uncalculated = client.post(summary_url("specified_disease", ptid), data={
+        "disease_name": "帯状疱疹",
+        "drug_1": "バラシクロビル錠５００ｍｇ",
+        "lactec_d_used": "1",
+    }, follow_redirects=False)
+    assert uncalculated.status_code == 303, uncalculated.text
+    uncalculated_id = int(re.search(r"/\d+/(\d+)/print$", uncalculated.headers["location"]).group(1))
+    cleanup.append(uncalculated_id)
+    uncalculated_soup = _soup(client.get(summary_url("specified_disease", ptid, uncalculated_id, "print")).text)
+    for key in ("drug_1_period_from", "drug_1_period_to", "lactec_d_period_from", "lactec_d_period_to"):
+        assert uncalculated_soup.select_one(f'[data-print-id="{key}"]') is None
 
 
 # ---------------------------------------------------------------------------
