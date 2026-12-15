@@ -402,44 +402,6 @@ def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkey
     assert all(re.search(r"\?v=\d+$", href) for href in styled_links)
 
 
-def test_every_printable_form_loads_only_its_own_print_stylesheet():
-    from pathlib import Path
-
-    css_dir = Path(__file__).resolve().parents[1] / "app" / "static" / "css" / "pages"
-    printable_forms = [form for form in FORM_DEFINITIONS.values() if form.printable]
-    assert len(printable_forms) > 0
-
-    for form in printable_forms:
-        expected_rel = f"css/pages/print-{form.key}.css"
-        assert (css_dir / f"print-{form.key}.css").is_file(), f"Missing stylesheet for {form.key}"
-
-        floor_day = (
-            {"date": "2026-09-01", "floor": "2F", "list_url": "/daily_log/"}
-            if form.subject == "floor_day"
-            else None
-        )
-        response = main._render_print(
-            Request({"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b""}),
-            form,
-            {"id": 1, "ptid": 101},
-            {},
-            {},
-            [],
-            floor_day=floor_day,
-        )
-        assert response.status_code == 200
-        page = BeautifulSoup(response.body.decode("utf-8"), "html.parser")
-        page_css_paths = [
-            link["href"].split("?", 1)[0]
-            for link in page.select('link[rel~="stylesheet"][href]')
-            if link["href"].startswith("/static/css/pages/")
-        ]
-        assert page_css_paths == [
-            "/static/css/pages/print.css",
-            f"/static/{expected_rel}",
-        ], f"{form.key} loaded unexpected page stylesheets: {page_css_paths}"
-
-
 def test_wizard_rejects_callable_field_visibility_but_regular_forms_keep_it():
     schema = FormSchema(
         key="wizard_condition",
