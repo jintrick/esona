@@ -5,6 +5,7 @@ import copy
 import datetime as dt
 import logging
 import re
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
@@ -46,8 +47,59 @@ def _numeric_value(value: str) -> int | float:
     return float(number)
 
 
-def _upgrade_field_values(source: Any, summary_id: int) -> dict[str, Any]:
+@dataclass
+class CopyMigrationReport:
+    converted: list[tuple[int, str]] = field(default_factory=list)
+    unresolved: list[tuple[int, str]] = field(default_factory=list)
+
+
+def _restore_copy_values(values: dict[str, Any], summary_id: int, report: CopyMigrationReport) -> None:
+    # Import lazily: the Access importer itself imports app.db.
+    from app.access_migration import _date_text_value, _number_value
+    from app.doctype import FORM_DEFINITIONS
+
+    copy_spec = FORM_DEFINITIONS["discharge_guidance"].saved_form_copy
+    source_fields = FORM_DEFINITIONS[copy_spec.source_form].schema.all_fields
+    for target, source in copy_spec.fields:
+        raw = values.get(target)
+        definition = source_fields[source]
+        if not isinstance(raw, str) or definition.kind not in {"multi", "date", "check", "number"}:
+            continue
+        try:
+            if definition.kind == "multi":
+                restored = raw.split("、")
+                if not all(item in definition.options for item in restored):
+                    raise ValueError
+            elif definition.kind == "date":
+                restored = _date_text_value(raw, target)
+                if restored is None:
+                    raise ValueError
+            elif definition.kind == "check":
+                if raw not in ("あり", "なし"):
+                    raise ValueError
+                restored = raw == "あり"
+            else:
+                suffix = f" {definition.unit}" if definition.unit else ""
+                if suffix and not raw.endswith(suffix):
+                    raise ValueError
+                number_text = raw[:-len(suffix)] if suffix else raw
+                restored = _number_value(number_text, target)
+                if restored is None or Decimal(str(restored)) != Decimal(number_text):
+                    raise ValueError
+        except (ValueError, ArithmeticError):
+            report.unresolved.append((summary_id, target))
+            continue
+        if restored != raw:
+            values[target] = restored
+            report.converted.append((summary_id, target))
+
+
+def _upgrade_field_values(
+    source: Any, summary_id: int, report: CopyMigrationReport | None = None,
+) -> dict[str, Any]:
     values = _empty_strings_to_null(copy.deepcopy(source or {}))
+    if isinstance(values, dict) and report is not None:
+        _restore_copy_values(values, summary_id, report)
     if not isinstance(values, dict) or "vital_bp" not in values:
         return values
 
@@ -57,7 +109,7 @@ def _upgrade_field_values(source: Any, summary_id: int) -> dict[str, Any]:
         values.setdefault("vital_bp_systolic", _numeric_value(match.group(1)))
         values.setdefault("vital_bp_diastolic", _numeric_value(match.group(2)))
     else:
-        logger.warning("保存済みサマリー %s の旧血圧を変換できません。原文=%r", summary_id, raw)
+        logger.warning("保存済みサマリー %s の旧血圧を変換できません。", summary_id)
         if raw is not None:
             values[LEGACY_BLOOD_PRESSURE_RAW_KEY] = raw
         values["vital_bp_systolic"] = None
@@ -107,13 +159,15 @@ def _upgrade_snapshot(source: Any) -> dict[str, Any]:
     return snapshot
 
 
-def _upgrade_rows(cur: Any, table: str) -> None:
-    cur.execute(f"SELECT id, writer, field_values, imedic_snapshot FROM {table}")
+def _upgrade_rows(cur: Any, table: str, report: CopyMigrationReport | None = None) -> None:
+    form_type = ", form_type" if table == "summary" else ""
+    cur.execute(f"SELECT id, writer, field_values, imedic_snapshot{form_type} FROM {table} FOR UPDATE")
     rows = cur.fetchall()
     for row in rows:
         summary_id = int(row["id"])
         writer = None if row["writer"] == "" else row["writer"]
-        values = _upgrade_field_values(row["field_values"], summary_id)
+        row_report = report if table == "summary" and row["form_type"] == "discharge_guidance" else None
+        values = _upgrade_field_values(row["field_values"], summary_id, row_report)
         snapshot = _upgrade_snapshot(row["imedic_snapshot"])
         if (writer, values, snapshot) == (row["writer"], row["field_values"], row["imedic_snapshot"]):
             continue
@@ -189,7 +243,7 @@ def _ensure_floor_day_subject(cur: Any) -> None:
     )
 
 
-def initialize_schema(cur: Any, schema_sql: str) -> None:
+def initialize_schema(cur: Any, schema_sql: str) -> CopyMigrationReport:
     """Create current tables and apply legacy conversions in the caller's transaction."""
     cur.execute("SELECT pg_advisory_xact_lock(%s)", (_ADVISORY_LOCK_KEY,))
     cur.execute(schema_sql)
@@ -223,5 +277,7 @@ def initialize_schema(cur: Any, schema_sql: str) -> None:
             END IF;
         END $$
     """)
-    _upgrade_rows(cur, "summary")
+    report = CopyMigrationReport()
+    _upgrade_rows(cur, "summary", report)
     _upgrade_rows(cur, "summary_revision")
+    return report

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from app import store
@@ -81,8 +81,7 @@ def copy_latest_saved_values(
 
     The source record is ``store.latest``: the same resident's non-deleted record of
     the source form with the newest written date (then the largest id). Values are
-    stored as the source form's display text, because the targets are read-only
-    (calculated) fields shown as text. Returns the provenance of every target field.
+    copied in their stored form. Returns the provenance of every target field.
     """
     copy = form.saved_form_copy
     if copy is None:
@@ -108,15 +107,78 @@ def copy_latest_saved_values(
     saved_values = record.get("field_values") or {}
     recorded_on = _iso_date(record.get("written_on")) or _iso_date(record.get("created_at"))
     for target, source in copy.fields:
-        text = display(source_form.schema.all_fields[source], saved_values.get(source))
-        values[target] = text or None
+        value = saved_values.get(source)
+        values[target] = value
         provenance[target] = {
             **base,
             "source_record_id": record["id"],
             "recorded_on": recorded_on,
-            "status": "present" if text else "empty",
+            "status": "empty" if value is None or value == "" or value == [] else "present",
         }
     return provenance
+
+
+def copied_display_values(
+    form: FormDefinition, values: Mapping[str, Any], forms: Mapping[str, FormDefinition],
+) -> dict[str, Any]:
+    """Format copied read-only values without changing their saved representation."""
+    result = dict(values)
+    copy = form.saved_form_copy
+    if copy is None or copy.choice is not None:
+        return result
+    fields = forms[copy.source_form].schema.all_fields
+    for target, source in copy.fields:
+        value = values.get(target)
+        field = fields[source]
+        if isinstance(value, str) and field.kind in {"multi", "check", "number"}:
+            result[target] = value
+        elif isinstance(value, str) and value and field.kind == "date":
+            try:
+                canonical = dt.date.fromisoformat(value).isoformat() == value
+            except ValueError:
+                canonical = False
+            result[target] = display(field, value) if canonical else value
+        else:
+            result[target] = display(field, value)
+    return result
+
+
+def copied_print_schema(
+    form: FormDefinition, values: Mapping[str, Any], forms: Mapping[str, FormDefinition],
+):
+    """Use the source field's print semantics for copied read-only values."""
+    copy = form.saved_form_copy
+    if copy is None or copy.choice is not None:
+        return form.schema
+    source_form = forms[copy.source_form]
+    controls = {
+        control.key: control
+        for section in source_form.print_sections
+        for group in section.groups
+        for control in group.fields
+    }
+    targets = dict(copy.fields)
+    fields = []
+    for target in form.schema.fields:
+        source_key = targets.get(target.key)
+        if source_key is None:
+            fields.append(target)
+            continue
+        source = source_form.schema.all_fields[source_key]
+        value = values.get(target.key)
+        legacy_text = isinstance(value, str) and source.kind in {"multi", "check", "number"}
+        if isinstance(value, str) and value and source.kind == "date":
+            try:
+                legacy_text = dt.date.fromisoformat(value).isoformat() != value
+            except ValueError:
+                legacy_text = True
+        if legacy_text:
+            fields.append(target)
+            continue
+        control = controls.get(source_key)
+        unit = control.unit if control and control.unit else source.unit
+        fields.append(replace(source, key=target.key, label=target.label, unit=unit))
+    return replace(form.schema, fields=tuple(fields))
 
 
 def _source_records(ptid: int, source_form: str) -> list[dict[str, Any]]:
