@@ -1578,7 +1578,7 @@ def _choose_forms() -> tuple[FormDefinition, ...] | None:
 def _choose_access_file() -> Path | None:
     from app.access_import import choose_access_file
 
-    return choose_access_file("受診予定と入所記録が入ったAccessファイルを選んでください")
+    return choose_access_file("移行する帳票が入ったAccessファイルを選んでください")
 
 
 def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
@@ -1593,7 +1593,7 @@ def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
         return run(path, log, forms=selected_forms)
 
     return batch_log.run_batch(
-        description="Accessの受診予定と入所記録を一括で移行します",
+        description="Accessの帳票を画面で選んで移行します",
         batch_label="Access帳票移行",
         argv=argv,
         choose_file_fn=_choose_access_file,
