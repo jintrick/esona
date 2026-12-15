@@ -434,7 +434,9 @@ def _with_definition(item: PrintItem, fields: Mapping[str, Field], values: Mappi
     """
     if isinstance(item, PrintLine):
         return replace(item, cells=tuple(_with_definition(cell, fields, values) for cell in item.cells))
-    field = fields[item.key]
+    field = fields.get(item.key)
+    if field is None:
+        return item
     return replace(
         item,
         name=item.name or field.short or field.label,

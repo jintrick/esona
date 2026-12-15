@@ -16,11 +16,12 @@ from app.forms.input_layout import Control, Group, Section
 from app.forms.print_layout import (
     PrintCell,
     PrintControl,
+    PrintField,
     PrintGroup,
+    PrintItem,
     PrintLine,
     PrintNoteList,
     PrintSection,
-    PrintField,
 )
 from app.forms.printing import display, era_month, field_text, unchecked_line
 
@@ -455,19 +456,27 @@ def _format_period(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
     return PrintLine((PrintCell("treatment_from", start), PrintCell("treatment_to", end)))
 
 
+def _period_cells(prefix: str, period: tuple[str, str] | None) -> tuple[PrintCell, ...]:
+    if not period:
+        return ()
+    return (
+        PrintCell(f"{prefix}_period_from", period[0], "開始"),
+        PrintCell(f"{prefix}_period_to", period[1], "終了"),
+    )
+
+
 def _format_drug(prefix: str):
-    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> list[PrintCell]:
+    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> list[PrintItem]:
         drug = values.get(prefix)
         if not drug:
             return []
         days = field_text(fields[f"{prefix}_days"], values)
-        period = field_text(fields[f"{prefix}_period"], values)
-        cells = [PrintCell(prefix, str(drug), "薬剤名")]
-        if period:
-            cells.append(PrintCell(f"{prefix}_period", period, "期間"))
+        items: list[PrintItem] = [PrintCell(prefix, str(drug), "薬剤名")]
+        if period_cells := _period_cells(prefix, _drug_period(values, prefix)):
+            items.append(PrintLine(period_cells, name="期間"))
         if days:
-            cells.append(PrintCell(f"{prefix}_days", days, "日数"))
-        return cells
+            items.append(PrintCell(f"{prefix}_days", days, "日数"))
+        return items
 
     return _formatter
 
@@ -507,8 +516,7 @@ def _format_infusion(prefix: str):
         cells: list[PrintCell] = []
         if amount := field_text(fields[f"{prefix}_amount"], values):
             cells.append(PrintCell(f"{prefix}_amount", amount))
-        if period := field_text(fields[f"{prefix}_period"], values):
-            cells.append(PrintCell(f"{prefix}_period", period))
+        cells.extend(_period_cells(prefix, _infusion_period(values, prefix)))
         return _done(used_key, fields, cells)
 
     return _formatter
@@ -522,8 +530,7 @@ def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) 
         cells.append(PrintCell("unasyn_amount", amount))
     if times := field_text(fields["unasyn_times"], values):
         cells.append(PrintCell("unasyn_times", times))
-    if period := field_text(fields["unasyn_period"], values):
-        cells.append(PrintCell("unasyn_period", period))
+    cells.extend(_period_cells("unasyn", _infusion_period(values, "unasyn")))
     return _done("unasyn_used", fields, cells)
 
 
@@ -875,6 +882,33 @@ def initialize(values: dict[str, Any], today: dt.date | None = None) -> None:
     values.setdefault("treatment_to", today.isoformat())
 
 
+def _drug_period(values: Mapping[str, Any], prefix: str) -> tuple[str, str] | None:
+    start = _date(values.get("treatment_from"))
+    end = _date(values.get("treatment_to"))
+    if not (start and end and end >= start):
+        return None
+    delay = _number(values.get(f"{prefix}_delay"))
+    try:
+        return _ymd(_date_after(start, delay)), _ymd(_date_after(end, delay))
+    except OverflowError:
+        return None
+
+
+def _infusion_period(values: Mapping[str, Any], prefix: str) -> tuple[str, str] | None:
+    start = _date(values.get("treatment_from"))
+    end = _date(values.get("treatment_to"))
+    if not (start and end):
+        return None
+    delay = _number(values.get(f"{prefix}_delay"))
+    days = _number(values.get(f"{prefix}_days"))
+    try:
+        treatment_start = _date_after(start, delay)
+        treatment_end = end if days == 0 else _date_after(treatment_start, days - 1)
+        return _ymd(treatment_start), _ymd(treatment_end)
+    except OverflowError:
+        return None
+
+
 def calculate(values: dict[str, Any], today: dt.date | None = None) -> dict[str, Any]:
     """入力値から表示専用の報告年月、投薬日数・各実施期間を求める。"""
     today = today or dt.date.today()
@@ -884,30 +918,14 @@ def calculate(values: dict[str, Any], today: dt.date | None = None) -> dict[str,
     result: dict[str, Any] = {"report_month": era_month(_date(values.get("diagnosis_date")))}
 
     for number in (1, 2):
-        delay = _number(values.get(f"drug_{number}_delay"))
-        result[f"drug_{number}_days"] = inclusive_days if inclusive_days is not None else ""
-        if start and end and inclusive_days is not None:
-            try:
-                dose_start = _date_after(start, delay)
-                dose_end = _date_after(end, delay)
-                result[f"drug_{number}_period"] = f"{_ymd(dose_start)} ～ {_ymd(dose_end)}"
-            except OverflowError:
-                result[f"drug_{number}_period"] = ""
-        else:
-            result[f"drug_{number}_period"] = ""
+        prefix = f"drug_{number}"
+        result[f"{prefix}_days"] = inclusive_days if inclusive_days is not None else ""
+        period = _drug_period(values, prefix)
+        result[f"{prefix}_period"] = f"{period[0]} ～ {period[1]}" if period else ""
 
     for key in ("lactec_d", "lactec", "ceftriaxone", "unasyn"):
-        delay = _number(values.get(f"{key}_delay"))
-        days = _number(values.get(f"{key}_days"))
-        if start and end:
-            try:
-                treatment_start = _date_after(start, delay)
-                treatment_end = end if days == 0 else _date_after(treatment_start, days - 1)
-                result[f"{key}_period"] = f"{_ymd(treatment_start)} ～ {_ymd(treatment_end)}"
-            except OverflowError:
-                result[f"{key}_period"] = ""
-        else:
-            result[f"{key}_period"] = ""
+        period = _infusion_period(values, key)
+        result[f"{key}_period"] = f"{period[0]} ～ {period[1]}" if period else ""
     return result
 
 
