@@ -28,6 +28,7 @@ from app.forms.printing import (
     format_other_choice,
     format_presence_details,
     field_text,
+    unchecked_cell,
 )
 
 KANGO = FormSchema(
@@ -855,15 +856,14 @@ def _format_suction(values: Mapping[str, Any], fields: Mapping[str, Field]) -> P
 def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) -> list[PrintItem]:
     lines: list[PrintItem] = []
     for check_key, days_key, amount_key, name in _LAXATIVES:
-        checked_value = values.get(check_key)
-        if checked_value is False:
+        if (cell := unchecked_cell(check_key, values, fields)) is not None:
             lines.append(PrintLine(
-                (PrintCell(check_key, field_text(fields[check_key], values)),),
+                (cell,),
                 key=f"laxative-{check_key.removeprefix('gezai_')}",
                 name=name,
             ))
             continue
-        if not checked_value:
+        if not values.get(check_key):
             continue
         days = field_text(fields[days_key], values)
         amount = field_text(fields[amount_key], values) if amount_key else ""

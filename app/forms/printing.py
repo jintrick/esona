@@ -266,6 +266,30 @@ def format_other_choice(
     return _line(cells)
 
 
+def unchecked_cell(
+    key: str, values: Mapping[str, Any], fields: Mapping[str, Field], *, name: str = ""
+) -> PrintCell | None:
+    """チェックの項目が False なら「なし」の欄を返し、それ以外（True・未入力）は None を返す。"""
+    if values.get(key) is not False:
+        return None
+    return PrintCell(key, field_text(fields[key], values), name)
+
+
+def unchecked_line(
+    key: str,
+    values: Mapping[str, Any],
+    fields: Mapping[str, Field],
+    *,
+    line_key: str = "",
+    line_name: str = "",
+) -> PrintLine:
+    """チェックの項目が False なら「なし」の欄を持つ行を返し、それ以外は空行を返す。"""
+    cell = unchecked_cell(key, values, fields)
+    if cell is None:
+        return PrintLine(())
+    return PrintLine((cell,), key=line_key, name=line_name)
+
+
 def format_presence_details(
     values: Mapping[str, Any], fields: Mapping[str, Field]
 ) -> PrintLine:
@@ -281,10 +305,10 @@ def format_presence_details(
     absent = False
     if presence is not None:
         presence_value = values.get(presence.key)
-        if presence.kind == "check" and presence_value is False:
-            return _line([
-                PrintCell(presence.key, field_text(presence, values), presence.short or presence.label)
-            ])
+        if presence.kind == "check" and (
+            cell := unchecked_cell(presence.key, values, fields, name=presence.short or presence.label)
+        ) is not None:
+            return _line([cell])
         absent = not presence_value if presence.kind == "check" else presence_value == "なし"
     if absent:
         return _line([])
