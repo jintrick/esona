@@ -20,7 +20,12 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-HERE = Path(__file__).resolve().parent
+_SCRIPT_DIR = Path(__file__).resolve().parent
+HERE = (
+    _SCRIPT_DIR.parent
+    if not (_SCRIPT_DIR / "app").is_dir() and (_SCRIPT_DIR.parent / "app").is_dir()
+    else _SCRIPT_DIR
+)
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 

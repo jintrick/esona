@@ -101,3 +101,23 @@ def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly
     log_text = (output / "esona.log").read_text(encoding="utf-8")
     assert len(re.findall(r"=== \S+ \d{2}:\d{2}:\d{2} ", log_text)) == 3
     assert log_text.count("PythonNotFound") == 3
+
+
+def test_resolve_wheels_dir_uses_repo_or_shared_worktree_without_bundle_fallback(monkeypatch, tmp_path):
+    repository_root = tmp_path / "esona"
+    worktree_root = repository_root / ".gh-maestro" / "worktrees" / "issue-32"
+    worktree_root.mkdir(parents=True)
+    (tmp_path / "esona_bundle" / "wheels").mkdir(parents=True)
+    monkeypatch.delenv("ESONA_WHEELS_DIR", raising=False)
+    monkeypatch.setattr(build_bundle, "shared_repository_root", lambda _root: repository_root)
+
+    with pytest.raises(FileNotFoundError):
+        build_bundle._resolve_wheels_dir(None, repo_root=worktree_root)
+
+    shared_wheels = repository_root / "wheels"
+    shared_wheels.mkdir(parents=True)
+    assert build_bundle._resolve_wheels_dir(None, repo_root=worktree_root) == shared_wheels
+
+    local_wheels = worktree_root / "wheels"
+    local_wheels.mkdir()
+    assert build_bundle._resolve_wheels_dir(None, repo_root=worktree_root) == local_wheels

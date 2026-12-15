@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
-import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -13,28 +12,16 @@ from typing import Any, Callable, Iterable
 
 from dotenv import load_dotenv
 
+from app.repo_paths import shared_repository_root
+
 
 def _load_development_environment(app_root: Path) -> None:
     if (app_root / ".env").is_file():
         return
-    try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            cwd=app_root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+    repository_root = shared_repository_root(app_root)
+    if repository_root is None:
         return
-    if completed.returncode != 0 or not completed.stdout.strip():
-        return
-    common_dir = Path(completed.stdout.strip())
-    if not common_dir.is_absolute():
-        common_dir = (app_root / common_dir).resolve()
-    env_file = common_dir.parent / ".env"
+    env_file = repository_root / ".env"
     if env_file.is_file():
         load_dotenv(env_file, override=False)
 
@@ -1407,29 +1394,29 @@ def _wheels_directory(app_root: Path) -> Path:
     if local.is_dir():
         return local
 
-    try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            cwd=app_root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        completed = None
-    if completed is not None and completed.returncode == 0:
-        common_dir = Path(completed.stdout.strip())
-        repository_root = common_dir.parent
-        bundled = repository_root.parent / "esona_bundle" / "wheels"
-        if bundled.is_dir():
-            return bundled
+    repository_root = shared_repository_root(app_root)
+    if repository_root is not None:
+        wheels = repository_root / "wheels"
+        if wheels.is_dir():
+            return wheels
     raise FileNotFoundError("Access読み取り用の32ビット Python と pyodbc の wheels が見つかりません。")
 
 
+def _load_trial_setup():
+    try:
+        import trial_setup
+
+        return trial_setup
+    except ModuleNotFoundError as error:
+        if error.name != "trial_setup":
+            raise
+        from facility import trial_setup
+
+        return trial_setup
+
+
 def _prepare_access_runtime(log: batch_log.BatchLogger | None = None) -> None:
-    import trial_setup
+    trial_setup = _load_trial_setup()
 
     app_root = access_reader.HERE
     runtime_root = app_root / "runtime" / "access32"

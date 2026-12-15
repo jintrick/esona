@@ -8,8 +8,8 @@ import zipfile
 import psycopg2
 import pytest
 
-import trial_setup
 from app import db
+from facility import trial_setup
 
 
 def test_trial_env_rewrite_preserves_facility_settings(monkeypatch, tmp_path):

@@ -5,17 +5,17 @@ rem    1. 開発用 PostgreSQL が止まっていれば起動する
 rem    2. アプリを起動する（プログラムの変更を自動で読み直す設定）
 rem    3. ブラウザで開く
 rem  止めるときは、この窓で Ctrl+C を押すか、窓を閉じる。
-rem  PostgreSQL は止めない（止めるときは postgre_stop.bat）。
+rem  PostgreSQL は止めない（止めるときは scripts\postgre_stop.bat）。
 rem ============================================================================
 chcp 65001 >nul
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 set "PG_BIN=C:\PostgreSQL\13\bin"
 set "PG_DATA=P:\PostgreSQL\data"
 set "PG_LOG=P:\PostgreSQL\server.log"
 set "APP_URL=http://127.0.0.1:8000/"
-set "PYTHON=%~dp0.venv\Scripts\python.exe"
+set "PYTHON=%~dp0..\.venv\Scripts\python.exe"
 
 if not exist "%PYTHON%" (
   echo [エラー] 仮想環境が見つかりません: %PYTHON%

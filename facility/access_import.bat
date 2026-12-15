@@ -6,7 +6,11 @@ cd /d "%~dp0"
 set "PYTHONUTF8=1"
 set "ESONA_LOG_DIR=%~dp0"
 set "BASE_DIR=%~dp0"
-if exist "%~dp0system\app\__init__.py" set "BASE_DIR=%~dp0system\"
+if exist "%~dp0system\app\__init__.py" (
+  set "BASE_DIR=%~dp0system\"
+) else if exist "%~dp0..\app\__init__.py" (
+  set "BASE_DIR=%~dp0..\"
+)
 set "PYTHONPATH=%BASE_DIR%lib;%BASE_DIR%"
 set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "LOG_FILE=%~dp0esona.log"

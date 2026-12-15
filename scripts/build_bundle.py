@@ -10,11 +10,18 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from app.repo_paths import shared_repository_root
+
 SYSTEM_DIR_NAME = "system"
+FACILITY_DIR_NAME = "facility"
 FACILITY_BATCHES = ("trial_start.bat", "access_import.bat", "access_probe.bat")
-SYSTEM_FILES = ("trial_setup.py", "requirements.txt", ".env.example")
+FACILITY_SYSTEM_FILES = ("trial_setup.py",)
+SYSTEM_FILES = ("requirements.txt", ".env.example")
 SYSTEM_DIRS = ("app", "sql")
-README_SOURCE = REPO_ROOT / "docs" / "bundle_readme.md"
+README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
 
 
 def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
@@ -25,15 +32,20 @@ def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
     return ignored
 
 
-def _resolve_wheels_dir(wheels_dir: Path | None) -> Path:
+def _resolve_wheels_dir(wheels_dir: Path | None, *, repo_root: Path = REPO_ROOT) -> Path:
     if wheels_dir is not None:
         return wheels_dir
     env_dir = os.environ.get("ESONA_WHEELS_DIR", "").strip()
     if env_dir:
         return Path(env_dir)
-    local_wheels = REPO_ROOT / "wheels"
+    local_wheels = repo_root / "wheels"
     if local_wheels.is_dir():
         return local_wheels
+    shared_root = shared_repository_root(repo_root)
+    if shared_root is not None:
+        shared_wheels = shared_root / "wheels"
+        if shared_wheels.is_dir():
+            return shared_wheels
     raise FileNotFoundError(
         "wheels フォルダが見つかりません。--wheels または環境変数 ESONA_WHEELS_DIR で指定してください。"
     )
@@ -65,11 +77,12 @@ def build_bundle(
     clean: bool = False,
 ) -> Path:
     """Create the facility bundle with only batches and README at top level."""
-    resolved_wheels = _resolve_wheels_dir(wheels_dir)
+    resolved_wheels = _resolve_wheels_dir(wheels_dir, repo_root=repo_root)
     if not resolved_wheels.is_dir():
         raise FileNotFoundError(f"wheels フォルダが見つかりません: {resolved_wheels}")
 
-    readme_src = repo_root / "docs" / "bundle_readme.md"
+    facility_dir = repo_root / FACILITY_DIR_NAME
+    readme_src = facility_dir / "bundle_readme.md"
     if not readme_src.is_file():
         raise FileNotFoundError(f"配布用 README が見つかりません: {readme_src}")
 
@@ -84,7 +97,7 @@ def build_bundle(
     system_dir.mkdir(parents=True, exist_ok=True)
 
     for batch_name in FACILITY_BATCHES:
-        src = repo_root / batch_name
+        src = facility_dir / batch_name
         if not src.is_file():
             raise FileNotFoundError(f"施設用バッチが見つかりません: {src}")
         shutil.copy2(src, output_dir / batch_name)
@@ -99,6 +112,12 @@ def build_bundle(
         if dest_dir.exists():
             shutil.rmtree(dest_dir)
         shutil.copytree(src_dir, dest_dir, ignore=_ignore_dev_artifacts)
+
+    for file_name in FACILITY_SYSTEM_FILES:
+        src_file = facility_dir / file_name
+        if not src_file.is_file():
+            raise FileNotFoundError(f"必要なファイルが見つかりません: {src_file}")
+        shutil.copy2(src_file, system_dir / file_name)
 
     for file_name in SYSTEM_FILES:
         src_file = repo_root / file_name
