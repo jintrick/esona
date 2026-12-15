@@ -1358,6 +1358,7 @@ FORM = FormDefinition(
     slug="ns_summary",
     input_sections=INPUT_LAYOUT,
     print_sections=PRINT_LAYOUT,
+    print_stylesheets=("css/pages/print-kango.css",),
     past_history_note_field="kiou_note",
     source_keys=SOURCE_KEYS,
     carry_overrides=CARRY_OVERRIDES,

@@ -235,6 +235,7 @@ FORM = FormDefinition(
     slug="discharge_guidance",
     input_sections=INPUT_LAYOUT,
     print_sections=PRINT_LAYOUT,
+    print_stylesheets=("css/pages/print-discharge_guidance.css",),
     carry_overrides={"written_on": "none", "writer": "none"},
     show_address=True,
     show_writer=True,

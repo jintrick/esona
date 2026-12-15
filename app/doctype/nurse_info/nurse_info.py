@@ -187,6 +187,7 @@ FORM = FormDefinition(
     slug="nurse_info",
     input_sections=INPUT_LAYOUT,
     print_sections=PRINT_LAYOUT,
+    print_stylesheets=("css/pages/print-nurse_info.css",),
     print_show_provenance=False,
     source_keys=SOURCE_KEYS,
     carry_overrides=CARRY_OVERRIDES,
