@@ -274,6 +274,9 @@
 
 [data-print-id="admission-consent"] {
   grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
   margin-top: var(--space-1-5);
   margin-bottom: var(--space-1);
   padding-left: var(--space-5);
@@ -756,6 +759,11 @@
 [data-print-id="visit-received-date"],
 [data-print-id="visit-received-by"] { border: var(--border-width-thin) solid var(--print-ink); padding: var(--space-1); }
 [data-print-id="document-checklist"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-print-id="social-worker-and-submission-row"],
+[data-print-id="document-preparation-and-outside-row"],
+[data-print-id="meal-reservation-and-stop-row"] { display: contents; }
+[data-print-id="appointment-resident-name"] { display: flex; align-items: baseline; gap: var(--space-1); }
+[data-print-id="meal-stop"] { display: inline-flex; align-items: baseline; gap: var(--space-1); }
 [data-print-id="pre-visit-vitals"],
 [data-print-id="return-vitals"] { display: flex; align-items: baseline; gap: var(--space-2); }
 

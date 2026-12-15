@@ -468,7 +468,10 @@ PRINT_STRUCTURE = (PrintNode("document", identifier="admission-document", childr
             )),
         )),
         PrintNode("row", identifier="admission-consent-row", children=(
-            PrintNode("cell", identifier="admission-consent", text="□ 入所時、【急変時に関する説明と同意書】の再説明を要する"),
+            PrintNode("cell", identifier="admission-consent", children=(
+                PrintNode("text", text="□"),
+                PrintNode("text", text="入所時、【急変時に関する説明と同意書】の再説明を要する"),
+            )),
         )),
         PrintNode("group", identifier="admission-schedule", children=(
             PrintNode("row", identifier="admission-datetime", children=(

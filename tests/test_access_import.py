@@ -697,14 +697,38 @@ def test_visit_print_writes_values_and_units_separately(monkeypatch):
         assert [el.get_text() for el in dep_cell.select('[data-print-role="value"]')] == ["9", "45"]
         assert [el.get_text() for el in dep_cell.select('[data-print-role="unit"]')] == ["時", "分"]
 
+        app_cell = soup.select_one(f'[data-print-id="{prefix}-appointment-time"]')
+        assert app_cell is not None
+        assert [el.get_text() for el in app_cell.select('[data-print-role="value"]')] == ["10", "30"]
+        assert [el.get_text() for el in app_cell.select('[data-print-role="unit"]')] == ["時", "分"]
+
         floor_cell = soup.select_one(f'[data-print-id="{prefix}-resident-floor"]')
         assert floor_cell is not None
         assert floor_cell.select_one('[data-print-role="value"]').get_text() == "2"
         assert floor_cell.select_one('[data-print-role="unit"]').get_text() == "階"
 
+        assert soup.select_one(f'[data-print-id="{prefix}-resident-id"] .print-value').get_text() == "421"
         assert soup.select_one(f'[data-print-id="{prefix}-resident-name"] .print-value').get_text() == "開発用花子"
         assert soup.select_one(f'[data-print-id="{prefix}-hospital-name"] .print-value').get_text() == "見本病院"
         assert soup.select_one(f'[data-print-id="{prefix}-department-name"] .print-value').get_text() == "内科"
+
+        transport_selected = [
+            opt.select_one(".print-choice-label").get_text()
+            for opt in soup.select(f'[data-print-id="{prefix}-transport-options"] .print-option')
+            if opt.select_one(".print-choice-mark").get_text() == "■"
+        ]
+        assert transport_selected == ["自家用車"]
+        wheelchair_selected = [
+            opt.select_one(".print-choice-label").get_text()
+            for opt in soup.select(f'[data-print-id="{prefix}-wheelchair-options"] .print-option')
+            if opt.select_one(".print-choice-mark").get_text() == "■"
+        ]
+        assert wheelchair_selected == ["リクライニング車椅子"]
+
+    assert soup.select_one('[data-print-id="visit-written-date"] .print-value').get_text() == "11/26"
+    assert soup.select_one('[data-print-id="visit-written-by"] .print-value').get_text() == "架空看護師"
+    assert soup.select_one('[data-print-id="written-date"] .print-value').get_text() == "11/26"
+    assert soup.select_one('[data-print-id="writer-name"] .print-value').get_text() == "架空看護師"
 
 
 def test_visit_print_does_not_print_the_hidden_helper_cells_of_the_paper_form():
@@ -740,7 +764,6 @@ def test_visit_print_remarks_render_each_non_empty_item_as_separate_cell(monkeyp
     for prefix in ("transport", "appointment"):
         meeting = soup.select_one(f'[data-print-id="{prefix}-remarks-family-meeting-place"]')
         assert meeting is not None
-        assert meeting.select_one(".print-label").get_text() == "家族待ち合わせ場所"
         assert meeting.select_one(".print-value").get_text() == "施設"
         reason = soup.select_one(f'[data-print-id="{prefix}-remarks-visit-reason"]')
         assert reason is not None

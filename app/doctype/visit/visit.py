@@ -157,7 +157,7 @@ def _visit_resident_row(prefix: str, *, with_honorific: bool) -> PrintNode:
     name_node = (
         PrintNode("cell", identifier=f"{prefix}-resident-name", label="利用者氏名", children=(
             PrintNode("value", value_key="resident_name"),
-            PrintNode("text", text=" 様"),
+            PrintNode("text", text="様"),
         ))
         if with_honorific
         else PrintNode("cell", identifier=f"{prefix}-resident-name", label="利用者氏名", value_key="resident_name")
@@ -256,7 +256,7 @@ PRINT_STRUCTURE = (PrintNode("document", identifier="visit-document", children=(
             PrintNode("cell", identifier="driver-return", text="迎"),
             PrintNode("cell", identifier="driver-handwritten"),
         )),
-        _remarks_group("transport", "備　考"),
+        _remarks_group("transport", "備考"),
         PrintNode("row", identifier="visit-ticket-record", children=(
             PrintNode("cell", identifier="visit-written-date", label="記入日", value_key="written_on_display"),
             PrintNode("cell", identifier="visit-written-by", label="記入者", value_key="writer"),
@@ -275,34 +275,32 @@ PRINT_STRUCTURE = (PrintNode("document", identifier="visit-document", children=(
         _visit_hospital_row("appointment"),
         PrintNode("group", identifier="document-checklist", children=(
             PrintNode("row", identifier="provider-information-letter-row", children=(
-                PrintNode("cell", identifier="provider-information-letter", choices=(PrintChoice(None, "Dr情報提供書（　　/　　）"), PrintChoice(None, "コピー"))),
+                PrintNode("cell", identifier="provider-information-letter", choices=(PrintChoice(None, "Dr情報提供書（/）"), PrintChoice(None, "コピー"))),
             )),
             PrintNode("row", identifier="nursing-information-letter-row", children=(
-                PrintNode("cell", identifier="nursing-information-letter", choices=(PrintChoice(None, "Ns情報提供書（　　/　　）"), PrintChoice(None, "コピー"))),
+                PrintNode("cell", identifier="nursing-information-letter", choices=(PrintChoice(None, "Ns情報提供書（/）"), PrintChoice(None, "コピー"))),
             )),
-            PrintNode("row", identifier="social-worker-copy-row", children=(
+            PrintNode("row", identifier="social-worker-and-submission-row", children=(
                 PrintNode("cell", identifier="social-worker-copy", choices=(PrintChoice(None, "相談員用コピー"),)),
-            )),
-            PrintNode("row", identifier="document-submission-row", children=(
-                PrintNode("cell", identifier="document-submission", choices=(PrintChoice(None, "提出（　　/　　）"),)),
+                PrintNode("cell", identifier="document-submission", choices=(PrintChoice(None, "提出（/）"),)),
             )),
             PrintNode("row", identifier="family-contact-row", children=(
-                PrintNode("cell", identifier="family-contact", choices=(PrintChoice(None, "家族連絡（　　/　　）"),)),
+                PrintNode("cell", identifier="family-contact", choices=(PrintChoice(None, "家族連絡（/）"),)),
             )),
             PrintNode("row", identifier="prescription-copy-row", children=(
-                PrintNode("cell", identifier="prescription-copy", choices=(PrintChoice(None, "処方箋コピー（　　/　　）"),)),
+                PrintNode("cell", identifier="prescription-copy", choices=(PrintChoice(None, "処方箋コピー（/）"),)),
             )),
-            PrintNode("row", identifier="document-preparation-row", children=(
+            PrintNode("row", identifier="document-preparation-and-outside-row", children=(
                 PrintNode("cell", identifier="document-preparation", choices=(PrintChoice(None, "書類準備"),)),
-            )),
-            PrintNode("row", identifier="outside-notification-row", children=(
                 PrintNode("cell", identifier="outside-notification", choices=(PrintChoice(None, "外出届"),)),
             )),
-            PrintNode("row", identifier="meal-reservation-row", children=(
+            PrintNode("row", identifier="meal-reservation-and-stop-row", children=(
                 PrintNode("cell", identifier="meal-reservation", choices=(PrintChoice(None, "当日食事取り置き連絡"),)),
-            )),
-            PrintNode("row", identifier="meal-stop-row", children=(
-                PrintNode("cell", identifier="meal-stop", choices=(PrintChoice(None, "食事中止時 食事箋"),)),
+                PrintNode("cell", identifier="meal-stop", children=(
+                    PrintNode("text", text="□"),
+                    PrintNode("text", text="食事中止時"),
+                    PrintNode("text", text="食事箋"),
+                )),
             )),
         )),
         _remarks_group("appointment", "備考"),
