@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from app import store
@@ -132,9 +132,53 @@ def copied_display_values(
         field = fields[source]
         if isinstance(value, str) and field.kind in {"multi", "check", "number"}:
             result[target] = value
+        elif isinstance(value, str) and value and field.kind == "date":
+            try:
+                canonical = dt.date.fromisoformat(value).isoformat() == value
+            except ValueError:
+                canonical = False
+            result[target] = display(field, value) if canonical else value
         else:
             result[target] = display(field, value)
     return result
+
+
+def copied_print_schema(
+    form: FormDefinition, values: Mapping[str, Any], forms: Mapping[str, FormDefinition],
+):
+    """Use the source field's print semantics for copied read-only values."""
+    copy = form.saved_form_copy
+    if copy is None or copy.choice is not None:
+        return form.schema
+    source_form = forms[copy.source_form]
+    controls = {
+        control.key: control
+        for section in source_form.print_sections
+        for group in section.groups
+        for control in group.fields
+    }
+    targets = dict(copy.fields)
+    fields = []
+    for target in form.schema.fields:
+        source_key = targets.get(target.key)
+        if source_key is None:
+            fields.append(target)
+            continue
+        source = source_form.schema.all_fields[source_key]
+        value = values.get(target.key)
+        legacy_text = isinstance(value, str) and source.kind in {"multi", "check", "number"}
+        if isinstance(value, str) and value and source.kind == "date":
+            try:
+                legacy_text = dt.date.fromisoformat(value).isoformat() != value
+            except ValueError:
+                legacy_text = True
+        if legacy_text:
+            fields.append(target)
+            continue
+        control = controls.get(source_key)
+        unit = control.unit if control and control.unit else source.unit
+        fields.append(replace(source, key=target.key, label=target.label, unit=unit))
+    return replace(form.schema, fields=tuple(fields))
 
 
 def _source_records(ptid: int, source_form: str) -> list[dict[str, Any]]:

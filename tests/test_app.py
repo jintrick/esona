@@ -30,6 +30,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
+from app.forms.printing import display
 from app.forms import population
 from app.db.optimistic_lock import SaveConflict
 from app.main import app, summary_url
@@ -5367,7 +5368,7 @@ def _create_guidance(client, ptid: int, cleanup: list[int], **extra) -> int:
 def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_submitted_copy(client, ptid, cleanup):
     chosen = _saved_kango(
         ptid, cleanup, written_on="2026-08-10", allergy_drug="セフェム系", gezai_pico=True,
-        gezai_pico_drops=10, fukuyaku=["粉砕", "その他"], vac_corona_date="2026-03-04",
+        gezai_pico_drops=10, gezai_pico_days="3", fukuyaku=["粉砕", "その他"], vac_corona_date="2026-03-04",
     )
     # 後に作ったが記載日が古い看護サマリーは選ばない。
     _saved_kango(ptid, cleanup, written_on="2026-07-01", allergy_drug="卵")
@@ -5378,10 +5379,9 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     page = client.get(summary_url("discharge_guidance", ptid))
     assert page.status_code == 200
     assert _guidance_copied_text(page.text, "kango_allergy_drug") == "セフェム系"
-    assert _guidance_copied_text(page.text, "kango_gezai_pico") == "あり"
-    assert _guidance_copied_text(page.text, "kango_gezai_pico_drops") == "10 滴"
-    assert _guidance_copied_text(page.text, "kango_fukuyaku") == "粉砕、その他"
-    assert _guidance_copied_text(page.text, "kango_vac_corona_date") == "2026/3/4"
+    source_values = store.get(chosen)["field_values"]
+    for key in ("gezai_pico", "gezai_pico_drops", "fukuyaku", "vac_corona_date"):
+        assert _guidance_copied_text(page.text, f"kango_{key}") == display(FORMS["kango"].all_fields[key], source_values[key])
     for other in ("卵", "ペニシリン", "そば"):
         assert other not in page.text
     rendered = _soup(page.text)
@@ -5403,8 +5403,30 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     assert saved["field_provenance"]["kango_allergy_drug"]["recorded_on"] == "2026-08-10"
     edit = client.get(summary_url("discharge_guidance", ptid, summary_id))
     printed = client.get(summary_url("discharge_guidance", ptid, summary_id, "print"))
-    for text in ("粉砕、その他", "2026/3/4", "10 滴"):
-        assert text in edit.text and text in printed.text
+    nursing_print = client.get(summary_url("kango", ptid, chosen, "print"))
+    assert printed.status_code == nursing_print.status_code == 200
+    for key in ("gezai_pico_drops", "gezai_pico_days", "fukuyaku", "vac_corona_date"):
+        assert _guidance_copied_text(edit.text, f"kango_{key}") == display(FORMS["kango"].all_fields[key], source_values[key])
+        source_cell = _soup(nursing_print.text).select_one(f'[data-print-role="cell"][data-print-id="{key}"]')
+        target_cell = _soup(printed.text).select_one(f'[data-print-role="cell"][data-print-id="kango_{key}"]')
+        assert source_cell is not None and target_cell is not None
+        assert source_cell.get_text(strip=True)
+
+        def structure(cell):
+            return [(tag.name, tag.get("data-print-role"), tag.get_text(strip=True)) for tag in cell.find_all()]
+
+        assert structure(source_cell) == structure(target_cell)
+        assert source_cell.get_text(strip=True) == target_cell.get_text(strip=True)
+    invalid = {"kango_fukuyaku": "読めない選択肢", "kango_vac_corona_date": "20260304",
+               "kango_gezai_pico": "読めないチェック", "kango_gezai_pico_drops": "読めない量"}
+    legacy = store.create("discharge_guidance", ptid, invalid, {"basic": {}, "diseases": []})
+    cleanup.append(legacy)
+    legacy_edit = client.get(summary_url("discharge_guidance", ptid, legacy))
+    legacy_print = client.get(summary_url("discharge_guidance", ptid, legacy, "print"))
+    for key, value in invalid.items():
+        assert _guidance_copied_text(legacy_edit.text, key) == value
+        cell = _soup(legacy_print.text).select_one(f'[data-print-role="cell"][data-print-id="{key}"]')
+        assert cell is not None and cell.get_text(strip=True) == value
 
 
 def test_new_guidance_save_uses_latest_nursing_values_including_false_and_zero(client, ptid, cleanup):

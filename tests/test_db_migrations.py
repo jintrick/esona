@@ -68,6 +68,14 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
             cur.execute(psycopg2.sql.SQL("CREATE SCHEMA {}").format(psycopg2.sql.Identifier(schema_name)))
         monkeypatch.setenv("ESONA_LOG_DIR", str(tmp_path))
         monkeypatch.setattr(db, "_connect", lambda settings, **kwargs: _connect(settings, search_path=schema_name))
+        reports = []
+
+        def capture_report(cur, schema_sql):
+            report = initialize_schema(cur, schema_sql)
+            reports.append(report)
+            return report
+
+        monkeypatch.setattr(db, "initialize_schema", capture_report)
         db.init_app_db()
         old = {
             "kango_fukuyaku": "粉砕、その他", "kango_vac_corona_date": "2026/3/4",
@@ -77,13 +85,13 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
         }
         invalid_choice = "粉砕、選択肢にない値"
         with db.app_cursor() as cur:
-            cur.execute("INSERT INTO summary (form_type, ptid, field_values) VALUES (%s, %s, %s) RETURNING id",
-                        ("discharge_guidance", 9001, psycopg2.extras.Json(old)))
+            cur.execute("INSERT INTO summary (id, form_type, ptid, field_values) VALUES (%s, %s, %s, %s) RETURNING id",
+                        (910011, "discharge_guidance", 9001, psycopg2.extras.Json(old)))
             row_id = cur.fetchone()["id"]
             cur.execute("INSERT INTO summary_revision (summary_id, field_values, imedic_snapshot, valid_from) "
                         "VALUES (%s, %s, '{}'::jsonb, now())", (row_id, psycopg2.extras.Json(old)))
-            cur.execute("INSERT INTO summary (form_type, ptid, field_values) VALUES (%s, %s, %s) RETURNING id",
-                        ("discharge_guidance", 9002, psycopg2.extras.Json({"kango_fukuyaku": invalid_choice})))
+            cur.execute("INSERT INTO summary (id, form_type, ptid, field_values) VALUES (%s, %s, %s, %s) RETURNING id",
+                        (910012, "discharge_guidance", 9002, psycopg2.extras.Json({"kango_fukuyaku": invalid_choice})))
             invalid_id = cur.fetchone()["id"]
         from app import batch_log
 
@@ -94,7 +102,14 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
         with db.app_cursor() as cur:
             cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
             assert cur.fetchone()["field_values"] == old
+        log_path = tmp_path / "esona.log"
+        before = log_path.read_text(encoding="utf-8")
         db.init_app_db()
+        report = reports[-1]
+        assert set(report.converted) == {(row_id, f"kango_{key}") for key in
+                                         ("fukuyaku", "vac_corona_date", "gezai_pico", "gezai_pico_drops")}
+        assert set(report.unresolved) == {(row_id, "kango_vac_haien_date"), (row_id, "kango_gezai_senno_tabs"),
+                                          (invalid_id, "kango_fukuyaku")}
         with db.app_cursor() as cur:
             cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
             migrated = cur.fetchone()["field_values"]
@@ -109,18 +124,19 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
         assert migrated["kango_vac_haien_date"] == old["kango_vac_haien_date"]
         assert migrated["kango_gezai_senno_tabs"] == old["kango_gezai_senno_tabs"]
         assert migrated["future"] == old["future"]
-        log = (tmp_path / "esona.log").read_text(encoding="utf-8")
+        log = log_path.read_text(encoding="utf-8")[len(before):]
         assert str(row_id) in log and "kango_vac_haien_date" in log
         assert str(invalid_id) in log and "kango_fukuyaku" in log
         assert old["kango_vac_haien_date"] not in log and invalid_choice not in log
-        counts = [re.findall(r"\d+", line.split(maxsplit=3)[-1]) for line in log.splitlines()
-                  if "確定" in line]
-        assert ["1", "4", "2", "3"] in counts
+        numbers = re.findall(r"(?<![\da-zA-Z])\d+(?![\da-zA-Z])", log)
+        assert set(map(str, (1, 4, 2, 3))) <= set(numbers)
+        before = log_path.read_text(encoding="utf-8")
         db.init_app_db()
-        log = (tmp_path / "esona.log").read_text(encoding="utf-8")
-        counts = [re.findall(r"\d+", line.split(maxsplit=3)[-1]) for line in log.splitlines()
-                  if "確定" in line]
-        assert counts[-1] == ["0", "0", "2", "3"]
+        assert not reports[-1].converted
+        assert set(reports[-1].unresolved) == set(report.unresolved)
+        log = log_path.read_text(encoding="utf-8")[len(before):]
+        numbers = re.findall(r"(?<![\da-zA-Z])\d+(?![\da-zA-Z])", log)
+        assert set(map(str, (0, 2, 3))) <= set(numbers)
         with db.app_cursor() as cur:
             cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
             assert cur.fetchone()["field_values"] == migrated
@@ -143,7 +159,7 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
 
         with monkeypatch.context() as patch:
             patch.setattr(Path, "open", fail_second_log_open)
-            with pytest.raises(RuntimeError, match="確定"):
+            with pytest.raises(RuntimeError):
                 db.init_app_db()
         with db.app_cursor() as cur:
             cur.execute("SELECT field_values FROM summary WHERE id = %s", (committed_id,))

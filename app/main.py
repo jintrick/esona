@@ -481,7 +481,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
     values = visible_values(input_form, values, wizard=form.wizard)
     provenance = {key: item for key, item in (provenance or {}).items() if key in values}
     resolved_form = print_layout.resolve(
-        form.schema,
+        saved_form_copy.copied_print_schema(form, values, FORM_DEFINITIONS),
         form.print_sections,
         print_title=form.print_title,
         print_title_field=form.print_title_field,
@@ -507,7 +507,6 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
             "facility.tel": config.facility_tel(),
             "facility.fax": config.facility_fax(),
         }
-    values = saved_form_copy.copied_display_values(form, values, FORM_DEFINITIONS)
     print_doc = form.build_print_document(resolved_form, values, provenance, print_context)
     return templates.TemplateResponse(request, "print.html", {
         "form": resolved_form, "summary": summary, "values": values,
