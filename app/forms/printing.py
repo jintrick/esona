@@ -216,11 +216,11 @@ def _line(cells: list[PrintCell]) -> PrintLine:
 def format_field_summary(
     values: Mapping[str, Any], fields: Mapping[str, Field]
 ) -> PrintLine:
-    """値のある項目の欄を1行にまとめる。チェックの項目は、チェックされたときだけ出す。"""
+    """値のある項目の欄を1行にまとめる。未チェック（False）の項目も「なし」として出す。"""
     return _line([
         PrintCell(field.key, text)
         for field in fields.values()
-        if (field.kind != "check" or values.get(field.key)) and (text := field_text(field, values))
+        if (text := field_text(field, values))
     ])
 
 
@@ -266,6 +266,30 @@ def format_other_choice(
     return _line(cells)
 
 
+def unchecked_cell(
+    key: str, values: Mapping[str, Any], fields: Mapping[str, Field], *, name: str = ""
+) -> PrintCell | None:
+    """チェックの項目が False なら「なし」の欄を返し、それ以外（True・未入力）は None を返す。"""
+    if values.get(key) is not False:
+        return None
+    return PrintCell(key, field_text(fields[key], values), name)
+
+
+def unchecked_line(
+    key: str,
+    values: Mapping[str, Any],
+    fields: Mapping[str, Field],
+    *,
+    line_key: str = "",
+    line_name: str = "",
+) -> PrintLine:
+    """チェックの項目が False なら「なし」の欄を持つ行を返し、それ以外は空行を返す。"""
+    cell = unchecked_cell(key, values, fields)
+    if cell is None:
+        return PrintLine(())
+    return PrintLine((cell,), key=line_key, name=line_name)
+
+
 def format_presence_details(
     values: Mapping[str, Any], fields: Mapping[str, Field]
 ) -> PrintLine:
@@ -281,6 +305,10 @@ def format_presence_details(
     absent = False
     if presence is not None:
         presence_value = values.get(presence.key)
+        if presence.kind == "check" and (
+            cell := unchecked_cell(presence.key, values, fields, name=presence.short or presence.label)
+        ) is not None:
+            return _line([cell])
         absent = not presence_value if presence.kind == "check" else presence_value == "なし"
     if absent:
         return _line([])
@@ -322,10 +350,9 @@ def _field_items(g: Group, values: Mapping[str, Any]) -> list[PrintItem]:
         field = g.fields[0]
         value = _cell_value(field, values)
         return [PrintCell(field.key, value)] if value else []
-    # チェックの項目は、チェックされたときだけ出す。
     shown = [
         PrintCell(field.key, value) for field in g.fields
-        if (value := _cell_value(field, values)) and (field.kind != "check" or values.get(field.key))
+        if (value := _cell_value(field, values))
     ]
     return [_line(shown)] if shown else []
 
@@ -437,15 +464,20 @@ def _unit_of(field: Field, value: str | tuple[str, ...]) -> str:
     return field.unit if field.kind != "text" or value[-1].isdigit() else ""
 
 
-def _with_definition(item: PrintItem, fields: Mapping[str, Field]) -> PrintItem:
-    """欄に、定義の単位と、名前が無ければ定義の短い名前（無ければラベル）を入れる。
+def _with_definition(item: PrintItem, fields: Mapping[str, Field], values: Mapping[str, Any]) -> PrintItem:
+    """欄に、定義の単位、名前（無ければ定義の短い名前・ラベル）、未チェック状態を入れる。
 
-    名前を紙に出すか、単位をどう並べるかは CSS が決める。
+    名前を紙に出すか、単位をどう並べるか、未チェックの扱いは CSS が決める。
     """
     if isinstance(item, PrintLine):
-        return replace(item, cells=tuple(_with_definition(cell, fields) for cell in item.cells))
+        return replace(item, cells=tuple(_with_definition(cell, fields, values) for cell in item.cells))
     field = fields[item.key]
-    return replace(item, name=item.name or field.short or field.label, unit=_unit_of(field, item.value))
+    return replace(
+        item,
+        name=item.name or field.short or field.label,
+        unit=_unit_of(field, item.value),
+        unchecked=(field.kind == "check" and values.get(item.key) is False),
+    )
 
 
 def print_group_items(
@@ -461,7 +493,7 @@ def print_group_items(
     items += _unrepresented_source_items(g, items, values, provenance)
     fields = {field.key: field for field in g.fields}
     return [
-        _with_definition(_as_printed(item, g.key), fields)
+        _with_definition(_as_printed(item, g.key), fields, values)
         for item in _with_provenance(items, g, provenance, values)
     ]
 

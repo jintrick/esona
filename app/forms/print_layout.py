@@ -19,7 +19,8 @@ class PrintCell:
     value はその項目の値だけにする。複数選択の項目は、選んだ値の並びにする。name は項目の名前
     （空なら印刷処理が定義の短い名前かラベルを入れる）、reference は値が無いときの参考値、state は
     値が無いときの状態、note は出どころの注記。どれも欄とは別の要素になる。unit は値の単位で、
-    印刷処理が定義から入れる（value には含めない）。欄の中で値とは別の要素になる。
+    印刷処理が定義から入れる（value には含めない）。欄の中で値とは別の要素になる。unchecked は
+    未チェック（False）のチェック項目かを表し、テンプレートが data-print-state="unchecked" を付ける。
     """
 
     key: str
@@ -29,6 +30,7 @@ class PrintCell:
     state: str = ""
     reference: str = ""
     unit: str = ""
+    unchecked: bool = False
 
 
 @dataclass(frozen=True)
