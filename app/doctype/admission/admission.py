@@ -499,16 +499,19 @@ PRINT_STRUCTURE = (PrintNode("document", identifier="admission-document", childr
             PrintNode("cell", identifier="admission-notes", label="備考：", value_key="notes"),
         )),
         PrintNode("group", identifier="heavy-care-addition", label="加算：", children=(
-            PrintNode("row", identifier="heavy-care-row", children=tuple(
-                PrintNode(
-                    "cell",
-                    identifier=key,
-                    label=SCHEMA.all_fields[key].label,
-                    value_key=f"{key}_display",
-                    when=lambda v, k=key: v.get(k) is not None,
-                    state=lambda v, k=key: "unchecked" if v.get(k) is False else "",
-                )
-                for key in HEAVY_CARE_FIELDS
+            PrintNode("row", identifier="heavy-care-row", children=(
+                PrintNode("text", text="重度療養管理加算"),
+                *(
+                    PrintNode(
+                        "cell",
+                        identifier=key,
+                        label=SCHEMA.all_fields[key].label,
+                        value_key=f"{key}_display",
+                        when=lambda v, k=key: v.get(k) is not None,
+                        state=lambda v, k=key: "unchecked" if v.get(k) is False else "",
+                    )
+                    for key in HEAVY_CARE_FIELDS
+                ),
             )),
         )),
         PrintNode("row", identifier="pre-admission-status-row", children=(

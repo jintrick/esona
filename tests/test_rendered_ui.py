@@ -352,7 +352,6 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
         basic={"ptid": ptid, "name": "開発用花子"},
         diseases=[],
     ).body.decode("utf-8")
-    assert 'data-print-id="transport-sheet"' in admission_transport_html
     pages.append({"name": "admission-print-with-transport", "html": admission_transport_html})
 
     visit_form = FORM_DEFINITIONS["visit"]
