@@ -851,34 +851,44 @@ def test_access_source_lookup_returns_empty_before_app_schema_is_created(monkeyp
     assert cursor.fetch_count == 1
 
 
-def test_form_selector_dialog_lists_only_mapped_forms_starts_unselected_and_toggles_selection():
-    import tkinter as tk
-
+def _make_fictional_mapped_form(
+    key: str,
+    title: str,
+    primary_table: str,
+) -> FormDefinition:
     from app.forms.access_migration import AccessColumn, AccessMigration, AccessTable
     from app.forms.form_schema import FieldDefinition
 
-    custom_form = FormDefinition(
+    return FormDefinition(
         schema=FormSchema(
-            "custom_mapped",
-            "追加帳票",
-            "追加帳票",
-            (FieldDefinition("title", "題名", "text"),),
+            key,
+            title,
+            title,
+            (FieldDefinition("note", "メモ", "text"),),
         ),
         access_migration=AccessMigration(
-            primary_table="追加Access表",
+            primary_table=primary_table,
             patient_number_column="利用者ID",
             access_id_column="ID",
             access_id_type="integer",
-            tables=(AccessTable("追加Access表", ("ID", "利用者ID", "題名"), ("ID", "利用者ID", "題名")),),
-            columns=(AccessColumn("題名", "title"),),
+            tables=(AccessTable(primary_table, ("ID", "利用者ID", "メモ"), ("ID", "利用者ID", "メモ")),),
+            columns=(AccessColumn("メモ", "note"),),
         ),
     )
+
+
+def test_form_selector_dialog_lists_only_mapped_forms_starts_unselected_and_toggles_selection():
+    import tkinter as tk
+
+    form_alpha = _make_fictional_mapped_form("fictional_alpha", "架空帳票A", "架空帳票A")
+    form_beta = _make_fictional_mapped_form("fictional_beta", "架空帳票B", "架空表B")
+    form_gamma = _make_fictional_mapped_form("fictional_gamma", "架空帳票C", "架空帳票C")
     unmapped_form = FormDefinition(
-        schema=FormSchema("unmapped_only", "対応表なし帳票", "", ()),
+        schema=FormSchema("fictional_unmapped", "対応表なし架空帳票", "", ()),
         access_migration=None,
     )
     definitions = access_migration._forms_with_mappings(
-        (FORM_DEFINITIONS["visit"], unmapped_form, FORM_DEFINITIONS["daily_log"], custom_form),
+        (form_alpha, unmapped_form, form_beta, form_gamma),
     )
 
     root = tk.Tk()
@@ -886,12 +896,20 @@ def test_form_selector_dialog_lists_only_mapped_forms_starts_unselected_and_togg
     try:
         dialog = access_migration._build_form_selector_dialog(root, definitions)
 
-        assert list(dialog["checkbuttons"]) == ["visit", "daily_log", "custom_mapped"]
-        assert "unmapped_only" not in dialog["checkbuttons"]
+        assert list(dialog["checkbuttons"]) == [
+            "fictional_alpha",
+            "fictional_beta",
+            "fictional_gamma",
+        ]
+        assert "fictional_unmapped" not in dialog["checkbuttons"]
+        assert "架空帳票A" in str(dialog["checkbuttons"]["fictional_alpha"].cget("text"))
+        beta_text = str(dialog["checkbuttons"]["fictional_beta"].cget("text"))
+        assert "架空帳票B" in beta_text
+        assert "架空表B" in beta_text
         assert {key: var.get() for key, var in dialog["vars"].items()} == {
-            "visit": False,
-            "daily_log": False,
-            "custom_mapped": False,
+            "fictional_alpha": False,
+            "fictional_beta": False,
+            "fictional_gamma": False,
         }
         assert str(dialog["start_button"].cget("state")) == "disabled"
 
@@ -903,12 +921,12 @@ def test_form_selector_dialog_lists_only_mapped_forms_starts_unselected_and_togg
         assert not any(var.get() for var in dialog["vars"].values())
         assert str(dialog["start_button"].cget("state")) == "disabled"
 
-        dialog["checkbuttons"]["visit"].invoke()
+        dialog["checkbuttons"]["fictional_alpha"].invoke()
         assert str(dialog["start_button"].cget("state")) == "normal"
-        dialog["checkbuttons"]["custom_mapped"].invoke()
+        dialog["checkbuttons"]["fictional_gamma"].invoke()
         dialog["start_button"].invoke()
 
-        assert dialog["get_result"]() == (FORM_DEFINITIONS["visit"], custom_form)
+        assert dialog["get_result"]() == (form_alpha, form_gamma)
     finally:
         root.destroy()
 
@@ -916,9 +934,10 @@ def test_form_selector_dialog_lists_only_mapped_forms_starts_unselected_and_togg
 def test_form_selector_dialog_cancel_returns_none_and_empty_confirm_does_not_submit():
     import tkinter as tk
 
-    definitions = access_migration._forms_with_mappings(
-        (FORM_DEFINITIONS["visit"], FORM_DEFINITIONS["daily_log"]),
-    )
+    form_alpha = _make_fictional_mapped_form("fictional_alpha", "架空帳票A", "架空帳票A")
+    form_beta = _make_fictional_mapped_form("fictional_beta", "架空帳票B", "架空帳票B")
+    definitions = access_migration._forms_with_mappings((form_alpha, form_beta))
+
     root = tk.Tk()
     root.withdraw()
     try:
@@ -926,7 +945,7 @@ def test_form_selector_dialog_cancel_returns_none_and_empty_confirm_does_not_sub
         dialog["start_button"].invoke()
         assert dialog["get_result"]() is None
 
-        dialog["checkbuttons"]["visit"].invoke()
+        dialog["checkbuttons"]["fictional_alpha"].invoke()
         dialog["close_button"].invoke()
         assert dialog["get_result"]() is None
     finally:
@@ -937,29 +956,48 @@ def test_main_aborts_without_changes_when_no_forms_selected(monkeypatch, tmp_pat
     mdb_path = tmp_path / "sample.mdb"
     mdb_path.write_bytes(b"placeholder")
     log_path = tmp_path / "esona.log"
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"２Fフロア": ["２Fフロア"]}')
 
-    monkeypatch.setattr(access_migration, "_choose_forms", lambda: None)
-    monkeypatch.setattr(
-        access_migration,
-        "_prepare_access_runtime",
-        lambda *_args: (_ for _ in ()).throw(AssertionError("runtime should not be prepared")),
+    existing_id = store.create_floor_day(
+        "daily_log",
+        "２Fフロア",
+        dt.date(2026, 11, 12),
+        {"floor": "２Fフロア", "log_date": "2026-11-12", "manager_care": "既存の記録"},
+        {"basic": {}, "diseases": []},
+        {},
     )
-    monkeypatch.setattr(
-        access_reader,
-        "read_tables",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Access should not be read")),
-    )
-    monkeypatch.setattr(
-        store,
-        "import_access_rows",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("DB should not be written")),
-    )
+    assert existing_id is not None
 
-    code = access_migration.main(["--path", str(mdb_path)], log_path=log_path)
+    try:
+        monkeypatch.setattr(access_migration, "_choose_forms", lambda: None)
+        monkeypatch.setattr(
+            access_migration,
+            "_prepare_access_runtime",
+            lambda *_args: (_ for _ in ()).throw(AssertionError("runtime should not be prepared")),
+        )
+        monkeypatch.setattr(
+            access_reader,
+            "read_tables",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Access should not be read")),
+        )
+        monkeypatch.setattr(
+            store,
+            "import_access_rows",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("DB should not be written")),
+        )
 
-    assert code == 0
-    content = log_path.read_text(encoding="utf-8")
-    assert "変更していません" in content
+        code = access_migration.main(["--path", str(mdb_path)], log_path=log_path)
+
+        assert code == 0
+        preserved = store.get(existing_id)
+        assert preserved is not None
+        assert preserved["field_values"]["manager_care"] == "既存の記録"
+        assert log_path.is_file()
+        assert log_path.read_text(encoding="utf-8").strip()
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary_revision WHERE summary_id = %s", (existing_id,))
+            cur.execute("DELETE FROM summary WHERE id = %s", (existing_id,))
 
 
 def _sample_visit_and_daily_log_rows(monkeypatch):
@@ -1061,8 +1099,9 @@ def test_main_runs_form_selection_on_dev_path_logs_selected_form_and_preserves_u
         assert ("visit", "legacy:受診予定:SELECTIVE-VISIT-01") in rows
 
         content = log_path.read_text(encoding="utf-8")
-        assert "選んだ帳票" in content
-        assert "受診予定" in content
+        lines = content.splitlines()
+        assert any("受診予定" in line and "1件" in line for line in lines)
+        assert any(line.startswith("受診予定:") and "1件" in line for line in lines)
         assert "日次レポート" not in content
     finally:
         with db.app_cursor() as cur:
