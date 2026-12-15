@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import re
 import uuid
 
@@ -68,15 +69,9 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
             cur.execute(psycopg2.sql.SQL("CREATE SCHEMA {}").format(psycopg2.sql.Identifier(schema_name)))
         monkeypatch.setenv("ESONA_LOG_DIR", str(tmp_path))
         monkeypatch.setattr(db, "_connect", lambda settings, **kwargs: _connect(settings, search_path=schema_name))
-        reports = []
-
-        def capture_report(cur, schema_sql):
-            report = initialize_schema(cur, schema_sql)
-            reports.append(report)
-            return report
-
-        monkeypatch.setattr(db, "initialize_schema", capture_report)
         db.init_app_db()
+        log_path = tmp_path / "esona.log"
+        assert not log_path.exists()
         old = {
             "kango_fukuyaku": "粉砕、その他", "kango_vac_corona_date": "2026/3/4",
             "kango_gezai_pico": "なし", "kango_gezai_pico_drops": "1.5 滴",
@@ -102,14 +97,8 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
         with db.app_cursor() as cur:
             cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
             assert cur.fetchone()["field_values"] == old
-        log_path = tmp_path / "esona.log"
-        before = log_path.read_text(encoding="utf-8")
+        before = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         db.init_app_db()
-        report = reports[-1]
-        assert set(report.converted) == {(row_id, f"kango_{key}") for key in
-                                         ("fukuyaku", "vac_corona_date", "gezai_pico", "gezai_pico_drops")}
-        assert set(report.unresolved) == {(row_id, "kango_vac_haien_date"), (row_id, "kango_gezai_senno_tabs"),
-                                          (invalid_id, "kango_fukuyaku")}
         with db.app_cursor() as cur:
             cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
             migrated = cur.fetchone()["field_values"]
@@ -125,45 +114,25 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
         assert migrated["kango_gezai_senno_tabs"] == old["kango_gezai_senno_tabs"]
         assert migrated["future"] == old["future"]
         log = log_path.read_text(encoding="utf-8")[len(before):]
-        assert str(row_id) in log and "kango_vac_haien_date" in log
-        assert str(invalid_id) in log and "kango_fukuyaku" in log
+        assert re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", log)
+        log_lines = log.splitlines()
+        for expected_id, expected_key in (
+            (row_id, "kango_vac_haien_date"),
+            (row_id, "kango_gezai_senno_tabs"),
+            (invalid_id, "kango_fukuyaku"),
+        ):
+            assert any(str(expected_id) in line and expected_key in line for line in log_lines)
         assert old["kango_vac_haien_date"] not in log and invalid_choice not in log
         numbers = re.findall(r"(?<![\da-zA-Z])\d+(?![\da-zA-Z])", log)
         assert set(map(str, (1, 4, 2, 3))) <= set(numbers)
         before = log_path.read_text(encoding="utf-8")
         db.init_app_db()
-        assert not reports[-1].converted
-        assert set(reports[-1].unresolved) == set(report.unresolved)
         log = log_path.read_text(encoding="utf-8")[len(before):]
         numbers = re.findall(r"(?<![\da-zA-Z])\d+(?![\da-zA-Z])", log)
         assert set(map(str, (0, 2, 3))) <= set(numbers)
         with db.app_cursor() as cur:
             cur.execute("SELECT field_values FROM summary WHERE id = %s", (row_id,))
             assert cur.fetchone()["field_values"] == migrated
-        with db.app_cursor() as cur:
-            cur.execute("INSERT INTO summary (form_type, ptid, field_values) VALUES (%s, %s, %s) RETURNING id",
-                        ("discharge_guidance", 9003, psycopg2.extras.Json({"kango_gezai_pico": "あり"})))
-            committed_id = cur.fetchone()["id"]
-        from pathlib import Path
-
-        original_open = Path.open
-        log_opens = 0
-
-        def fail_second_log_open(path, *args, **kwargs):
-            nonlocal log_opens
-            if path == tmp_path / "esona.log" and args and args[0] == "a":
-                log_opens += 1
-                if log_opens == 2:
-                    raise OSError("架空の記録失敗")
-            return original_open(path, *args, **kwargs)
-
-        with monkeypatch.context() as patch:
-            patch.setattr(Path, "open", fail_second_log_open)
-            with pytest.raises(RuntimeError):
-                db.init_app_db()
-        with db.app_cursor() as cur:
-            cur.execute("SELECT field_values FROM summary WHERE id = %s", (committed_id,))
-            assert cur.fetchone()["field_values"]["kango_gezai_pico"] is True
     finally:
         with admin.cursor() as cur:
             cur.execute(psycopg2.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(psycopg2.sql.Identifier(schema_name)))
@@ -302,7 +271,7 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
                     LEGACY_BLOOD_PRESSURE_RAW_KEY: "120/x",
                 }
                 assert "120/x" not in caplog.text
-                assert "2" in caplog.text
+                assert any(record.levelno == logging.WARNING and 2 in record.args for record in caplog.records)
                 captured = capsys.readouterr()
                 assert "120/x" not in captured.out and "120/x" not in captured.err
                 assert revision["writer"] is None

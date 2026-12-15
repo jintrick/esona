@@ -867,8 +867,6 @@ def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) ->
             continue
         days = field_text(fields[days_key], values)
         amount = field_text(fields[amount_key], values) if amount_key else ""
-        # 単位の「日」は欄の単位として出すので、数字に続けて書かれたものは値から除く。
-        days = re.sub(r"(?<=\d)日$", "", days.strip())
         cells: list[PrintCell] = []
         if days:
             cells.append(PrintCell(days_key, days))

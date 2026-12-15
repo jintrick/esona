@@ -180,7 +180,11 @@ def _cell_value(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...
         return field.checked
     if field.kind == "number":
         return "" if value is None or value == "" or value == [] else str(value)
-    return display(field, value)
+    rendered = display(field, value)
+    if field.kind == "text" and field.unit and rendered:
+        # 単位付きの自由記述（下剤の日数「3日」等）は、後続の _unit_of で単位を別要素にするため数字直後の末尾単位を除く。
+        return re.sub(rf"(?<=\d){re.escape(field.unit)}$", "", rendered.strip())
+    return rendered
 
 
 def field_text(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:

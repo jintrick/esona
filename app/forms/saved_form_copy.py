@@ -71,6 +71,20 @@ def _iso_date(value: Any) -> str | None:
     return None
 
 
+def _is_legacy_text(field: Any, value: Any) -> bool:
+    """写した値が構造化形式に変換できず、旧形式の文字列のまま残っているか。"""
+    if not isinstance(value, str):
+        return False
+    if field.kind in {"multi", "check", "number"}:
+        return True
+    if field.kind == "date" and value:
+        try:
+            return dt.date.fromisoformat(value).isoformat() != value
+        except ValueError:
+            return True
+    return False
+
+
 def copy_latest_saved_values(
     form: FormDefinition,
     ptid: int,
@@ -113,7 +127,7 @@ def copy_latest_saved_values(
             **base,
             "source_record_id": record["id"],
             "recorded_on": recorded_on,
-            "status": "empty" if value is None or value == "" or value == [] else "present",
+            "status": "empty" if _copy_value(value) is None else "present",
         }
     return provenance
 
@@ -130,16 +144,7 @@ def copied_display_values(
     for target, source in copy.fields:
         value = values.get(target)
         field = fields[source]
-        if isinstance(value, str) and field.kind in {"multi", "check", "number"}:
-            result[target] = value
-        elif isinstance(value, str) and value and field.kind == "date":
-            try:
-                canonical = dt.date.fromisoformat(value).isoformat() == value
-            except ValueError:
-                canonical = False
-            result[target] = display(field, value) if canonical else value
-        else:
-            result[target] = display(field, value)
+        result[target] = value if _is_legacy_text(field, value) else display(field, value)
     return result
 
 
@@ -166,13 +171,7 @@ def copied_print_schema(
             continue
         source = source_form.schema.all_fields[source_key]
         value = values.get(target.key)
-        legacy_text = isinstance(value, str) and source.kind in {"multi", "check", "number"}
-        if isinstance(value, str) and value and source.kind == "date":
-            try:
-                legacy_text = dt.date.fromisoformat(value).isoformat() != value
-            except ValueError:
-                legacy_text = True
-        if legacy_text:
+        if _is_legacy_text(source, value):
             fields.append(target)
             continue
         control = controls.get(source_key)

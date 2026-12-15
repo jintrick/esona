@@ -12,6 +12,8 @@ from typing import Any
 from psycopg2 import sql
 from psycopg2.extras import Json
 
+from app.value_parsing import parse_date_text, parse_number_value
+
 logger = logging.getLogger(__name__)
 
 _ADVISORY_LOCK_KEY = 1_179_795_501
@@ -52,10 +54,23 @@ class CopyMigrationReport:
     converted: list[tuple[int, str]] = field(default_factory=list)
     unresolved: list[tuple[int, str]] = field(default_factory=list)
 
+    @property
+    def has_activity(self) -> bool:
+        return bool(self.converted or self.unresolved)
+
+    def log_lines(self, stage: str) -> list[str]:
+        converted_records = len({row_id for row_id, _ in self.converted})
+        unresolved_records = len({row_id for row_id, _ in self.unresolved})
+        lines = [
+            f"退所時指導書の値の変換 {stage} "
+            f"変換 {converted_records}件・{len(self.converted)}項目 "
+            f"復元不能 {unresolved_records}件・{len(self.unresolved)}項目",
+        ]
+        lines.extend(f"記録ID {row_id} 項目 {key}" for row_id, key in self.unresolved)
+        return lines
+
 
 def _restore_copy_values(values: dict[str, Any], summary_id: int, report: CopyMigrationReport) -> None:
-    # Import lazily: the Access importer itself imports app.db.
-    from app.access_migration import _date_text_value, _number_value
     from app.doctype import FORM_DEFINITIONS
 
     copy_spec = FORM_DEFINITIONS["discharge_guidance"].saved_form_copy
@@ -71,7 +86,7 @@ def _restore_copy_values(values: dict[str, Any], summary_id: int, report: CopyMi
                 if not all(item in definition.options for item in restored):
                     raise ValueError
             elif definition.kind == "date":
-                restored = _date_text_value(raw, target)
+                restored = parse_date_text(raw)
                 if restored is None:
                     raise ValueError
             elif definition.kind == "check":
@@ -83,7 +98,7 @@ def _restore_copy_values(values: dict[str, Any], summary_id: int, report: CopyMi
                 if suffix and not raw.endswith(suffix):
                     raise ValueError
                 number_text = raw[:-len(suffix)] if suffix else raw
-                restored = _number_value(number_text, target)
+                restored = parse_number_value(number_text)
                 if restored is None or Decimal(str(restored)) != Decimal(number_text):
                     raise ValueError
         except (ValueError, ArithmeticError):
