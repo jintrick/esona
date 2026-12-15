@@ -5375,7 +5375,8 @@ def _create_guidance(client, ptid: int, cleanup: list[int], **extra) -> int:
 def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_submitted_copy(client, ptid, cleanup):
     chosen = _saved_kango(
         ptid, cleanup, written_on="2026-08-10", allergy_drug="セフェム系", gezai_pico=True,
-        gezai_pico_drops=10, gezai_pico_days="3", fukuyaku=["粉砕", "その他"], vac_corona_date="2026-03-04",
+        gezai_pico_drops=10, gezai_pico_days="3", gezai_senno=True, gezai_senno_days="3日",
+        fukuyaku=["粉砕", "その他"], vac_corona_date="2026-03-04",
     )
     # 後に作ったが記載日が古い看護サマリーは選ばない。
     _saved_kango(ptid, cleanup, written_on="2026-07-01", allergy_drug="卵")
@@ -5402,9 +5403,10 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     summary_id = _create_guidance(client, ptid, cleanup, kango_allergy_drug="偽の値")
     saved = store.get(summary_id)
     assert saved["field_values"]["kango_allergy_drug"] == "セフェム系"
-    for source_key in ("gezai_pico", "gezai_pico_drops", "fukuyaku", "vac_corona_date"):
+    for source_key in ("gezai_pico", "gezai_pico_drops", "gezai_senno_days", "fukuyaku", "vac_corona_date"):
         assert saved["field_values"][f"kango_{source_key}"] == store.get(chosen)["field_values"][source_key]
         assert type(saved["field_values"][f"kango_{source_key}"]) is type(store.get(chosen)["field_values"][source_key])
+    assert saved["field_values"]["kango_gezai_senno_days"] == "3日"
     assert saved["field_values"]["医師名"] == "架空医師"
     assert saved["field_provenance"]["kango_allergy_drug"]["source_record_id"] == chosen
     assert saved["field_provenance"]["kango_allergy_drug"]["recorded_on"] == "2026-08-10"
@@ -5412,9 +5414,14 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     printed = client.get(summary_url("discharge_guidance", ptid, summary_id, "print"))
     nursing_print = client.get(summary_url("kango", ptid, chosen, "print"))
     assert printed.status_code == nursing_print.status_code == 200
-    for key in ("gezai_pico_drops", "gezai_pico_days", "fukuyaku", "vac_corona_date"):
+    nursing_soup = _soup(nursing_print.text)
+    senno_days_cell = nursing_soup.select_one('[data-print-role="cell"][data-print-id="gezai_senno_days"]')
+    assert senno_days_cell is not None
+    assert senno_days_cell.select_one('[data-print-role="value"]').get_text(strip=True) == "3"
+    assert senno_days_cell.select_one('[data-print-role="unit"]').get_text(strip=True) == "日"
+    for key in ("gezai_pico_drops", "gezai_pico_days", "gezai_senno_days", "fukuyaku", "vac_corona_date"):
         assert _guidance_copied_text(edit.text, f"kango_{key}") == display(FORMS["kango"].all_fields[key], source_values[key])
-        source_cell = _soup(nursing_print.text).select_one(f'[data-print-role="cell"][data-print-id="{key}"]')
+        source_cell = nursing_soup.select_one(f'[data-print-role="cell"][data-print-id="{key}"]')
         target_cell = _soup(printed.text).select_one(f'[data-print-role="cell"][data-print-id="kango_{key}"]')
         assert source_cell is not None and target_cell is not None
         assert source_cell.get_text(strip=True)
