@@ -202,6 +202,9 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
     assert not article.select("table")
     assert len(sections[0].select('[data-print-id="section-1"]')) == 1
     assert len(sections[0].select('[data-print-id="section-10"]')) == 1
+    resident_id = sections[0].select_one('[data-print-id="section-1-resident-id"]')
+    assert resident_id is not None
+    assert resident_id.select_one(".print-value").get_text() == "731"
 
     selected_choice_values = {
         "section-1-disability-handbook": ["精神", "身体"],

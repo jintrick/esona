@@ -416,13 +416,13 @@
 </span>
 {%- endmacro %}
 
-{# 利用者選択。ID・フリガナを打って探すか、フロアを選んで一覧から選ぶ。行を押すと href_base + 利用者ID へ進む。
+{# 利用者選択。ID・フリガナを打って探すか、フロアを選んで一覧から選ぶ。行を押すと href_base + ptid へ進む。
    people      : sql/resident_directory.sql の結果（台帳の全員。在所中 → 退所済みの順）
    wards       : [{"name": 病棟名, "count": 人数}, ...]
    default_ward: 最初に選んでおくフロア（空なら「すべて」）
    href_base   : 選んだ後の行き先の前半（例: "/residents/"）
-   href_suffix : 選んだ後の行き先の、利用者IDより後ろ（例: "/ns_summary" → /residents/{ID}/ns_summary）。省略可
-   extra_label / extra: 入口ごとに足す列の見出しと、利用者ID → 値（例: 前回の記載日）。省略可
+   href_suffix : 選んだ後の行き先の、ptid より後ろ（例: "/ns_summary" → /residents/{ptid}/ns_summary）。省略可
+   extra_label / extra: 入口ごとに足す列の見出しと、ptid → 値（例: 前回の記載日）。省略可
    動きは static/js/resident-picker.js。表は1つで、打てば全フロアと退所済みの方から探す。 #}
 {% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="") -%}
 {%- set in_count = people|selectattr("in_residence")|list|length -%}

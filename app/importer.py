@@ -142,6 +142,13 @@ class WaitingListImportKey:
     CATEGORY = "waiting_list_category"
 
 
+RESIDENT_ID_IMPORT_KEYS = frozenset((
+    VisitImportKey.RESIDENT_ID,
+    AdmissionImportKey.RESIDENT_ID,
+    WaitingListImportKey.RESIDENT_ID,
+))
+
+
 VALUE_KEYS = frozenset(
     value for name, value in vars(ImportKey).items() if name.isupper()
 )

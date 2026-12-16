@@ -3742,8 +3742,12 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d*)"[^>]*data-in="([01])"( hidden)?>', html)
     directory = db.imedic_query("resident_directory.sql")
     assert len(rows) == len(directory)                              # 台帳の全員が入っている
+    rendered_rows = _soup(html).select("tr[data-href]")
     assert [row_href for _, row_href, _, _, _ in rows] == [href.format(row["ptid"]) for row in directory]
     assert [resident_id for _, _, resident_id, _, _ in rows] == [row["resident_number"] or "" for row in directory]
+    assert [row.select_one("td.num").get_text(strip=True) for row in rendered_rows] == [
+        row["resident_number"] or "" for row in directory
+    ]
     # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
     assert all(hidden == "" for _, _, _, inres, hidden in rows if inres == "1")
     assert all(hidden == " hidden" and "is-muted" in cls for cls, _, _, inres, hidden in rows if inres == "0")
@@ -4833,7 +4837,7 @@ def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(
             "disability_pension": ["身体", "なし"],
             "dentures": ["総義歯", "なし"],
         },
-        {"basic": {}, "diseases": []},
+        {"basic": {"ptid": ptid, "resident_number": "731"}, "diseases": []},
         {},
     )
     cleanup.append(summary_id)
@@ -4855,6 +4859,9 @@ def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(
     print_page = client.get(summary_url("discharge_info", ptid, summary_id, "print"))
     assert print_page.status_code == 200
     print_texts = _print_texts_by_id(print_page.text)
+    resident_id = _soup(print_page.text).select_one('[data-print-id="section-1-resident-id"]')
+    assert resident_id is not None
+    assert resident_id.select_one(".print-value").get_text() == "731"
     assert "身体" in print_texts["section-1-disability-handbook"]
     assert "なし" in print_texts["section-1-disability-handbook"]
     assert "総義歯" in print_texts["section-4-dentures"]

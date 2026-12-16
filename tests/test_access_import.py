@@ -675,7 +675,7 @@ def test_visit_print_writes_values_and_units_separately(monkeypatch):
     saved = {
         "id": 501, "ptid": 421, "form_type": "visit", "version": 1, "written_on": None, "created_at": None,
         "field_values": values, "field_provenance": {},
-        "imedic_snapshot": {"basic": {"ptid": 421, "resident_number": "421"}, "diseases": []},
+        "imedic_snapshot": {"basic": {"ptid": 421, "resident_number": "8421"}, "diseases": []},
     }
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     monkeypatch.setattr(main.store, "get", lambda *_: saved)
@@ -708,7 +708,7 @@ def test_visit_print_writes_values_and_units_separately(monkeypatch):
         assert floor_cell.select_one('[data-print-role="value"]').get_text() == "2"
         assert floor_cell.select_one('[data-print-role="unit"]').get_text() == "階"
 
-        assert soup.select_one(f'[data-print-id="{prefix}-resident-id"] .print-value').get_text() == "421"
+        assert soup.select_one(f'[data-print-id="{prefix}-resident-id"] .print-value').get_text() == "8421"
         assert soup.select_one(f'[data-print-id="{prefix}-resident-name"] .print-value').get_text() == "開発用花子"
         assert soup.select_one(f'[data-print-id="{prefix}-hospital-name"] .print-value').get_text() == "見本病院"
         assert soup.select_one(f'[data-print-id="{prefix}-department-name"] .print-value').get_text() == "内科"

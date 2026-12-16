@@ -133,7 +133,7 @@ def _set_resident_display_values(
 ) -> None:
     for key, source in form.source_keys.items():
         field = form.schema.all_fields.get(key)
-        if field is not None and field.kind == "calculated" and str(source).endswith("resident_id"):
+        if field is not None and field.kind == "calculated" and source in importer.RESIDENT_ID_IMPORT_KEYS:
             values[key] = resident_number or ""
 
 
