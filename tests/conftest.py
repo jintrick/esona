@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
+from functools import lru_cache
 
 import psycopg2
 import psycopg2.sql
@@ -66,3 +67,37 @@ def prepare_test_app_db() -> Iterator[None]:
                 )
         finally:
             admin.close()
+
+@pytest.fixture
+def resident_number():
+    """Read the display number independently of the application's importer."""
+    @lru_cache(maxsize=None)
+    def find(ptid):
+        with db.imedic_cursor() as cur:
+            cur.execute("""
+                SELECT min(pt_num) AS pt_num
+                FROM tbl_ptcnv
+                WHERE ptid = %s AND pt_num ~ '^[0-9]+$'
+                HAVING count(DISTINCT pt_num) = 1
+                   AND count(DISTINCT ptid) = 1
+                   AND (SELECT count(DISTINCT x.ptid) FROM tbl_ptcnv x
+                        WHERE x.pt_num = min(tbl_ptcnv.pt_num)) = 1
+            """, (ptid,))
+            row = cur.fetchone()
+        return row["pt_num"] if row else None
+    return find
+
+
+@pytest.fixture
+def resident_id_rows(monkeypatch):
+    """Supply explicit correspondence rows while leaving other queries untouched."""
+    original = db.imedic_query
+
+    def install(pairs):
+        def query(name, **params):
+            if name == "resident_ids.sql":
+                return [{"ptid": ptid, "pt_num": number} for ptid, number in pairs]
+            return original(name, **params)
+        monkeypatch.setattr(db, "imedic_query", query)
+
+    return install

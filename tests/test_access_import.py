@@ -458,7 +458,8 @@ def test_access_import_rejects_invalid_date_rows_without_saving(monkeypatch, cap
             cur.execute("DELETE FROM summary WHERE ptid = %s", (test_ptid,))
 
 
-def test_calendar_registry_entry_uses_shared_route_and_declared_display_fields(monkeypatch):
+def test_calendar_registry_entry_uses_shared_route_and_declared_display_fields(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     declaration = CalendarDefinition(
         "probe", "宣言だけのカレンダー", "visit", "written_on", "planned_month", "hospital", ("hospital",),
     )
@@ -478,7 +479,7 @@ def test_calendar_registry_entry_uses_shared_route_and_declared_display_fields(m
         with TestClient(main.app) as client:
             response = client.get("/calendars/probe?month=2001-01")
             month_response = client.get("/calendars/probe/month?month=2026-11")
-            form_response = client.get("/calendars/probe/new/421?calendar_dialog=1&on=2026-11-25")
+            form_response = client.get("/calendars/probe/new/7341?calendar_dialog=1&on=2026-11-25")
 
         assert response.status_code == 200
         assert month_response.status_code == 200
@@ -553,7 +554,8 @@ def test_calendar_keeps_all_same_day_appointments_in_the_printable_grid(monkeypa
     assert response.text.count('class="calendar-entry"') == 12
 
 
-def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatch):
+def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     imported = _resident()
     imported.basic["name"] = "開発用花子"
     saved = {
@@ -588,19 +590,19 @@ def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatc
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        form_page = client.get("/calendars/visits/new/421?calendar_dialog=1&on=2026-12-03")
+        form_page = client.get("/calendars/visits/new/7341?calendar_dialog=1&on=2026-12-03")
         assert form_page.status_code == 200
         assert 'name="visit_date" value="2026-12-03"' in form_page.text
         assert "開発用花子" in form_page.text
         assert hospitals and hospitals[0] in form_page.text
 
-        invalid = client.post("/visit/421?calendar_dialog=1", data={
+        invalid = client.post("/visit/7341?calendar_dialog=1", data={
             "visit_date": "", "planned_month": "", "_provenance_state": "{}",
         })
         assert invalid.status_code == 422
         assert "args" not in created
 
-        invalid_departure = client.post("/visit/421?calendar_dialog=1", data={
+        invalid_departure = client.post("/visit/7341?calendar_dialog=1", data={
             "visit_date": "2026-12-03", "transport": "公用車あり", "departure_time": "07:45",
             "_provenance_state": "{}",
         })
@@ -612,26 +614,26 @@ def test_calendar_dialog_uses_shared_form_save_edit_and_delete_routes(monkeypatc
             "writer": "架空職員", "resident_id": "999999", "resident_name": "改ざん値", "resident_floor": "改ざん値",
             "_provenance_state": "{}",
         }
-        saved_response = client.post("/visit/421?calendar_dialog=1", data=payload)
+        saved_response = client.post("/visit/7341?calendar_dialog=1", data=payload)
         assert saved_response.status_code == 200
-        assert saved_response.json()["print_url"] == "/visit/421/501/print"
-        assert saved_response.json()["edit_url"] == "/visit/421/501"
+        assert saved_response.json()["print_url"] == "/visit/7341/501/print"
+        assert saved_response.json()["edit_url"] == "/visit/7341/501"
         created_values = created["args"][2]
         created_provenance = created["args"][4]
-        assert created_values["resident_id"] == 421
+        assert created_values["resident_id"] == "7341"
         assert created_values["resident_name"] == "開発用花子"
         assert created_values["resident_floor"] == "2階"
         assert created_values["planned_month"] is None
         assert created_provenance["resident_name"]["recorded_on"] == "2026-11-20"
 
-        edit_page = client.get("/visit/421/501?calendar_dialog=1")
+        edit_page = client.get("/visit/7341/501?calendar_dialog=1")
         assert edit_page.status_code == 200
         payload["resident_name"] = "別の改ざん値"
         payload["_save_version"] = re.search(r'name="_save_version" value="(\d+)"', edit_page.text).group(1)
-        update_response = client.post("/visit/421/501?calendar_dialog=1", data=payload)
+        update_response = client.post("/visit/7341/501?calendar_dialog=1", data=payload)
         assert update_response.status_code == 200
         assert updated["args"][1]["resident_name"] == "開発用花子"
-        reopened = client.get("/visit/421/501?calendar_dialog=1")
+        reopened = client.get("/visit/7341/501?calendar_dialog=1")
         version = re.search(r'name="_save_version" value="(\d+)"', reopened.text).group(1)
         removed = client.post("/calendars/visits/documents/501/delete", data={"_save_version": version})
         assert removed.status_code == 200 and removed.json() == {"deleted": True}
@@ -665,7 +667,8 @@ def _visit_document(values, provenance=None):
     return FORM.build_print_document(printable, values, provenance)
 
 
-def test_visit_print_writes_values_and_units_separately(monkeypatch):
+def test_visit_print_writes_values_and_units_separately(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     values = {
         "visit_date": "2026-12-03", "departure_time": "09:45", "appointment_time": "10:30",
         "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2F",
@@ -683,7 +686,7 @@ def test_visit_print_writes_values_and_units_separately(monkeypatch):
     from bs4 import BeautifulSoup
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        response = client.get("/visit/421/501/print")
+        response = client.get("/visit/7341/501/print")
 
     assert response.status_code == 200
     soup = BeautifulSoup(response.text, "html.parser")
@@ -708,7 +711,7 @@ def test_visit_print_writes_values_and_units_separately(monkeypatch):
         assert floor_cell.select_one('[data-print-role="value"]').get_text() == "2"
         assert floor_cell.select_one('[data-print-role="unit"]').get_text() == "階"
 
-        assert soup.select_one(f'[data-print-id="{prefix}-resident-id"] .print-value').get_text() == "421"
+        assert soup.select_one(f'[data-print-id="{prefix}-resident-id"] .print-value').get_text() == "7341"
         assert soup.select_one(f'[data-print-id="{prefix}-resident-name"] .print-value').get_text() == "開発用花子"
         assert soup.select_one(f'[data-print-id="{prefix}-hospital-name"] .print-value').get_text() == "見本病院"
         assert soup.select_one(f'[data-print-id="{prefix}-department-name"] .print-value').get_text() == "内科"
@@ -738,7 +741,8 @@ def test_visit_print_does_not_print_the_hidden_helper_cells_of_the_paper_form():
     assert texts.count("車椅子") == 4                                   # 行の見出しと選択肢のラベルだけ（2枚分）。値を入れる作業用のセルは、印刷しない
 
 
-def test_visit_print_remarks_render_each_non_empty_item_as_separate_cell(monkeypatch):
+def test_visit_print_remarks_render_each_non_empty_item_as_separate_cell(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     saved = {
         "id": 501, "ptid": 421, "form_type": "visit", "version": 1, "written_on": None, "created_at": None,
         "field_values": {
@@ -755,7 +759,7 @@ def test_visit_print_remarks_render_each_non_empty_item_as_separate_cell(monkeyp
     from bs4 import BeautifulSoup
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        response = client.get("/visit/421/501/print")
+        response = client.get("/visit/7341/501/print")
 
     assert response.status_code == 200
     soup = BeautifulSoup(response.text, "html.parser")
@@ -779,7 +783,8 @@ def test_report_footer_does_not_print_none_for_an_empty_writer():
 
 
 
-def test_dialog_form_prints_only_a_saved_visit_and_hides_the_source_of_access_values(monkeypatch):
+def test_dialog_form_prints_only_a_saved_visit_and_hides_the_source_of_access_values(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     saved = {
         "id": 501, "ptid": 421, "form_type": "visit", "version": 1,
         "field_values": {"visit_date": "2026-12-03", "hospital": "見本病院"},
@@ -799,16 +804,17 @@ def test_dialog_form_prints_only_a_saved_visit_and_hides_the_source_of_access_va
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        edit = client.get("/visit/421/501?calendar_dialog=1").text
-        new = client.get("/visit/421?calendar_dialog=1").text
+        edit = client.get("/visit/7341/501?calendar_dialog=1").text
+        new = client.get("/visit/7341?calendar_dialog=1").text
 
-    assert 'data-calendar-print="/visit/421/501/print"' in edit
+    assert 'data-calendar-print="/visit/7341/501/print"' in edit
     assert 'data-calendar-print=""' in new
     assert "source-reference" not in edit                    # ID・氏名・フロアには取り込み元と記録日を書かない
     assert 'imported' in edit                                # 取り込んだ値の背景色は残る
 
 
-def test_visit_input_is_one_untitled_table_with_the_planned_month_rule_and_without_the_legacy_item(monkeypatch):
+def test_visit_input_is_one_untitled_table_with_the_planned_month_rule_and_without_the_legacy_item(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
     monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
@@ -816,7 +822,7 @@ def test_visit_input_is_one_untitled_table_with_the_planned_month_rule_and_witho
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        page = client.get("/visit/421?calendar_dialog=1").text
+        page = client.get("/visit/7341?calendar_dialog=1").text
 
     assert 'class="section-heading"' not in page                       # 見出し「利用者」「受診予定」「記載」は出さない
     assert page.count('class="form-section"') == 1                     # 表は1つに連結する
@@ -825,7 +831,8 @@ def test_visit_input_is_one_untitled_table_with_the_planned_month_rule_and_witho
     assert page.count('rows="1"') == 2 and page.count("data-autogrow") == 2   # 内容・備考は1行分から始まり、伸びる
 
 
-def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values(monkeypatch):
+def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     values = {"visit_date": "2026-12-03", "resident_id": 421, "resident_name": "開発用花子", "resident_floor": "2階"}
     saved = {
         "id": 501, "ptid": 421, "form_type": "visit", "version": 1, "written_on": None, "created_at": None,
@@ -843,7 +850,7 @@ def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values
     from bs4 import BeautifulSoup
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        response = client.get("/visit/421/501/print")
+        response = client.get("/visit/7341/501/print")
 
     assert response.status_code == 200
     residents = BeautifulSoup(response.text, "html.parser").select(
@@ -857,7 +864,8 @@ def test_visit_print_does_not_write_the_source_or_date_of_stable_resident_values
         assert not [written for written in ("利用者台帳", "記録日", "11/20", "11月20日") if written in text]
 
 
-def test_new_visit_does_not_carry_anything_over_from_the_previous_visit(monkeypatch):
+def test_new_visit_does_not_carry_anything_over_from_the_previous_visit(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     previous = {
         "id": 500, "ptid": 421, "form_type": "visit", "written_on": dt.date(2026, 10, 7),
         "field_values": {"written_on": "2026-10-07", "writer": "前回の記載者", "writer_floor": "3階",
@@ -872,12 +880,13 @@ def test_new_visit_does_not_carry_anything_over_from_the_previous_visit(monkeypa
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        page = client.get("/visit/421?calendar_dialog=1").text
+        page = client.get("/visit/7341?calendar_dialog=1").text
 
     assert "2026-10-07" not in page                                    # 記載日は前回の日付でなく、今日になる
 
 
-def test_visit_times_are_chosen_from_quarter_hours_and_saved_odd_times_are_kept(monkeypatch):
+def test_visit_times_are_chosen_from_quarter_hours_and_saved_odd_times_are_kept(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     saved = {
         "id": 501, "ptid": 421, "form_type": "visit", "version": 1,
         "field_values": {"visit_date": "2026-12-03", "departure_time": "10:10", "appointment_time": "18:30"},
@@ -891,7 +900,7 @@ def test_visit_times_are_chosen_from_quarter_hours_and_saved_odd_times_are_kept(
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        page = client.get("/visit/421/501?calendar_dialog=1").text
+        page = client.get("/visit/7341/501?calendar_dialog=1").text
 
     assert 'type="time"' not in page                                   # 時刻は入力でなく、一覧から選ぶ
     departure = page.split('name="departure_time"')[1].split("</select>")[0]
@@ -925,7 +934,8 @@ def test_official_car_departure_must_be_between_8_30_and_17_00_but_other_transpo
     assert "departure_time" not in errors("", "07:30")                  # 送迎方法が未選択のときも止めない
 
 
-def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend_on_it(monkeypatch):
+def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend_on_it(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
     monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
@@ -933,12 +943,13 @@ def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        page = client.get("/visit/421?calendar_dialog=1").text
+        page = client.get("/visit/7341?calendar_dialog=1").text
 
     assert page.index('name="transport"') < page.index('name="departure_time"')
 
 
-def test_visit_form_locks_everything_after_the_category_row_until_it_is_chosen_and_urgent_has_no_appointment(monkeypatch):
+def test_visit_form_locks_everything_after_the_category_row_until_it_is_chosen_and_urgent_has_no_appointment(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
     monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
@@ -946,7 +957,7 @@ def test_visit_form_locks_everything_after_the_category_row_until_it_is_chosen_a
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        page = client.get("/visit/421?calendar_dialog=1").text
+        page = client.get("/visit/7341?calendar_dialog=1").text
 
     assert page.count('data-gated-by="schedule_type transport"') == 6     # 時間・受診先・内容・同行・補足・記載
     assert page.index('data-gated-by=') > page.index('name="transport"')  # 区分・送迎の行そのものは、鍵がかからない
@@ -954,7 +965,8 @@ def test_visit_form_locks_everything_after_the_category_row_until_it_is_chosen_a
     assert 'data-inactive-when="schedule_type"' in appointment and "data-inactive-values" in appointment
 
 
-def test_visit_input_offers_the_three_transports_and_has_no_writer_floor(monkeypatch):
+def test_visit_input_offers_the_three_transports_and_has_no_writer_floor(monkeypatch, resident_id_rows):
+    resident_id_rows([(421, "7341"), (9_000_000_057, "7342")])
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
     monkeypatch.setattr(main.store, "latest", lambda *_: None)
@@ -963,7 +975,7 @@ def test_visit_input_offers_the_three_transports_and_has_no_writer_floor(monkeyp
 
     from fastapi.testclient import TestClient
     with TestClient(main.app) as client:
-        page = client.get("/visit/421?calendar_dialog=1").text
+        page = client.get("/visit/7341?calendar_dialog=1").text
 
     transports = [value for value in re.findall(r'name="transport" value="([^"]*)"', page) if value]
     assert transports == ["公用車あり", "自家用車", "介護タクシー"]              # 救急車・家族送迎・その他は選択肢に出ない

@@ -2,19 +2,19 @@
 {% import "_ui.html" as ui %}
 {% block title %}{{ form.title }}{% if floor_day %} {{ floor_day.date|ymd }} {{ floor_day.floor }}{% else %} {{ basic.name or "" }} 様{% endif %}{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/print.css') }}">{% for stylesheet in form.stylesheets %}<link rel="stylesheet" href="{{ static(stylesheet) }}">{% endfor %}{% endblock %}
-{% block crumbs %}{% if floor_day %}{{ ui.crumbs([("施設業務日誌", floor_day.list_url), (floor_day.date|ymd ~ " " ~ floor_day.floor, none)]) }}{% else %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(summary.ptid, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, form_records_url(form.key, summary.ptid)), ((summary.written_on or summary.created_at)|ymd, none)]) }}{% endif %}{% endblock %}
+{% block crumbs %}{% if floor_day %}{{ ui.crumbs([("施設業務日誌", floor_day.list_url), (floor_day.date|ymd ~ " " ~ floor_day.floor, none)]) }}{% else %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(pt_num, basic.name or ""), "/residents/" ~ pt_num), (form.title, form_records_url(form.key, pt_num)), ((summary.written_on or summary.created_at)|ymd, none)]) }}{% endif %}{% endblock %}
 {% block main %}
 {% call ui.toolbar(print=false) %}
   {{ ui.button("印刷", attrs='onclick="window.print()"') }}
-  {{ ui.button("修正", href=(daily_log_url(summary.id) if floor_day else summary_url(form.key, summary.ptid, summary.id)), kind="secondary") }}
+  {{ ui.button("修正", href=(daily_log_url(summary.id) if floor_day else summary_url(form.key, pt_num, summary.id)), kind="secondary") }}
   {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票は利用者のページ。 #}
-  <a href="{{ floor_day.list_url if floor_day else (form_records_url(form.key, summary.ptid) or '/residents/' ~ summary.ptid) }}">戻る</a>
+  <a href="{{ floor_day.list_url if floor_day else (form_records_url(form.key, pt_num) or '/residents/' ~ pt_num) }}">戻る</a>
 {% endcall %}
 {% if print_doc.structure %}
 <article class="print-document" data-print-document{% if print_doc.identifier %} data-print-form="{{ print_doc.identifier }}"{% endif %}>
   {% if not print_doc.complete_structure %}
     {{ ui.report_callout(print_doc.callout_value) }}
-    {{ ui.report_header(form.print_title or form.title, values.get("written_on"), summary.ptid, value=print_doc.header_value) }}
+    {{ ui.report_header(form.print_title or form.title, values.get("written_on"), pt_num, value=print_doc.header_value) }}
     {% if form.show_resident_basic %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endif %}
   {% endif %}
   {% for node in print_doc.structure %}{{ ui.print_node(node, print_doc.values) }}{% endfor %}
@@ -27,7 +27,7 @@
     <tfoot><tr><td><div class="print-pad" aria-hidden="true"></div></td></tr></tfoot>
     <tbody><tr><td>
       {{ ui.report_callout(print_doc.callout_value) }}
-      {{ ui.report_header(form.print_title, values.get("written_on"), summary.ptid, value=print_doc.header_value) }}
+      {{ ui.report_header(form.print_title, values.get("written_on"), pt_num, value=print_doc.header_value) }}
       {% if form.show_resident_basic %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endif %}
       {% for section in print_doc.sections %}
         {{ ui.report_section(section) }}

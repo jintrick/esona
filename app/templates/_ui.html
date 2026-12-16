@@ -26,7 +26,7 @@
 
 {# 利用者を表すパンくずの文言。「ID + 利用者名」の形にそろえる（例: 900000000 見本 太郎 様）。
    同姓同名や似た名前の取り違えを防ぐため、名前だけにしない。 #}
-{% macro resident_label(ptid, name) -%}<span data-ui="resident_label">{{ ptid }} {{ name }} 様</span>{%- endmacro %}
+{% macro resident_label(pt_num, name) -%}<span data-ui="resident_label">{{ pt_num or "" }} {{ name }} 様</span>{%- endmacro %}
 
 {# 印刷帳票の項目ペア（ラベル＋値）。値は value 引数または {% call %} ブロックで渡す。
    layout: wide / multiline / value-only（省略時は通常の横並び）
@@ -69,13 +69,13 @@
 {%- endmacro %}
 
 {# 印刷帳票のタイトル行。左に帳票名（h1）と任意の項目値（value）、右端に記載日と利用者ID。 #}
-{% macro report_header(title, written_on="", ptid="", value="") -%}
+{% macro report_header(title, written_on="", pt_num="", value="") -%}
 <header class="report-header" data-ui="report_header">
   <div class="report-header__title">
     <h1 class="report-title">{{ title }}</h1>
     {% if value %}<span class="field-value report-header__value">{{ value }}</span>{% endif %}
   </div>
-  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ ptid }}</p>
+  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ pt_num or "" }}</p>
 </header>
 {%- endmacro %}
 
@@ -225,7 +225,7 @@
   {% call notice("danger") %}
     {% if version_missing %}画面を開いたときの版を確認できなかったため、保存できませんでした。
     {% else %}ほかの職員が先に保存しました。この画面の内容は反映されていません。{% endif %}
-    <a href="{{ reopen_url }}" target="_blank" rel="noopener">最新の内容を別タブで開く</a>
+    {% if reopen_url %}<a href="{{ reopen_url }}" target="_blank" rel="noopener">最新の内容を別タブで開く</a>{% endif %}
   {% endcall %}
 </div>
 {%- endmacro %}
@@ -440,7 +440,7 @@
     <tbody>
     {% for p in people %}
       {%- set ward = p.ward_name or "" -%}
-      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.ptid }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode and p.pt_num %} data-href="{{ href_base }}{{ p.pt_num }}{{ href_suffix }}"{% endif %} data-id="{{ p.pt_num or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
           {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
         <td>{{ ward }}</td>
         {% if p.in_residence -%}
@@ -448,8 +448,8 @@
         {%- else -%}
         <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
         {%- endif %}
-        <td class="num">{{ p.ptid }}</td>
-        <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}">{{ p.name }}</a>{% endif %}</td>
+        <td class="num">{{ p.pt_num or "" }}</td>
+        <td>{% if not p.pt_num %}{{ p.name }}{% elif dialog_mode %}<a href="#" data-calendar-resident="{{ p.pt_num }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.pt_num }}{{ href_suffix }}">{{ p.name }}</a>{% endif %}</td>
         <td>{{ p.kana or "" }}</td>
         <td class="num">{{ p.age if p.age is not none else "" }}</td>
         <td>{{ p.sex }}</td>
@@ -468,7 +468,7 @@
               カレンダーからだけ作る帳票（created_from_calendar）には「これを元に新規作成」を出さない
    show_form: 「種類」の列を出す。種類はその利用者のその帳票の一覧へのリンク（一覧が無い帳票は文字だけ）
    empty    : 記録が無いときに、表の代わりに出す文言 #}
-{% macro summary_table(summaries, ptid, forms, show_form=true, empty="まだありません。") -%}
+{% macro summary_table(summaries, pt_num, forms, show_form=true, empty="まだありません。") -%}
 {% if summaries %}
 <table class="data-table" data-ui="summary_table">
   <thead><tr>{% if show_form %}<th>種類</th>{% endif %}<th>記載日</th><th>記載者</th><th>最終更新</th><th data-sort="off">操作</th></tr></thead>
@@ -476,11 +476,11 @@
   {% for s in summaries %}
     {%- set f = forms[s.form_type] %}
     <tr>
-      {% if show_form %}{% set records_url = form_records_url(s.form_type, ptid) %}<td>{% if records_url %}<a href="{{ records_url }}">{{ f.title }}</a>{% else %}{{ f.title }}{% endif %}</td>{% endif %}
+      {% if show_form %}{% set records_url = form_records_url(s.form_type, pt_num) %}<td>{% if records_url %}<a href="{{ records_url }}">{{ f.title }}</a>{% else %}{{ f.title }}{% endif %}</td>{% endif %}
       <td data-sort-value="{{ s.written_on or '' }}">{{ s.written_on|ymd }}</td>
       <td>{{ s.writer }}</td>
       <td data-sort-value="{{ s.updated_at.isoformat() }}">{{ s.updated_at.strftime("%Y/%m/%d %H:%M") }}{% if s.revisions %} {{ badge("修正 " ~ s.revisions ~ "回") }}{% endif %}</td>
-      <td>{% if f.printable %}<a href="{{ summary_url(s.form_type, ptid, s.id, 'print') }}">表示・印刷</a>　{% endif %}<a href="{{ summary_url(s.form_type, ptid, s.id) }}">修正</a>{% if f.show_in_resident and not f.created_from_calendar %}　<a href="{{ summary_url(s.form_type, ptid) }}?base={{ s.id }}">これを元に新規作成</a>{% endif %}</td>
+      <td>{% if f.printable %}<a href="{{ summary_url(s.form_type, pt_num, s.id, 'print') }}">表示・印刷</a>　{% endif %}<a href="{{ summary_url(s.form_type, pt_num, s.id) }}">修正</a>{% if f.show_in_resident and not f.created_from_calendar %}　<a href="{{ summary_url(s.form_type, pt_num) }}?base={{ s.id }}">これを元に新規作成</a>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

@@ -10,6 +10,7 @@ import psycopg2.extras
 import psycopg2.sql
 import pytest
 from bs4 import BeautifulSoup
+from tests.html_query import field_values
 from fastapi.testclient import TestClient
 
 from app import config, db, doctype, importer
@@ -137,7 +138,8 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
         with admin.cursor() as cur:
             cur.execute(psycopg2.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(psycopg2.sql.Identifier(schema_name)))
         admin.close()
-def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monkeypatch, caplog, capsys):
+def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monkeypatch, caplog, capsys, resident_id_rows):
+    resident_id_rows([(9001, "7341"), (9002, "7342")])
     settings = config.app_db()
     schema_name = f"issue50_{uuid.uuid4().hex}"
     admin = _connect(settings)
@@ -353,17 +355,17 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
 
         monkeypatch.setattr(db, "_connect", connect_to_test_schema)
         monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [
-            {"ptid": 9001, "name": "見本 花子", "ward_name": "試験フロア", "room": "101", "in_residence": True},
+            {"ptid": 9001, "pt_num": "7341", "name": "見本 花子", "ward_name": "試験フロア", "room": "101", "in_residence": True},
         ])
         monkeypatch.setattr(importer, "current_operator", lambda *_: None)
         with TestClient(app) as client:
-            legacy_edit = client.get("/ns_summary/9002/2")
+            legacy_edit = client.get("/ns_summary/7342/2")
             assert legacy_edit.status_code == 200
             assert "120/x" in legacy_edit.text
             assert 'name="vital_bp_systolic" value=""' in legacy_edit.text
             assert 'name="vital_bp_diastolic" value=""' in legacy_edit.text
-            edit = client.get("/ns_summary/9001/1")
-            printed = client.get("/ns_summary/9001/1/print")
+            edit = client.get("/ns_summary/7341/1")
+            printed = client.get("/ns_summary/7341/1/print")
             assert edit.status_code == 200
             assert 'name="vital_bp_systolic" value="120"' in edit.text
             assert 'name="vital_bp_diastolic" value="80"' in edit.text
@@ -375,7 +377,7 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
 
             version = re.search(r'name="_save_version" value="(\d+)"', edit.text).group(1)
             saved = client.post(
-                "/ns_summary/9001/1",
+                "/ns_summary/7341/1",
                 data={
                     "_save_version": version,
                     "written_on": "2026-11-24",
@@ -388,22 +390,22 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
             schedule_url = "/nursing-care-schedule/"
             scope = {"weekday": 1, "ward": "試験フロア"}
             schedule = client.get(schedule_url, params=scope)
-            assert re.search(r'value="9001:5"[^>]*\bchecked\b', schedule.text)
+            assert "7341:5" in field_values(BeautifulSoup(schedule.text, "html.parser"), "selected")
             schedule_version = re.search(r'name="_save_version" value="(\d+)"', schedule.text).group(1)
-            payload = {**scope, "resident": 9001, "_save_version": schedule_version}
-            response = client.post(schedule_url, data={**payload, "selected": "9001:8"}, follow_redirects=False)
+            payload = {**scope, "resident": "7341", "_save_version": schedule_version}
+            response = client.post(schedule_url, data={**payload, "selected": "7341:8"}, follow_redirects=False)
             assert response.status_code == 303
 
             db.init_app_db()
-            assert client.post(schedule_url, data={**payload, "selected": "9001:5"}).status_code == 409
+            assert client.post(schedule_url, data={**payload, "selected": "7341:5"}).status_code == 409
             schedule = client.get(schedule_url, params=scope)
-            assert re.search(r'value="9001:8"[^>]*\bchecked\b', schedule.text)
-            assert not re.search(r'value="9001:5"[^>]*\bchecked\b', schedule.text)
-            stale = client.post("/ns_summary/9001/1", data={
+            assert "7341:8" in field_values(BeautifulSoup(schedule.text, "html.parser"), "selected")
+            assert "7341:5" not in field_values(BeautifulSoup(schedule.text, "html.parser"), "selected")
+            stale = client.post("/ns_summary/7341/1", data={
                 "_save_version": version, "vital_bp_systolic": "122", "vital_bp_diastolic": "82",
             })
             assert stale.status_code == 409
-            assert 'name="vital_bp_systolic" value="121"' in client.get("/ns_summary/9001/1").text
+            assert 'name="vital_bp_systolic" value="121"' in client.get("/ns_summary/7341/1").text
 
         with _connect(settings, search_path=schema_name) as connection:
             with connection.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

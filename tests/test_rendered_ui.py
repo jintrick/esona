@@ -31,13 +31,24 @@ def client():
 
 @pytest.fixture(scope="module")
 def ptid(client) -> int:
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid FROM tbl_ptcnv
+            WHERE pt_num ~ '^[0-9]+$'
+            GROUP BY ptid
+            HAVING count(DISTINCT pt_num) = 1
+               AND min(pt_num) <> ptid::text
+               AND (SELECT count(DISTINCT x.ptid) FROM tbl_ptcnv x
+                    WHERE x.pt_num = min(tbl_ptcnv.pt_num)) = 1
+        """)
+        eligible = {int(row["ptid"]) for row in cur.fetchall()}
     rows = db.imedic_query("active_residents_roster.sql")
     assert rows, "テスト画面に使う在所者がいません"
     db.init_app_db()
     with db.app_cursor() as cursor:
         cursor.execute("SELECT DISTINCT ptid FROM summary")
         used = {int(row["ptid"]) for row in cursor.fetchall()}
-    available = [int(row["ptid"]) for row in rows if int(row["ptid"]) not in used]
+    available = [int(row["ptid"]) for row in rows if int(row["ptid"]) not in used and int(row["ptid"]) in eligible]
     assert available, "サマリーが未作成の在所者がいません"
     return available[0]
 
@@ -64,7 +75,7 @@ def test_styleguide_toast_examples_work_on_the_rendered_page(client):
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
-def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
+def test_rendered_application_pages_follow_ui_rules(client, ptid, resident_number, cleanup):
     pages: list[dict[str, str]] = []
 
     def get_page(name: str, path: str, status_code: int = 200):
@@ -83,16 +94,16 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     get_page("calendars-index", "/calendars/")
     get_page("calendars-admissions", "/calendars/admissions")
     get_page("calendars-visits", "/calendars/visits")
-    get_page("resident-detail", f"/residents/{ptid}")
+    get_page("resident-detail", f"/residents/{resident_number(ptid)}")
     get_page("resident-picker", "/residents/")
-    get_page("nursing-records-empty", f"/residents/{ptid}/ns_summary")
-    get_page("care-records-empty", f"/residents/{ptid}/cw_summary")
-    get_page("disease-records-empty", f"/residents/{ptid}/specified_disease")
+    get_page("nursing-records-empty", f"/residents/{resident_number(ptid)}/ns_summary")
+    get_page("care-records-empty", f"/residents/{resident_number(ptid)}/cw_summary")
+    get_page("disease-records-empty", f"/residents/{resident_number(ptid)}/specified_disease")
     get_page("styleguide", "/styleguide")
     get_page("nursing-care-schedule", "/nursing-care-schedule/")
 
     for key in ("kango", "kaigo", "specified_disease", "discharge_info"):
-        get_page(f"{key}-blank-input", summary_url(key, ptid) + "?blank=1")
+        get_page(f"{key}-blank-input", summary_url(key, resident_number(ptid)) + "?blank=1")
 
     payloads = {
         "kango": {"written_on": "2026-11-18", "writer": "テスト記載者", "writer_floor": "2F"},
@@ -107,15 +118,15 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         "discharge_guidance": {"written_on": "2026-11-18", "writer": "テスト記載者", "医師名": "架空医師"},
     }
     for key, payload in payloads.items():
-        response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
+        response = client.post(summary_url(key, resident_number(ptid)), data=payload, follow_redirects=False)
         assert response.status_code == 303, f"{key} のテスト用サマリーを保存できません"
         match = re.search(r"/(\d+)/print$", response.headers["location"])
         assert match, f"{key} の保存後に印刷画面へ移動しません"
         summary_id = int(match.group(1))
         cleanup.append(summary_id)
-        get_page(f"{key}-edit", summary_url(key, ptid, summary_id))
-        get_page(f"{key}-records", f"/residents/{ptid}/{FORM_DEFINITIONS[key].slug}")
-        printed_html = get_page(f"{key}-print", summary_url(key, ptid, summary_id, "print"))
+        get_page(f"{key}-edit", summary_url(key, resident_number(ptid), summary_id))
+        get_page(f"{key}-records", f"/residents/{resident_number(ptid)}/{FORM_DEFINITIONS[key].slug}")
+        printed_html = get_page(f"{key}-print", summary_url(key, resident_number(ptid), summary_id, "print"))
         if key == "discharge_info":
             assert 'data-print-form="discharge-info"' in printed_html
             assert 'data-print-id="section-1-resident-name"' in printed_html
@@ -137,17 +148,17 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
 
     # 看護師情報提供書は印刷だけを検査する。入力画面には、この検査の対象外の既存の指摘がある。
     nurse_info = client.post(
-        summary_url("nurse_info", ptid),
+        summary_url("nurse_info", resident_number(ptid)),
         data={"written_on": "2026-11-18", "writer": "テスト記載者", "keika": "架空の経過"},
         follow_redirects=False,
     )
     assert nurse_info.status_code == 303, "nurse_info のテスト用の記録を保存できません"
     nurse_info_id = int(re.search(r"/(\d+)/print$", nurse_info.headers["location"]).group(1))
     cleanup.append(nurse_info_id)
-    get_page("nurse_info-print", summary_url("nurse_info", ptid, nurse_info_id, "print"))
+    get_page("nurse_info-print", summary_url("nurse_info", resident_number(ptid), nurse_info_id, "print"))
 
     invalid = client.post(
-        summary_url("kango", ptid),
+        summary_url("kango", resident_number(ptid)),
         data={"keika": "あ" * 1301},
         follow_redirects=False,
     )
@@ -286,7 +297,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     ptid, record_id, _, record, _ = mock_admission_import_queries(
         monkeypatch, admission_category="新",
     )
-    path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    path = f"/calendars/admissions/records/{6080}/{record_id}?calendar_dialog=1"
     pages: list[dict[str, str]] = []
 
     active = client.get(path)
@@ -328,7 +339,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     assert "data-external-guidance=" in reopened.text
     pages.append(wrap_dialog("admission-saved-dialog", reopened.text))
 
-    printed = client.get(summary_url("admission", ptid, summary_id, "print"))
+    printed = client.get(summary_url("admission", "6080", summary_id, "print"))
     assert printed.status_code == 200
     pages.append({"name": "admission-print", "html": printed.text})
 
@@ -371,7 +382,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     ).body.decode("utf-8")
     pages.append({"name": "visit-print", "html": visit_html})
 
-    full_page = client.get(summary_url("admission", ptid, summary_id))
+    full_page = client.get(summary_url("admission", "6080", summary_id))
     assert full_page.status_code == 200
     pages.append({"name": "admission-full-page", "html": full_page.text})
 
@@ -383,7 +394,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
             "fragmentHtml": reopened.text,
             "fullHtml": full_page.text,
             "messages": [action.message for action in FORM_DEFINITIONS["admission"].external_record_guidance],
-            "printUrl": summary_url("admission", ptid, summary_id, "print"),
+            "printUrl": summary_url("admission", "6080", summary_id, "print"),
         }),
     )
     assert header_result.returncode == 0, f"{header_result.stdout}\n{header_result.stderr}"

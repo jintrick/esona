@@ -41,6 +41,8 @@ _UNKNOWN_QUERIES: set[str] = set()
 
 def fake_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
     basic = _CURRENT_IMEDIC.get("basic") or {}
+    if sql_file == "resident_ids.sql":
+        return [{"ptid": basic["ptid"], "pt_num": "7341"}] if basic else []
     if sql_file == "summary_basic.sql":
         return [dict(basic)] if basic else []
     if sql_file == "summary_diseases.sql":
@@ -200,7 +202,7 @@ def _export_wizard_record(
     payload: dict[str, Any],
 ):
     """ウィザードで入力する予定の帳票を、画面と同じ順に1ページずつ答えて保存し、印刷画面を返す。失敗なら None。"""
-    base = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    base = f"/calendars/admissions/records/7341/{record_id}?calendar_dialog=1"
 
     def fail(response) -> None:
         (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")
@@ -224,7 +226,7 @@ def _export_wizard_record(
             fail(response)
             return None
         if action == "confirm":
-            return client.get(response.json()["print_url"] or summary_url(key, ptid, response.json()["summary_id"], "print"))
+            return client.get(response.json()["print_url"] or summary_url(key, "7341", response.json()["summary_id"], "print"))
 
 
 def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefinition, sample: dict[str, Any]) -> str | None:
@@ -259,7 +261,7 @@ def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefiniti
         if page is None:
             return None
     else:
-        response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
+        response = client.post(summary_url(key, "7341"), data=payload, follow_redirects=False)
         if response.status_code not in (302, 303):
             (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")
             print(f"[{key}] status {response.status_code}", file=sys.stderr)

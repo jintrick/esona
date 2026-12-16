@@ -53,6 +53,8 @@ def mock_admission_import_queries(
     }
 
     def query(sql_file, **params):
+        if sql_file == "resident_ids.sql":
+            return [{"ptid": ptid, "pt_num": "6080"}]
         if sql_file == "summary_basic_batch.sql":
             assert params["as_of_dates"] == [record["date_s"]]
             return [{**basic, "key_ptid": params["ptids"][0], "key_as_of_date": params["as_of_dates"][0]}]

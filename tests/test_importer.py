@@ -413,7 +413,8 @@ def _provenance_state(response):
     return state
 
 
-def test_declared_added_fields_survive_post_print_edit_update_and_error_redisplay(monkeypatch):
+def test_declared_added_fields_survive_post_print_edit_update_and_error_redisplay(monkeypatch, resident_id_rows):
+    resident_id_rows([(42, "7341")])
     from app import main
     from app.forms.definition import FormDefinition
     from app.forms.form_schema import FieldDefinition, FormSchema
@@ -491,13 +492,13 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
 
     try:
         with TestClient(app) as client:
-            initial = client.get("/test_summary/42")
+            initial = client.get("/test_summary/7341")
             assert initial.status_code == 200
             assert re.search(r'name="new_test_field"[^>]*value="37(?:\.0)?"', initial.text)
             assert "2026/11/20" in initial.text
             assert "2026/11/21" in initial.text
 
-            failed_create = client.post("/test_summary/42", data={
+            failed_create = client.post("/test_summary/7341", data={
                 "_provenance_state": _provenance_state(initial), "written_on": "2026-11-24",
                 "new_test_field": "not-a-number", "writer": "見本職員", "writer_floor": "1F",
             })
@@ -505,7 +506,7 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
             assert "2026/11/20" in failed_create.text
             assert "2026/11/21" in failed_create.text
 
-            created = client.post("/test_summary/42", data={
+            created = client.post("/test_summary/7341", data={
                 "_provenance_state": _provenance_state(failed_create), "written_on": "2026-11-24",
                 "new_test_field": "37", "writer": "見本職員", "writer_floor": "1F",
             }, follow_redirects=False)
@@ -515,13 +516,13 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
             assert saved["field_values"]["new_test_check"] is False
             assert saved["field_provenance"]["new_missing_field"]["status"] == "missing"
 
-            printed = client.get("/test_summary/42/43/print")
+            printed = client.get("/test_summary/7341/43/print")
             assert printed.status_code == 200
 
-            edit = client.get("/test_summary/42/43")
+            edit = client.get("/test_summary/7341/43")
             assert edit.status_code == 200
             assert "2026/11/20" in edit.text
-            updated = client.post("/test_summary/42/43", data={
+            updated = client.post("/test_summary/7341/43", data={
                 "_save_version": _edit_version(edit),
                 "written_on": "2026-11-24", "new_test_field": "37",
                 "writer": "見本職員", "writer_floor": "1F",
@@ -531,8 +532,8 @@ def test_declared_added_fields_survive_post_print_edit_update_and_error_redispla
             assert saved["field_provenance"]["new_test_check"]["status"] == "present"
             assert saved["field_provenance"]["new_missing_field"]["status"] == "missing"
 
-            failed_update = client.post("/test_summary/42/43", data={
-                "_save_version": _edit_version(client.get("/test_summary/42/43")),
+            failed_update = client.post("/test_summary/7341/43", data={
+                "_save_version": _edit_version(client.get("/test_summary/7341/43")),
                 "written_on": "2026-11-24", "new_test_field": "not-a-number",
                 "writer": "見本職員", "writer_floor": "1F",
             })
@@ -602,7 +603,8 @@ def test_enteral_nutrition_zero_is_a_value_and_null_is_empty_or_missing():
     assert no_record.status == "missing"
 
 
-def test_missing_import_source_survives_form_submission_and_print(monkeypatch):
+def test_missing_import_source_survives_form_submission_and_print(monkeypatch, resident_id_rows):
+    resident_id_rows([(42, "7341")])
     imported = importer.normalize_import(
         {"ptid": 42, "pt_name": "見本 花子"}, {}, [],
     )
@@ -624,16 +626,16 @@ def test_missing_import_source_survives_form_submission_and_print(monkeypatch):
     monkeypatch.setattr(store, "get", lambda summary_id: saved if summary_id == 44 else None)
 
     with TestClient(app) as client:
-        input_page = client.get("/ns_summary/42?blank=1")
+        input_page = client.get("/ns_summary/7341?blank=1")
         assert input_page.status_code == 200
         state = _provenance_state(input_page)
-        created = client.post("/ns_summary/42", data={
+        created = client.post("/ns_summary/7341", data={
             "_provenance_state": state, "written_on": "2026-11-24",
         }, follow_redirects=False)
         assert created.status_code == 303
         assert saved["field_provenance"]["vital_bt"]["status"] == "missing"
 
-        printed = client.get("/ns_summary/42/44/print")
+        printed = client.get("/ns_summary/7341/44/print")
         assert printed.status_code == 200
 
 
@@ -655,7 +657,8 @@ def test_changed_submitted_value_drops_only_its_import_provenance():
     assert set(kept) == {"vital_p"}
 
 
-def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkeypatch):
+def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkeypatch, resident_id_rows):
+    resident_id_rows([(42, "7341")])
     imported = importer.normalize_import(
         {
             "ptid": 42, "pt_name": "見本 花子", "pt_kana": "ミホン ハナコ",
@@ -688,27 +691,27 @@ def test_source_and_record_date_survive_create_print_and_clear_after_edit(monkey
     monkeypatch.setattr(store, "update", update)
 
     with TestClient(app) as client:
-        response = client.get("/ns_summary/42?blank=1")
+        response = client.get("/ns_summary/7341?blank=1")
         assert response.status_code == 200
         assert "2026/11/20" in response.text
         state = _provenance_state(response)
-        created = client.post("/ns_summary/42", data={
+        created = client.post("/ns_summary/7341", data={
             "_provenance_state": state, "written_on": "2026-11-24", "vital_bt": "36.5",
         }, follow_redirects=False)
         assert created.status_code == 303
-        printed = client.get("/ns_summary/42/43/print")
+        printed = client.get("/ns_summary/7341/43/print")
         assert printed.status_code == 200
         assert "2026/11/20" not in printed.text
 
-        edit_page = client.get("/ns_summary/42/43")
+        edit_page = client.get("/ns_summary/7341/43")
         assert "2026/11/20" in edit_page.text
-        changed = client.post("/ns_summary/42/43", data={
+        changed = client.post("/ns_summary/7341/43", data={
             "_save_version": _edit_version(edit_page),
             "written_on": "2026-11-24", "vital_bt": "36.8",
         }, follow_redirects=False)
         assert changed.status_code == 303
         assert "vital_bt" not in saved["field_provenance"]
-        assert client.get("/ns_summary/42/43/print").status_code == 200
+        assert client.get("/ns_summary/7341/43/print").status_code == 200
 
 
 def test_bedsore_without_other_parts_clears_previous_other_value():
@@ -734,7 +737,8 @@ def test_bedsore_without_other_parts_clears_previous_other_value():
     assert values["jokuso_other"] is None
 
 
-def test_unreadable_values_keep_previous_and_render_as_escaped_warnings(monkeypatch):
+def test_unreadable_values_keep_previous_and_render_as_escaped_warnings(monkeypatch, resident_id_rows):
+    resident_id_rows([(42, "7341")])
     basic_row = {
         "ptid": 42,
         "pt_name": "見本 花子",
@@ -763,14 +767,15 @@ def test_unreadable_values_keep_previous_and_render_as_escaped_warnings(monkeypa
     monkeypatch.setattr(importer, "fetch", lambda ptid: imported)
     monkeypatch.setattr("app.main._operator", lambda request: None)
     with TestClient(app) as client:
-        response = client.get("/ns_summary/42?blank=1")
+        response = client.get("/ns_summary/7341?blank=1")
 
     assert response.status_code == 200
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in response.text
     assert "<script>alert(1)</script>" not in response.text
 
 
-def test_unreadable_dates_keep_previous_values_and_render_field_warnings(monkeypatch):
+def test_unreadable_dates_keep_previous_values_and_render_field_warnings(monkeypatch, resident_id_rows):
+    resident_id_rows([(42, "7341")])
     basic_row = {
         "ptid": 42,
         "pt_name": "見本 花子",
@@ -833,7 +838,7 @@ def test_unreadable_dates_keep_previous_values_and_render_field_warnings(monkeyp
     monkeypatch.setattr(importer, "fetch", lambda ptid: imported)
     monkeypatch.setattr("app.main._operator", lambda request: None)
     with TestClient(app) as client:
-        response = client.get("/ns_summary/42?blank=1")
+        response = client.get("/ns_summary/7341?blank=1")
 
     assert response.status_code == 200
     warning_by_field = {

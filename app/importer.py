@@ -476,6 +476,7 @@ def _care_level_rank(raw: Any) -> int | None:
 def _basic_from_row(row: dict[str, Any], warnings: dict[str, str]) -> dict[str, Any]:
     basic = {
         "ptid": _int(row.get("ptid")),
+        "pt_num": row.get("pt_num"),
         "name": _jsonable(row.get("pt_name")),
         "kana": _jsonable(row.get("pt_kana")),
         "birth_date": _date_str(row.get("pt_birthday")),
@@ -544,11 +545,31 @@ def ward_to_floor(ward_name: str | None) -> str | None:
     return floor
 
 
+def fetch_resident_ids() -> tuple[dict[int, str], dict[str, int]]:
+    """Return only pairs that identify one resident in both directions."""
+    by_ptid: dict[int, set[str]] = {}
+    by_number: dict[str, set[int]] = {}
+    for row in db.imedic_query("resident_ids.sql"):
+        ptid = _int(row.get("ptid"))
+        number = row.get("pt_num")
+        if ptid is None or not isinstance(number, str) or not re.fullmatch(r"[0-9]+", number):
+            continue
+        by_ptid.setdefault(ptid, set()).add(number)
+        by_number.setdefault(number, set()).add(ptid)
+    forward = {
+        ptid: next(iter(numbers)) for ptid, numbers in by_ptid.items()
+        if len(numbers) == 1 and len(by_number[next(iter(numbers))]) == 1
+    }
+    return forward, {number: ptid for ptid, number in forward.items()}
+
+
 def fetch_resident_directory() -> list[dict[str, Any]]:
     """帳票の利用者選択一覧をアプリ側の項目名へ変換して返す。"""
     rows = db.imedic_query("resident_directory.sql")
+    numbers, _ = fetch_resident_ids()
     return [{
         "ptid": _int(row.get("ptid")),
+        "pt_num": numbers.get(_int(row.get("ptid"))),
         "name": _jsonable(row.get("pt_name")),
         "kana": _jsonable(row.get("pt_kana")),
         "age": _int(row.get("age")),
@@ -571,8 +592,9 @@ def _fetch_basic_row(
         age_as_of_date=age_as_of_date,
     )
     if not rows:
-        raise LookupError(f"利用者ID {ptid} は i-MEDIC に見つかりません。")
-    return rows[0]
+        raise LookupError("利用者は i-MEDIC に見つかりません。")
+    numbers, _ = fetch_resident_ids()
+    return {**rows[0], "pt_num": numbers.get(ptid)}
 
 
 def fetch_basic(
@@ -595,7 +617,7 @@ def _visit_resident_from_row(row: dict[str, Any]) -> Imported:
     basic = _basic_from_row(row, warnings)
     items = {
         VisitImportKey.RESIDENT_ID: ImportedValue(
-            value=_int(row.get("ptid")), recorded_on=_date_str(row.get("identity_record_date")),
+            value=row.get("pt_num"), recorded_on=_date_str(row.get("identity_record_date")),
             source_label="利用者台帳", date_kind="記録日", status="present"),
         VisitImportKey.RESIDENT_NAME: ImportedValue(
             value=_jsonable(row.get("pt_name")), recorded_on=_date_str(row.get("identity_record_date")),
@@ -618,10 +640,11 @@ def fetch_visit_residents(ptids: list[int]) -> dict[int, Imported]:
     if not ptids:
         return {}
     rows = db.imedic_query("visit_resident.sql", ptids=list(dict.fromkeys(ptids)))
+    numbers, _ = fetch_resident_ids()
     return {
         int(imported.basic["ptid"]): imported
         for row in rows
-        if (imported := _visit_resident_from_row(row)).basic.get("ptid") is not None
+        if (imported := _visit_resident_from_row({**row, "pt_num": numbers.get(_int(row.get("ptid")))})).basic.get("ptid") is not None
     }
 
 
@@ -668,8 +691,8 @@ def fetch_waiting_list_import(ptid: int) -> Imported:
     category = "再利用" if prior_date else "新規"
     items = {
         WaitingListImportKey.RESIDENT_ID: ImportedValue(
-            value=basic.get("ptid"), recorded_on=today.isoformat(),
-            source_label="利用者台帳", date_kind="記録日", status="present",
+            value=basic.get("pt_num"), recorded_on=today.isoformat(),
+            source_label="利用者台帳", date_kind="記録日", status="present" if basic.get("pt_num") else "empty",
         ),
         WaitingListImportKey.RESIDENT_NAME: ImportedValue(
             value=basic.get("name"), recorded_on=today.isoformat(),
@@ -733,6 +756,9 @@ def _basic_rows_as_of(
         as_of_stricts=[strict_as_of for _ in unique],
         age_as_of_dates=[None for _ in unique],
     )
+    numbers, _ = fetch_resident_ids()
+    for row in rows:
+        row["pt_num"] = numbers.get(_int(row.get("ptid")))
     return {(int(row["key_ptid"]), row["key_as_of_date"]): row for row in rows}
 
 
@@ -759,7 +785,7 @@ def fetch_admission_imports(keys: list[tuple[int, str]]) -> dict[tuple[int, str]
         row = records[key]
         basic_row = basics.get((key[0], as_of(row)))
         if basic_row is None:
-            raise LookupError(f"利用者ID {key[0]} は i-MEDIC に見つかりません。")
+            raise LookupError("利用者は i-MEDIC に見つかりません。")
         imported[key] = _admission_imported(row, _basic_from_row(basic_row, {}))
     return imported
 
@@ -784,7 +810,7 @@ def _admission_imported(row: dict[str, Any], basic: dict[str, Any]) -> Imported:
         end = basic.get("care_level_until") or "終了日不明"
         care_level = f"{care_level}（有効期間 {start}〜{end}）"
     values = {
-        AdmissionImportKey.RESIDENT_ID: basic.get("ptid"),
+        AdmissionImportKey.RESIDENT_ID: basic.get("pt_num"),
         AdmissionImportKey.RESIDENT_NAME: basic.get("name"),
         AdmissionImportKey.ADDRESS: basic.get("address"),
         AdmissionImportKey.CATEGORY: row.get("admission_category"),
@@ -829,7 +855,7 @@ def fetch_visit_resident(ptid: int) -> Imported:
     """受診予定の利用者氏名・ID・フロアを値ごとの記録日とともに読む。"""
     imported = fetch_visit_residents([ptid]).get(ptid)
     if imported is None:
-        raise LookupError(f"利用者ID {ptid} は i-MEDIC に見つかりません。")
+        raise LookupError("利用者は i-MEDIC に見つかりません。")
     return imported
 
 

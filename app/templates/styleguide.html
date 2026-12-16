@@ -33,7 +33,7 @@
   <p>上部バーの左、アプリ名の直後に出ます（このページの一番上にある「見本」がそれです）。上の階層はリンクにして戻り道にし、最後がいまいるページです。</p>
   <p class="text-note">位置は変えません。上部バーの右上はログイン関係の情報のための場所で、利用者名・メニュー・操作ボタンなどは置きません。</p>
   <p>パンくずは階層を示し、どの画面から来たかで変えません。帳票の画面の形は「利用者一覧 › [ID + 利用者名] › [帳票名] › [記載日 / 新規作成]」で、帳票名はその利用者のその帳票の一覧へのリンクです。利用者の文言は resident_label で作ります: <span class="resident-label-example">{{ ui.resident_label(6080, "見本 太郎") }}</span></p>
-  <pre class="sg-code">{% raw %}{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name), "/residents/" ~ ptid), (form.title, form_records_url(form.key, ptid)), ("新規作成", none)]) }}{% endblock %}{% endraw %}</pre>
+  <pre class="sg-code">{% raw %}{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(basic.pt_num, basic.name), "/residents/" ~ basic.pt_num), (form.title, form_records_url(form.key, basic.pt_num)), ("新規作成", none)]) }}{% endblock %}{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("page_title（ページの見出し）") %}
@@ -218,7 +218,7 @@ Toast.dismiss("admission-cancel");{% endraw %}</pre>
   <pre class="sg-code">{% raw %}{{ ui.incremental_input(target="#roster") }}
 <table class="data-table" id="roster">
   ...
-  <tr data-id="{{ r.ptid }}" data-kana="{{ r.kana }}">...</tr>
+  <tr data-id="{{ r.pt_num }}" data-kana="{{ r.kana }}">...</tr>
 </table>{% endraw %}</pre>
 {% endcall %}
 
@@ -226,9 +226,9 @@ Toast.dismiss("admission-cancel");{% endraw %}</pre>
   <p>利用者を選ぶ場面では、必ずこの部品を使います。欄に利用者IDかフリガナを打つか、フロアを選んで一覧から選びます。
      表はいつも1つで、打てば全フロアと退所済みの方から探します（在所中 → 退所済みの順）。行のどこを押しても選べます。</p>
   {% set sg_people = [
-    {"ptid": 6080, "name": "見本 太郎", "kana": "ミホン タロウ", "age": 85, "sex": "男", "in_residence": true, "ward_name": "２Fフロア", "room": "201", "bed": "1", "admission_date": "2026-02-23", "discharge_date": none},
-    {"ptid": 6112, "name": "見本 花子", "kana": "ミホン ハナコ", "age": 91, "sex": "女", "in_residence": true, "ward_name": "３Fフロア", "room": "305", "bed": "2", "admission_date": "2025-11-05", "discharge_date": none},
-    {"ptid": 5021, "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05"},
+    {"ptid": 90006080, "pt_num": "6080", "name": "見本 太郎", "kana": "ミホン タロウ", "age": 85, "sex": "男", "in_residence": true, "ward_name": "２Fフロア", "room": "201", "bed": "1", "admission_date": "2026-02-23", "discharge_date": none},
+    {"ptid": 90006112, "pt_num": "6112", "name": "見本 花子", "kana": "ミホン ハナコ", "age": 91, "sex": "女", "in_residence": true, "ward_name": "３Fフロア", "room": "305", "bed": "2", "admission_date": "2025-11-05", "discharge_date": none},
+    {"ptid": 90005021, "pt_num": "5021", "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05"},
   ] %}
   {{ ui.resident_picker(sg_people, [{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}], "", "#", extra_label="前回の記載日", extra={6080: "2026-10-03"}) }}
   <pre class="sg-code">{% raw %}{{ ui.resident_picker(people, wards, default_ward, "/residents/", extra_label="前回の記載日", extra=last_written, href_suffix="/ns_summary") }}{% endraw %}</pre>
@@ -239,8 +239,8 @@ Toast.dismiss("admission-cancel");{% endraw %}</pre>
      「種類」はその利用者のその帳票の一覧へのリンクです。記録が無いときは、表の代わりに文言を出します。</p>
   {{ ui.summary_table(sg_summaries, 6080, sg_summary_forms) }}
   {{ ui.summary_table([], 6080, sg_summary_forms, show_form=false, empty="この方の看護サマリーはまだありません。") }}
-  <pre class="sg-code">{% raw %}{{ ui.summary_table(summaries, ptid, summary_forms) }}
-{{ ui.summary_table(summaries, ptid, {form.key: form}, show_form=false, empty="この方の" ~ form.title ~ "はまだありません。") }}{% endraw %}</pre>
+  <pre class="sg-code">{% raw %}{{ ui.summary_table(summaries, basic.pt_num, summary_forms) }}
+{{ ui.summary_table(summaries, basic.pt_num, {form.key: form}, show_form=false, empty="この方の" ~ form.title ~ "はまだありません。") }}{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("kv-table（見出しと値の表）") %}
@@ -261,13 +261,13 @@ Toast.dismiss("admission-cancel");{% endraw %}</pre>
   {{ ui.report_header("看護サマリー", "2026-11-19", 6080) }}
   {{ ui.report_header("所定疾患施設療養費　対象者報告", "2026-11-19", 6080, value="令和8年11月分") }}
   {{ ui.report_footer("2024年12月5日", facility_name(), "2F", "見本 看護師") }}
-  <pre class="sg-code">{% raw %}{{ ui.report_header(form.print_title, values.get("written_on"), summary.ptid, value=print_doc.header_value) }}
+  <pre class="sg-code">{% raw %}{{ ui.report_header(form.print_title, values.get("written_on"), basic.pt_num, value=print_doc.header_value) }}
 {{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", "")) }}{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("resident_basic_info・resident_identity・resident_keyperson（印刷帳票の基本情報）") %}
   <p>看護サマリー・介護サマリー・所定疾患の印刷面で共通して使う、基本情報のまとまりです（画面用の panel は使いません）。</p>
-  {% set sg_basic = {"ptid": 6080, "name": "見本 花子", "kana": "ミホン ハナコ", "birth_date": "1941-04-12", "age": 85, "sex": "女", "care_level": "要介護4", "address": "架空県テスト市1-2-3", "key_person_name": "見本 太郎", "key_person_relationship": "長男", "key_person_phone_1": "090-0000-0001", "key_person_phone_2": "048-000-0002"} %}
+  {% set sg_basic = {"ptid": 90006080, "pt_num": "6080", "name": "見本 花子", "kana": "ミホン ハナコ", "birth_date": "1941-04-12", "age": 85, "sex": "女", "care_level": "要介護4", "address": "架空県テスト市1-2-3", "key_person_name": "見本 太郎", "key_person_relationship": "長男", "key_person_phone_1": "090-0000-0001", "key_person_phone_2": "048-000-0002"} %}
   {% set sg_diseases = [{"kind": "current", "name": "高血圧症", "onset_date": "2020-04-01", "onset_unknown": false}, {"kind": "past", "name": "肺炎", "onset_text": "2018年", "onset_unknown": false}] %}
   {{ ui.resident_basic_info(sg_basic, diseases=sg_diseases, show_address=true, show_diseases=true, show_keyperson=true, past_history_note="小児喘息は完治") }}
   <pre class="sg-code">{% raw %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endraw %}</pre>

@@ -31,13 +31,13 @@
             <tr>
               <td>{{ person.room or "" }}</td>
               <th scope="row">
-                {{ ui.resident_label(person.ptid, person.name) }}
-                <input type="hidden" name="resident" value="{{ person.ptid }}">
+                {{ ui.resident_label(person.pt_num, person.name) }}
+                {% if person.pt_num %}<input type="hidden" name="resident" value="{{ person.pt_num }}">{% endif %}
               </th>
               {% for procedure, label in procedures.items() %}
-                <td><input type="checkbox" name="selected" value="{{ person.ptid }}:{{ procedure }}"
-                           aria-label="{{ person.ptid }} {{ person.name }}様の{{ label }}"
-                           {% if (person.ptid, procedure) in assignments %}checked{% endif %}></td>
+                <td><input type="checkbox" name="selected" value="{{ person.pt_num or '' }}:{{ procedure }}"
+                           aria-label="{{ person.pt_num or '' }} {{ person.name }}様の{{ label }}"
+                           {% if (person.ptid, procedure) in assignments %}checked{% endif %} {% if not person.pt_num %}disabled{% endif %}></td>
               {% endfor %}
             </tr>
           {% endfor %}

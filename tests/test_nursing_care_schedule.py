@@ -61,9 +61,9 @@ class SchedulePage:
 @pytest.fixture
 def roster(monkeypatch):
     people = [
-        {"ptid": 901, "name": "見本 一", "ward_name": "A階", "room": "101", "in_residence": True},
-        {"ptid": 902, "name": "見本 二", "ward_name": "A階", "room": "102", "in_residence": True},
-        {"ptid": 903, "name": "見本 三", "ward_name": "B階", "room": "201", "in_residence": True},
+        {"ptid": 901, "pt_num": "901", "name": "見本 一", "ward_name": "A階", "room": "101", "in_residence": True},
+        {"ptid": 902, "pt_num": "902", "name": "見本 二", "ward_name": "A階", "room": "102", "in_residence": True},
+        {"ptid": 903, "pt_num": "903", "name": "見本 三", "ward_name": "B階", "room": "201", "in_residence": True},
     ]
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
     monkeypatch.setattr(importer, "current_operator", lambda *_: None)
@@ -235,3 +235,28 @@ def test_schedule_rejects_unknown_procedure_without_saving_other_changes(client,
     saved.save(client, "902:1", "901:999", status=422)
     assert _page(client).checked == {"901:10"}
     assert _weekday_saved_at(1) == previous
+
+
+
+def test_schedule_uses_resident_number_for_selection(client, roster):
+    roster[0]["pt_num"] = "6080"
+    page = _page(client)
+    assert 6080 in page.resident_ids
+    page.save(client, "6080:10")
+    assert _assignment_saved_at(1, 901, 10) is not None
+    assert _assignment_saved_at(1, 6080, 10) is None
+
+def test_schedule_keeps_assignment_when_resident_number_is_missing(client, roster):
+    _page(client).save(client, "901:10")
+    roster[0]["pt_num"] = None
+    response = client.get("/nursing-care-schedule/", params={"weekday": 1, "ward": "A階"})
+    page = BeautifulSoup(response.text, "html.parser")
+    form = page.select_one('form[method="post"]')
+    controls = {
+        item["name"]: field_values(form, item["name"])
+        for item in form.select('input[type="hidden"]')
+    }
+    assert "901" not in controls["resident"]
+    saved = client.post(form["action"], data={**controls, "selected": []}, follow_redirects=False)
+    assert saved.status_code == 303
+    assert _assignment_saved_at(1, 901, 10) is not None

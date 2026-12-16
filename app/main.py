@@ -15,7 +15,7 @@ from typing import Any
 import re
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -270,13 +270,13 @@ def _parse_save_version(value: Any) -> int | None:
 _SAVE_CONFLICT_HEADER = {"X-Save-Conflict": "1"}
 
 
-def _save_conflict_url(form: FormDefinition, ptid: int | None, floor_day: dict[str, Any] | None,
+def _save_conflict_url(form: FormDefinition, pt_num: str | None, floor_day: dict[str, Any] | None,
                        conflict_record_id: int | None, summary: dict[str, Any] | None) -> str:
     """保存の競合の案内の行き先。先に保存された記録（新規作成の競合）か、修正している記録。無ければ空。"""
     record_id = conflict_record_id if conflict_record_id is not None else (summary["id"] if summary else None)
     if record_id is None:
         return ""
-    return daily_log_url(record_id) if floor_day else summary_url(form.key, ptid, record_id)
+    return daily_log_url(record_id) if floor_day else summary_url(form.key, pt_num, record_id)
 
 
 def _render_form(request: Request, form: FormDefinition, ptid: int | None, values: dict[str, Any], errors: FormErrors | dict[str, str], *,
@@ -312,6 +312,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     else:
         snap = summary["imedic_snapshot"]
         basic, diseases, refs = snap.get("basic", {}), snap.get("diseases", []), {}
+    pt_num = getattr(request.state, "pt_num", None)
+    if ptid is not None and pt_num is not None:
+        basic = {**basic, "pt_num": pt_num}
+        if "resident_id" in form.schema.all_fields:
+            values = {**values, "resident_id": pt_num}
     values = form.prepare_values(values)
     rendered_values = saved_form_copy.copied_display_values(form, values, FORM_DEFINITIONS)
     rendered_values.update(display_values or {})
@@ -388,6 +393,8 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     copy_values = dict(summary["field_values"]) if summary is not None else dict(values)
     if summary is not None:
         _restore_calculated_fields(form, copy_values, summary=summary)
+    if pt_num is not None and "resident_id" in form.schema.all_fields:
+        copy_values["resident_id"] = pt_num
     copy_message_view = form.build_copy_message_view(
         copy_values, external_state, has_saved_record=summary is not None,
     )
@@ -395,13 +402,13 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     form_action = ""
     if calendar_dialog:
         form_action_path = request.url.path if wizard_state and wizard_state.get("demo") else (
-            summary_url(form.key, ptid)
+            summary_url(form.key, request.state.pt_num)
             if summary is None and external_calendar_key is None
             else request.url.path
         )
         form_action = form_action_path + (f"?{request.url.query}" if request.url.query else "")
     context = {
-        "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
+        "form": resolved_form, "ptid": ptid, "pt_num": pt_num, "basic": basic, "diseases": diseases,
         "form_printable": form.printable,
         "values": rendered_values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
         "copy_message": copy_message_view.message,
@@ -421,7 +428,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "form_action": form_action,
         "save_version": submitted_version if submitted_version is not None else summary["version"] if summary else None,
         "floor_day": floor_day,
-        "save_conflict_url": _save_conflict_url(form, ptid, floor_day, conflict_record_id, summary) if save_conflict else "",
+        "save_conflict_url": _save_conflict_url(form, getattr(request.state, "pt_num", None), floor_day, conflict_record_id, summary) if save_conflict else "",
         "save_version_missing": summary is not None and _parse_save_version(submitted_version) is None,
         "wizard_page_title": wizard_page_title,
         "rendered_field_keys": rendered_field_keys,
@@ -477,6 +484,11 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
                   provenance: dict[str, dict[str, Any]] | None = None, *,
                   floor_day: dict[str, Any] | None = None) -> HTMLResponse:
     """帳票の印刷配置と内容を解決して共通の印刷テンプレートで表示する。"""
+    pt_num = getattr(request.state, "pt_num", None)
+    if pt_num is not None:
+        basic = {**basic, "pt_num": pt_num}
+        if "resident_id" in form.schema.all_fields:
+            values = {**values, "resident_id": pt_num}
     input_form = _resolved_input_layout(form)
     values = visible_values(input_form, values, wizard=form.wizard)
     provenance = {key: item for key, item in (provenance or {}).items() if key in values}
@@ -500,7 +512,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         print_context = {
             "basic.name": basic.get("name") or "",
             "basic.kana": basic.get("kana") or "",
-            "basic.ptid": basic.get("ptid") or summary.get("ptid") or "",
+            "basic.pt_num": basic.get("pt_num") or "",
             "basic.birth_date": format_print_date(basic.get("birth_date")),
             "basic.care_level": basic.get("care_level") or "",
             "facility.name": config.facility_name(),
@@ -510,7 +522,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
     print_doc = form.build_print_document(resolved_form, values, provenance, print_context)
     return templates.TemplateResponse(request, "print.html", {
         "form": resolved_form, "summary": summary, "values": values,
-        "basic": basic, "diseases": diseases,
+        "basic": basic, "pt_num": pt_num, "diseases": diseases,
         "print_doc": print_doc, "floor_day": floor_day,
     })
 
@@ -527,8 +539,20 @@ def dashboard(request: Request):
     })
 
 
-@app.get("/residents/{ptid}", response_class=HTMLResponse)
-def resident(request: Request, ptid: int):
+def _resident_from_url(request: Request, pt_num: str) -> int:
+    try:
+        numbers, reverse = importer.fetch_resident_ids()
+    except psycopg2.Error as error:
+        raise HTTPException(503, "利用者情報を確認できません。") from error
+    ptid = reverse.get(pt_num)
+    if ptid is None:
+        raise HTTPException(404, "利用者が見つかりません。")
+    request.state.pt_num = numbers[ptid]
+    return ptid
+
+
+@app.get("/residents/{pt_num}", response_class=HTMLResponse)
+def resident(request: Request, ptid: int = Depends(_resident_from_url)):
     try:
         basic = importer.fetch_basic(ptid)
     except LookupError as e:
@@ -543,7 +567,7 @@ def resident(request: Request, ptid: int):
     }
     summaries = [row for row in store.list_for_resident(ptid) if row["form_type"] in summary_forms]
     return templates.TemplateResponse(request, "resident.html", {
-        "ptid": ptid, "basic": basic, "summaries": summaries, "forms": forms,
+        "ptid": ptid, "pt_num": request.state.pt_num, "basic": basic, "summaries": summaries, "forms": forms,
         "summary_forms": summary_forms,
     })
 
@@ -703,6 +727,9 @@ def _render_wizard(
     current_invalid_values = invalid_values if invalid_values is not None else payload.get("invalid_values", {})
     display_values = form_wizard.restrict_answers(layout, current_invalid_values, active)
     visible_form_values.update(display_values)
+    pt_num = getattr(request.state, "pt_num", None)
+    if pt_num is not None and "resident_id" in form.schema.all_fields:
+        visible_form_values["resident_id"] = pt_num
     review_groups = []
     if payload["stage"] == "review":
         for page in active:
@@ -857,9 +884,9 @@ def _start_wizard(
 #   /cw_summary/...                   介護サマリー（同じ形）
 # 帳票は app/doctype/__init__.py の共通登録へ加える。
 # ---------------------------------------------------------------------------
-def summary_url(form_key: str, ptid: int, summary_id: int | None = None, action: str = "") -> str:
+def summary_url(form_key: str, pt_num: str, summary_id: int | None = None, action: str = "") -> str:
     """帳票のURL。summary_id が無ければ新規作成、あれば修正。action="print" で表示・印刷。"""
-    url = f"/{SLUG_OF[form_key]}/{ptid}"
+    url = f"/{SLUG_OF[form_key]}/{pt_num}"
     if summary_id is not None:
         url += f"/{summary_id}"
     return f"{url}/{action}" if action else url
@@ -868,7 +895,7 @@ def summary_url(form_key: str, ptid: int, summary_id: int | None = None, action:
 templates.env.globals["summary_url"] = summary_url
 
 
-def form_records_url(form_key: str, ptid: int) -> str | None:
+def form_records_url(form_key: str, pt_num: str) -> str | None:
     """その利用者のその帳票の一覧のURL。帳票の画面のパンくずと「戻る」の行き先。
 
     一覧は登録された全帳票にある。None になるのは、登録されていない見本の帳票（wizard_demo）だけ。
@@ -876,14 +903,14 @@ def form_records_url(form_key: str, ptid: int) -> str | None:
     form = FORM_DEFINITIONS.get(form_key)
     if form is None:
         return None
-    return f"/residents/{ptid}/{form.slug}"
+    return f"/residents/{pt_num}/{form.slug}"
 
 
 templates.env.globals["form_records_url"] = form_records_url
 
 
-def calendar_record_url(calendar_key: str, ptid: int, record_id: str | int) -> str:
-    return f"/calendars/{calendar_key}/records/{ptid}/{quote(str(record_id), safe='')}"
+def calendar_record_url(calendar_key: str, pt_num: str, record_id: str | int) -> str:
+    return f"/calendars/{calendar_key}/records/{pt_num}/{quote(str(record_id), safe='')}"
 
 
 def _calendar_definition(key: str) -> CalendarDefinition | ImedicCalendarDefinition:
@@ -911,6 +938,7 @@ def _calendar_data(
     except ValueError as error:
         raise HTTPException(400, "年月の形式が正しくありません。") from error
     next_month = next_month_start(month_start)
+    numbers, _ = importer.fetch_resident_ids()
     if isinstance(definition, CalendarDefinition):
         rows = store.list_for_calendar(
             definition.form_key, definition.date_field, definition.planned_month_field,
@@ -926,7 +954,7 @@ def _calendar_data(
                 for key in definition.display_fields
                 if (value := values.get(key)) not in (None, "", [])
             ]
-            row["calendar_edit_url"] = summary_url(definition.form_key, row["ptid"], row["id"])
+            row["calendar_edit_url"] = summary_url(definition.form_key, numbers[row["ptid"]], row["id"]) if row["ptid"] in numbers else None
     else:
         rows = importer.fetch_admission_calendar(month_start, next_month)
         for row in rows:
@@ -936,8 +964,8 @@ def _calendar_data(
                 *([row["resident_name"]] if row.get("resident_name") else []),
             ]
             row["calendar_edit_url"] = calendar_record_url(
-                definition.key, int(row["ptid"]), row[definition.record_id_field],
-            ) if definition.form_key else None
+                definition.key, numbers[int(row["ptid"])], row[definition.record_id_field],
+            ) if definition.form_key and int(row["ptid"]) in numbers else None
         if definition.form_key:
             keys = [(int(row["ptid"]), str(row[definition.record_id_field])) for row in rows]
             saved = store.existing_external_record_keys(
@@ -970,9 +998,9 @@ def _calendar_data(
                 str(values.get("resident_name") or ""),
             ]
             record["calendar_edit_url"] = (
-                f"{summary_url(definition.waiting_list_form_key, int(record['ptid']), int(record['id']))}"
+                f"{summary_url(definition.waiting_list_form_key, numbers[int(record['ptid'])], int(record['id']))}"
                 "?calendar_dialog=1"
-            )
+            ) if int(record["ptid"]) in numbers else None
             waiting_list_rows.append(record)
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
     return calendar_month(
@@ -1084,14 +1112,24 @@ def save_nursing_care_schedule(
     request: Request,
     weekday: int = Form(),
     ward: str = Form(),
-    resident: list[int] = Form(),
+    resident: list[str] = Form(),
     selected: list[str] | None = Form(None),
     save_version: str | None = Form(None, alias="_save_version"),
 ):
     if weekday not in nursing_care_schedule.WEEKDAYS or not ward.strip():
         raise HTTPException(422, "曜日とフロアを選んでください。")
-    selected_assignments = _parse_nursing_care_assignments(selected)
     people = importer.fetch_resident_directory()
+    reverse = {person["pt_num"]: person["ptid"] for person in people if person.get("pt_num")}
+    encoded = []
+    for value in selected or ():
+        number, separator, procedure = value.partition(":")
+        if not separator or number not in reverse:
+            raise HTTPException(422, "利用者を確認できません。")
+        encoded.append(f"{reverse[number]}:{procedure}")
+    if any(number not in reverse for number in resident):
+        raise HTTPException(422, "利用者を確認できません。")
+    resident = [reverse[number] for number in resident]
+    selected_assignments = _parse_nursing_care_assignments(encoded)
     current_residents = {r["ptid"] for r in _nursing_care_residents(people, ward)}
     target_residents = current_residents.intersection(resident)
     target_selection = {pair for pair in selected_assignments if pair[0] in target_residents}
@@ -1135,8 +1173,8 @@ def calendar_new_picker(request: Request, calendar_key: str, on: str | None = No
     })
 
 
-@app.get("/calendars/{calendar_key}/new/{ptid}", response_class=HTMLResponse)
-def calendar_new_form(request: Request, calendar_key: str, ptid: int, on: str | None = None):
+@app.get("/calendars/{calendar_key}/new/{pt_num}", response_class=HTMLResponse)
+def calendar_new_form(request: Request, calendar_key: str, ptid: int = Depends(_resident_from_url), on: str | None = None):
     definition = _calendar_definition(calendar_key)
     if on:
         try:
@@ -1178,8 +1216,12 @@ def delete_calendar_document(
         store.delete(summary_id, form_key, expected_version=expected_version)
     except SaveConflict:
         ui = templates.env.get_template("_ui.html").module
+        try:
+            number = importer.fetch_resident_ids()[0].get(summary["ptid"])
+        except psycopg2.Error:
+            number = None
         return HTMLResponse(
-            ui.save_conflict(summary_url(form_key, summary["ptid"], summary_id), expected_version is None),
+            ui.save_conflict(summary_url(form_key, number, summary_id) if number else "", expected_version is None),
             status_code=409, headers=_SAVE_CONFLICT_HEADER,
         )
     return JSONResponse({"deleted": True})
@@ -1300,8 +1342,8 @@ def _floor_day_frame_for(floor: str, day: dt.date) -> dict[str, Any]:
     return {"floor": floor, "date": day, "list_url": f"/daily_log/?month={day:%Y-%m}"}
 
 
-def _to_resident(ptid: int) -> RedirectResponse:
-    return RedirectResponse(f"/residents/{ptid}", status_code=303)
+def _to_resident(pt_num: str) -> RedirectResponse:
+    return RedirectResponse(f"/residents/{pt_num}", status_code=303)
 
 
 def _external_calendar_form(calendar_key: str) -> tuple[ImedicCalendarDefinition, FormDefinition]:
@@ -1349,12 +1391,12 @@ def _saved_record_response(
 ):
     if request.query_params.get("calendar_dialog") == "1":
         edit_url = (
-            calendar_record_url(external_calendar_key, ptid, external_record_id)
+            calendar_record_url(external_calendar_key, request.state.pt_num, external_record_id)
             if external_calendar_key is not None and external_record_id is not None
-            else summary_url(form.key, ptid, summary_id)
+            else summary_url(form.key, request.state.pt_num, summary_id)
         )
         print_url = "" if external_record_id is not None or not form.printable else summary_url(
-            form.key, ptid, summary_id, "print",
+            form.key, request.state.pt_num, summary_id, "print",
         )
         return JSONResponse({
             "summary_id": summary_id,
@@ -1362,8 +1404,8 @@ def _saved_record_response(
             "print_url": print_url,
         })
     # i-MEDIC で取り消された予定の記録は印刷できない（409）ので、修正の画面へ移る。
-    destination = summary_url(form.key, ptid, summary_id, "print") if form.printable and not external_cancelled else summary_url(
-        form.key, ptid, summary_id,
+    destination = summary_url(form.key, request.state.pt_num, summary_id, "print") if form.printable and not external_cancelled else summary_url(
+        form.key, request.state.pt_num, summary_id,
     )
     return RedirectResponse(destination, status_code=303)
 
@@ -1635,6 +1677,8 @@ def _wizard_post(
                         provenance.update(trusted_provenance)
                         baseline_values = payload.get("baseline_values", {}) if summary is None else summary["field_values"]
                         _preserve_unknown_checks(form, values, provenance, baseline_values)
+                        if not demo and "resident_id" in form.schema.all_fields:
+                            values["resident_id"] = request.state.pt_num
                         if demo:
                             demo_answers = [
                                 (field.label, _wizard_display_value(field, values.get(field.key)))
@@ -1745,6 +1789,8 @@ async def _create_form_record(
         retain_invalid_for_display=True,
     )
     values, errors = bound.values, bound.errors
+    if not floor_day and "resident_id" in form.schema.all_fields:
+        values["resident_id"] = request.state.pt_num
     submitted_state = _decode_provenance_state(data.get("_provenance_state"))
     trusted_provenance = bound.trusted_provenance
     provenance = _matching_provenance(
@@ -1817,7 +1863,7 @@ def _edit_form_record(
     ):
         raise HTTPException(404, "帳票が見つかりません。")
     if not s:
-        return _to_resident(ptid)
+        return _to_resident(request.state.pt_num)
     values = dict(s["field_values"])
     if form.wizard and request.query_params.get("wizard_id"):
         target = _wizard_target(ptid, summary_id, external_calendar_key, external_record_id)
@@ -1857,7 +1903,7 @@ async def _update_form_record(
     ):
         raise HTTPException(404, "帳票が見つかりません。")
     if not s:
-        return RedirectResponse("/daily_log/", status_code=303) if floor_day else _to_resident(ptid)
+        return RedirectResponse("/daily_log/", status_code=303) if floor_day else _to_resident(request.state.pt_num)
     frame = _floor_day_frame(s) if floor_day else None
 
     data = await request.form()
@@ -1880,6 +1926,8 @@ async def _update_form_record(
         retain_invalid_for_display=True,
     )
     values, errors = bound.values, bound.errors
+    if not floor_day and "resident_id" in form.schema.all_fields:
+        values["resident_id"] = request.state.pt_num
     trusted_provenance = bound.trusted_provenance
     provenance = _saved_provenance(form, values, s, errors)
     provenance.update(trusted_provenance)
@@ -1916,11 +1964,11 @@ async def _update_form_record(
 
 
 @app.api_route(
-    "/calendars/{calendar_key}/records/{ptid}/{record_id}",
+    "/calendars/{calendar_key}/records/{pt_num}/{record_id}",
     methods=["GET", "POST"],
     response_class=HTMLResponse,
 )
-async def calendar_external_record(request: Request, calendar_key: str, ptid: int, record_id: str):
+async def calendar_external_record(request: Request, calendar_key: str, record_id: str, ptid: int = Depends(_resident_from_url)):
     if request.query_params.get("calendar_dialog") != "1":
         raise HTTPException(404, "外部予定の帳票はカレンダーから開いてください。")
     _, form = _external_calendar_form(calendar_key)
@@ -1972,7 +2020,7 @@ def _register_form_routes(slug: str, form_key: str) -> None:
             "href_suffix": f"/{slug}", "extra": store.last_written(form_key),
         })
 
-    def records(request: Request, ptid: int):
+    def records(request: Request, ptid: int = Depends(_resident_from_url)):
         """その利用者のこの帳票の一覧。新規作成と、保存済みの記録（表示・印刷／修正／これを元に新規作成）への入口。"""
         try:
             basic = importer.fetch_basic(ptid)
@@ -1980,28 +2028,28 @@ def _register_form_routes(slug: str, form_key: str) -> None:
             raise HTTPException(404, str(e))
         summaries = [row for row in store.list_for_resident(ptid) if row["form_type"] == form_key]
         return templates.TemplateResponse(request, "form_records.html", {
-            "ptid": ptid, "basic": basic, "form": f, "summaries": summaries,
+            "ptid": ptid, "pt_num": request.state.pt_num, "basic": basic, "form": f, "summaries": summaries,
             "summary_forms": {form_key: f},
         })
 
-    def new(request: Request, ptid: int, base: int | None = None, blank: bool = False):
+    def new(request: Request, ptid: int = Depends(_resident_from_url), base: int | None = None, blank: bool = False):
         return _new_summary(request, f, ptid, base, blank)
 
-    async def create(request: Request, ptid: int):
+    async def create(request: Request, ptid: int = Depends(_resident_from_url)):
         if f.created_from_calendar and request.query_params.get("calendar_dialog") != "1":
             raise HTTPException(404, "この帳票はカレンダーから登録してください。")
         return await _create_form_record(request, f, ptid)
 
-    def edit(request: Request, ptid: int, summary_id: int):
+    def edit(request: Request, summary_id: int, ptid: int = Depends(_resident_from_url)):
         return _edit_form_record(request, f, ptid, summary_id)
 
-    async def update(request: Request, ptid: int, summary_id: int):
+    async def update(request: Request, summary_id: int, ptid: int = Depends(_resident_from_url)):
         return await _update_form_record(request, f, ptid, summary_id)
 
-    def show(request: Request, ptid: int, summary_id: int):
+    def show(request: Request, summary_id: int, ptid: int = Depends(_resident_from_url)):
         s = _owned(f, ptid, summary_id)
         if not s:
-            return _to_resident(ptid)
+            return _to_resident(request.state.pt_num)
         external_record_id = s.get("external_record_id")
         if external_record_id is not None and f.fetch_external_state is not None:
             external_state = _read_external_record_state(f, ptid, external_record_id)
@@ -2034,44 +2082,44 @@ def _register_form_routes(slug: str, form_key: str) -> None:
     # 予定に結びついた記録の全画面の修正。予定の ID（external_record_id）を渡すので、記録と予定の一致の検査、
     # i-MEDIC の予定の状態（取消など）の読み込み、連絡文・検証はカレンダーのポップアップと同じになる。
     # カレンダーの印（external_calendar_key）は渡さない。画面の作りはポップアップと同じで、「閉じる」だけが無い。
-    def edit_external(request: Request, ptid: int, summary_id: int):
+    def edit_external(request: Request, summary_id: int, ptid: int = Depends(_resident_from_url)):
         s, record_id = external_record_of(ptid, summary_id)
         if s is None:
-            return _to_resident(ptid)
+            return _to_resident(request.state.pt_num)
         external_state = _read_external_record_state(f, ptid, record_id)
         return _edit_form_record(
             request, f, ptid, summary_id, external_record_id=record_id, external_state=external_state,
         )
 
-    async def update_external(request: Request, ptid: int, summary_id: int):
+    async def update_external(request: Request, summary_id: int, ptid: int = Depends(_resident_from_url)):
         s, record_id = external_record_of(ptid, summary_id)
         if s is None:
-            return _to_resident(ptid)
+            return _to_resident(request.state.pt_num)
         return await _update_form_record(request, f, ptid, summary_id, external_record_id=record_id)
 
-    app.add_api_route(f"/residents/{{ptid}}/{slug}", records, methods=["GET"], response_class=HTMLResponse,
+    app.add_api_route(f"/residents/{{pt_num}}/{slug}", records, methods=["GET"], response_class=HTMLResponse,
                       name=f"{slug}_records")
     if f.fetch_external_import is not None:
         # 新しく作るのはカレンダーからだけ。保存済みの記録の修正と印刷は全画面でもできる。
-        app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", edit_external, methods=["GET"],
+        app.add_api_route(f"/{slug}/{{pt_num}}/{{summary_id}}", edit_external, methods=["GET"],
                           response_class=HTMLResponse, name=f"{slug}_edit")
-        app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", update_external, methods=["POST"], name=f"{slug}_update")
+        app.add_api_route(f"/{slug}/{{pt_num}}/{{summary_id}}", update_external, methods=["POST"], name=f"{slug}_update")
         if f.printable:
             app.add_api_route(
-                f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"],
+                f"/{slug}/{{pt_num}}/{{summary_id}}/print", show, methods=["GET"],
                 response_class=HTMLResponse, name=f"{slug}_print",
             )
         return
 
     if not f.created_from_calendar:
-        # /{slug}/{ptid} より先に登録する（後にすると "pick" が利用者IDとして扱われ 422 になる）。
+        # /{slug}/{pt_num} より先に登録する（後にすると "pick" が利用者IDとして扱われる）。
         app.add_api_route(f"/{slug}/pick", pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
-        app.add_api_route(f"/{slug}/{{ptid}}", new, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_new")
-    app.add_api_route(f"/{slug}/{{ptid}}", create, methods=["POST"], name=f"{slug}_create")
-    app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", edit, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_edit")
-    app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", update, methods=["POST"], name=f"{slug}_update")
+        app.add_api_route(f"/{slug}/{{pt_num}}", new, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_new")
+    app.add_api_route(f"/{slug}/{{pt_num}}", create, methods=["POST"], name=f"{slug}_create")
+    app.add_api_route(f"/{slug}/{{pt_num}}/{{summary_id}}", edit, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_edit")
+    app.add_api_route(f"/{slug}/{{pt_num}}/{{summary_id}}", update, methods=["POST"], name=f"{slug}_update")
     if f.printable:
-        app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}/print", show, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_print")
+        app.add_api_route(f"/{slug}/{{pt_num}}/{{summary_id}}/print", show, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_print")
 
 
 for _slug, _form_key in FORM_SLUGS.items():

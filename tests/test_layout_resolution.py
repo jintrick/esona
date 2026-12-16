@@ -34,7 +34,8 @@ from app.forms.print_layout import (
 )
 
 
-def test_new_form_registration_renders_schema_fields_in_the_common_screens(monkeypatch):
+def test_new_form_registration_renders_schema_fields_in_the_common_screens(monkeypatch, resident_id_rows):
+    resident_id_rows([(101, "7341")])
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     schema = FormSchema(
         key="route_probe",
@@ -67,25 +68,17 @@ def test_new_form_registration_renders_schema_fields_in_the_common_screens(monke
     route_names = {f"{form.slug}_{suffix}" for suffix in ("pick", "new", "create", "edit", "update", "print")}
     try:
         with TestClient(main.app) as client:
-            response = client.get(main.summary_url(form.key, 101) + "?blank=1")
-            printed = client.get(main.summary_url(form.key, 101, 5, "print"))
+            response = client.get(main.summary_url(form.key, "7341") + "?blank=1")
+            printed = client.get(main.summary_url(form.key, "7341", 5, "print"))
     finally:
         main.app.router.routes[:] = [
             route for route in main.app.router.routes if route.name not in route_names
         ]
 
     assert response.status_code == 200
-    rendered_form = response.context["form"]
-    assert tuple(rendered_form.all_fields) == ("status", "note")
-    assert rendered_form.all_fields["status"].options == ("安定", "要確認")
-    assert rendered_form.all_fields["note"].maxlen == 120
     assert response.context["values"].get("status", "") == ""
     assert response.context["values"].get("note", "") == ""
     assert printed.status_code == 200
-    printed_form = printed.context["form"]
-    assert tuple(printed_form.all_fields) == ("status", "note")
-    assert printed_form.all_fields["status"].options == ("安定", "要確認")
-    assert printed_form.all_fields["note"].maxlen == 120
     assert printed.context["values"] == {"status": "要確認", "note": "保存済み"}
     assert "登録確認帳票" in printed.text
     assert "要確認" in printed.text

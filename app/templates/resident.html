@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}{{ basic.name or "" }} 様{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(ptid, basic.name or ""), none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(pt_num, basic.name or ""), none)]) }}{% endblock %}
 {% block main %}
-{{ ui.page_title((basic.name or "") ~ " 様", (basic.kana or "") ~ "　ID " ~ ptid) }}
+{{ ui.page_title((basic.name or "") ~ " 様", (basic.kana or "") ~ "　ID " ~ pt_num) }}
 <p>{{ basic.sex or "" }}　{{ basic.birth_date|wareki }}{% if basic.age is not none %}（{{ basic.age }}歳）{% endif %}　{{ basic.care_level or "" }}</p>
 
 {% call ui.toolbar() %}
   {% for key, f in forms.items() if f.show_in_resident %}
     {#- 帳票ごとの一覧へ移る（新規作成も既存の記録もそこから。記録が無い帳票でも同じ）。 #}
-    {{ ui.button(f.title, href=form_records_url(key, ptid), kind="secondary") }}
+    {{ ui.button(f.title, href=form_records_url(key, pt_num), kind="secondary") }}
   {% endfor %}
 {% endcall %}
 
 <h2>作成済みのサマリー</h2>
-{{ ui.summary_table(summaries, ptid, summary_forms) }}
+{{ ui.summary_table(summaries, pt_num, summary_forms) }}
 {% endblock %}
