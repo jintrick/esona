@@ -121,3 +121,70 @@ def test_resolve_wheels_dir_uses_repo_or_shared_worktree_without_bundle_fallback
     local_wheels = worktree_root / "wheels"
     local_wheels.mkdir()
     assert build_bundle._resolve_wheels_dir(None, repo_root=worktree_root) == local_wheels
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_make_bundle_bat_rebuilds_cleanly_without_leaving_old_files(tmp_path):
+    wheels = tmp_path / "wheels_src"
+    wheels.mkdir()
+    (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
+
+    output = tmp_path / "bundle_out"
+    output.mkdir()
+    (output / "stale.txt").write_text("old", encoding="utf-8")
+
+    bat_path = Path(__file__).resolve().parent.parent / "scripts" / "make_bundle.bat"
+    env = {
+        **os.environ,
+        "ESONA_BUNDLE_OUTPUT": str(output),
+        "ESONA_WHEELS_DIR": str(wheels),
+        "ESONA_BUNDLE_NO_OPEN": "1",
+    }
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(bat_path)],
+        cwd=bat_path.parent.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert (output / "trial_start.bat").is_file()
+    assert not (output / "stale.txt").exists()
+    assert not (output / "make_bundle.bat").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
+    missing_wheels = tmp_path / "missing_wheels"
+    output = tmp_path / "bundle_out"
+
+    bat_path = Path(__file__).resolve().parent.parent / "scripts" / "make_bundle.bat"
+    env = {
+        **os.environ,
+        "ESONA_BUNDLE_OUTPUT": str(output),
+        "ESONA_WHEELS_DIR": str(missing_wheels),
+        "ESONA_BUNDLE_NO_OPEN": "1",
+    }
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(bat_path)],
+        cwd=bat_path.parent.parent,
+        input="\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert str(missing_wheels) in result.stderr or str(missing_wheels) in result.stdout
+    assert "wheels" in result.stderr or "wheels" in result.stdout
+    assert "Press any key to continue" in result.stdout or "続行するには何かキーを押してください" in result.stdout
+    assert not output.exists()
