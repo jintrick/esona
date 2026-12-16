@@ -1097,7 +1097,7 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     client, monkeypatch, cleanup, ptid, previous_date, category,
 ):
     basic = {
-        "ptid": ptid, "name": "架空利用者", "kana": "ｶｸｳﾘﾖｳｼｬ", "birth_date": None,
+        "ptid": ptid, "resident_number": "735", "name": "架空利用者", "kana": "ｶｸｳﾘﾖｳｼｬ", "birth_date": None,
         "age": None, "sex": None, "address": None, "care_level": None,
         "key_person_name": None, "key_person_relationship": None,
         "key_person_phone_1": None, "key_person_phone_2": None,
@@ -1126,7 +1126,7 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     form_path = f"/calendars/admissions/new/{ptid}?calendar_dialog=1"
     form = client.get(form_path)
     assert form.status_code == 200
-    assert f'data-calculated="resident_id" data-ui="field_control">{ptid}</span>' in form.text
+    assert 'data-calculated="resident_id" data-ui="field_control">735</span>' in form.text
     assert 'data-calculated="resident_name" data-ui="field_control">架空利用者</span>' in form.text
     assert f'data-calculated="admission_category" data-ui="field_control">{category}</span>' in form.text
     assert 'name="notes"' in form.text
@@ -1147,7 +1147,7 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     cleanup.append(summary_id)
     assert saved_result["print_url"] == ""
     assert store.get(summary_id)["field_values"] == {
-        "resident_id": ptid,
+        "resident_id": "735",
         "resident_name": "架空利用者",
         "admission_category": category,
         "notes": notes,
@@ -1167,7 +1167,7 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     copy_match = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', reopened.text, re.S)
     assert copy_match is not None
     assert html.unescape(copy_match.group(1)) == (
-        f"入所連絡:[{category}・待機]\n[ID]{ptid}\n[氏名]架空利用者\n[備考]{notes}"
+        f"入所連絡:[{category}・待機]\n[ID]735\n[氏名]架空利用者\n[備考]{notes}"
     )
     assert 'data-copy-byte-limit="400"' in reopened.text
     assert 'data-copy-trigger' in reopened.text
@@ -2178,6 +2178,14 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
             WHERE ptid = %s
         """, (expected["ptid"],))
         expected_current_age = cur.fetchone()["age"]
+        cur.execute("""
+            SELECT MIN(NULLIF(BTRIM(pt_num), '')) AS resident_number
+            FROM tbl_ptcnv
+            WHERE ptid = %s
+            GROUP BY ptid
+            HAVING COUNT(DISTINCT NULLIF(BTRIM(pt_num), '')) = 1
+        """, (expected["ptid"],))
+        expected["resident_number"] = cur.fetchone()["resident_number"]
     assert expected["admission_time"] != expected["newest_admission_time"]
     assert expected["room_name"] != expected["newest_room_name"]
     assert expected["kaigodo_code"] != expected["newest_kaigodo_code"]
@@ -2185,7 +2193,7 @@ def test_admission_import_uses_the_selected_record_and_its_event_care_level():
     actual = importer.fetch_admission_import(int(expected["ptid"]), expected["record_id"])
     values = {key: item.value for key, item in actual.items.items()}
     rank_by_code = {f"2{level}": level for level in range(1, 6)}
-    assert values[importer.AdmissionImportKey.RESIDENT_ID] == int(expected["ptid"])
+    assert values[importer.AdmissionImportKey.RESIDENT_ID] == expected["resident_number"]
     assert values[importer.AdmissionImportKey.RESIDENT_NAME] == expected["resident_name"]
     assert values[importer.AdmissionImportKey.CATEGORY] == expected["admission_category"]
     assert values[importer.AdmissionImportKey.ADMISSION_DATE] == expected["date_s"].isoformat()
@@ -2576,7 +2584,7 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     assert values["ventilator"] is True
     assert values["dropoff_destination"] == "架空送り先"
     assert values["dropoff_departure_time"] == "10:00"
-    assert values["resident_id"] == ptid
+    assert values["resident_id"] == basic["resident_number"]
     assert values["resident_name"] == "架空利用者"
     assert values["resident_address"] == "架空住所1-2"
     assert values["admission_category"] == "S"
@@ -2983,7 +2991,7 @@ def test_admission_calendar_print_uses_saved_values_and_conditional_transport(
     assert floor_cell is not None
     assert floor_cell.select_one('[data-print-role="value"]').get_text() == "4"
     assert floor_cell.select_one('[data-print-role="unit"]').get_text() == "F"
-    assert soup.select_one('[data-print-id="resident-id"] .print-value').get_text() == str(ptid)
+    assert soup.select_one('[data-print-id="resident-id"] .print-value').get_text() == "721"
     assert soup.select_one('[data-print-id="resident-room"] .print-value').get_text() == "4-12"
     assert soup.select_one('[data-print-id="resident-name"] .print-value').get_text() == "架空利用者"
     assert soup.select_one('[data-print-id="admission-medication"] .print-value').get_text() == "試験の持参薬"
@@ -3350,7 +3358,7 @@ def test_admission_short_stay_pages_follow_category(client, monkeypatch, categor
         return value.get_text()
 
     shared_values = {
-        "resident_id": str(ptid),
+        "resident_id": "721",
         "resident_name": "全ページ照合利用者",
         "admission_category": category,
         "admission_date": "2026-12-03",
@@ -3664,7 +3672,7 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     assert "readonly" not in attrs
     assert "data-copy-bytes" in reopened.text
     saved_copy = html.unescape(match.group(3))
-    for value in (str(ptid), "保存済みの薬", "医療機関（協力）", "保存済みの備考"):
+    for value in ("721", "保存済みの薬", "医療機関（協力）", "保存済みの備考"):
         assert value in saved_copy
     assert re.search(r'<button[^>]*data-copy-trigger(?![^>]*disabled)[^>]*>', reopened.text)
     assert "data-external-guidance=" in reopened.text
@@ -3731,10 +3739,15 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     assert page.status_code == 200
     html = page.text
     assert "data-picker-query" in html and 'name="ward" value="" checked' in html
-    rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d+)"[^>]*data-in="([01])"( hidden)?>', html)
+    rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d*)"[^>]*data-in="([01])"( hidden)?>', html)
     directory = db.imedic_query("resident_directory.sql")
     assert len(rows) == len(directory)                              # 台帳の全員が入っている
-    assert all(row_href == href.format(pid) for _, row_href, pid, _, _ in rows)
+    rendered_rows = _soup(html).select("tr[data-href]")
+    assert [row_href for _, row_href, _, _, _ in rows] == [href.format(row["ptid"]) for row in directory]
+    assert [resident_id for _, _, resident_id, _, _ in rows] == [row["resident_number"] or "" for row in directory]
+    assert [row.select_one("td.num").get_text(strip=True) for row in rendered_rows] == [
+        row["resident_number"] or "" for row in directory
+    ]
     # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
     assert all(hidden == "" for _, _, _, inres, hidden in rows if inres == "1")
     assert all(hidden == " hidden" and "is-muted" in cls for cls, _, _, inres, hidden in rows if inres == "0")
@@ -3748,11 +3761,13 @@ def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
     cleanup.append(int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1)))
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
     cleanup.append(int(re.search(r"/\d+/(\d+)/print$", disease.headers["location"]).group(1)))
-    row = lambda html: re.search(rf'<tr [^>]*data-id="{ptid}".*?</tr>', html, flags=re.S).group(0)
-    assert "2026/10/3" in row(client.get("/ns_summary/pick").text)       # 看護サマリーの入口には出る
-    assert "2026/10/3" not in row(client.get("/cw_summary/pick").text)   # 介護サマリーの入口には出ない
-    assert "2026/10/4" in row(client.get("/specified_disease/pick").text)
-    assert "2026/10/4" not in row(client.get("/ns_summary/pick").text)
+    row = lambda html, form_slug: re.search(
+        rf'<tr [^>]*data-href="/residents/{ptid}/{form_slug}".*?</tr>', html, flags=re.S,
+    ).group(0)
+    assert "2026/10/3" in row(client.get("/ns_summary/pick").text, "ns_summary")
+    assert "2026/10/3" not in row(client.get("/cw_summary/pick").text, "cw_summary")
+    assert "2026/10/4" in row(client.get("/specified_disease/pick").text, "specified_disease")
+    assert "2026/10/4" not in row(client.get("/ns_summary/pick").text, "ns_summary")
 
 
 def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, ptid, cleanup):
@@ -3939,7 +3954,7 @@ def test_admission_review_shows_actions_in_the_header_and_answers_in_their_own_s
     assert header.select_one(".page-title small") is None
     # 帯には、取り込んだ利用者ID・氏名・区分・入所日が出る
     shown = {value.get_text(strip=True) for value in header.select("[data-dialog-header] [data-calculated]")}
-    assert {str(ptid), "架空利用者", "S", "2026-12-01"} <= shown
+    assert {"721", "架空利用者", "S", "2026-12-01"} <= shown
     assert _guidance_messages(page.text) == _admission_guidance_messages()
     assert not soup.select(".panel [data-dialog-action]")
 
@@ -3950,7 +3965,7 @@ def test_admission_review_shows_actions_in_the_header_and_answers_in_their_own_s
     assert panels[panels.index(soup.select_one("[data-copy-panel]")) + 1] is review_panel
     # 入所日は「予定」の入力ページの答えでもあるので、帯にだけ出る利用者IDと氏名で確かめる
     answers = {value.get_text(strip=True) for value in review_panel.select("dd")}
-    assert answers and not answers & {str(ptid), "架空利用者"}
+    assert answers and not answers & {"721", "架空利用者"}
     assert not soup.select("[data-dialog-close]")
     assert not soup.select(".form-actions a")
 
@@ -4004,7 +4019,7 @@ def test_full_page_shows_the_resident_fields_in_the_header(client, ptid, cleanup
     assert page.status_code == 200
     soup = _soup(page.text)
     shown = soup.select_one('[data-form-header] [data-dialog-header] [data-calculated="resident_id"]')
-    assert shown.get_text(strip=True) == str(ptid)
+    assert shown.get_text(strip=True) == importer.fetch_basic(ptid)["resident_number"]
     assert not soup.select('form [data-calculated="resident_id"]')
 
 
@@ -4677,6 +4692,81 @@ def test_directory_and_roster_agree_on_who_is_in_residence():
     assert roster and directory == roster
 
 
+def test_resident_number_is_imported_for_basic_directory_and_visit():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        cur.execute("""
+            SELECT ptid, MIN(NULLIF(BTRIM(pt_num), '')) AS resident_number
+            FROM tbl_ptcnv
+            GROUP BY ptid
+            HAVING COUNT(DISTINCT NULLIF(BTRIM(pt_num), '')) = 1
+            ORDER BY ptid
+            LIMIT 1
+        """)
+        expected = cur.fetchone()
+    assert expected is not None, "imedic_dev に一意な利用者番号を持つ利用者が必要です"
+    ptid = int(expected["ptid"])
+    expected_number = expected["resident_number"]
+
+    basic = importer.fetch_basic(ptid)
+    assert basic["resident_number"] == expected_number
+    assert importer.fetch_resident_display_number(ptid) == expected_number
+
+    directory_row = next(row for row in importer.fetch_resident_directory() if row["ptid"] == ptid)
+    assert directory_row["resident_number"] == expected_number
+
+    visit = importer.fetch_visit_resident(ptid)
+    assert visit.basic["resident_number"] == expected_number
+    assert visit.values[importer.VisitImportKey.RESIDENT_ID] == expected_number
+
+
+@pytest.mark.parametrize("lookup_result", ["735", None, "unavailable"])
+def test_saved_form_display_hides_internal_id_when_resident_number_is_missing_or_unavailable(
+    client, ptid, cleanup, monkeypatch, lookup_result,
+):
+    summary_id = store.create(
+        "kango", ptid, {"written_on": "2026-09-10"},
+        {"basic": {"ptid": ptid, "name": "架空利用者"}, "diseases": []},
+    )
+    cleanup.append(summary_id)
+    waiting_id = store.create(
+        "waiting_list", ptid,
+        {"resident_id": ptid, "resident_name": "架空利用者", "admission_category": "新規", "notes": "旧記録"},
+        {"basic": {"ptid": ptid, "name": "架空利用者"}, "diseases": []},
+    )
+    cleanup.append(waiting_id)
+
+    def query(sql_file, **params):
+        assert sql_file == "resident_display_number.sql"
+        if lookup_result == "unavailable":
+            raise psycopg2.OperationalError("database unavailable")
+        return [{"resident_number": lookup_result}]
+
+    monkeypatch.setattr(db, "imedic_query", query)
+    for path in (
+        summary_url("kango", ptid, summary_id),
+        summary_url("kango", ptid, summary_id, "print"),
+    ):
+        response = client.get(path)
+        assert response.status_code == 200
+        visible_text = BeautifulSoup(response.text, "html.parser").get_text()
+        assert str(ptid) not in visible_text
+        if lookup_result == "735":
+            assert "735" in visible_text
+        else:
+            assert "735" not in visible_text
+        assert store.get(summary_id)["imedic_snapshot"]["basic"] == {
+            "ptid": ptid, "name": "架空利用者",
+        }
+
+    waiting = client.get(summary_url("waiting_list", ptid, waiting_id))
+    assert waiting.status_code == 200
+    copy_text = _soup(waiting.text).select_one("[data-copy-text]").get_text()
+    assert str(ptid) not in copy_text
+    expected_identifier_line = "[ID]735" if lookup_result == "735" else "[ID]\n"
+    assert expected_identifier_line in copy_text
+
+
 def _print_texts_by_id(html_text: str) -> dict[str, str]:
     return {node["data-print-id"]: node.get_text() for node in _soup(html_text).select("[data-print-id]")}
 
@@ -4747,7 +4837,7 @@ def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(
             "disability_pension": ["身体", "なし"],
             "dentures": ["総義歯", "なし"],
         },
-        {"basic": {}, "diseases": []},
+        {"basic": {"ptid": ptid, "resident_number": "731"}, "diseases": []},
         {},
     )
     cleanup.append(summary_id)
@@ -4769,6 +4859,9 @@ def test_saved_record_with_conflicting_exclusive_multi_options_opens_and_prints(
     print_page = client.get(summary_url("discharge_info", ptid, summary_id, "print"))
     assert print_page.status_code == 200
     print_texts = _print_texts_by_id(print_page.text)
+    resident_id = _soup(print_page.text).select_one('[data-print-id="section-1-resident-id"]')
+    assert resident_id is not None
+    assert resident_id.select_one(".print-value").get_text() == "731"
     assert "身体" in print_texts["section-1-disability-handbook"]
     assert "なし" in print_texts["section-1-disability-handbook"]
     assert "総義歯" in print_texts["section-4-dentures"]

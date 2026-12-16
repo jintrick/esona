@@ -16,6 +16,12 @@ WITH latest_inout AS (
     ORDER BY record_date DESC, ioid DESC, io_seq DESC
     LIMIT 1
 ),
+resident_number AS (
+    SELECT CASE WHEN COUNT(DISTINCT NULLIF(BTRIM(pt_num), '')) = 1
+                THEN MIN(NULLIF(BTRIM(pt_num), '')) END AS resident_number
+    FROM tbl_ptcnv
+    WHERE ptid = :ptid
+),
 nintei AS (
     SELECT
         h.kaigodo,
@@ -48,6 +54,7 @@ nintei AS (
 )
 SELECT
     p.ptid,
+    resident_number.resident_number,
     p.pt_name,
     p.pt_kana,
     p.pt_birthday,
@@ -77,5 +84,6 @@ FROM tbl_ptinf p
 LEFT JOIN ktbl_ptprofile prof ON prof.ptid = p.ptid
 LEFT JOIN ktbl_zokugara_m z1 ON prof.kg1_zoku = z1.zokugara_id
 LEFT JOIN latest_inout io ON true
+LEFT JOIN resident_number ON true
 LEFT JOIN nintei ON true
 WHERE p.ptid = :ptid;

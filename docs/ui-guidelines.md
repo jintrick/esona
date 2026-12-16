@@ -190,12 +190,12 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 | `/` | ダッシュボード（各画面への入口） |
 | `/calendars/` | カレンダーの一覧 → 各カレンダー（`/calendars/{キー}`）へ |
 | `/residents/` | 利用者を選ぶ → その方のページへ |
-| `/residents/{利用者ID}` | その方のサマリーの履歴 |
-| `/residents/{利用者ID}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
+| `/residents/{ptid}` | その方のサマリーの履歴 |
+| `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
 | `/ns_summary/pick` | ダッシュボードのポップアップに入れる利用者選択（HTML 断片。ページではない） |
-| `/ns_summary/{利用者ID}` | 新規作成（選んだら、すぐ入力画面） |
-| `/ns_summary/{利用者ID}/{サマリーID}` | 修正（入所連絡票を含む全帳票） |
-| `/ns_summary/{利用者ID}/{サマリーID}/print` | 表示・印刷 |
+| `/ns_summary/{ptid}` | 新規作成（選んだら、すぐ入力画面） |
+| `/ns_summary/{ptid}/{summary_id}` | 修正（入所連絡票を含む全帳票） |
+| `/ns_summary/{ptid}/{summary_id}/print` | 表示・印刷 |
 | `/daily_log/?month=YYYY-MM` | 施設業務日誌の月ごとの一覧と、日誌を開く入口（フロアと日付を選ぶ） |
 | `/daily_log/open?floor=&date=` | 日誌があれば修正へ、無ければ新規作成へ移る |
 | `/daily_log/new?floor=&date=` | 新規作成（その日のその階の在所の人数を取り込む） |

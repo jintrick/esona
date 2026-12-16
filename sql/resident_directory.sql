@@ -8,7 +8,14 @@
 -- 在所中の判定と並び順は sql/active_residents_roster.sql（検証済み）と同じ。
 -- ==============================================================================
 
-WITH latest_bed AS (
+WITH resident_number AS (
+    SELECT ptid,
+           CASE WHEN COUNT(DISTINCT NULLIF(BTRIM(pt_num), '')) = 1
+                THEN MIN(NULLIF(BTRIM(pt_num), '')) END AS resident_number
+    FROM tbl_ptcnv
+    GROUP BY ptid
+),
+latest_bed AS (
     SELECT ptid, byoutou_id, room_id, bed_id,
            ROW_NUMBER() OVER (PARTITION BY ptid ORDER BY ent_date DESC, ioid DESC, io_seq DESC) AS rn
     FROM tbl_bedj
@@ -23,6 +30,7 @@ latest_inout AS (
 )
 SELECT
     p.ptid,
+    resident_number.resident_number,
     p.pt_name,
     p.pt_kana,
     date_part('year', age(CURRENT_DATE, p.pt_birthday))::int AS age,
@@ -34,6 +42,7 @@ SELECT
     CASE WHEN bed.ptid IS NOT NULL THEN io.io_nyuin_ymd END AS admission_date,
     CASE WHEN bed.ptid IS NULL AND io.io_ymd2 < DATE '3000-01-01' THEN io.io_ymd2 END AS discharge_date
 FROM tbl_ptinf p
+LEFT JOIN resident_number ON resident_number.ptid = p.ptid
 LEFT JOIN latest_bed bed ON bed.ptid = p.ptid AND bed.rn = 1
 LEFT JOIN latest_inout io ON io.ptid = p.ptid AND io.rn = 1
 LEFT JOIN tbl_byoutou_m byo ON bed.byoutou_id = byo.byoutou_id

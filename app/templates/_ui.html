@@ -26,7 +26,7 @@
 
 {# 利用者を表すパンくずの文言。「ID + 利用者名」の形にそろえる（例: 900000000 見本 太郎 様）。
    同姓同名や似た名前の取り違えを防ぐため、名前だけにしない。 #}
-{% macro resident_label(ptid, name) -%}<span data-ui="resident_label">{{ ptid }} {{ name }} 様</span>{%- endmacro %}
+{% macro resident_label(resident_number, name) -%}<span data-ui="resident_label">{{ resident_number or "" }} {{ name }} 様</span>{%- endmacro %}
 
 {# 印刷帳票の項目ペア（ラベル＋値）。値は value 引数または {% call %} ブロックで渡す。
    layout: wide / multiline / value-only（省略時は通常の横並び）
@@ -69,13 +69,13 @@
 {%- endmacro %}
 
 {# 印刷帳票のタイトル行。左に帳票名（h1）と任意の項目値（value）、右端に記載日と利用者ID。 #}
-{% macro report_header(title, written_on="", ptid="", value="") -%}
+{% macro report_header(title, written_on="", resident_number="", value="") -%}
 <header class="report-header" data-ui="report_header">
   <div class="report-header__title">
     <h1 class="report-title">{{ title }}</h1>
     {% if value %}<span class="field-value report-header__value">{{ value }}</span>{% endif %}
   </div>
-  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ ptid }}</p>
+  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ resident_number or "" }}</p>
 </header>
 {%- endmacro %}
 
@@ -416,13 +416,13 @@
 </span>
 {%- endmacro %}
 
-{# 利用者選択。ID・フリガナを打って探すか、フロアを選んで一覧から選ぶ。行を押すと href_base + 利用者ID へ進む。
+{# 利用者選択。ID・フリガナを打って探すか、フロアを選んで一覧から選ぶ。行を押すと href_base + ptid へ進む。
    people      : sql/resident_directory.sql の結果（台帳の全員。在所中 → 退所済みの順）
    wards       : [{"name": 病棟名, "count": 人数}, ...]
    default_ward: 最初に選んでおくフロア（空なら「すべて」）
    href_base   : 選んだ後の行き先の前半（例: "/residents/"）
-   href_suffix : 選んだ後の行き先の、利用者IDより後ろ（例: "/ns_summary" → /residents/{ID}/ns_summary）。省略可
-   extra_label / extra: 入口ごとに足す列の見出しと、利用者ID → 値（例: 前回の記載日）。省略可
+   href_suffix : 選んだ後の行き先の、ptid より後ろ（例: "/ns_summary" → /residents/{ptid}/ns_summary）。省略可
+   extra_label / extra: 入口ごとに足す列の見出しと、ptid → 値（例: 前回の記載日）。省略可
    動きは static/js/resident-picker.js。表は1つで、打てば全フロアと退所済みの方から探す。 #}
 {% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="") -%}
 {%- set in_count = people|selectattr("in_residence")|list|length -%}
@@ -440,7 +440,7 @@
     <tbody>
     {% for p in people %}
       {%- set ward = p.ward_name or "" -%}
-      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.ptid }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
           {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
         <td>{{ ward }}</td>
         {% if p.in_residence -%}
@@ -448,7 +448,7 @@
         {%- else -%}
         <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
         {%- endif %}
-        <td class="num">{{ p.ptid }}</td>
+        <td class="num">{{ p.resident_number or "" }}</td>
         <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}">{{ p.name }}</a>{% endif %}</td>
         <td>{{ p.kana or "" }}</td>
         <td class="num">{{ p.age if p.age is not none else "" }}</td>

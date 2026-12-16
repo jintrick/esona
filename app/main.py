@@ -115,6 +115,28 @@ def _fetch_for_form(
     return form.fetch_import(ptid) if form.fetch_import is not None else importer.fetch(ptid)
 
 
+def _resident_display_basic(basic: dict[str, Any], ptid: int | None) -> dict[str, Any]:
+    """Resolve the staff-facing identifier while leaving the saved snapshot intact."""
+    result = dict(basic)
+    if "resident_number" not in result:
+        result["resident_number"] = None
+        if ptid is not None:
+            try:
+                result["resident_number"] = importer.fetch_resident_display_number(ptid)
+            except (psycopg2.Error, LookupError):
+                pass
+    return result
+
+
+def _set_resident_display_values(
+    form: FormDefinition, values: dict[str, Any], resident_number: str | None,
+) -> None:
+    for key, source in form.source_keys.items():
+        field = form.schema.all_fields.get(key)
+        if field is not None and field.kind == "calculated" and source in importer.RESIDENT_ID_IMPORT_KEYS:
+            values[key] = resident_number or ""
+
+
 def _external_record_state(
     form: FormDefinition,
     ptid: int,
@@ -307,14 +329,16 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     external_state = external_state or {}
     external_cancelled = bool(external_state.get("cancelled"))
     if imp is not None:
-        basic, diseases = imp.basic, imp.diseases
+        basic, diseases = dict(imp.basic), imp.diseases
         refs = {}
     else:
         snap = summary["imedic_snapshot"]
-        basic, diseases, refs = snap.get("basic", {}), snap.get("diseases", []), {}
+        basic, diseases, refs = dict(snap.get("basic", {})), snap.get("diseases", []), {}
+    basic = _resident_display_basic(basic, ptid)
     values = form.prepare_values(values)
     rendered_values = saved_form_copy.copied_display_values(form, values, FORM_DEFINITIONS)
     rendered_values.update(display_values or {})
+    _set_resident_display_values(form, rendered_values, basic.get("resident_number"))
     if form.wizard or external_state:
         rendered_values["_is_cancelled"] = external_cancelled
     provenance = provenance or {}
@@ -388,6 +412,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     copy_values = dict(summary["field_values"]) if summary is not None else dict(values)
     if summary is not None:
         _restore_calculated_fields(form, copy_values, summary=summary)
+    _set_resident_display_values(form, copy_values, basic.get("resident_number"))
     copy_message_view = form.build_copy_message_view(
         copy_values, external_state, has_saved_record=summary is not None,
     )
@@ -477,6 +502,9 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
                   provenance: dict[str, dict[str, Any]] | None = None, *,
                   floor_day: dict[str, Any] | None = None) -> HTMLResponse:
     """帳票の印刷配置と内容を解決して共通の印刷テンプレートで表示する。"""
+    basic = _resident_display_basic(basic, summary.get("ptid"))
+    values = dict(values)
+    _set_resident_display_values(form, values, basic.get("resident_number"))
     input_form = _resolved_input_layout(form)
     values = visible_values(input_form, values, wizard=form.wizard)
     provenance = {key: item for key, item in (provenance or {}).items() if key in values}
@@ -500,7 +528,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         print_context = {
             "basic.name": basic.get("name") or "",
             "basic.kana": basic.get("kana") or "",
-            "basic.ptid": basic.get("ptid") or summary.get("ptid") or "",
+            "basic.resident_number": basic.get("resident_number") or "",
             "basic.birth_date": format_print_date(basic.get("birth_date")),
             "basic.care_level": basic.get("care_level") or "",
             "facility.name": config.facility_name(),
