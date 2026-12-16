@@ -346,7 +346,7 @@ PRINT_STRUCTURE = (
             _row("section-1-resident-and-birth",
                  PrintNode("cell", label="氏名", identifier="section-1-resident-name", children=(
                      PrintNode("value", value_key="basic.kana", identifier="section-1-resident-kana", value_prefix="（ﾌﾘｶﾞﾅ）"),
-                     PrintNode("value", value_key="basic.ptid", identifier="section-1-resident-id", value_prefix="ID:"),
+                     PrintNode("value", value_key="basic.resident_number", identifier="section-1-resident-id", value_prefix="ID:"),
                      PrintNode("value", value_key="basic.name", identifier="section-1-resident-name-value"),
                  )),
                  _cell("section-1-birth-date", "生年月日", "basic.birth_date", value_prefix="西暦 "),

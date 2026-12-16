@@ -20,6 +20,7 @@ def mock_admission_import_queries(
     record_id = "99001"
     basic = {
         "ptid": ptid,
+        "resident_number": "721",
         "pt_name": "架空利用者",
         "pt_kana": "ｶｸｳﾘﾖｳｼｬ",
         "pt_birthday": dt.date(1980, 1, 2),
@@ -62,6 +63,8 @@ def mock_admission_import_queries(
             return []
         if sql_file == "current_operator.sql":
             return []
+        if sql_file == "resident_display_number.sql":
+            return [{"resident_number": "721"}] if params["ptid"] == ptid else []
         raise AssertionError(f"予期しない i-MEDIC クエリ: {sql_file}")
 
     monkeypatch.setattr(db, "imedic_query", query)

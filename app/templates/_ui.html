@@ -26,7 +26,7 @@
 
 {# 利用者を表すパンくずの文言。「ID + 利用者名」の形にそろえる（例: 900000000 見本 太郎 様）。
    同姓同名や似た名前の取り違えを防ぐため、名前だけにしない。 #}
-{% macro resident_label(ptid, name) -%}<span data-ui="resident_label">{{ ptid }} {{ name }} 様</span>{%- endmacro %}
+{% macro resident_label(resident_number, name) -%}<span data-ui="resident_label">{{ resident_number or "" }} {{ name }} 様</span>{%- endmacro %}
 
 {# 印刷帳票の項目ペア（ラベル＋値）。値は value 引数または {% call %} ブロックで渡す。
    layout: wide / multiline / value-only（省略時は通常の横並び）
@@ -69,13 +69,13 @@
 {%- endmacro %}
 
 {# 印刷帳票のタイトル行。左に帳票名（h1）と任意の項目値（value）、右端に記載日と利用者ID。 #}
-{% macro report_header(title, written_on="", ptid="", value="") -%}
+{% macro report_header(title, written_on="", resident_number="", value="") -%}
 <header class="report-header" data-ui="report_header">
   <div class="report-header__title">
     <h1 class="report-title">{{ title }}</h1>
     {% if value %}<span class="field-value report-header__value">{{ value }}</span>{% endif %}
   </div>
-  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ ptid }}</p>
+  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ resident_number or "" }}</p>
 </header>
 {%- endmacro %}
 
@@ -440,7 +440,7 @@
     <tbody>
     {% for p in people %}
       {%- set ward = p.ward_name or "" -%}
-      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.ptid }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
           {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
         <td>{{ ward }}</td>
         {% if p.in_residence -%}
@@ -448,7 +448,7 @@
         {%- else -%}
         <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
         {%- endif %}
-        <td class="num">{{ p.ptid }}</td>
+        <td class="num">{{ p.resident_number or "" }}</td>
         <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}">{{ p.name }}</a>{% endif %}</td>
         <td>{{ p.kana or "" }}</td>
         <td class="num">{{ p.age if p.age is not none else "" }}</td>

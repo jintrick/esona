@@ -172,7 +172,7 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
     print_context = {
         "basic.name": "見本 太郎",
         "basic.kana": "ミホン タロウ",
-        "basic.ptid": 900000001,
+        "basic.resident_number": "731",
         "basic.birth_date": "1940年4月1日",
         "basic.care_level": "要介護3",
         "facility.name": "見本施設",
@@ -185,7 +185,7 @@ def test_discharge_print_renders_form_rows_cells_and_print_values():
     html = templates.env.get_template("print.html").render(
         form=resolved_form,
         summary={"ptid": 900000001, "id": 21},
-        basic={"name": "見本 太郎"},
+        basic={"name": "見本 太郎", "resident_number": "731"},
         diseases=[],
         values=values,
         print_doc=print_document,

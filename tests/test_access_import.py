@@ -675,7 +675,7 @@ def test_visit_print_writes_values_and_units_separately(monkeypatch):
     saved = {
         "id": 501, "ptid": 421, "form_type": "visit", "version": 1, "written_on": None, "created_at": None,
         "field_values": values, "field_provenance": {},
-        "imedic_snapshot": {"basic": {"ptid": 421}, "diseases": []},
+        "imedic_snapshot": {"basic": {"ptid": 421, "resident_number": "421"}, "diseases": []},
     }
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     monkeypatch.setattr(main.store, "get", lambda *_: saved)
