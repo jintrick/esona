@@ -13,7 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from app.config import FACILITY_SETTING_KEYS, parse_daily_log_floors
+from app.config import parse_daily_log_floors
+from app.facility_settings import FACILITY_SETTING_KEYS
 from app.repo_paths import shared_repository_root
 
 SYSTEM_DIR_NAME = "system"
@@ -103,7 +104,8 @@ def _facility_settings_problems(path: Path) -> list[str]:
     try:
         from dotenv import dotenv_values
 
-        values = dotenv_values(path, encoding="utf-8-sig")
+        # 展開しない。施設で読む値（trial_setup が単一引用符で書く値）と、ここで検証する値を同じにする。
+        values = dotenv_values(path, encoding="utf-8-sig", interpolate=False)
     except (OSError, UnicodeDecodeError, ValueError) as error:
         return [f"読み取れません: {path}（{type(error).__name__}）"]
     problems: list[str] = []
@@ -113,6 +115,8 @@ def _facility_settings_problems(path: Path) -> list[str]:
             problems.append(f"{key} が無い、または空です。")
         elif "\n" in value or "\r" in value:
             problems.append(f"{key} の値に改行があります。")
+        elif "'" in value:
+            problems.append(f"{key} の値に単一引用符（'）は使えません。")
     floors_text = values.get("DAILY_LOG_FLOORS") or ""
     if floors_text.strip():
         try:

@@ -30,7 +30,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from app.batch_log import BatchLogger, default_log_dir, default_log_path, mask_secrets  # noqa: E402
-from app.config import FACILITY_SETTING_KEYS  # noqa: E402
+from app.facility_settings import FACILITY_SETTING_KEYS  # noqa: E402
 
 LIB = HERE / "lib"
 WHEELS = HERE / "wheels"
@@ -671,7 +671,7 @@ def missing_facility_settings() -> dict[str, str]:
 
     if not FACILITY_SETTINGS.is_file():
         return {}
-    source = dotenv_values(FACILITY_SETTINGS, encoding="utf-8-sig")
+    source = dotenv_values(FACILITY_SETTINGS, encoding="utf-8-sig", interpolate=False)
     current = dotenv_values(ENV, encoding="utf-8-sig") if ENV.is_file() else {}
     return {
         key: value
@@ -685,7 +685,8 @@ def save_facility_settings(values: dict[str, str]) -> None:
     from dotenv import set_key
 
     for key, value in values.items():
-        set_key(ENV, key, value, encoding="utf-8")
+        # 単一引用符で書く（dotenv は単一引用符の中を展開しない）。値は facility.env の文字どおりになる。
+        set_key(ENV, key, value, quote_mode="always", encoding="utf-8")
         if _logger is not None:
             _logger.record(f"施設固有の設定を .env に補いました: {key}")
 

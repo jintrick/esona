@@ -402,20 +402,33 @@ def _broken_settings(tmp_path: Path, case: str) -> Path:
 
 
 @pytest.mark.parametrize(
-    "case", ["missing_file", "not_utf8", "missing_key", "empty_value", "floors_not_json", "floors_empty"],
+    ("case", "named_in_message"),
+    [
+        ("missing_file", "path"),
+        ("not_utf8", "path"),
+        ("missing_key", "FACILITY_NAME"),
+        ("empty_value", "FACILITY_TEL"),
+        ("floors_not_json", "DAILY_LOG_FLOORS"),
+        ("floors_empty", "DAILY_LOG_FLOORS"),
+    ],
 )
-def test_build_bundle_stops_before_touching_output_when_facility_settings_are_broken(tmp_path, case):
+def test_build_bundle_stops_before_touching_output_when_facility_settings_are_broken(
+    tmp_path, monkeypatch, capsys, case, named_in_message,
+):
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
     (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
     settings = _broken_settings(tmp_path, case)
+    monkeypatch.setenv("ESONA_FACILITY_SETTINGS", str(settings))
 
     output = tmp_path / "bundle_out"
     output.mkdir()
     (output / "previous.txt").write_text("keep", encoding="utf-8")
 
-    with pytest.raises(build_bundle.FacilitySettingsError):
-        build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings, clean=True)
+    code = build_bundle.main(["--output", str(output), "--wheels", str(wheels), "--clean"])
 
+    assert code == 1
     assert (output / "previous.txt").read_text(encoding="utf-8") == "keep"
     assert not (output / "system").exists()
+    expected = str(settings) if named_in_message == "path" else named_in_message
+    assert expected in capsys.readouterr().err
