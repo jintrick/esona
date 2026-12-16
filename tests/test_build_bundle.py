@@ -256,3 +256,95 @@ def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
     assert str(missing_wheels) in stderr or str(missing_wheels) in stdout
     assert "wheels" in stderr or "wheels" in stdout
     assert not output.exists()
+
+
+def _link_test_venv(target_venv_dir: Path) -> None:
+    import sys
+
+    real_python = Path(__file__).resolve().parent.parent.parent.parent.parent / ".venv" / "Scripts" / "python.exe"
+    venv_target = real_python.parent.parent if real_python.is_file() else Path(sys.executable).parent.parent
+    subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(target_venv_dir), str(venv_target)],
+        check=True,
+        capture_output=True,
+    )
+
+
+def _setup_dummy_make_bundle(repo_or_worktree: Path, recorded_file: Path) -> Path:
+    import shutil
+
+    scripts_dir = repo_or_worktree / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    src_bat = Path(__file__).resolve().parent.parent / "scripts" / "make_bundle.bat"
+    dst_bat = scripts_dir / "make_bundle.bat"
+    shutil.copy2(src_bat, dst_bat)
+    (scripts_dir / "build_bundle.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"Path(r'{recorded_file}').write_text(sys.argv[sys.argv.index('--output') + 1], encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    return dst_bat
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_make_bundle_bat_double_click_without_git_in_path_uses_repo_venv(tmp_path):
+    main_repo = tmp_path / "parent" / "work" / "esona"
+    main_repo.mkdir(parents=True)
+    _link_test_venv(main_repo / ".venv")
+
+    recorded_file = tmp_path / "recorded_output.txt"
+    bat_path = _setup_dummy_make_bundle(main_repo, recorded_file)
+
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    env = {k: v for k, v in os.environ.items() if k != "ESONA_BUNDLE_OUTPUT"}
+    env["PATH"] = f"{system_root}\\System32;{system_root}"
+    env["ESONA_BUNDLE_NO_OPEN"] = "1"
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(bat_path)],
+        cwd=bat_path.parent,
+        input="\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert Path(recorded_file.read_text(encoding="utf-8")) == main_repo.parent / "esona_bundle" / "esona"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_make_bundle_bat_from_worktree_without_git_in_path_outputs_beside_main_repo(tmp_path):
+    main_repo = tmp_path / "parent" / "work" / "esona"
+    worktree = main_repo / ".gh-maestro" / "worktrees" / "wt"
+    worktree.mkdir(parents=True)
+    _link_test_venv(main_repo / ".venv")
+
+    recorded_file = tmp_path / "recorded_output.txt"
+    bat_path = _setup_dummy_make_bundle(worktree, recorded_file)
+
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    env = {k: v for k, v in os.environ.items() if k != "ESONA_BUNDLE_OUTPUT"}
+    env["PATH"] = f"{system_root}\\System32;{system_root}"
+    env["ESONA_BUNDLE_NO_OPEN"] = "1"
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(bat_path)],
+        cwd=bat_path.parent,
+        input="\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert Path(recorded_file.read_text(encoding="utf-8")) == main_repo.parent / "esona_bundle" / "esona"

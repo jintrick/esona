@@ -10,10 +10,10 @@ set "MAIN_WORKSPACE="
 for /f "usebackq delims=" %%G in (`git -C "%REPO_ROOT%" rev-parse --path-format=absolute --git-common-dir 2^>nul`) do (
   for %%P in ("%%~G\..") do set "MAIN_WORKSPACE=%%~fP"
 )
-if not defined MAIN_WORKSPACE (
-  set "MAIN_WORKSPACE=%REPO_ROOT%"
-  if not exist "%MAIN_WORKSPACE%\.venv\Scripts\python.exe" (
-    for %%I in ("%REPO_ROOT%\..\..\..") do set "MAIN_WORKSPACE=%%~fI"
+if not defined MAIN_WORKSPACE set "MAIN_WORKSPACE=%REPO_ROOT%"
+if not exist "%MAIN_WORKSPACE%\.venv\Scripts\python.exe" (
+  for %%I in ("%REPO_ROOT%\..\..\..") do (
+    if exist "%%~fI\.venv\Scripts\python.exe" set "MAIN_WORKSPACE=%%~fI"
   )
 )
 
