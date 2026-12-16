@@ -4,7 +4,7 @@ chcp 65001 >nul
 setlocal
 set "PYTHONUTF8=1"
 
-for %%I in ("%~dp0.") do set "BATCH_DIR=%%~fI"
+for %%I in ("%~dp0..") do set "BATCH_DIR=%%~fI"
 set "MAIN_WORKSPACE=%BATCH_DIR%"
 if not exist "%MAIN_WORKSPACE%\.venv\Scripts\python.exe" goto find_main_workspace
 if not exist "%MAIN_WORKSPACE%\.env" goto find_main_workspace
@@ -17,7 +17,7 @@ for %%I in ("%BATCH_DIR%\..\..\..") do set "MAIN_WORKSPACE=%%~fI"
 set "PYTHON=%MAIN_WORKSPACE%\.venv\Scripts\python.exe"
 if not exist "%PYTHON%" (
   echo [エラー] 本体 workspace の仮想環境が見つかりません: %PYTHON%
-  echo         app_start.bat と同じ .venv を用意してください。
+  echo         scripts\app_start.bat と同じ .venv を用意してください。
   pause
   exit /b 1
 )

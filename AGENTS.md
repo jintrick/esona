@@ -110,9 +110,10 @@ esona/
 │   ├── templates/ / static/    # UIテンプレート、静的アセット
 │   └── data/                   # アプリ専用ローカルデータ/DB
 ├── sql/                        # 検証済み確定SQL・データ取得定義
+├── facility/                   # 施設で使うバッチ・準備スクリプト・README 元
+├── scripts/                    # 開発機用バッチ・一式作成・テスト実行スクリプト
 ├── docs/                       # 調査報告書、設計仕様書、要件定義書
-├── AGENTS.md                   # 本開発要件・規約
-└── postgre_start.bat / stop    # PostgreSQL起動・停止スクリプト
+└── AGENTS.md                   # 本開発要件・規約
 ```
 
 ---
@@ -120,7 +121,7 @@ esona/
 ### 4.1 開発時の起動とテスト
 
 ```
-postgre_start.bat                                   # 開発用PostgreSQLを起動（imedic_dev と resona_app_dev）
+scripts\postgre_start.bat                           # 開発用PostgreSQLを起動（imedic_dev と resona_app_dev）
 .venv\Scripts\python -m pip install -r requirements-dev.txt # 初回のみ。開発用依存（Ruff）を導入
 .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app --reload-dir sql
 .venv\Scripts\python -m pytest tests -q             # 結合テスト（PostgreSQLが起動している必要あり。アプリ用テストDB resona_app_test_* は自動作成・削除される）
@@ -129,7 +130,7 @@ npm run lint                                         # JavaScript・CSS・Python
 npm test                                             # JavaScript の DOM テスト（Vitest + jsdom）
 ```
 
-- **ふだんは `app_start.bat` を実行すればよい。** PostgreSQL が止まっていれば起動し、アプリを `--reload` 付きで立ち上げ、ブラウザを開く。すでにアプリが動いていればブラウザを開くだけ。止めるときはその窓で Ctrl+C。
+- **ふだんは `scripts\app_start.bat` を実行すればよい。** PostgreSQL が止まっていれば起動し、アプリを `--reload` 付きで立ち上げ、ブラウザを開く。すでにアプリが動いていればブラウザを開くだけ。止めるときはその窓で Ctrl+C。
 - **マージ前の画面確認は、PR の worktree でアプリを 8000 以外の空いているポートで起動し、URL と、確かめる操作・開く画面を示すだけにする。** ブラウザを操作したり、確かめるためのデータを探したり作ったりしない。開発用DBの記録は2026-09-10までなので、それより前の月を示す。
 - **開発中は必ず `--reload` を付けて起動する。** 付けないと、画面のひな形（テンプレート）は開くたびに読み直されるのに、プログラム（`.py`）は起動時のまま使われ続ける。その結果「新しい画面に古いプログラム」という組み合わせになり、画面の一部が欠けて見える（2026-11-17、利用者一覧のフロア切り替えが「すべて」だけになった原因）。
 - 画面を変えたあとに表示がおかしいときは、まずアプリの起動時刻とプログラムの更新時刻を比べる。

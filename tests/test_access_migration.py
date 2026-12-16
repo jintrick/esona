@@ -10,10 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import access_admission_import, access_migration, access_reader, db, importer, store
+from app import access_admission_import, access_migration, access_reader, db, importer, repo_paths, store
 from app.doctype import FORM_DEFINITIONS
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FormSchema
+from facility import trial_setup
 
 
 # One entry is required for every registered form. A tuple declares the Access
@@ -753,27 +754,34 @@ def test_all_forms_are_prepared_before_the_first_form_is_written(monkeypatch):
     assert writes == []
 
 
-def test_access_runtime_uses_bundle_wheels_next_to_the_shared_worktree(monkeypatch, tmp_path):
+def test_access_runtime_uses_repository_wheels_next_to_the_shared_worktree(monkeypatch, tmp_path):
     repository_root = tmp_path / "esona"
     common_dir = repository_root / ".git"
     app_root = repository_root / ".gh-maestro" / "worktrees" / "issue-27"
-    wheels = tmp_path / "esona_bundle" / "wheels"
-    wheels.mkdir(parents=True)
-    (wheels / "python-3.12.10-embed-win32.zip").touch()
-    (wheels / "pyodbc-5.5.0-cp312-cp312-win32.whl").touch()
+    bundle_wheels = tmp_path / "esona_bundle" / "wheels"
+    bundle_wheels.mkdir(parents=True)
     monkeypatch.delenv("ESONA_WHEELS_DIR", raising=False)
     monkeypatch.setattr(access_reader, "HERE", app_root)
-    monkeypatch.setattr("trial_setup.access_runtime_ready", lambda _runtime: False)
+    monkeypatch.setattr(trial_setup, "access_runtime_ready", lambda _runtime: False)
     monkeypatch.setattr(
-        access_migration.subprocess,
+        repo_paths.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0, stdout=str(common_dir), stderr="",
         ),
     )
+
+    with pytest.raises(FileNotFoundError):
+        access_migration._wheels_directory(app_root)
+
+    wheels = repository_root / "wheels"
+    wheels.mkdir(parents=True)
+    (wheels / "python-3.12.10-embed-win32.zip").touch()
+    (wheels / "pyodbc-5.5.0-cp312-cp312-win32.whl").touch()
     runtime_calls = []
     monkeypatch.setattr(
-        "trial_setup.prepare_access_runtime",
+        trial_setup,
+        "prepare_access_runtime",
         lambda runtime_root, wheels_dir: runtime_calls.append((runtime_root, wheels_dir)),
     )
 
@@ -785,13 +793,14 @@ def test_access_runtime_uses_bundle_wheels_next_to_the_shared_worktree(monkeypat
 def test_ready_access_runtime_skips_wheels_discovery(monkeypatch):
     app_root = Path("worktree")
     monkeypatch.setattr(access_reader, "HERE", app_root)
-    monkeypatch.setattr("trial_setup.access_runtime_ready", lambda _runtime: True)
+    monkeypatch.setattr(trial_setup, "access_runtime_ready", lambda _runtime: True)
     monkeypatch.setattr(
         access_migration, "_wheels_directory",
         lambda _root: (_ for _ in ()).throw(AssertionError("wheels should not be searched")),
     )
     monkeypatch.setattr(
-        "trial_setup.prepare_access_runtime",
+        trial_setup,
+        "prepare_access_runtime",
         lambda *_args: (_ for _ in ()).throw(AssertionError("runtime should not be reinstalled")),
     )
 
@@ -815,7 +824,7 @@ def test_worktree_batch_loads_workspace_env_when_it_has_no_local_env(monkeypatch
     monkeypatch.delenv("IMEDIC_DB_NAME", raising=False)
     monkeypatch.delenv("APP_DB_NAME", raising=False)
     monkeypatch.setattr(
-        access_migration.subprocess,
+        repo_paths.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0, stdout=str(common_dir), stderr="",
