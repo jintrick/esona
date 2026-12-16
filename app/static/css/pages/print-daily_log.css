@@ -1,21 +1,35 @@
-/* 施設業務日誌の印刷の仮のスタイル。区分・行・欄の区切りと並びが分かる程度に置く。
-   大きさ・余白・文字の詰めは css-handoff で仕上げる。 */
+/* 施設業務日誌の印刷スタイル（A4縦・モノクロ印刷前提） */
 [data-print-form="daily-log"] {
   box-sizing: border-box;
   padding: var(--space-print-page-inset);
   background: var(--color-surface);
+  color: var(--print-ink);
   font-size: var(--font-print-sm);
+  line-height: 1.35;
   box-shadow: var(--shadow-sheet);
 }
 
 @media print {
-  [data-print-form="daily-log"] { box-shadow: none; }
+  [data-print-form="daily-log"] {
+    box-shadow: none;
+  }
 }
 
-[data-print-form="daily-log"] :is([data-print-role="header"], [data-print-role="section"], [data-print-id="document-footer"]) {
-  margin-top: var(--space-1-5);
+/* セクション間の余白 */
+[data-print-form="daily-log"] :is(
+  [data-print-id="date-and-managers"],
+  [data-print-id="population"],
+  [data-print-id="movement-rescue-bedridden"],
+  [data-print-id="recreation-dementia-burden"],
+  [data-print-id="visit-section"],
+  [data-print-id="outing-transfer"],
+  [data-print-id="procedures"],
+  [data-print-id="document-footer"]
+) {
+  margin-top: var(--space-2);
 }
 
+/* 基本の行・セル */
 [data-print-form="daily-log"] [data-print-role="row"] {
   display: grid;
   grid-auto-flow: column;
@@ -24,49 +38,346 @@
 
 [data-print-form="daily-log"] :is([data-print-role="cell"], [data-print-role="heading"]) {
   min-width: 0;
-  min-height: 5mm;
-  padding: var(--space-0-25);
-  border: var(--border-width-thin) solid var(--print-ink);
+  min-height: 5.5mm;
+  padding: var(--space-0-5) var(--space-1);
+  background: var(--color-surface);
+  border-top: 0;
+  border-left: 0;
+  border-right: var(--border-width-thin) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
   overflow-wrap: anywhere;
 }
 
-/* タイトルの行は左、決裁の見出しの行と押印欄の行は右 */
+[data-print-form="daily-log"] [data-print-role="unit"] {
+  font-size: var(--font-print-daily-log-10);
+  margin-left: var(--space-0-25);
+}
+
+/* ============================================================================
+   1. タイトル・決裁欄
+   ============================================================================ */
 [data-print-form="daily-log"] [data-print-id="document-heading"] {
   display: grid;
-  grid-template-columns: 35fr 10fr;
-  grid-template-rows: auto minmax(15mm, auto);
+  grid-template-columns: minmax(0, 1fr) 44mm;
+  grid-template-rows: auto 16mm;
+  align-items: stretch;
+  column-gap: var(--space-2);
 }
 
 [data-print-form="daily-log"] [data-print-id="document-title"] {
   grid-row: 1 / span 2;
-  grid-template-columns: 6fr 2fr 8fr 2fr 11fr 6fr;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
 }
 
-/* 曜日と「介護：」の間は、様式で欄の無い列を空ける */
+[data-print-form="daily-log"] :is(
+  [data-print-id="heading-left-blank"],
+  [data-print-id="heading-right-blank"]
+) {
+  display: none;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="title-open-bracket"],
+  [data-print-id="title-floor"],
+  [data-print-id="title-close-bracket"],
+  [data-print-id="document-title-text"]
+) {
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  font-size: var(--font-print-heading);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+[data-print-form="daily-log"] [data-print-id="document-title-text"] {
+  margin-left: var(--space-1);
+}
+
+[data-print-form="daily-log"] [data-print-id="document-title-text"] .print-label {
+  font-size: var(--font-print-heading);
+  font-weight: inherit;
+}
+
+/* 決裁欄 */
+[data-print-form="daily-log"] [data-print-id="approval-headings"] {
+  grid-column: 2;
+  grid-row: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+[data-print-form="daily-log"] [data-print-id="approval-stamps"] {
+  grid-column: 2;
+  grid-row: 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="approval-care-director-label"],
+  [data-print-id="approval-floor-manager-label"]
+) {
+  border-top: var(--border-width-thin) solid var(--print-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-print-daily-log-10);
+  padding: var(--space-0-5) var(--space-0-5);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="approval-care-director-label"],
+  [data-print-id="approval-care-director-stamp"]
+) {
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+
+/* ============================================================================
+   2. 日付・責任者欄（DTP原則：月日の数字を際立たせ、元号・単位・曜日は抑える）
+   ============================================================================ */
 [data-print-form="daily-log"] [data-print-id="date-and-managers-row"] {
-  grid-template-columns: 4fr 3fr 2fr 3fr 2fr 1fr 2fr 3fr 6fr 3fr 7fr 3fr 6fr;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0;
 }
 
-[data-print-form="daily-log"] [data-print-id="manager-care-label"] { grid-column: 10; }
-[data-print-form="daily-log"] [data-print-id="manager-care"] { grid-column: 11; }
-[data-print-form="daily-log"] [data-print-id="manager-nursing-label"] { grid-column: 12; }
-[data-print-form="daily-log"] [data-print-id="manager-nursing"] { grid-column: 13; }
-
-/* 見出しの欄は、下の列の数だけまたぐ */
-[data-print-form="daily-log"] :is([data-print-id="population-admit-heading"], [data-print-id="population-stay-heading"]) {
-  grid-column: span 2;
+[data-print-form="daily-log"] [data-print-id="date-and-managers-row"] [data-print-role="cell"] {
+  border: 0;
+  min-height: 0;
+  padding: 0;
 }
 
-[data-print-form="daily-log"] [data-print-id="population-care-heading"] { grid-column: span 9; }
-[data-print-form="daily-log"] [data-print-id="movement-heading"] { grid-column: span 4; }
-[data-print-form="daily-log"] [data-print-id="rescue-heading"] { grid-column: span 3; }
-[data-print-form="daily-log"] [data-print-id="bedridden-heading"] { grid-column: span 8; }
+[data-print-form="daily-log"] [data-print-id="date-era-year"] {
+  font-size: var(--font-print-sm);
+  font-weight: 400;
+  margin-right: var(--space-1);
+}
 
-/* 左右のまとまり */
+[data-print-form="daily-log"] :is(
+  [data-print-id="date-month"],
+  [data-print-id="date-day"]
+) {
+  font-size: var(--font-print-value);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="date-month-label"],
+  [data-print-id="date-day-label"]
+) {
+  font-size: var(--font-print-sm);
+  font-weight: 400;
+  margin: 0 var(--space-1) 0 var(--space-0-25);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="date-open-bracket"],
+  [data-print-id="date-weekday"],
+  [data-print-id="date-weekday-label"]
+) {
+  font-size: var(--font-print-sm);
+  font-weight: 400;
+}
+
+[data-print-form="daily-log"] [data-print-id="date-open-bracket"] {
+  margin-left: var(--space-0-5);
+}
+
+[data-print-form="daily-log"] [data-print-id="date-and-managers-row"] [data-print-id="manager-care-label"] {
+  margin-left: auto;
+  font-size: var(--font-print-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-print-form="daily-log"] [data-print-id="date-and-managers-row"] [data-print-id="manager-nursing-label"] {
+  margin-left: var(--space-3);
+  font-size: var(--font-print-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-print-form="daily-log"] [data-print-id="date-and-managers-row"] :is(
+  [data-print-id="manager-care"],
+  [data-print-id="manager-nursing"]
+) {
+  min-width: 34mm;
+  padding: 0 var(--space-1) var(--space-0-25);
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
+  font-size: var(--font-print);
+}
+
+/* ============================================================================
+   共通：外枠なし・下罫線に近づける区分見出し
+   ============================================================================ */
+[data-print-form="daily-log"] :is(
+  [data-print-id="population-total-heading"],
+  [data-print-id="population-admit-heading"],
+  [data-print-id="population-stay-heading"],
+  [data-print-id="population-care-heading"],
+  [data-print-id="movement-heading"],
+  [data-print-id="rescue-heading"],
+  [data-print-id="bedridden-heading"],
+  [data-print-id="recreation-heading-cell"],
+  [data-print-id="dementia-heading-cell"],
+  [data-print-id="burden-heading-cell"],
+  [data-print-id="visit-heading-cell"],
+  [data-print-id="outing-heading-cell"],
+  [data-print-id="transfer-heading-cell"],
+  [data-print-id="procedures-heading-cell"]
+) {
+  display: flex;
+  align-items: flex-end;
+  min-height: 0;
+  padding: var(--space-0-5) var(--space-0-5) var(--space-0-25);
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* ============================================================================
+   3. 入所者総数・入所・ショートステイ・要介護度（14列グリッド・列ズレ防止）
+   ============================================================================ */
+[data-print-form="daily-log"] [data-print-id="population"] {
+  display: grid;
+  grid-template-columns: 1.35fr repeat(4, 0.85fr) repeat(7, 1fr) 1.05fr 1.55fr;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="population-headings"],
+  [data-print-id="population-columns"],
+  [data-print-id="population-values"]
+) {
+  display: contents;
+}
+
+/* 1行目の大見出し（1列目は空欄・罫線なし） */
+[data-print-form="daily-log"] [data-print-id="population-admit-heading"] {
+  grid-row: 1;
+  grid-column: 2 / span 2;
+  justify-content: center;
+}
+
+[data-print-form="daily-log"] [data-print-id="population-stay-heading"] {
+  grid-row: 1;
+  grid-column: 4 / span 2;
+  justify-content: center;
+}
+
+[data-print-form="daily-log"] [data-print-id="population-care-heading"] {
+  grid-row: 1;
+  grid-column: 6 / span 9;
+  justify-content: center;
+}
+
+/* 2行目の列見出し（空セルを隠し、入所者総数を2行目1列目にボトム配置） */
+[data-print-form="daily-log"] [data-print-id="population-total-heading"] {
+  grid-row: 2;
+  grid-column: 1;
+  justify-content: center;
+}
+
+[data-print-form="daily-log"] [data-print-id="population-columns"] > [data-print-role="cell"] {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: var(--font-print-daily-log-10);
+  line-height: 1.2;
+  padding: var(--space-0-5) var(--space-0-25);
+}
+
+[data-print-form="daily-log"] [data-print-id="population-columns"] > [data-print-id="population-column-total"] {
+  display: none;
+}
+
+[data-print-form="daily-log"] [data-print-id="population-column-admit_male"] {
+  grid-column: 2;
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+
+/* 3行目の数値 */
+[data-print-form="daily-log"] [data-print-id="population-values"] > [data-print-role="cell"] {
+  grid-row: 3;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-print-form="daily-log"] [data-print-id="population-total"] {
+  grid-column: 1;
+  border-left: var(--border-width-thin) solid var(--print-ink);
+  font-weight: 700;
+}
+
+/* ============================================================================
+   4. 入退所等人数・救護区分・寝たきり度（15列）
+   ============================================================================ */
+[data-print-form="daily-log"] :is(
+  [data-print-id="movement-headings"],
+  [data-print-id="movement-columns"],
+  [data-print-id="movement-values"]
+) {
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+}
+
+[data-print-form="daily-log"] [data-print-id="movement-heading"] {
+  grid-column: span 4;
+  justify-content: center;
+}
+
+[data-print-form="daily-log"] [data-print-id="rescue-heading"] {
+  grid-column: span 3;
+  justify-content: center;
+}
+
+[data-print-form="daily-log"] [data-print-id="bedridden-heading"] {
+  grid-column: span 8;
+  justify-content: center;
+}
+
+[data-print-form="daily-log"] [data-print-id="movement-columns"] > [data-print-role="cell"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: var(--font-print-daily-log-10-5);
+}
+
+[data-print-form="daily-log"] [data-print-id="movement-values"] > [data-print-role="cell"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="movement-columns-moved_in_facility"],
+  [data-print-id="movement-values-moved_in_facility"]
+) {
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+
+/* ============================================================================
+   5. レクリエーション・認知度・フロアの負担
+   ============================================================================ */
 [data-print-form="daily-log"] [data-print-id="recreation-dementia-burden"] {
   display: grid;
   grid-template-columns: minmax(0, 21fr) minmax(0, 24fr);
-  column-gap: var(--space-1);
+  column-gap: var(--space-2);
 }
 
 [data-print-form="daily-log"] [data-print-id="recreation"] {
@@ -74,23 +385,359 @@
   flex-direction: column;
 }
 
-[data-print-form="daily-log"] [data-print-id="recreation-values"] { flex: 1; }
-
-[data-print-form="daily-log"] [data-print-id="outing-transfer"] {
-  display: grid;
-  grid-template-columns: minmax(0, 25fr) minmax(0, 20fr);
-  column-gap: var(--space-1);
+[data-print-form="daily-log"] [data-print-id="recreation-values"] {
+  flex: 1;
 }
 
-/* 明細の列幅（見出しの行を除く） */
-[data-print-form="daily-log"] [data-print-id="visit-section"] > [data-print-role="row"] + [data-print-role="row"] {
+[data-print-form="daily-log"] [data-print-id="recreation-value"] {
+  border-left: var(--border-width-thin) solid var(--print-ink);
+  padding: var(--space-1);
+}
+
+[data-print-form="daily-log"] [data-print-id="dementia-columns"] > [data-print-role="cell"],
+[data-print-form="daily-log"] [data-print-id="burden-columns"] > [data-print-role="cell"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: var(--font-print-daily-log-10-5);
+}
+
+[data-print-form="daily-log"] [data-print-id="dementia-values"] > [data-print-role="cell"],
+[data-print-form="daily-log"] [data-print-id="burden-values"] > [data-print-role="cell"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-print-form="daily-log"] [data-print-id="burden-heading"] {
+  margin-top: var(--space-1-5);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="dementia-columns-dementia_none"],
+  [data-print-id="dementia-values-dementia_none"],
+  [data-print-id="burden-nurse-staff-heading"],
+  [data-print-id="burden-nurse-staff"]
+) {
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+
+/* ============================================================================
+   6. 受診状況
+   ============================================================================ */
+[data-print-form="daily-log"] :is(
+  [data-print-id="visit-columns"],
+  [data-print-id="visit-row-1"],
+  [data-print-id="visit-row-2"],
+  [data-print-id="visit-row-3"],
+  [data-print-id="visit-row-4"],
+  [data-print-id="visit-row-5"]
+) {
   grid-template-columns: 4fr 5fr 6fr 9fr 6fr 15fr;
 }
 
-[data-print-form="daily-log"] [data-print-id="outing"] > [data-print-role="row"] + [data-print-role="row"] {
+[data-print-form="daily-log"] [data-print-id="visit-columns"] > [data-print-role="cell"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: var(--font-print-daily-log-10-5);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="visit-column-kind"],
+  [data-print-id="visit-1-kind"],
+  [data-print-id="visit-2-kind"],
+  [data-print-id="visit-3-kind"],
+  [data-print-id="visit-4-kind"],
+  [data-print-id="visit-5-kind"]
+) {
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="visit-1-kind"],
+  [data-print-id="visit-2-kind"],
+  [data-print-id="visit-3-kind"],
+  [data-print-id="visit-4-kind"],
+  [data-print-id="visit-5-kind"],
+  [data-print-id="visit-1-room"],
+  [data-print-id="visit-2-room"],
+  [data-print-id="visit-3-room"],
+  [data-print-id="visit-4-room"],
+  [data-print-id="visit-5-room"]
+) {
+  text-align: center;
+}
+
+/* ============================================================================
+   7. 外出・外泊 / 転入・転出
+   ============================================================================ */
+[data-print-form="daily-log"] [data-print-id="outing-transfer"] {
+  display: grid;
+  grid-template-columns: minmax(0, 25fr) minmax(0, 20fr);
+  column-gap: var(--space-2);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="outing-columns"],
+  [data-print-id="outing-row-1"],
+  [data-print-id="outing-row-2"],
+  [data-print-id="outing-row-3"],
+  [data-print-id="outing-row-4"],
+  [data-print-id="outing-row-5"]
+) {
   grid-template-columns: 4fr 5fr 6fr 10fr;
 }
 
-[data-print-form="daily-log"] [data-print-id="transfer"] > [data-print-role="row"] + [data-print-role="row"] {
+[data-print-form="daily-log"] :is(
+  [data-print-id="transfer-columns"],
+  [data-print-id="transfer-row-1"],
+  [data-print-id="transfer-row-2"],
+  [data-print-id="transfer-row-3"],
+  [data-print-id="transfer-row-4"],
+  [data-print-id="transfer-row-5"]
+) {
   grid-template-columns: 4fr 5fr 6fr 5fr;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="outing-columns"],
+  [data-print-id="transfer-columns"]
+) > [data-print-role="cell"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: var(--font-print-daily-log-10-5);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="outing-column-kind"],
+  [data-print-id="outing-1-kind"],
+  [data-print-id="outing-2-kind"],
+  [data-print-id="outing-3-kind"],
+  [data-print-id="outing-4-kind"],
+  [data-print-id="outing-5-kind"],
+  [data-print-id="transfer-column-kind"],
+  [data-print-id="transfer-1-kind"],
+  [data-print-id="transfer-2-kind"],
+  [data-print-id="transfer-3-kind"],
+  [data-print-id="transfer-4-kind"],
+  [data-print-id="transfer-5-kind"]
+) {
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="outing-1-kind"],
+  [data-print-id="outing-2-kind"],
+  [data-print-id="outing-3-kind"],
+  [data-print-id="outing-4-kind"],
+  [data-print-id="outing-5-kind"],
+  [data-print-id="outing-1-room"],
+  [data-print-id="outing-2-room"],
+  [data-print-id="outing-3-room"],
+  [data-print-id="outing-4-room"],
+  [data-print-id="outing-5-room"],
+  [data-print-id="transfer-1-kind"],
+  [data-print-id="transfer-2-kind"],
+  [data-print-id="transfer-3-kind"],
+  [data-print-id="transfer-4-kind"],
+  [data-print-id="transfer-5-kind"],
+  [data-print-id="transfer-1-room"],
+  [data-print-id="transfer-2-room"],
+  [data-print-id="transfer-3-room"],
+  [data-print-id="transfer-4-room"],
+  [data-print-id="transfer-5-room"]
+) {
+  text-align: center;
+}
+
+/* ============================================================================
+   8. 看護処置等
+   ============================================================================ */
+[data-print-form="daily-log"] :is(
+  [data-print-id="procedure-row-1"],
+  [data-print-id="procedure-row-2"],
+  [data-print-id="procedure-row-3"]
+) > [data-print-role="cell"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="procedure-row-1"],
+  [data-print-id="procedure-row-2"],
+  [data-print-id="procedure-row-3"]
+) [data-print-role="value"] {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="procedure-1-1"],
+  [data-print-id="procedure-2-1"],
+  [data-print-id="procedure-3-1"]
+) {
+  border-left: var(--border-width-thin) solid var(--print-ink);
+}
+
+/* 人数の行の高さ（基本のセルの 5.5mm の倍） */
+[data-print-form="daily-log"] :is(
+  [data-print-id="population-values"],
+  [data-print-id="movement-values"],
+  [data-print-id="dementia-values"],
+  [data-print-id="burden-values"]
+) > [data-print-role="cell"] {
+  min-height: 11mm;
+  flex-wrap: wrap;
+  align-content: center;
+}
+
+/* 罫線: 表の外枠は実線、内側は点線 */
+[data-print-form="daily-log"] :is(
+  [data-print-id="approval-headings"],
+  [data-print-id="approval-stamps"],
+  [data-print-id="population-columns"],
+  [data-print-id="population-values"],
+  [data-print-id="movement-columns"],
+  [data-print-id="movement-values"],
+  [data-print-id="dementia-columns"],
+  [data-print-id="dementia-values"],
+  [data-print-id="burden-columns"],
+  [data-print-id="burden-values"],
+  [data-print-id="visit-columns"],
+  [data-print-id="visit-row-1"],
+  [data-print-id="visit-row-2"],
+  [data-print-id="visit-row-3"],
+  [data-print-id="visit-row-4"],
+  [data-print-id="visit-row-5"],
+  [data-print-id="outing-columns"],
+  [data-print-id="outing-row-1"],
+  [data-print-id="outing-row-2"],
+  [data-print-id="outing-row-3"],
+  [data-print-id="outing-row-4"],
+  [data-print-id="outing-row-5"],
+  [data-print-id="transfer-columns"],
+  [data-print-id="transfer-row-1"],
+  [data-print-id="transfer-row-2"],
+  [data-print-id="transfer-row-3"],
+  [data-print-id="transfer-row-4"],
+  [data-print-id="transfer-row-5"],
+  [data-print-id="procedure-row-1"],
+  [data-print-id="procedure-row-2"],
+  [data-print-id="procedure-row-3"]
+) > [data-print-role="cell"] {
+  border-right-style: dotted;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="approval-headings"],
+  [data-print-id="approval-stamps"],
+  [data-print-id="population-columns"],
+  [data-print-id="population-values"],
+  [data-print-id="movement-columns"],
+  [data-print-id="movement-values"],
+  [data-print-id="dementia-columns"],
+  [data-print-id="dementia-values"],
+  [data-print-id="burden-columns"],
+  [data-print-id="burden-values"],
+  [data-print-id="visit-columns"],
+  [data-print-id="visit-row-1"],
+  [data-print-id="visit-row-2"],
+  [data-print-id="visit-row-3"],
+  [data-print-id="visit-row-4"],
+  [data-print-id="visit-row-5"],
+  [data-print-id="outing-columns"],
+  [data-print-id="outing-row-1"],
+  [data-print-id="outing-row-2"],
+  [data-print-id="outing-row-3"],
+  [data-print-id="outing-row-4"],
+  [data-print-id="outing-row-5"],
+  [data-print-id="transfer-columns"],
+  [data-print-id="transfer-row-1"],
+  [data-print-id="transfer-row-2"],
+  [data-print-id="transfer-row-3"],
+  [data-print-id="transfer-row-4"],
+  [data-print-id="transfer-row-5"],
+  [data-print-id="procedure-row-1"],
+  [data-print-id="procedure-row-2"],
+  [data-print-id="procedure-row-3"]
+) > :is(
+  [data-print-id="approval-floor-manager-label"],
+  [data-print-id="approval-floor-manager-stamp"],
+  [data-print-id="population-column-care_weighted_total"],
+  [data-print-id="population-care_weighted_total"],
+  [data-print-id="movement-columns-bedridden_c2"],
+  [data-print-id="movement-values-bedridden_c2"],
+  [data-print-id="dementia-columns-dementia_m"],
+  [data-print-id="dementia-values-dementia_m"],
+  [data-print-id="burden-care-per-staff-heading"],
+  [data-print-id="burden-care-per-staff"],
+  [data-print-id="visit-column-result"],
+  [data-print-id="visit-1-result"],
+  [data-print-id="visit-2-result"],
+  [data-print-id="visit-3-result"],
+  [data-print-id="visit-4-result"],
+  [data-print-id="visit-5-result"],
+  [data-print-id="outing-column-period"],
+  [data-print-id="outing-1-period"],
+  [data-print-id="outing-2-period"],
+  [data-print-id="outing-3-period"],
+  [data-print-id="outing-4-period"],
+  [data-print-id="outing-5-period"],
+  [data-print-id="transfer-column-destination"],
+  [data-print-id="transfer-1-destination"],
+  [data-print-id="transfer-2-destination"],
+  [data-print-id="transfer-3-destination"],
+  [data-print-id="transfer-4-destination"],
+  [data-print-id="transfer-5-destination"],
+  [data-print-id="procedure-1-5"],
+  [data-print-id="procedure-2-5"],
+  [data-print-id="procedure-3-5"]
+) {
+  border-right-style: solid;
+}
+
+[data-print-form="daily-log"] :is(
+  [data-print-id="approval-headings"],
+  [data-print-id="population-columns"],
+  [data-print-id="movement-columns"],
+  [data-print-id="dementia-columns"],
+  [data-print-id="burden-columns"],
+  [data-print-id="visit-columns"],
+  [data-print-id="visit-row-1"],
+  [data-print-id="visit-row-2"],
+  [data-print-id="visit-row-3"],
+  [data-print-id="visit-row-4"],
+  [data-print-id="outing-columns"],
+  [data-print-id="outing-row-1"],
+  [data-print-id="outing-row-2"],
+  [data-print-id="outing-row-3"],
+  [data-print-id="outing-row-4"],
+  [data-print-id="transfer-columns"],
+  [data-print-id="transfer-row-1"],
+  [data-print-id="transfer-row-2"],
+  [data-print-id="transfer-row-3"],
+  [data-print-id="transfer-row-4"],
+  [data-print-id="procedure-row-1"],
+  [data-print-id="procedure-row-2"]
+) > [data-print-role="cell"] {
+  border-bottom-style: dotted;
+}
+
+/* ============================================================================
+   9. フッター
+   ============================================================================ */
+[data-print-form="daily-log"] [data-print-id="document-footer-facility"] {
+  border: 0;
+  min-height: 0;
+  padding: var(--space-0-5) 0 0;
+  text-align: right;
+  font-size: var(--font-print-sm);
 }
