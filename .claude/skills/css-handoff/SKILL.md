@@ -17,6 +17,12 @@ description: スタイルシートの作成を外部の専門家や生成AIに�
    - 最初に画像に何が見えるかを言う。画像が見えなければ止まる。
    - 直したら Canvas で表示して利用者に見せる（自分で見られなくてよい。確認は利用者がする）。指摘で直すのを繰り返す。良いと言われたら、変えた CSS ファイルの全文を返す。
    - 変えてよい CSS ファイル（帳票の印刷ならその帳票の `app/static/css/pages/print-<帳票キー>.css` だけを指定し、`app/static/css/pages/print.css` は渡さない）。対象のクラス名で範囲を絞る。使ってよい色の値。長い文を切らない。
+   - お手本にあって HTML に無い括弧や読点は、CSS の `content` で出す。理由: これらを HTML に置くと並べ方が決まってしまい CSS で自由にレイアウトできないので、わざと HTML に置いていない。
+   - 返す CSS はリント（`tools/ui-lint/`）を通す必要があるので、次をそのまま書く。
+     - 色は `var(--print-*)`・`var(--color-*)` で書く。`#000`・`#fff` を含む16進、色名、`rgb()`・`hsl()` は書かない。
+     - `font-size` は `var(--font-*)` 1つで書く。`inherit`・px・`calc()` は書かない。
+     - `margin`・`padding`・`gap`（`margin-top` などを含む）に、単位つきの数値を書かない。`var(--space-*)` を使う。罫線1本分ずらすときは `calc(-1 * var(--border-width-thin))`。
+     - 変数は `tokens.css` にあるものだけを使い、新しく定義しない。
    - 特定の区分・サブセクション・欄を指定するときは `data-print-id` で指定し、並びの位置（`:nth-child`・隣接結合子など）で特定しない。
 4. **変えてよい CSS ファイル**: その全文を、そのままフォルダに入れる（帳票の印刷なら `app/static/css/pages/print-<帳票キー>.css` だけを入れ、`app/static/css/pages/print.css` は入れない）。
 
