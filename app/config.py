@@ -61,6 +61,13 @@ def client_ip_override() -> str | None:
     return os.environ.get("DEV_CLIENT_IP") or None
 
 
+# 施設固有の設定（site/facility.env）から一式作成と準備処理が .env へ渡すキー。
+FACILITY_SETTING_KEYS = (
+    "DAILY_LOG_FLOORS", "FACILITY_NAME", "FACILITY_TEL", "FACILITY_FAX",
+    "SPECIFIED_DISEASE_DOCTOR_NAME", "ACCESS_DATABASE_NAME",
+)
+
+
 def facility_name() -> str:
     """帳票に表示する施設名。未設定なら表示しない。"""
     return os.environ.get("FACILITY_NAME", "").strip()
@@ -97,7 +104,12 @@ def daily_log_floors() -> dict[str, tuple[str, ...]]:
 
     環境変数 DAILY_LOG_FLOORS に JSON で書く。未設定なら空。書き方が正しくなければ起動時でなく使うときに止める。
     """
-    raw = os.environ.get("DAILY_LOG_FLOORS", "").strip()
+    return parse_daily_log_floors(os.environ.get("DAILY_LOG_FLOORS", ""))
+
+
+def parse_daily_log_floors(raw: str) -> dict[str, tuple[str, ...]]:
+    """DAILY_LOG_FLOORS の文字を読む。アプリと一式作成（make_bundle）が同じ解釈を使う。書き方が誤りなら RuntimeError。"""
+    raw = raw.strip()
     if not raw:
         return {}
     problem = "環境変数 DAILY_LOG_FLOORS の書き方が正しくありません: "

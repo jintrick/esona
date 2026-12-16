@@ -30,6 +30,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from app.batch_log import BatchLogger, default_log_dir, default_log_path, mask_secrets  # noqa: E402
+from app.config import FACILITY_SETTING_KEYS  # noqa: E402
 
 LIB = HERE / "lib"
 WHEELS = HERE / "wheels"
@@ -52,11 +53,6 @@ ACCESS_PYODBC_WHEEL = WHEELS / "pyodbc-5.5.0-cp312-cp312-win32.whl"
 
 # 旧配置（一式直下に本体・開発ファイルが置かれていた版）から片付ける決め打ち対象
 FACILITY_SETTINGS = HERE / "facility.env"
-# 施設固有の設定のうち、一式から .env へ補うキー（ほかのキーは取り込まない）
-FACILITY_SETTING_KEYS = (
-    "DAILY_LOG_FLOORS", "FACILITY_NAME", "FACILITY_TEL", "FACILITY_FAX",
-    "SPECIFIED_DISEASE_DOCTOR_NAME", "ACCESS_DATABASE_NAME",
-)
 
 LEGACY_DIRS = (
     "app", "sql", "lib", "runtime", "wheels",

@@ -10,6 +10,20 @@ import pytest
 
 from scripts import build_bundle
 
+VALID_FACILITY_SETTINGS = (
+    'DAILY_LOG_FLOORS=\'{"A": ["w1"]}\'\n'
+    "FACILITY_NAME=架空施設\n"
+    "FACILITY_TEL=000-0000-0000\n"
+    "FACILITY_FAX=000-0000-0001\n"
+    "SPECIFIED_DISEASE_DOCTOR_NAME=架空医師\n"
+    "ACCESS_DATABASE_NAME=sample.mdb\n"
+)
+
+
+def _write_valid_settings(path: Path, text: str = VALID_FACILITY_SETTINGS) -> Path:
+    path.write_text(text, encoding="utf-8")
+    return path
+
 
 def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_files(tmp_path):
     wheels = tmp_path / "wheels_src"
@@ -20,7 +34,8 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     output = tmp_path / "bundle_out"
     output.mkdir()
     (output / "admission_import.bat").write_text("old batch", encoding="ascii")
-    build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=tmp_path / "no-such-facility.env")
+    settings = _write_valid_settings(tmp_path / "facility.env")
+    build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
     top_entries = {p.name for p in output.iterdir()}
     assert top_entries == {
@@ -44,6 +59,7 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
         "trial_setup.py",
         "requirements.txt",
         ".env.example",
+        "facility.env",
         "version.txt",
     }
     assert (system / "wheels" / "python-3.12.10-embed-win32.zip").is_file()
@@ -65,7 +81,9 @@ def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
     output = tmp_path / "bundle_out"
-    build_bundle.build_bundle(output, wheels_dir=wheels)
+    build_bundle.build_bundle(
+        output, wheels_dir=wheels, settings_file=_write_valid_settings(tmp_path / "facility.env"),
+    )
 
     fake_bin = tmp_path / "fake_bin"
     fake_bin.mkdir()
@@ -138,6 +156,7 @@ def test_make_bundle_bat_rebuilds_cleanly_without_leaving_old_files(tmp_path):
         **os.environ,
         "ESONA_BUNDLE_OUTPUT": str(output),
         "ESONA_WHEELS_DIR": str(wheels),
+        "ESONA_FACILITY_SETTINGS": str(_write_valid_settings(tmp_path / "facility.env")),
         "ESONA_BUNDLE_NO_OPEN": "1",
     }
     result = subprocess.run(
@@ -235,6 +254,7 @@ def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
         **os.environ,
         "ESONA_BUNDLE_OUTPUT": str(output),
         "ESONA_WHEELS_DIR": str(missing_wheels),
+        "ESONA_FACILITY_SETTINGS": str(_write_valid_settings(tmp_path / "facility.env")),
         "ESONA_BUNDLE_NO_OPEN": "1",
     }
     proc = subprocess.Popen(
@@ -354,8 +374,7 @@ def test_build_bundle_includes_given_facility_settings_byte_for_byte(tmp_path):
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
     (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
-    settings = tmp_path / "facility.env"
-    settings.write_bytes('\ufeffFACILITY_NAME=架空施設\n'.encode("utf-8"))
+    settings = _write_valid_settings(tmp_path / "facility.env", "\ufeff" + VALID_FACILITY_SETTINGS)
 
     output = tmp_path / "bundle_out"
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
@@ -363,16 +382,40 @@ def test_build_bundle_includes_given_facility_settings_byte_for_byte(tmp_path):
     assert (output / "system" / "facility.env").read_bytes() == settings.read_bytes()
 
 
-def test_build_bundle_without_facility_settings_warns_and_leaves_none_in_system(tmp_path, capsys):
+def _broken_settings(tmp_path: Path, case: str) -> Path:
+    path = tmp_path / "facility.env"
+    if case == "missing_file":
+        return tmp_path / "no-such-facility.env"
+    if case == "not_utf8":
+        path.write_bytes(b"\xff\xfe\x00bad")
+        return path
+    text = VALID_FACILITY_SETTINGS
+    if case == "missing_key":
+        text = "\n".join(line for line in text.splitlines() if not line.startswith("FACILITY_NAME=")) + "\n"
+    elif case == "empty_value":
+        text = text.replace("FACILITY_TEL=000-0000-0000", "FACILITY_TEL=")
+    elif case == "floors_not_json":
+        text = text.replace('DAILY_LOG_FLOORS=\'{"A": ["w1"]}\'', "DAILY_LOG_FLOORS=not-json")
+    elif case == "floors_empty":
+        text = text.replace('DAILY_LOG_FLOORS=\'{"A": ["w1"]}\'', "DAILY_LOG_FLOORS='{}'")
+    return _write_valid_settings(path, text)
+
+
+@pytest.mark.parametrize(
+    "case", ["missing_file", "not_utf8", "missing_key", "empty_value", "floors_not_json", "floors_empty"],
+)
+def test_build_bundle_stops_before_touching_output_when_facility_settings_are_broken(tmp_path, case):
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
     (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
+    settings = _broken_settings(tmp_path, case)
 
     output = tmp_path / "bundle_out"
     output.mkdir()
-    (output / "system").mkdir()
-    (output / "system" / "facility.env").write_text("stale", encoding="utf-8")
-    build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=tmp_path / "no-such-facility.env")
+    (output / "previous.txt").write_text("keep", encoding="utf-8")
 
-    assert not (output / "system" / "facility.env").exists()
-    assert "facility.env" in capsys.readouterr().err
+    with pytest.raises(build_bundle.FacilitySettingsError):
+        build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings, clean=True)
+
+    assert (output / "previous.txt").read_text(encoding="utf-8") == "keep"
+    assert not (output / "system").exists()

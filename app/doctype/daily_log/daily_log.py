@@ -142,11 +142,17 @@ def with_calculated(values: dict[str, Any]) -> dict[str, Any]:
     return {**values, **calculate(values), "written_on": values.get("log_date")}
 
 
-def validate(values: dict[str, Any]) -> FormErrors:
+def validate_input(values: dict[str, Any]) -> FormErrors:
+    """入力画面からの登録・更新だけで断る。Access からの移行は、設定に無いフロアの行も移す。"""
     errors = FormErrors()
     floor = values.get("floor")
     if floor is not None and floor not in config.daily_log_floors():
         errors.add_error("floor", "設定にないフロアです。")
+    return errors
+
+
+def validate(values: dict[str, Any]) -> FormErrors:
+    errors = FormErrors()
     for key in (*COUNT_KEYS, *STAFF_FIELDS, *PROCEDURE_KEYS.values()):
         value = _number(values.get(key))
         if value is None:
@@ -427,6 +433,7 @@ FORM = FormDefinition(
     carry_overrides={key: "none" for key in (*CALCULATED_KEYS, "floor", "log_date")},
     hooks=FormHooks(
         validate=validate,
+        validate_input=validate_input,
         prepare_input=with_calculated,
         prepare_values=with_calculated,
         print_extras=print_extras,
