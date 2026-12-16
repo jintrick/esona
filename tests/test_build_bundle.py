@@ -159,6 +159,73 @@ def test_make_bundle_bat_rebuilds_cleanly_without_leaving_old_files(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_make_bundle_bat_from_worktree_outputs_beside_main_repo(tmp_path):
+    import shutil
+    import sys
+
+    main_repo = tmp_path / "esona"
+    worktree = main_repo / ".gh-maestro" / "worktrees" / "wt"
+    main_repo.mkdir(parents=True)
+
+    subprocess.run(["git", "init", str(main_repo)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(main_repo), "config", "user.email", "test@example.com"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(main_repo), "config", "user.name", "Test"],
+        check=True,
+        capture_output=True,
+    )
+    (main_repo / "README.md").write_text("init", encoding="utf-8")
+    subprocess.run(["git", "-C", str(main_repo), "add", "README.md"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(main_repo), "commit", "-m", "init"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(main_repo), "worktree", "add", "-b", "wt-branch", str(worktree)],
+        check=True,
+        capture_output=True,
+    )
+
+    real_python = Path(__file__).resolve().parent.parent.parent.parent.parent / ".venv" / "Scripts" / "python.exe"
+    venv_target = real_python.parent.parent if real_python.is_file() else Path(sys.executable).parent.parent
+    subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(main_repo / ".venv"), str(venv_target)],
+        check=True,
+        capture_output=True,
+    )
+
+    (worktree / "scripts").mkdir(parents=True, exist_ok=True)
+    src_bat = Path(__file__).resolve().parent.parent / "scripts" / "make_bundle.bat"
+    shutil.copy2(src_bat, worktree / "scripts" / "make_bundle.bat")
+
+    recorded_file = tmp_path / "recorded_output.txt"
+    (worktree / "scripts" / "build_bundle.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"Path(r'{recorded_file}').write_text(sys.argv[sys.argv.index('--output') + 1], encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    env = {k: v for k, v in os.environ.items() if k != "ESONA_BUNDLE_OUTPUT"}
+    env["ESONA_BUNDLE_NO_OPEN"] = "1"
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(worktree / "scripts" / "make_bundle.bat")],
+        cwd=worktree,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert Path(recorded_file.read_text(encoding="utf-8")) == main_repo.parent / "esona_bundle" / "esona"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
 def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
     missing_wheels = tmp_path / "missing_wheels"
     output = tmp_path / "bundle_out"
@@ -170,21 +237,22 @@ def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
         "ESONA_WHEELS_DIR": str(missing_wheels),
         "ESONA_BUNDLE_NO_OPEN": "1",
     }
-    result = subprocess.run(
+    proc = subprocess.Popen(
         ["cmd.exe", "/c", str(bat_path)],
         cwd=bat_path.parent.parent,
-        input="\n",
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
         env=env,
-        timeout=30,
-        check=False,
     )
+    with pytest.raises(subprocess.TimeoutExpired):
+        proc.wait(timeout=1.5)
 
-    assert result.returncode == 1
-    assert str(missing_wheels) in result.stderr or str(missing_wheels) in result.stdout
-    assert "wheels" in result.stderr or "wheels" in result.stdout
-    assert "Press any key to continue" in result.stdout or "続行するには何かキーを押してください" in result.stdout
+    stdout, stderr = proc.communicate(input="\n", timeout=10)
+    assert proc.returncode == 1
+    assert str(missing_wheels) in stderr or str(missing_wheels) in stdout
+    assert "wheels" in stderr or "wheels" in stdout
     assert not output.exists()

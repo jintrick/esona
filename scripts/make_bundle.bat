@@ -1,19 +1,22 @@
 @echo off
-rem 施設へ持ち込む一式を ..\esona_bundle\esona に作り直し、エクスプローラーで開く。
+rem 施設へ持ち込む一式を本体リポジトリ隣の ..\esona_bundle\esona に作り直し、エクスプローラーで開く。
 chcp 65001 >nul
 setlocal
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 
 for %%I in ("%~dp0..") do set "REPO_ROOT=%%~fI"
-set "MAIN_WORKSPACE=%REPO_ROOT%"
-if not exist "%MAIN_WORKSPACE%\.venv\Scripts\python.exe" goto find_main_workspace
-goto workspace_ready
+set "MAIN_WORKSPACE="
+for /f "usebackq delims=" %%G in (`git -C "%REPO_ROOT%" rev-parse --path-format=absolute --git-common-dir 2^>nul`) do (
+  for %%P in ("%%~G\..") do set "MAIN_WORKSPACE=%%~fP"
+)
+if not defined MAIN_WORKSPACE (
+  set "MAIN_WORKSPACE=%REPO_ROOT%"
+  if not exist "%MAIN_WORKSPACE%\.venv\Scripts\python.exe" (
+    for %%I in ("%REPO_ROOT%\..\..\..") do set "MAIN_WORKSPACE=%%~fI"
+  )
+)
 
-:find_main_workspace
-for %%I in ("%REPO_ROOT%\..\..\..") do set "MAIN_WORKSPACE=%%~fI"
-
-:workspace_ready
 set "PYTHON=%MAIN_WORKSPACE%\.venv\Scripts\python.exe"
 if not exist "%PYTHON%" (
   echo [エラー] 仮想環境が見つかりません: %PYTHON%
@@ -25,7 +28,7 @@ if not exist "%PYTHON%" (
 if defined ESONA_BUNDLE_OUTPUT (
   for %%I in ("%ESONA_BUNDLE_OUTPUT%") do set "OUTPUT_DIR=%%~fI"
 ) else (
-  for %%I in ("%REPO_ROOT%\..\esona_bundle\esona") do set "OUTPUT_DIR=%%~fI"
+  for %%I in ("%MAIN_WORKSPACE%\..\esona_bundle\esona") do set "OUTPUT_DIR=%%~fI"
 )
 
 echo 施設へ持ち込む一式を作成しています: %OUTPUT_DIR%
