@@ -1195,3 +1195,40 @@ def test_staged_and_reordered_migration_produces_identical_records(monkeypatch):
         assert daily_then_visit == all_at_once
     finally:
         reset_summary()
+
+
+@pytest.mark.parametrize("floor_setting", [None, "not json", '{"別のフロア": ["w"]}'])
+def test_daily_log_moves_with_its_access_floor_name_whatever_the_floor_setting(monkeypatch, floor_setting):
+    visit_row, daily_log_row, floor = _sample_visit_and_daily_log_rows(monkeypatch)
+    if floor_setting is None:
+        monkeypatch.delenv("DAILY_LOG_FLOORS")
+    else:
+        monkeypatch.setenv("DAILY_LOG_FLOORS", floor_setting)
+    rows_by_table = {"受診予定": [visit_row], "日次レポート": [daily_log_row]}
+    monkeypatch.setattr(
+        access_reader,
+        "read_tables",
+        lambda _path, specs, **_kwargs: [rows_by_table[spec["table"]] for spec in specs],
+    )
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(
+        importer,
+        "fetch_visit_residents",
+        lambda _ptids: {9001: SimpleNamespace(basic={"ptid": 9001, "name": "架空利用者"}, diseases=[], items={})},
+    )
+    try:
+        assert access_migration.run(
+            Path("fictional.mdb"), forms=(FORM_DEFINITIONS["visit"], FORM_DEFINITIONS["daily_log"]),
+        ) == 0
+        with db.app_cursor() as cur:
+            cur.execute("SELECT form_type FROM summary WHERE access_source_id = %s",
+                        ("legacy:受診予定:SELECTIVE-VISIT-01",))
+            assert [row["form_type"] for row in cur.fetchall()] == ["visit"]
+            cur.execute("SELECT subject_floor FROM summary WHERE form_type = %s", ("daily_log",))
+            assert [row["subject_floor"] for row in cur.fetchall()] == [floor]
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary_revision WHERE summary_id IN (SELECT id FROM summary WHERE access_source_id = %s OR form_type = %s)",
+                        ("legacy:受診予定:SELECTIVE-VISIT-01", "daily_log"))
+            cur.execute("DELETE FROM summary WHERE access_source_id = %s OR form_type = %s",
+                        ("legacy:受診予定:SELECTIVE-VISIT-01", "daily_log"))

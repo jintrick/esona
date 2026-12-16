@@ -97,7 +97,12 @@ def daily_log_floors() -> dict[str, tuple[str, ...]]:
 
     環境変数 DAILY_LOG_FLOORS に JSON で書く。未設定なら空。書き方が正しくなければ起動時でなく使うときに止める。
     """
-    raw = os.environ.get("DAILY_LOG_FLOORS", "").strip()
+    return parse_daily_log_floors(os.environ.get("DAILY_LOG_FLOORS", ""))
+
+
+def parse_daily_log_floors(raw: str) -> dict[str, tuple[str, ...]]:
+    """DAILY_LOG_FLOORS の文字を読む。アプリと一式作成（make_bundle）が同じ解釈を使う。書き方が誤りなら RuntimeError。"""
+    raw = raw.strip()
     if not raw:
         return {}
     problem = "環境変数 DAILY_LOG_FLOORS の書き方が正しくありません: "

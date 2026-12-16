@@ -87,6 +87,5 @@ ACCESS_MIGRATION = AccessMigration(
     ),
     lookup=AccessLookup(kind="floor_day", floor_field="floor", date_field="log_date"),
     clear_unreadable_optional=True,
-    validation_reasons=(("floor", "設定に無いフロア"),),
     source_label="Access 日次レポート",
 )

@@ -13,6 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from app.config import parse_daily_log_floors
+from app.facility_settings import FACILITY_SETTING_KEYS
 from app.repo_paths import shared_repository_root
 
 SYSTEM_DIR_NAME = "system"
@@ -22,6 +24,9 @@ FACILITY_SYSTEM_FILES = ("trial_setup.py",)
 SYSTEM_FILES = ("requirements.txt", ".env.example")
 SYSTEM_DIRS = ("app", "sql")
 README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
+SITE_DIR_NAME = "site"
+FACILITY_SETTINGS_NAME = "facility.env"
+FACILITY_SETTINGS_ENV = "ESONA_FACILITY_SETTINGS"
 
 
 def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
@@ -69,14 +74,77 @@ def _git_revision(repo_root: Path) -> str:
     return "unknown"
 
 
+class FacilitySettingsError(ValueError):
+    """施設固有の設定ファイルに不備があるため、一式を作らずに止めた。"""
+
+
+def _find_facility_settings(settings_file: Path | None, *, repo_root: Path) -> Path:
+    """施設固有の設定ファイルの場所。引数か環境変数で指定されたら、それだけを見る。"""
+    if settings_file is not None:
+        return settings_file
+    configured = os.environ.get(FACILITY_SETTINGS_ENV, "").strip()
+    if configured:
+        return Path(configured)
+    candidates = [repo_root / SITE_DIR_NAME / FACILITY_SETTINGS_NAME]
+    shared_root = shared_repository_root(repo_root)
+    if shared_root is not None:
+        candidates.append(shared_root / SITE_DIR_NAME / FACILITY_SETTINGS_NAME)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise FacilitySettingsError(
+        f"施設固有の設定ファイルが見つかりません: {candidates[0]}"
+    )
+
+
+def _facility_settings_problems(path: Path) -> list[str]:
+    """設定ファイルの不備を、キー名と理由で列挙する。不備が無ければ空。読むだけ。"""
+    if not path.is_file():
+        return [f"ファイルがありません: {path}"]
+    try:
+        from dotenv import dotenv_values
+
+        # 展開しない。施設で読む値（trial_setup が単一引用符で書く値）と、ここで検証する値を同じにする。
+        values = dotenv_values(path, encoding="utf-8-sig", interpolate=False)
+    except (OSError, UnicodeDecodeError, ValueError) as error:
+        return [f"読み取れません: {path}（{type(error).__name__}）"]
+    problems: list[str] = []
+    for key in FACILITY_SETTING_KEYS:
+        value = values.get(key)
+        if value is None or not value.strip():
+            problems.append(f"{key} が無い、または空です。")
+        elif "\n" in value or "\r" in value:
+            problems.append(f"{key} の値に改行があります。")
+        elif "'" in value:
+            problems.append(f"{key} の値に単一引用符（'）は使えません。")
+    floors_text = values.get("DAILY_LOG_FLOORS") or ""
+    if floors_text.strip():
+        try:
+            floors = parse_daily_log_floors(floors_text)
+        except RuntimeError as error:
+            problems.append(str(error))
+        else:
+            if not floors:
+                problems.append("DAILY_LOG_FLOORS にフロアが1つもありません。")
+    return problems
+
+
 def build_bundle(
     output_dir: Path,
     *,
     wheels_dir: Path | None = None,
     repo_root: Path = REPO_ROOT,
     clean: bool = False,
+    settings_file: Path | None = None,
 ) -> Path:
     """Create the facility bundle with only batches and README at top level."""
+    settings_src = _find_facility_settings(settings_file, repo_root=repo_root)
+    problems = _facility_settings_problems(settings_src)
+    if problems:
+        detail = "\n".join(f"  ・{problem}" for problem in problems)
+        raise FacilitySettingsError(
+            f"施設固有の設定ファイルに不備があるため、一式を作りませんでした（{settings_src}）:\n{detail}"
+        )
     resolved_wheels = _resolve_wheels_dir(wheels_dir, repo_root=repo_root)
     if not resolved_wheels.is_dir():
         raise FileNotFoundError(f"wheels フォルダが見つかりません: {resolved_wheels}")
@@ -125,6 +193,8 @@ def build_bundle(
             raise FileNotFoundError(f"必要なファイルが見つかりません: {src_file}")
         shutil.copy2(src_file, system_dir / file_name)
 
+    shutil.copy2(settings_src, system_dir / FACILITY_SETTINGS_NAME)
+
     dest_wheels = system_dir / "wheels"
     if resolved_wheels.resolve() != dest_wheels.resolve():
         if dest_wheels.exists():
@@ -148,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         built = build_bundle(args.output, wheels_dir=args.wheels, clean=args.clean)
-    except (FileNotFoundError, OSError) as error:
+    except (FileNotFoundError, OSError, FacilitySettingsError) as error:
         print(f"[エラー] {error}", file=sys.stderr)
         return 1
     print(f"持ち込む一式を作成しました: {built}")

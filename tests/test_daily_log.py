@@ -207,7 +207,7 @@ def test_migration_moves_valid_rows_once_and_rejects_the_rest(monkeypatch):
                                                               "受診状況_1_定期臨時": "定期通院"}),
         _access_row(2, "３Fフロア", dt.datetime(2026, 9, 1), **{"入所者総数": 52}),
         _access_row(3, "", dt.datetime(2026, 9, 1)),
-        _access_row(4, "新館１Fフロア", dt.datetime(2026, 9, 1)),          # 設定に無いフロア名
+        _access_row(4, "新館１Fフロア", dt.datetime(2026, 9, 1)),          # 設定に無いフロア名も Access の名前のまま移す
         _access_row(5, "２Fフロア", None),
         _access_row(6, "２Fフロア", dt.datetime(2026, 9, 2)),
         _access_row(7, "２Fフロア", dt.datetime(2026, 9, 2)),              # 同じフロア・日付が2行
@@ -222,7 +222,7 @@ def test_migration_moves_valid_rows_once_and_rejects_the_rest(monkeypatch):
 
     moved = store.list_floor_day(FORM_KEY, dt.date(2026, 9, 1), dt.date(2026, 10, 1))
     assert sorted((r["subject_floor"], r["subject_date"].day) for r in moved) == [
-        ("２Fフロア", 1), ("３Fフロア", 1), ("３Fフロア", 5)]
+        ("新館１Fフロア", 1), ("２Fフロア", 1), ("３Fフロア", 1), ("３Fフロア", 5)]
     first = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
     assert first["field_values"]["total"] == 47
     assert first["field_values"]["visit_1_kind"] == "定期"
@@ -334,3 +334,10 @@ def test_footer_prints_the_configured_facility_name(client, monkeypatch):
     value = footer.select_one(".print-value")
     assert value.get_text(strip=True) == "架空施設"
     assert value.find_previous_sibling(class_="print-label") is not None
+
+
+def test_saved_record_on_a_floor_outside_the_setting_is_not_changed_from_the_screen(client, monkeypatch):
+    summary_id = _create(client, data={"manager_care": "変更前"})
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"３Fフロア": ["３Fフロア"]}')
+    client.post(f"/daily_log/{summary_id}", data={"manager_care": "変更後"}, follow_redirects=False)
+    assert store.get(summary_id)["field_values"]["manager_care"] == "変更前"

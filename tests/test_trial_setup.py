@@ -619,3 +619,103 @@ def test_start_uvicorn_runtime_crash_after_startup_logs_stderr_without_secrets_o
     assert "利用者888" not in log_text
     assert secret_pw not in log_text
     assert secret_name not in log_text
+
+
+_CONNECTION_KEYS = (
+    "IMEDIC_DB_HOST", "IMEDIC_DB_PORT", "IMEDIC_DB_NAME", "IMEDIC_DB_USER", "IMEDIC_DB_PASSWORD",
+    "APP_DB_HOST", "APP_DB_PORT", "APP_DB_NAME", "APP_DB_USER", "APP_DB_PASSWORD",
+    "APP_PORT", "TRIAL_APP_BIND_HOST",
+    "DAILY_LOG_FLOORS", "FACILITY_NAME", "FACILITY_TEL", "FACILITY_FAX",
+    "SPECIFIED_DISEASE_DOCTOR_NAME", "ACCESS_DATABASE_NAME",
+)
+
+
+def _prepare_with_facility_settings(monkeypatch, tmp_path, facility_text, env_lines):
+    """施設の準備処理（prepare_and_check）を、DB と部品の準備だけ差し替えて通す。.env の場所を返す。"""
+    from dotenv import dotenv_values
+
+    for key in _CONNECTION_KEYS:
+        monkeypatch.setenv(key, "")
+    lib = tmp_path / "lib"
+    (lib / "fastapi").mkdir(parents=True)
+    (lib / "psycopg2").mkdir(parents=True)
+    (lib / "pyodbc.cp312-win_amd64.pyd").write_bytes(b"pyd")
+    env_path = tmp_path / ".env"
+    if env_lines is not None:
+        env_path.write_text("\n".join([
+            "IMEDIC_DB_HOST=imedic.example.invalid", "IMEDIC_DB_PORT=5432", "IMEDIC_DB_NAME=imedic_dev",
+            "IMEDIC_DB_USER=postgres", "IMEDIC_DB_PASSWORD=secret-imedic",
+            "APP_DB_HOST=127.0.0.1", "APP_DB_PORT=5432", "APP_DB_NAME=resona_app_trial",
+            "APP_DB_USER=postgres", "APP_DB_PASSWORD=secret-app",
+            "APP_PORT=8001", "TRIAL_APP_BIND_HOST=0.0.0.0", *env_lines,
+        ]) + "\n", encoding="utf-8")
+    facility = tmp_path / "facility.env"
+    facility.write_text(facility_text, encoding="utf-8")
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def execute(self, _query):
+            pass
+
+        def fetchone(self):
+            return ("PostgreSQL 17.0, compiled",)
+
+    class FakeConnection:
+        def set_session(self, **_kwargs):
+            pass
+
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(trial_setup, "HERE", tmp_path)
+    monkeypatch.setattr(trial_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(trial_setup, "LIB", lib)
+    monkeypatch.setattr(trial_setup, "ENV", env_path)
+    monkeypatch.setattr(trial_setup, "FACILITY_SETTINGS", facility)
+    monkeypatch.setattr(trial_setup, "ACCESS_RUNTIME", tmp_path / "runtime" / "access32")
+    monkeypatch.setattr(trial_setup, "_verify_access_runtime", lambda _exe: True)
+    monkeypatch.setattr(trial_setup, "run_with_heartbeat", lambda *_args: pytest.fail("must skip pip install"))
+    monkeypatch.setattr(trial_setup, "find_postgresql", lambda: pytest.fail("must skip registry scan"))
+    monkeypatch.setattr(trial_setup, "_try_existing_app_db", lambda _v: True)
+    monkeypatch.setattr(trial_setup, "connect_until_ok", lambda *_args, **_kwargs: FakeConnection())
+    monkeypatch.setattr(trial_setup, "port_in_use", lambda *_args: False)
+    monkeypatch.setattr(trial_setup, "say", lambda *_args: None)
+    monkeypatch.setattr(trial_setup, "ask", lambda _label, secret=False, default="": default or "未入力")
+    monkeypatch.setattr(db, "init_app_db", lambda: None)
+    monkeypatch.setattr(trial_setup.sys, "path", list(trial_setup.sys.path))
+
+    trial_setup.prepare_and_check(run_migrations=False)
+    return env_path, dotenv_values
+
+
+@pytest.mark.parametrize("env_lines", [None, ["FACILITY_NAME=既存"]])
+def test_prepare_fills_missing_facility_settings_and_the_app_reads_them(monkeypatch, tmp_path, env_lines):
+    from app import config
+
+    facility_text = '\ufeffDAILY_LOG_FLOORS=\'{"A": ["w1"]}\'\nFACILITY_NAME=新\nAPP_PORT=9999\n'
+    env_path, dotenv_values = _prepare_with_facility_settings(monkeypatch, tmp_path, facility_text, env_lines)
+
+    assert config.daily_log_floors() == {"A": ("w1",)}
+    assert config.facility_name() == ("既存" if env_lines else "新")
+    saved = dotenv_values(env_path, encoding="utf-8-sig")
+    assert saved["DAILY_LOG_FLOORS"] == '{"A": ["w1"]}'
+    assert saved["APP_PORT"] == "8001"
+
+
+def test_quoted_floors_already_in_env_reach_the_app_unquoted(monkeypatch, tmp_path):
+    from app import config
+
+    facility_text = 'DAILY_LOG_FLOORS=\'{"A": ["w1"]}\'\n'
+    _prepare_with_facility_settings(
+        monkeypatch, tmp_path, facility_text, ['DAILY_LOG_FLOORS=\'{"B": ["w2"]}\''],
+    )
+
+    assert config.daily_log_floors() == {"B": ("w2",)}

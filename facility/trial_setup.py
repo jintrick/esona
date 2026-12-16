@@ -30,6 +30,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from app.batch_log import BatchLogger, default_log_dir, default_log_path, mask_secrets  # noqa: E402
+from app.facility_settings import FACILITY_SETTING_KEYS  # noqa: E402
 
 LIB = HERE / "lib"
 WHEELS = HERE / "wheels"
@@ -51,6 +52,8 @@ ACCESS_PYTHON_ARCHIVE = WHEELS / "python-3.12.10-embed-win32.zip"
 ACCESS_PYODBC_WHEEL = WHEELS / "pyodbc-5.5.0-cp312-cp312-win32.whl"
 
 # 旧配置（一式直下に本体・開発ファイルが置かれていた版）から片付ける決め打ち対象
+FACILITY_SETTINGS = HERE / "facility.env"
+
 LEGACY_DIRS = (
     "app", "sql", "lib", "runtime", "wheels",
     "tests", "tools", "scripts", "docs",
@@ -662,9 +665,42 @@ def ensure_app_database(v: dict[str, str]) -> None:
     say("      施設内データベースへの接続を確認しました。")
 
 
+def missing_facility_settings() -> dict[str, str]:
+    """facility.env（一式に同梱された施設固有の設定）から、.env に無い対象キーの値を返す。読むだけ。"""
+    from dotenv import dotenv_values
+
+    if not FACILITY_SETTINGS.is_file():
+        return {}
+    source = dotenv_values(FACILITY_SETTINGS, encoding="utf-8-sig", interpolate=False)
+    current = dotenv_values(ENV, encoding="utf-8-sig") if ENV.is_file() else {}
+    return {
+        key: value
+        for key in FACILITY_SETTING_KEYS
+        if (value := source.get(key)) and not current.get(key)
+    }
+
+
+def save_facility_settings(values: dict[str, str]) -> None:
+    """missing_facility_settings で見つけた値を .env へ書く。引用符の付け方は dotenv に任せる。"""
+    from dotenv import set_key
+
+    for key, value in values.items():
+        # 単一引用符で書く（dotenv は単一引用符の中を展開しない）。値は facility.env の文字どおりになる。
+        set_key(ENV, key, value, quote_mode="always", encoding="utf-8")
+        if _logger is not None:
+            _logger.record(f"施設固有の設定を .env に補いました: {key}")
+
+
 def _apply_env_to_process(v: dict[str, str]) -> None:
+    from dotenv import dotenv_values
+
     for key, value in v.items():
         os.environ[key] = value
+    if ENV.is_file():
+        saved = dotenv_values(ENV, encoding="utf-8-sig")
+        for key in FACILITY_SETTING_KEYS:
+            if saved.get(key) is not None:
+                os.environ[key] = saved[key]
 
 
 def _display_url(settings: dict[str, str]) -> str:
@@ -757,6 +793,7 @@ def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
     set_stage("設定ファイルの保存", display_stage="設定を保存しています")
     if v != before or not ENV.exists():
         write_env(v)
+    save_facility_settings(missing_facility_settings())
 
     _apply_env_to_process(v)
     finish_stage("設定を保存しました")
@@ -805,6 +842,7 @@ def check() -> None:
     say("      i-MEDICへの接続を確認しました。")
     if v != before:
         write_env(v)
+    save_facility_settings(missing_facility_settings())
     app_port = int(v["APP_PORT"])
     if port_in_use(v["TRIAL_APP_BIND_HOST"], app_port):
         fail(
