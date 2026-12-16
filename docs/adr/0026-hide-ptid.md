@@ -4,6 +4,8 @@ normative-file: AGENTS.md
 
 # i-MEDIC の内部の番号 ptid は、ユーザーの目に触れさせない
 
+この判断は `docs/adr/0027-hide-ptid-except-url.md` で覆された
+
 ## 決めたこと
 
 i-MEDIC の内部の番号 `ptid` は、ユーザーに一切出さず、完全に隠す。ユーザーに利用者の ID を示すときは、常に利用者ID（`tbl_ptcnv.pt_num`）を使う。利用者ID が得られないときも、代わりに `ptid` を出さない。
