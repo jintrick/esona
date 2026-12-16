@@ -20,7 +20,7 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     output = tmp_path / "bundle_out"
     output.mkdir()
     (output / "admission_import.bat").write_text("old batch", encoding="ascii")
-    build_bundle.build_bundle(output, wheels_dir=wheels)
+    build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=tmp_path / "no-such-facility.env")
 
     top_entries = {p.name for p in output.iterdir()}
     assert top_entries == {
@@ -348,3 +348,31 @@ def test_make_bundle_bat_from_worktree_without_git_in_path_outputs_beside_main_r
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert Path(recorded_file.read_text(encoding="utf-8")) == main_repo.parent / "esona_bundle" / "esona"
+
+
+def test_build_bundle_includes_given_facility_settings_byte_for_byte(tmp_path):
+    wheels = tmp_path / "wheels_src"
+    wheels.mkdir()
+    (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
+    settings = tmp_path / "facility.env"
+    settings.write_bytes('\ufeffFACILITY_NAME=架空施設\n'.encode("utf-8"))
+
+    output = tmp_path / "bundle_out"
+    build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
+
+    assert (output / "system" / "facility.env").read_bytes() == settings.read_bytes()
+
+
+def test_build_bundle_without_facility_settings_warns_and_leaves_none_in_system(tmp_path, capsys):
+    wheels = tmp_path / "wheels_src"
+    wheels.mkdir()
+    (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
+
+    output = tmp_path / "bundle_out"
+    output.mkdir()
+    (output / "system").mkdir()
+    (output / "system" / "facility.env").write_text("stale", encoding="utf-8")
+    build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=tmp_path / "no-such-facility.env")
+
+    assert not (output / "system" / "facility.env").exists()
+    assert "facility.env" in capsys.readouterr().err

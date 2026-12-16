@@ -28,7 +28,7 @@ def _load_development_environment(app_root: Path) -> None:
 
 _load_development_environment(Path(__file__).resolve().parent.parent)
 
-from app import access_reader, batch_log, db, importer, store
+from app import access_reader, batch_log, config, db, importer, store
 from app.doctype import FORM_DEFINITIONS
 from app.forms.access_migration import (
     AccessChoiceGroup,
@@ -1180,6 +1180,47 @@ def _format_result(
         say(f"  {reason}: {count}件")
 
 
+FLOOR_EXAMPLE_LINE = (
+    'DAILY_LOG_FLOORS={"フロアA": ["病棟A", "病棟B"], "フロアB": ["病棟C"]}'
+)
+FLOOR_NAME_LIST_LIMIT = 20
+
+
+def _access_floor_names(migration: AccessMigration, tables: dict[str, list[dict[str, Any]]]) -> list[str]:
+    """Access の表に実際にあったフロア名（出現順、重複なし、件数を制限）。案内に使うだけで、移行には使わない。"""
+    column = next(source.column for source in migration.columns if source.field == migration.lookup.floor_field)
+    names: list[str] = []
+    for row in tables[migration.primary_table]:
+        value = row.get(column)
+        if isinstance(value, str) and value.strip() and value.strip() not in names:
+            names.append(value.strip())
+    return names[:FLOOR_NAME_LIST_LIMIT]
+
+
+def _floor_setting_problem() -> str | None:
+    """フロアの設定に問題があれば、その理由を返す。問題が無ければ None。"""
+    try:
+        floors = config.daily_log_floors()
+    except RuntimeError as error:
+        return f"フロアの設定の書き方が正しくないため（{error}）"
+    return None if floors else "フロアの設定が無いため"
+
+
+def _print_floor_setting_guidance(say: Callable[[str], None], access_floor_names: list[str]) -> None:
+    say(f"      設定を書くファイル: {config.ROOT / '.env'}")
+    say("      次の手順で書いてください（書き方の例は架空のフロア名です）。")
+    say("        1. 上のファイルをメモ帳で開く。")
+    say("        2. 最後の行の次に、次の1行を書く（DAILY_LOG_FLOORS= の行が既にあれば、その行を書き換える）:")
+    say(f"           {FLOOR_EXAMPLE_LINE}")
+    say("           左の名前はフロア名（Access のフロア名と同じ綴り）、右の一覧はそのフロアに入る i-MEDIC の病棟名です。")
+    if access_floor_names:
+        say("           Access に入っていたフロア名（移行しなかった行にあったもの）:")
+        for name in access_floor_names:
+            say(f"             ・{name}")
+    say("        3. 保存したら、access_import.bat をもう一度実行する（移行していない日次レポートが移ります）。")
+    say("           アプリを使っている場合は、trial_start.bat で起動し直してください。")
+
+
 def run(
     path: Path,
     log: batch_log.BatchLogger | None = None,
@@ -1230,6 +1271,18 @@ def run(
     done("Accessを読み終えました: " + "、".join(
         f"{name} {len(rows):,}件" for name, rows in tables.items()
     ))
+
+    floor_forms = [(form, migration) for form, migration in definitions if migration.lookup.kind == "floor_day"]
+    floor_problem = _floor_setting_problem() if floor_forms else None
+    floors_skipped = floor_problem is not None
+    if floor_problem is not None:
+        for _form, migration in floor_forms:
+            say(f"{migration.primary_table}: {floor_problem}、移行しません。他の帳票の移行は続けます。")
+            _print_floor_setting_guidance(say, _access_floor_names(migration, tables))
+        definitions = tuple(item for item in definitions if item[1].lookup.kind != "floor_day")
+        if not definitions:
+            say("移行した帳票はありません。データベースは変更していません。")
+            return 0
 
     source_ids = sorted({
         _source_id(access_id, migration.primary_table)
@@ -1382,7 +1435,7 @@ def run(
         _format_result(migration, item["preview"], imported_count, skipped_on_insert, log)
     stage("完了")
     done(imedic_load())
-    done("移行が完了しました")
+    done("日次レポート以外の移行が完了しました" if floors_skipped else "移行が完了しました")
     return 0
 
 

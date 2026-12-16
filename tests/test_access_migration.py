@@ -1195,3 +1195,78 @@ def test_staged_and_reordered_migration_produces_identical_records(monkeypatch):
         assert daily_then_visit == all_at_once
     finally:
         reset_summary()
+
+
+@pytest.mark.parametrize("floor_setting", [None, "not json"])
+def test_missing_floor_setting_skips_daily_log_with_guidance_and_keeps_other_forms(
+    monkeypatch, tmp_path, floor_setting,
+):
+    from app import batch_log, config
+
+    visit_row, daily_log_row, floor = _sample_visit_and_daily_log_rows(monkeypatch)
+    if floor_setting is None:
+        monkeypatch.delenv("DAILY_LOG_FLOORS")
+    else:
+        monkeypatch.setenv("DAILY_LOG_FLOORS", floor_setting)
+    rows_by_table = {"受診予定": [visit_row], "日次レポート": [daily_log_row]}
+    monkeypatch.setattr(
+        access_reader,
+        "read_tables",
+        lambda _path, specs, **_kwargs: [rows_by_table[spec["table"]] for spec in specs],
+    )
+    monkeypatch.setattr(importer, "fetch_access_patient_matches", lambda _numbers: {421: [9001]})
+    monkeypatch.setattr(
+        importer,
+        "fetch_visit_residents",
+        lambda _ptids: {9001: SimpleNamespace(basic={"ptid": 9001, "name": "架空利用者"}, diseases=[], items={})},
+    )
+    visit_form = FORM_DEFINITIONS["visit"]
+    daily_log_form = FORM_DEFINITIONS["daily_log"]
+    log_path = tmp_path / "esona.log"
+    try:
+        with batch_log.BatchLogger("test", log_path, app_root=tmp_path) as log:
+            code = access_migration.run(Path("fictional.mdb"), log, forms=(visit_form, daily_log_form))
+        content = log_path.read_text(encoding="utf-8")
+
+        assert code == 0
+        with db.app_cursor() as cur:
+            cur.execute("SELECT form_type FROM summary WHERE access_source_id = %s", ("legacy:受診予定:SELECTIVE-VISIT-01",))
+            assert [row["form_type"] for row in cur.fetchall()] == ["visit"]
+            cur.execute("SELECT count(*) AS n FROM summary WHERE form_type = %s", ("daily_log",))
+            assert cur.fetchone()["n"] == 0
+        assert "DAILY_LOG_FLOORS" in content
+        assert str(config.ROOT / ".env") in content
+        assert floor in content
+        assert "設定に無いフロア" not in content
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary_revision WHERE summary_id IN (SELECT id FROM summary WHERE access_source_id = %s)",
+                        ("legacy:受診予定:SELECTIVE-VISIT-01",))
+            cur.execute("DELETE FROM summary WHERE access_source_id = %s", ("legacy:受診予定:SELECTIVE-VISIT-01",))
+
+
+def test_daily_log_moves_on_rerun_after_floor_setting_is_added(monkeypatch):
+    _visit_row, daily_log_row, floor = _sample_visit_and_daily_log_rows(monkeypatch)
+    monkeypatch.delenv("DAILY_LOG_FLOORS")
+    rows_by_table = {"日次レポート": [daily_log_row]}
+    monkeypatch.setattr(
+        access_reader,
+        "read_tables",
+        lambda _path, specs, **_kwargs: [rows_by_table[spec["table"]] for spec in specs],
+    )
+    daily_log_form = FORM_DEFINITIONS["daily_log"]
+    try:
+        assert access_migration.run(Path("fictional.mdb"), forms=(daily_log_form,)) == 0
+        with db.app_cursor() as cur:
+            cur.execute("SELECT count(*) AS n FROM summary WHERE form_type = %s", ("daily_log",))
+            assert cur.fetchone()["n"] == 0
+
+        monkeypatch.setenv("DAILY_LOG_FLOORS", '{"%s": ["%s"]}' % (floor, floor))
+        assert access_migration.run(Path("fictional.mdb"), forms=(daily_log_form,)) == 0
+        with db.app_cursor() as cur:
+            cur.execute("SELECT count(*) AS n FROM summary WHERE form_type = %s", ("daily_log",))
+            assert cur.fetchone()["n"] == 1
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM summary_revision WHERE summary_id IN (SELECT id FROM summary WHERE form_type = %s)", ("daily_log",))
+            cur.execute("DELETE FROM summary WHERE form_type = %s", ("daily_log",))

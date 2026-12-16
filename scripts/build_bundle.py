@@ -22,6 +22,8 @@ FACILITY_SYSTEM_FILES = ("trial_setup.py",)
 SYSTEM_FILES = ("requirements.txt", ".env.example")
 SYSTEM_DIRS = ("app", "sql")
 README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
+SITE_DIR_NAME = "site"
+FACILITY_SETTINGS_NAME = "facility.env"
 
 
 def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
@@ -69,12 +71,24 @@ def _git_revision(repo_root: Path) -> str:
     return "unknown"
 
 
+def _resolve_settings_file(settings_file: Path | None, *, repo_root: Path) -> Path | None:
+    """施設固有の設定ファイル（site/facility.env）を探す。引数で渡されたら、それだけを見る。"""
+    if settings_file is not None:
+        return settings_file if settings_file.is_file() else None
+    candidates = [repo_root / SITE_DIR_NAME / FACILITY_SETTINGS_NAME]
+    shared_root = shared_repository_root(repo_root)
+    if shared_root is not None:
+        candidates.append(shared_root / SITE_DIR_NAME / FACILITY_SETTINGS_NAME)
+    return next((candidate for candidate in candidates if candidate.is_file()), None)
+
+
 def build_bundle(
     output_dir: Path,
     *,
     wheels_dir: Path | None = None,
     repo_root: Path = REPO_ROOT,
     clean: bool = False,
+    settings_file: Path | None = None,
 ) -> Path:
     """Create the facility bundle with only batches and README at top level."""
     resolved_wheels = _resolve_wheels_dir(wheels_dir, repo_root=repo_root)
@@ -124,6 +138,18 @@ def build_bundle(
         if not src_file.is_file():
             raise FileNotFoundError(f"必要なファイルが見つかりません: {src_file}")
         shutil.copy2(src_file, system_dir / file_name)
+
+    dest_settings = system_dir / FACILITY_SETTINGS_NAME
+    if dest_settings.exists():
+        dest_settings.unlink()
+    resolved_settings = _resolve_settings_file(settings_file, repo_root=repo_root)
+    if resolved_settings is not None:
+        shutil.copy2(resolved_settings, dest_settings)
+    else:
+        print(
+            f"警告: 施設固有の設定ファイル（{SITE_DIR_NAME}/{FACILITY_SETTINGS_NAME}）が無いため、一式に含めていません。",
+            file=sys.stderr,
+        )
 
     dest_wheels = system_dir / "wheels"
     if resolved_wheels.resolve() != dest_wheels.resolve():

@@ -619,3 +619,46 @@ def test_start_uvicorn_runtime_crash_after_startup_logs_stderr_without_secrets_o
     assert "利用者888" not in log_text
     assert secret_pw not in log_text
     assert secret_name not in log_text
+
+
+def test_facility_settings_fill_only_missing_keys_and_reach_app_unquoted(monkeypatch, tmp_path):
+    from app import config
+
+    settings = tmp_path / "facility.env"
+    settings.write_text(
+        '\ufeff# 施設\nDAILY_LOG_FLOORS=\'{"A": ["w1"]}\'\nFACILITY_NAME=新\nAPP_PORT=9999\n',
+        encoding="utf-8",
+    )
+    env_path = tmp_path / ".env"
+    env_path.write_text("FACILITY_NAME=既存\n", encoding="utf-8")
+    for key in ("DAILY_LOG_FLOORS", "FACILITY_NAME", "APP_PORT"):
+        monkeypatch.setenv(key, "")
+    monkeypatch.setattr(trial_setup, "FACILITY_SETTINGS", settings)
+    monkeypatch.setattr(trial_setup, "ENV", env_path)
+    monkeypatch.setattr(trial_setup, "_logger", None)
+
+    missing = trial_setup.missing_facility_settings()
+    assert missing == {"DAILY_LOG_FLOORS": '{"A": ["w1"]}'}
+    trial_setup.save_facility_settings(missing)
+    trial_setup._apply_env_to_process({"APP_PORT": "8001", "FACILITY_NAME": "既存"})
+
+    assert config.daily_log_floors() == {"A": ("w1",)}
+    assert os.environ["FACILITY_NAME"] == "既存"
+    assert os.environ["APP_PORT"] == "8001"
+
+
+def test_quoted_floor_setting_already_in_env_reaches_app_unquoted(monkeypatch, tmp_path):
+    from app import config
+
+    settings = tmp_path / "facility.env"
+    settings.write_text('DAILY_LOG_FLOORS=\'{"A": ["w1"]}\'\n', encoding="utf-8")
+    env_path = tmp_path / ".env"
+    env_path.write_text('DAILY_LOG_FLOORS=\'{"B": ["w2"]}\'\n', encoding="utf-8")
+    monkeypatch.setenv("DAILY_LOG_FLOORS", "")
+    monkeypatch.setattr(trial_setup, "FACILITY_SETTINGS", settings)
+    monkeypatch.setattr(trial_setup, "ENV", env_path)
+    monkeypatch.setattr(trial_setup, "_logger", None)
+
+    assert trial_setup.missing_facility_settings() == {}
+    trial_setup._apply_env_to_process({})
+    assert config.daily_log_floors() == {"B": ("w2",)}
