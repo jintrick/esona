@@ -13,6 +13,7 @@ h2 { font-size: var(--font-lg); margin: var(--space-5) 0 var(--space-2); }
 .app-bar { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-2) var(--space-4); background: var(--color-bar); color: var(--color-on-bar); }
 .app-bar a { color: var(--color-on-bar); text-decoration: none; }
 .app-bar__name { font-weight: 700; }
+.app-bar__environment { color: var(--color-danger); background: var(--color-danger-bg); border: 1px solid var(--color-danger-line); border-radius: var(--radius-sm); padding: 0 var(--space-2); }
 .app-bar__account { margin-left: auto; font-size: var(--font-sm); }
 
 .page { max-width: var(--width-page); margin: 0 auto; padding: var(--space-4); }

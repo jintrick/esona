@@ -4,7 +4,7 @@
     [string]$Action,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("trial_start", "access_import", "access_probe", "imedic_check", "rename_app_db")]
+    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "rename_app_db")]
     [string]$Batch,
 
     [Parameter(Mandatory = $true)]
@@ -17,6 +17,7 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = $utf8NoBom
 
 $labels = @{
+    "production_start" = "アプリ起動（本番）"
     "trial_start"      = "アプリ起動"
     "access_import"    = "Access帳票移行"
     "access_probe"     = "Access読み取りの調査"
@@ -24,6 +25,7 @@ $labels = @{
     "rename_app_db"    = "施設DBの名前の変更"
 }
 $failMessages = @{
+    "production_start" = "起動を完了できませんでした。施設担当者にご相談ください。"
     "trial_start"      = "起動を完了できませんでした。施設担当者にご相談ください。"
     "access_import"    = "移行を完了できませんでした。記録ファイルを開発担当に渡してください。"
     "access_probe"     = "読めなかった表があります。記録ファイルを開発担当に渡してください。"
@@ -33,7 +35,7 @@ $failMessages = @{
 
 if ($Action -eq "missing_python") {
     $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    if ($Batch -eq "trial_start") {
+    if ($Batch -in @("production_start", "trial_start")) {
         $errorMessage = "[エラー] アプリの起動に必要な環境が見つかりません。"
         $failureStage = "Python runtime discovery"
         $errorDetail = "py -3.12 command was not found. Install or repair Python 3.12."
@@ -55,13 +57,13 @@ if ($Action -eq "missing_python") {
     }
     $text = $prefix + ($lines -join [Environment]::NewLine) + [Environment]::NewLine
     [System.IO.File]::AppendAllText($LogPath, $text, $utf8NoBom)
-    if ($Batch -eq "trial_start") {
+    if ($Batch -in @("production_start", "trial_start")) {
         [Console]::WriteLine("[エラー] アプリの起動に必要な環境が見つかりません。施設担当者にご相談ください。")
     } else {
         [Console]::WriteLine("[エラー] Python 3.12 が見つかりません。記録ファイルを開発担当に渡してください。")
     }
     [Console]::WriteLine("")
-    if ($Batch -eq "trial_start") {
+    if ($Batch -in @("production_start", "trial_start")) {
         [Console]::WriteLine("解決しない場合は、このフォルダーの esona.log を担当者にお渡しください。")
     } else {
         [Console]::WriteLine("記録ファイル: $LogPath")
@@ -90,9 +92,9 @@ if ($ExitCode -ne 0) {
     [Console]::WriteLine("[エラー] $($failMessages[$Batch])")
 }
 [Console]::WriteLine("")
-if ($Batch -eq "trial_start") {
+if ($Batch -in @("production_start", "trial_start")) {
     if ($ExitCode -eq 0) {
-        [Console]::WriteLine("アプリを終了しました。次回は trial_start を押してください。")
+        [Console]::WriteLine("アプリを終了しました。次回も $Batch を押してください。")
     } else {
         [Console]::WriteLine("解決しない場合は、このフォルダーの esona.log を担当者にお渡しください。")
     }

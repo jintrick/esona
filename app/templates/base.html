@@ -32,6 +32,7 @@
      右上: ログイン関係の情報だけ。それ以外（利用者名・メニュー・操作ボタンなど）を置かない。 #}
 <header class="app-bar no-print">
   <a class="app-bar__name" href="/">{{ app_name }}</a>
+  {% if environment_label() %}<strong class="app-bar__environment">{{ environment_label() }}</strong>{% endif %}
   {% block crumbs %}{% endblock %}
   <div class="app-bar__account">{% block account %}{% endblock %}</div>
 </header>

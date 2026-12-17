@@ -2316,6 +2316,7 @@ templates.env.globals["facility_fax"] = config.facility_fax
 # ---------------------------------------------------------------------------
 APP_NAME = "esona"
 templates.env.globals["app_name"] = APP_NAME
+templates.env.globals["environment_label"] = config.environment_label
 
 
 def static(path: str) -> str:

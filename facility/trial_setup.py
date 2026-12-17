@@ -35,6 +35,11 @@ from app.facility_settings import FACILITY_SETTING_KEYS  # noqa: E402
 LIB = HERE / "lib"
 WHEELS = HERE / "wheels"
 ENV = HERE / ".env"
+PRODUCTION_ENV = HERE / ".env.production"
+PRODUCTION = False
+PRODUCTION_APP_DB_NAME = "esona_app"
+# 本番の設定ができた後、開発用のアプリが使うポート（本番が DEFAULT_APP_PORT を使う）
+TRIAL_APP_PORT_BESIDE_PRODUCTION = "8002"
 LOG_DIR = default_log_dir(HERE)
 LOG = default_log_path(HERE)
 APP_DB_NAME = "esona_app_trial"
@@ -146,6 +151,33 @@ def ask(label: str, secret: bool = False, default: str = "") -> str:
     return value
 
 
+def use_production() -> None:
+    """これ以降、本番の設定ファイルと本番の施設DBを使う。"""
+    global ENV, PRODUCTION, APP_DB_NAME
+    ENV = PRODUCTION_ENV
+    PRODUCTION = True
+    APP_DB_NAME = PRODUCTION_APP_DB_NAME
+
+
+def initial_production_settings(trial: dict[str, str]) -> dict[str, str]:
+    """本番の初回の設定。開発用の設定から引き継げる値を引き継ぐ。
+
+    i-MEDIC は、esona と同じ機械で動いている現行のデータベースから始める。
+    """
+    inherited = (
+        "APP_DB_HOST", "APP_DB_PORT", "APP_DB_USER", "APP_DB_PASSWORD",
+        "IMEDIC_DB_NAME", "IMEDIC_DB_USER", "IMEDIC_DB_PASSWORD", "TRIAL_APP_BIND_HOST",
+    )
+    values = {key: trial[key] for key in inherited if key in trial}
+    values.update({
+        "APP_DB_NAME": PRODUCTION_APP_DB_NAME,
+        "APP_PORT": DEFAULT_APP_PORT,
+        "IMEDIC_DB_HOST": "127.0.0.1",
+        "IMEDIC_DB_PORT": DEFAULT_IMEDIC_PORT,
+    })
+    return values
+
+
 def read_env() -> dict[str, str]:
     """前に作った .env を読む。無ければ空。"""
     values: dict[str, str] = {}
@@ -159,10 +191,11 @@ def read_env() -> dict[str, str]:
 
 def write_env(v: dict[str, str]) -> None:
     if ENV.exists():
-        ENV.replace(ENV.with_name(".env.bak"))
+        backup = ENV.with_name(f"{ENV.name}.bak")
+        ENV.replace(backup)
         say("      前の設定を控えとして保存しました。")
         if _logger is not None:
-            _logger.record(f"以前の設定を控えとして保存しました: {ENV.with_name('.env.bak')}")
+            _logger.record(f"以前の設定を控えとして保存しました: {backup}")
     lines = ["# trial_setup.py が作った設定。"]
     lines.extend(f"{key}={value}" for key, value in v.items())
     ENV.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -196,7 +229,7 @@ def migrate_legacy_layout() -> None:
     )
 
     legacy_env = app_home / ".env"
-    if legacy_env.is_file() and not ENV.exists():
+    if legacy_env.is_file() and not ENV.exists() and not PRODUCTION:
         shutil.copy2(legacy_env, ENV)
         say("      保存済みの設定を引き継ぎました。")
         if _logger is not None:
@@ -253,6 +286,9 @@ def ensure_trial_settings(v: dict[str, str]) -> None:
     """プログラムで決められる既定値を補い、人間にしか決められない i-MEDIC 接続先だけを揃える。"""
     if not v.get("APP_PORT"):
         v["APP_PORT"] = DEFAULT_APP_PORT
+    if not PRODUCTION and PRODUCTION_ENV.exists() and v["APP_PORT"] == DEFAULT_APP_PORT:
+        v["APP_PORT"] = TRIAL_APP_PORT_BESIDE_PRODUCTION
+        v.pop("TRIAL_APP_URL", None)
     try:
         int(v["APP_PORT"])
     except ValueError:
@@ -756,7 +792,20 @@ def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
     set_stage("設定の確認", display_stage="保存済みの設定を確認しています")
     v = read_env()
     before = dict(v)
-    if not ENV.exists():
+    if PRODUCTION and not ENV.exists():
+        trial_env = HERE / ".env"
+        if not trial_env.is_file():
+            fail(
+                f"Trial settings are required to create production settings: {trial_env}",
+                display_message="先に trial_start で開発用の設定を済ませてください。",
+            )
+        from dotenv import dotenv_values
+
+        v = initial_production_settings(
+            {k: x for k, x in dotenv_values(trial_env, encoding="utf-8-sig", interpolate=False).items() if x is not None}
+        )
+        say("      本番の設定を、開発用の設定をもとに作ります。")
+    elif not ENV.exists():
         say("      保存済みの .env が見つかりません。初回設定の入力をお願いします。")
         say(
             f"      以前の .env が残っている場合は、{ENV.parent} に戻すと入力は不要です。"
@@ -985,7 +1034,10 @@ def start(*, run_setup: bool = True) -> None:
     python_path = os.pathsep.join(
         path for path in (str(LIB), str(HERE), os.environ.get("PYTHONPATH", "")) if path
     )
-    environment = {**os.environ, "PYTHONPATH": python_path, "PYTHONUTF8": "1"}
+    environment = {
+        **os.environ, "PYTHONPATH": python_path, "PYTHONUTF8": "1",
+        "ESONA_ENV_FILE": str(ENV), "ESONA_ENVIRONMENT": "production" if PRODUCTION else "trial",
+    }
     command = [
         sys.executable, "-m", "uvicorn", "app.main:app",
         "--host", bind_host, "--port", app_port,
@@ -997,7 +1049,11 @@ def run_cli(argv: list[str] | None = None, *, log_path: Path | None = None) -> i
     global _logger
     args = sys.argv[1:] if argv is None else argv
     resolved_log = LOG if log_path is None else log_path
-    label = "アプリの起動準備・起動 (trial_start)" if "--start" in args or "--check" not in args else "接続確認"
+    if "--production" in args:
+        use_production()
+    os.environ["ESONA_ENV_FILE"] = str(ENV)
+    batch = "production_start・本番" if PRODUCTION else "trial_start・開発用"
+    label = f"アプリの起動準備・起動 ({batch})" if "--start" in args or "--check" not in args else "接続確認"
     with BatchLogger(label, resolved_log, app_root=HERE) as logger:
         _logger = logger
         try:

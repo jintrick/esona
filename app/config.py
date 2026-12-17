@@ -9,7 +9,15 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
+
+
+def env_file(root: Path = ROOT) -> Path:
+    """読む設定ファイル。施設の本番は、起動するバッチが ESONA_ENV_FILE で別のファイルを指す。"""
+    configured = os.environ.get("ESONA_ENV_FILE", "").strip()
+    return Path(configured) if configured else root / ".env"
+
+
+load_dotenv(env_file())
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,11 @@ def operator_max_age_hours() -> int:
 def client_ip_override() -> str | None:
     """開発用。アクセス元IPの代わりに使うIP（開発機では接続元が 127.0.0.1 になり、操作ログと照合できないため）。"""
     return os.environ.get("DEV_CLIENT_IP") or None
+
+
+def environment_label() -> str:
+    """画面に出す、本番ではないことの表示。施設で開発用に起動したときだけ値がある。"""
+    return "開発用" if os.environ.get("ESONA_ENVIRONMENT") == "trial" else ""
 
 
 def facility_name() -> str:
