@@ -209,7 +209,7 @@ def test_common_print_pages_with_every_value_follow_ui_rules():
             parts = [(part["data-print-role"], part.get_text()) for part in cell.find_all(recursive=False)]
             assert [role for role, _ in parts] == ["value", "unit"], f"{key} の欄 {cell['data-print-id']}: {parts}"
             assert parts[1][1] == unit and unit not in parts[0][1], f"{key} の欄 {cell['data-print-id']}: {parts}"
-        for cell in page.select('[data-print-role="cell"]'):
+        for cell in page.select('dd[data-print-role="cell"]'):
             # 欄の直前は、その欄の名前の dt。行の名前や様式の文字の dt は data-print-role を持つ。
             name = cell.find_previous_sibling()
             assert (
