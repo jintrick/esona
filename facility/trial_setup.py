@@ -797,7 +797,7 @@ def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
         if not trial_env.is_file():
             fail(
                 f"Trial settings are required to create production settings: {trial_env}",
-                display_message="先に trial_start で開発用の設定を済ませてください。",
+                display_message="先にメニューの「trial を起動」で設定を済ませてください。",
             )
         from dotenv import dotenv_values
 
@@ -873,12 +873,12 @@ def check() -> None:
     if not (LIB / "fastapi").exists():
         fail(
             f"Application dependencies were not found in {LIB}.",
-            display_message="アプリの準備ができていません。trial_start を実行してください。",
+            display_message="アプリの準備ができていません。メニューの「trial を起動」を実行してください。",
         )
     if not ENV.exists():
         fail(
             f"Settings file is missing: {ENV}",
-            display_message="保存済みの設定がありません。trial_start を実行してください。",
+            display_message="保存済みの設定がありません。メニューの「trial を起動」を実行してください。",
         )
     _ensure_import_paths()
     set_stage("データベース接続の確認", display_stage="起動前にデータベースへの接続を確認しています")
@@ -905,7 +905,7 @@ def check() -> None:
 def main() -> None:
     prepare_and_check(run_migrations=True)
     say()
-    say("起動準備ができました。アプリを起動するときは trial_start を押してください。")
+    say("起動準備ができました。アプリを起動するときは、メニューの「trial を起動」を押してください。")
 
 
 def _sanitize_stream_line(line: str, secrets: list[str]) -> str:

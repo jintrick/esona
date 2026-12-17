@@ -271,7 +271,7 @@ def _read_tables(path: str, specs: list[dict[str, Any]]) -> list[list[dict[str, 
         import pyodbc
     except ImportError as error:
         raise AccessReadError(
-            "32ビットの Access 読み取り部品がありません。先に trial_start.bat を実行してください。",
+            "32ビットの Access 読み取り部品がありません。先に esona のメニューの「trial を起動」を実行してください。",
             diagnostic=_diagnostic(type(error).__name__, "ODBC部品の読み込み"),
         ) from error
 
@@ -316,7 +316,7 @@ def read_tables(
     """Run table reads in the bundled runtime and restore ODBC value types."""
     if not ACCESS_PYTHON.is_file():
         raise AccessReadError(
-            "32ビット Python がありません。持ち込んだ一式から trial_start.bat を実行してください。",
+            "32ビット Python がありません。持ち込んだ一式の、esona のメニューの「trial を起動」を実行してください。",
             diagnostic=_diagnostic("AccessPythonNotFound", "32ビットPythonの確認"),
         )
 
@@ -337,7 +337,7 @@ def read_tables(
         ) from error
     except OSError as error:
         raise AccessReadError(
-            "32ビット Python を起動できませんでした。trial_start.bat を確認してください。",
+            "32ビット Python を起動できませんでした。esona のメニューの「trial を起動」を確認してください。",
             diagnostic=_diagnostic(type(error).__name__, "32ビットPythonの起動"),
         ) from error
 

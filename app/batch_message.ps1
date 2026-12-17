@@ -100,7 +100,7 @@ if ($ExitCode -ne 0) {
 [Console]::WriteLine("")
 if ($Batch -in @("production_start", "trial_start")) {
     if ($ExitCode -eq 0) {
-        [Console]::WriteLine("アプリを終了しました。次回も $Batch を押してください。")
+        [Console]::WriteLine("アプリを終了しました。次回も esona.bat から起動してください。")
     } else {
         [Console]::WriteLine("解決しない場合は、このフォルダーの esona.log を担当者にお渡しください。")
     }

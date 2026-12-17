@@ -1,0 +1,21 @@
+body { margin: 0; background: #f4f5f7; color: #1f2933; font: 16px/1.7 "Yu Gothic UI", Meiryo, sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font-size: 1.4rem; margin: 0 0 1rem; }
+h2 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; }
+article { background: #fff; border: 1px solid #dde1e6; border-left: 4px solid #8794a3; border-radius: 6px; padding: .75rem 1rem; margin-top: .6rem; }
+article[data-kind="trial"] { border-left-color: #d97706; }
+article[data-kind="production"] { border-left-color: #2563eb; }
+article[data-kind="danger"] { border-left-color: #c62828; }
+article p { margin: .35rem 0 0; font-size: .9rem; }
+button { font: inherit; padding: .45rem 1rem; border: 1px solid #8794a3; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+article button { font-weight: 600; }
+button:hover { background: #eef2f7; }
+button[value="run"] { background: #2563eb; border-color: #2563eb; color: #fff; }
+button[value="run"]:hover { background: #1d4ed8; }
+details { margin-top: 1.75rem; }
+summary { cursor: pointer; }
+dialog { border: 0; border-radius: 8px; max-width: 32rem; padding: 1.25rem; }
+dialog::backdrop { background: rgb(0 0 0 / .35); }
+dialog h2 { margin-top: 0; }
+dialog form { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+#message:not(:empty) { background: #fff7e6; border: 1px solid #e8c37b; border-radius: 6px; padding: .6rem .9rem; }

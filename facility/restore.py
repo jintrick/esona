@@ -28,7 +28,7 @@ def main() -> int:
         try:
             folder = backup.destination(HERE)
             if folder is None or not folder.is_dir():
-                log.say("バックアップの保存先が開けません。先に backup_setup を実行してください。")
+                log.say("バックアップの保存先が開けません。先にメニューの「バックアップの保存先を選ぶ」を実行してください。")
                 return 1
             settings = config.app_db()
             found = backup.backups(folder, settings.name)

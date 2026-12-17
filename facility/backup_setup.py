@@ -36,7 +36,7 @@ def main() -> int:
     with BatchLogger("バックアップの設定", default_log_path(), app_root=HERE) as log:
         try:
             if not (HERE / ".env.production").is_file():
-                log.say("本番の設定がまだありません。先に production_start を1回実行してください。")
+                log.say("本番の設定がまだありません。先にメニューの「本番を起動」を1回実行してください。")
                 return 1
             folder = args.path or _choose_folder()
             if folder is None:

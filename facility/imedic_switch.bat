@@ -5,6 +5,7 @@ setlocal
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
 set "ESONA_LOG_DIR=%~dp0"
+if exist "%~dp0..\..\esona.bat" for %%I in ("%~dp0..\..") do set "ESONA_LOG_DIR=%%~fI\"
 set "BASE_DIR=%~dp0"
 if exist "%~dp0system\app\__init__.py" (
   set "BASE_DIR=%~dp0system\"
@@ -13,7 +14,7 @@ if exist "%~dp0system\app\__init__.py" (
 )
 set "PYTHONPATH=%BASE_DIR%lib;%BASE_DIR%"
 set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-set "LOG_FILE=%~dp0esona.log"
+set "LOG_FILE=%ESONA_LOG_DIR%esona.log"
 set "SCRIPT=%BASE_DIR%imedic_switch.py"
 if not exist "%SCRIPT%" set "SCRIPT=%~dp0imedic_switch.py"
 call py -3.12 --version >nul 2>nul
