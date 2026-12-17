@@ -445,81 +445,87 @@ def _transport_ticket(direction: str, prefix: str) -> PrintNode:
     ))
 
 
+_ADMISSION_SLIP = (
+    PrintNode("row", identifier="admission-header", children=(
+        PrintNode("cell", identifier="admission-floor", children=(
+            PrintNode("value", value_key="resident_floor_number"),
+            PrintNode("unit", text="F", when=_has_room_name),
+        )),
+        PrintNode("cell", identifier="admission-heading", children=(
+            PrintNode("text", text="入所連絡票"),
+            PrintNode("text", text="（", when=_has_admission_category),
+            PrintNode("value", value_key="admission_category_label", when=_has_admission_category),
+            PrintNode("text", text="）", when=_has_admission_category),
+        )),
+    )),
+    PrintNode("row", identifier="admission-identity", children=(
+        PrintNode("cell", identifier="resident-id", label="ID:", value_key="resident_id"),
+        PrintNode("cell", identifier="resident-room", label="居室：", value_key="room_name"),
+        PrintNode("cell", identifier="resident-name", children=(
+            PrintNode("value", identifier="resident-name-value", value_key="resident_name"),
+            PrintNode("text", identifier="resident-name-honorific", text="様"),
+        )),
+    )),
+    PrintNode("row", identifier="admission-consent-row", children=(
+        PrintNode("cell", identifier="admission-consent", children=(
+            PrintNode("text", text="□"),
+            PrintNode("text", text="入所時、【急変時に関する説明と同意書】の再説明を要する"),
+        )),
+    )),
+    PrintNode("group", identifier="admission-schedule", children=(
+        PrintNode("row", identifier="admission-datetime", children=(
+            _date_print_node(
+                "admission-date", "admission_date", "admission_date", "入所日時：", include_weekday=True,
+            ),
+            _time_print_node("admission-time", "admission_time", "admission_time"),
+            _time_print_node(
+                "arrival-time", "arrival_time", "arrival_time", "到着時刻：", wrap_parens=True,
+            ),
+            PrintNode("cell", identifier="admission-transport", value_key="admission_transport"),
+        )),
+        PrintNode("row", identifier="discharge-datetime", children=(
+            _date_print_node(
+                "discharge-date", "discharge_date", "discharge_date", "退所日時：", include_weekday=True,
+            ),
+            _time_print_node("discharge-time", "discharge_time", "discharge_time"),
+            PrintNode("cell", identifier="discharge-transport", value_key="discharge_transport"),
+        )),
+    )),
+    PrintNode("row", identifier="admission-medication-row", children=(
+        PrintNode("cell", identifier="admission-medication", label="持参薬：", value_key="medication"),
+    )),
+    PrintNode("row", identifier="admission-notes-row", children=(
+        PrintNode("cell", identifier="admission-notes", label="備考：", value_key="notes"),
+    )),
+    PrintNode("group", identifier="heavy-care-addition", label="加算：", children=(
+        PrintNode("row", identifier="heavy-care-row", children=(
+            PrintNode("text", text="重度療養管理加算"),
+            *(
+                PrintNode(
+                    "cell",
+                    identifier=key,
+                    label=SCHEMA.all_fields[key].label,
+                    value_key=f"{key}_display",
+                    when=lambda v, k=key: v.get(k) is not None,
+                    state=lambda v, k=key: "unchecked" if v.get(k) is False else "",
+                )
+                for key in HEAVY_CARE_FIELDS
+            ),
+        )),
+    )),
+    PrintNode("row", identifier="pre-admission-status-row", children=(
+        PrintNode("cell", identifier="pre-admission-status", label="現状況：", value_key="before_status"),
+    )),
+    PrintNode("row", identifier="pre-admission-facility-row", children=(
+        PrintNode("cell", identifier="pre-admission-facility", label="病院施設名：", value_key="before_facility"),
+    )),
+)
+
+
 PRINT_STRUCTURE = (PrintNode("document", identifier="admission-document", children=(
     PrintNode("section", identifier="admission-sheet", children=(
-        PrintNode("row", identifier="admission-header", children=(
-            PrintNode("cell", identifier="admission-floor", children=(
-                PrintNode("value", value_key="resident_floor_number"),
-                PrintNode("unit", text="F", when=_has_room_name),
-            )),
-            PrintNode("cell", identifier="admission-heading", children=(
-                PrintNode("text", text="入所連絡票"),
-                PrintNode("text", text="（", when=_has_admission_category),
-                PrintNode("value", value_key="admission_category_label", when=_has_admission_category),
-                PrintNode("text", text="）", when=_has_admission_category),
-            )),
-        )),
-        PrintNode("row", identifier="admission-identity", children=(
-            PrintNode("cell", identifier="resident-id", label="ID:", value_key="resident_id"),
-            PrintNode("cell", identifier="resident-room", label="居室：", value_key="room_name"),
-            PrintNode("cell", identifier="resident-name", children=(
-                PrintNode("value", identifier="resident-name-value", value_key="resident_name"),
-                PrintNode("text", identifier="resident-name-honorific", text="様"),
-            )),
-        )),
-        PrintNode("row", identifier="admission-consent-row", children=(
-            PrintNode("cell", identifier="admission-consent", children=(
-                PrintNode("text", text="□"),
-                PrintNode("text", text="入所時、【急変時に関する説明と同意書】の再説明を要する"),
-            )),
-        )),
-        PrintNode("group", identifier="admission-schedule", children=(
-            PrintNode("row", identifier="admission-datetime", children=(
-                _date_print_node(
-                    "admission-date", "admission_date", "admission_date", "入所日時：", include_weekday=True,
-                ),
-                _time_print_node("admission-time", "admission_time", "admission_time"),
-                _time_print_node(
-                    "arrival-time", "arrival_time", "arrival_time", "到着時刻：", wrap_parens=True,
-                ),
-                PrintNode("cell", identifier="admission-transport", value_key="admission_transport"),
-            )),
-            PrintNode("row", identifier="discharge-datetime", children=(
-                _date_print_node(
-                    "discharge-date", "discharge_date", "discharge_date", "退所日時：", include_weekday=True,
-                ),
-                _time_print_node("discharge-time", "discharge_time", "discharge_time"),
-                PrintNode("cell", identifier="discharge-transport", value_key="discharge_transport"),
-            )),
-        )),
-        PrintNode("row", identifier="admission-medication-row", children=(
-            PrintNode("cell", identifier="admission-medication", label="持参薬：", value_key="medication"),
-        )),
-        PrintNode("row", identifier="admission-notes-row", children=(
-            PrintNode("cell", identifier="admission-notes", label="備考：", value_key="notes"),
-        )),
-        PrintNode("group", identifier="heavy-care-addition", label="加算：", children=(
-            PrintNode("row", identifier="heavy-care-row", children=(
-                PrintNode("text", text="重度療養管理加算"),
-                *(
-                    PrintNode(
-                        "cell",
-                        identifier=key,
-                        label=SCHEMA.all_fields[key].label,
-                        value_key=f"{key}_display",
-                        when=lambda v, k=key: v.get(k) is not None,
-                        state=lambda v, k=key: "unchecked" if v.get(k) is False else "",
-                    )
-                    for key in HEAVY_CARE_FIELDS
-                ),
-            )),
-        )),
-        PrintNode("row", identifier="pre-admission-status-row", children=(
-            PrintNode("cell", identifier="pre-admission-status", label="現状況：", value_key="before_status"),
-        )),
-        PrintNode("row", identifier="pre-admission-facility-row", children=(
-            PrintNode("cell", identifier="pre-admission-facility", label="病院施設名：", value_key="before_facility"),
-        )),
+        PrintNode("copy", identifier="admission-upper", children=_ADMISSION_SLIP),
+        PrintNode("copy", identifier="admission-lower", children=_ADMISSION_SLIP),
     )),
     PrintNode("section", identifier="transport-sheet", when=_has_public_car, children=(
         _transport_ticket("入所", "pickup"),

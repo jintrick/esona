@@ -164,9 +164,9 @@
 <div class="print-node" data-ui="print_node" data-print-role="note"><span class="print-label">{{ node.text | nl2br }}</span></div>
 {%- else -%}
 {% set label %}{{ node.label | nl2br }}{% if node.label_suffix %}<span>{{ node.label_suffix }}</span>{% endif %}{% endset %}
-{% set extra_class = "" if node.role in ("section", "value", "choices", "document", "header", "row", "cell", "group", "heading", "text") else " print-node--" ~ node.role %}
+{% set extra_class = "" if node.role in ("section", "value", "choices", "document", "header", "copy", "row", "cell", "group", "heading", "text") else " print-node--" ~ node.role %}
 {% if node.children %}
-{% set element = "div" if node.role in ("document", "header", "row", "cell", "group") else "section" %}
+{% set element = "div" if node.role in ("document", "header", "copy", "row", "cell", "group") else "section" %}
 <{{ element }} class="print-node{{ extra_class }}" data-ui="print_node"{% if node.label %} aria-label="{{ node.label | replace('\n', '') }}{{ node.label_suffix }}"{% endif %}{% if node.identifier or node.role in ("section", "group", "row", "cell") %} data-print-role="{{ node.role }}"{% endif %}{% if node.identifier %} data-print-id="{{ node.identifier }}"{% endif %}>
   {% if node.identifier and node.role == "cell" and node.label %}<span class="print-label">{{ label }}</span>
   {% elif node.label %}<h2 class="print-label">{{ label }}</h2>{% endif %}

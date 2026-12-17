@@ -238,11 +238,15 @@ export class ResonaUiRule extends Rule {
         }
       }
 
-      const printIds = new Set();
+      // 同じ内容を複数部印刷する帳票では、各部（data-print-role="copy"）の中で名前が重ならなければよい。
+      const printIdsByScope = new Map();
       for (const element of document.querySelectorAll("[data-print-id]")) {
         if (isCodeSample(element)) continue;
         const id = attributeValue(element, "data-print-id");
         if (!id) continue;
+        const scope = element.parent?.closest('[data-print-role="copy"]') ?? null;
+        if (!printIdsByScope.has(scope)) printIdsByScope.set(scope, new Set());
+        const printIds = printIdsByScope.get(scope);
         if (printIds.has(id)) report(this, element, `Duplicate data-print-id "${id}"`);
         printIds.add(id);
       }

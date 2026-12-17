@@ -273,6 +273,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - CSS で特定の区分・サブセクション・行・欄を指定するときは `[data-print-id="<名前>"]` を使い、並びの位置（`:nth-child`・隣接結合子など）で特定しない。
 - html-validate の規則（`tools/ui-lint/htmlvalidate-plugin.mjs`）が、`tests/test_rendered_ui.py` で描かせた印刷の HTML で、名前の無い `section`・`group`・`row`・`cell` の要素と、名前の重なりを報告する。確かめるのはこの規則だけで、名前に誤りがあっても印刷を開いた画面はエラーにしない。
 - 構造化印刷の名前は `PrintNode.identifier` で付ける。
+- 同じ内容を1枚に複数部出すときは、各部を `PrintNode("copy", ...)` で包む。名前の重なりは各部の中で見るので、CSS は同じ `data-print-id` で全部の部に効く。
 
 共通の印刷（`ui.report_section`）の構造:
 
