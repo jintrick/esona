@@ -38,14 +38,8 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
     top_entries = {p.name for p in output.iterdir()}
-    assert top_entries == {
-        "trial_start.bat",
-        "access_import.bat",
-        "access_probe.bat",
-        "README.md",
-        "system",
-    }
-    for bat_name in ("trial_start.bat", "access_import.bat", "access_probe.bat"):
+    assert top_entries == {*build_bundle.FACILITY_BATCHES, "README.md", "system"}
+    for bat_name in build_bundle.FACILITY_BATCHES:
         raw = (output / bat_name).read_bytes()
         assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
@@ -56,7 +50,7 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
         "app",
         "sql",
         "wheels",
-        "trial_setup.py",
+        *build_bundle.FACILITY_SYSTEM_FILES,
         "requirements.txt",
         ".env.example",
         "facility.env",

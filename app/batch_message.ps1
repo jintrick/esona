@@ -4,7 +4,7 @@
     [string]$Action,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("trial_start", "access_import", "access_probe")]
+    [ValidateSet("trial_start", "access_import", "access_probe", "imedic_check")]
     [string]$Batch,
 
     [Parameter(Mandatory = $true)]
@@ -20,11 +20,13 @@ $labels = @{
     "trial_start"      = "アプリ起動"
     "access_import"    = "Access帳票移行"
     "access_probe"     = "Access読み取りの調査"
+    "imedic_check"     = "i-MEDIC データベースの調査"
 }
 $failMessages = @{
     "trial_start"      = "起動を完了できませんでした。施設担当者にご相談ください。"
     "access_import"    = "移行を完了できませんでした。記録ファイルを開発担当に渡してください。"
     "access_probe"     = "読めなかった表があります。記録ファイルを開発担当に渡してください。"
+    "imedic_check"     = "調べられなかった項目があります。記録ファイルを開発担当に渡してください。"
 }
 
 if ($Action -eq "missing_python") {
