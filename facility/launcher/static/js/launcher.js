@@ -32,13 +32,16 @@ for (const button of document.querySelectorAll("[data-batch]")) {
 
 dialog.addEventListener("close", async () => {
   if (dialog.returnValue !== "run") return;
+  let response;
   try {
-    const response = await fetch(`/run/${chosen.dataset.batch}`, { method: "POST", headers });
-    if (!response.ok) throw new Error(String(response.status));
-    message.textContent = `「${chosen.textContent}」のターミナルを開きました。続きは、ターミナルで進みます。`;
+    response = await fetch(`/run/${chosen.dataset.batch}`, { method: "POST", headers });
   } catch {
     message.textContent = stopped;
+    return;
   }
+  message.textContent = response.ok
+    ? `「${chosen.textContent}」のターミナルを開きました。続きは、ターミナルで進みます。`
+    : "実行できませんでした。esona.log を開発担当に渡してください。";
 });
 
 window.addEventListener("focus", refresh);

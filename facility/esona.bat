@@ -6,4 +6,7 @@ set "PYTHONUTF8=1"
 set "LAUNCHER=%~dp0system\launcher\launcher.py"
 if not exist "%LAUNCHER%" set "LAUNCHER=%~dp0launcher\launcher.py"
 py -3.12 "%LAUNCHER%"
-if errorlevel 1 pause
+if not errorlevel 1 exit /b 0
+>> "%~dp0esona.log" echo %date% %time% esona.bat: the menu could not start
+pause
+exit /b 1

@@ -1,6 +1,9 @@
 """facility/launcher/launcher.py。"""
 import datetime as dt
+import os
+import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -73,3 +76,36 @@ def test_batches_left_at_the_top_by_an_overwrite_copy_are_moved_away(layout):
     launcher.move_former_batches(layout, dt.datetime(2026, 1, 2, 3, 4, 5))
     assert sorted(p.name for p in layout.top.iterdir()) == ["esona.bat", "system"]
     assert (layout.settings / "old_layout" / "batches-20260102-030405" / "trial_start.bat").read_text() == "old"
+
+
+def test_batches_stay_while_esona_is_running(layout):
+    (layout.top / "trial_start.bat").write_text("running", encoding="ascii")
+    with socket.socket() as app:
+        app.bind(("127.0.0.1", 0))
+        app.listen()
+        (layout.settings / ".env").write_text(
+            f"APP_PORT={app.getsockname()[1]}\nTRIAL_APP_BIND_HOST=127.0.0.1\n", encoding="utf-8",
+        )
+        launcher.move_former_batches(layout, dt.datetime(2026, 1, 2))
+    assert (layout.top / "trial_start.bat").is_file()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+@pytest.mark.parametrize("folder", ["a&b", "esona(2)", "a & b"])
+def test_batch_starts_from_a_folder_name_cmd_would_interpret(tmp_path, monkeypatch, folder):
+    top = tmp_path / folder
+    (top / "system" / "launcher").mkdir(parents=True)
+    (top / "system" / "batch").mkdir()
+    (top / "system" / "batch" / "trial_start.bat").write_bytes(
+        b'@echo off\r\ntype nul > "%~dp0started"\r\nexit\r\n'
+    )
+    real = launcher.subprocess.Popen
+    started = []
+
+    def spawn(*args, **kwargs):
+        started.append(real(*args, **{**kwargs, "creationflags": launcher.subprocess.CREATE_NO_WINDOW}))
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", spawn)
+    launcher.open_terminal(launcher.Layout(top / "system" / "launcher"), "trial_start")
+    started[0].wait(timeout=20)
+    assert (top / "system" / "batch" / "started").is_file()

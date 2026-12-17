@@ -10,9 +10,10 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
-import webbrowser
+import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,8 +46,33 @@ class Layout:
             self.settings = parent.parent
 
 
+def _env_values(env_path: Path) -> dict[str, str]:
+    try:
+        lines = env_path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return {}
+    pairs = (line.partition("=") for line in lines if "=" in line)
+    return {key.strip(): value.strip().strip("'\"") for key, _, value in pairs}
+
+
+def esona_is_running(layout: Layout) -> bool:
+    for name in (".env", ".env.production"):
+        values = _env_values(layout.settings / name)
+        if not values:
+            continue
+        host = values.get("TRIAL_APP_BIND_HOST") or "127.0.0.1"
+        try:
+            port = int(values.get("APP_PORT") or 8001)
+            with socket.create_connection(("127.0.0.1" if host == "0.0.0.0" else host, port), timeout=1):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def move_former_batches(layout: Layout, now: dt.datetime) -> None:
-    if layout.top == layout.batches:
+    # 実行中のバッチを動かすと、cmd が続きを読めなくなる。esona が動いている間は、次の機会に回す。
+    if layout.top == layout.batches or esona_is_running(layout):
         return
     present = [layout.top / name for name in FORMER_TOP_BATCHES if (layout.top / name).is_file()]
     if not present:
@@ -58,18 +84,10 @@ def move_former_batches(layout: Layout, now: dt.datetime) -> None:
 
 
 def _imedic_label(env_path: Path) -> str | None:
-    try:
-        lines = env_path.read_text(encoding="utf-8-sig").splitlines()
-    except (OSError, UnicodeDecodeError):
+    host = _env_values(env_path).get("IMEDIC_DB_HOST")
+    if not host:
         return None
-    for line in lines:
-        key, _, value = line.partition("=")
-        if key.strip() == "IMEDIC_DB_HOST":
-            host = value.strip().strip("'\"")
-            if not host:
-                return None
-            return "現行" if host in ("127.0.0.1", "localhost") else f"移行先（{host}）"
-    return None
+    return "現行" if host in ("127.0.0.1", "localhost") else f"移行先（{host}）"
 
 
 def status(layout: Layout) -> dict[str, str]:
@@ -87,9 +105,26 @@ def status(layout: Layout) -> dict[str, str]:
 def open_terminal(layout: Layout, name: str) -> None:
     environment = {**os.environ, "ESONA_LOG_DIR": f"{layout.top}{os.sep}"}
     subprocess.Popen(
-        ["cmd.exe", "/c", str(layout.batches / f"{name}.bat")],
+        # フォルダ名の & や括弧を cmd に解釈させないよう、パスは cwd で渡す。
+        ["cmd.exe", "/c", f".\\{name}.bat"], cwd=layout.batches,
         env=environment, creationflags=subprocess.CREATE_NEW_CONSOLE,
     )
+
+
+def find_chrome() -> Path | None:
+    for variable in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(variable)
+        if base:
+            path = Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"
+            if path.is_file():
+                return path
+    return None
+
+
+def record(layout: Layout, text: str) -> None:
+    stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with open(layout.top / "esona.log", "a", encoding="utf-8") as log:
+        log.write(f"\n=== {stamp} esona のメニュー ===\n{text}\n")
 
 
 def make_server(layout: Layout, token: str, run: Callable[[Layout, str], None]) -> ThreadingHTTPServer:
@@ -133,24 +168,31 @@ def make_server(layout: Layout, token: str, run: Callable[[Layout, str], None]) 
             elif name not in BATCHES:
                 self.send_error(HTTPStatus.NOT_FOUND)
             else:
-                run(layout, name)
-                self._send(200, "application/json", b"{}")
+                try:
+                    run(layout, name)
+                except Exception:  # noqa: BLE001
+                    record(layout, traceback.format_exc())
+                    self._send(500, "application/json", b"{}")
+                else:
+                    self._send(200, "application/json", b"{}")
 
     return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
 
 def main() -> int:
     layout = Layout(HERE)
+    browser = find_chrome()
+    if browser is None:
+        message = "Google Chrome が見つかりません。Chrome を入れてから、もう一度 esona.bat を押してください。"
+        print(message, flush=True)
+        record(layout, message)
+        return 1
     move_former_batches(layout, dt.datetime.now())
     token = secrets.token_urlsafe(24)
     server = make_server(layout, token, open_terminal)
-    url = f"http://127.0.0.1:{server.server_port}/#{token}"
-    print("esona のメニューをブラウザで開きます。", flush=True)
+    subprocess.Popen([str(browser), f"http://127.0.0.1:{server.server_port}/#{token}"])
+    print("esona のメニューを Chrome で開きました。", flush=True)
     print("このターミナルを閉じると、メニューが終わります（起動した esona は止まりません）。", flush=True)
-    if "--no-browser" in sys.argv:
-        print(url, flush=True)
-    elif not webbrowser.open(url):
-        print(f"ブラウザが開かないときは、次の URL を開いてください: {url}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -159,4 +201,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception:
+        record(Layout(HERE), traceback.format_exc())
+        raise
