@@ -51,7 +51,7 @@ from app.forms.records import (
     snapshot as _snapshot,
 )
 from app.forms.printing import _ymd, display, format_print_date, format_short_time, wareki
-from app import wizard_store
+from app import backup, wizard_store
 
 BASE = Path(__file__).parent
 
@@ -59,7 +59,11 @@ BASE = Path(__file__).parent
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.init_app_db()
-    yield
+    stop_backup = backup.start_in_background()
+    try:
+        yield
+    finally:
+        stop_backup()
 
 
 app = FastAPI(title="esona", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -2317,6 +2321,7 @@ templates.env.globals["facility_fax"] = config.facility_fax
 APP_NAME = "esona"
 templates.env.globals["app_name"] = APP_NAME
 templates.env.globals["environment_label"] = config.environment_label
+templates.env.globals["backup_warning"] = backup.screen_warning
 
 
 def static(path: str) -> str:

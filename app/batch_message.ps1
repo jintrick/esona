@@ -4,7 +4,7 @@
     [string]$Action,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db")]
+    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db", "backup_setup", "restore")]
     [string]$Batch,
 
     [Parameter(Mandatory = $true)]
@@ -24,6 +24,8 @@ $labels = @{
     "imedic_check"     = "i-MEDIC データベースの調査"
     "imedic_switch"    = "i-MEDIC の読み先の切り替え"
     "rename_app_db"    = "施設DBの名前の変更"
+    "backup_setup"     = "バックアップの設定"
+    "restore"          = "バックアップからの復元"
 }
 $failMessages = @{
     "production_start" = "起動を完了できませんでした。施設担当者にご相談ください。"
@@ -32,6 +34,8 @@ $failMessages = @{
     "access_probe"     = "読めなかった表があります。記録ファイルを開発担当に渡してください。"
     "imedic_check"     = "調べられなかった項目があります。記録ファイルを開発担当に渡してください。"
     "imedic_switch"    = "読み先は変わっていません。上の説明を読むか、記録ファイルを開発担当に渡してください。"
+    "backup_setup"     = "バックアップを設定できませんでした。上の説明を読むか、記録ファイルを開発担当に渡してください。"
+    "restore"          = "復元を完了できませんでした。上の説明を読むか、記録ファイルを開発担当に渡してください。"
     "rename_app_db"    = "名前の変更を完了できませんでした。上の説明を読むか、記録ファイルを開発担当に渡してください。"
 }
 
