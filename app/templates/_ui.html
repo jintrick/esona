@@ -47,17 +47,17 @@
 {# 印刷帳票の利用者基本情報。フリガナをルビにし、固定順の4項目を共通のグリッドにする。 #}
 {% macro resident_identity(basic) -%}
 <dl class="resident-identity" data-ui="resident_identity">
-{% call field_pair("氏名", nowrap=true) %}<ruby class="resident-name"><rb>{{ basic.name }}</rb><rt class="resident-kana">{{ basic.kana }}</rt></ruby>　様{% endcall %}
-{% call field_pair("生年月日", nowrap=true) %}{{ basic.birth_date|wareki }}{% if basic.age is not none %}（{{ basic.age }}歳）{% endif %}{% endcall %}
-  {{ field_pair("性別", basic.sex or "", nowrap=true) }}
-  {{ field_pair("要介護度", basic.care_level or "", nowrap=true) }}
+{% call field_pair("氏名", nowrap=true, print_id="resident-name-row") %}<ruby class="resident-name"><rb>{{ basic.name }}</rb><rt class="resident-kana">{{ basic.kana }}</rt></ruby><span class="resident-honorific">様</span>{% endcall %}
+{% call field_pair("生年月日", nowrap=true, print_id="resident-birth-date") %}<span class="resident-birth-date__value">{{ basic.birth_date|wareki }}</span>{% if basic.age is not none %}<span class="resident-age">{{ basic.age }}歳</span>{% endif %}{% endcall %}
+  {{ field_pair("性別", basic.sex or "", nowrap=true, print_id="resident-sex") }}
+  {{ field_pair("要介護度", basic.care_level or "", nowrap=true, print_id="resident-care-level") }}
 </dl>
 {%- endmacro %}
 
 {# 印刷帳票のキーパーソンと連絡先。固定順の3項目を3等分のグリッドにする。 #}
 {% macro resident_keyperson(basic) -%}
 <dl class="resident-keyperson" data-ui="resident_keyperson">
-  {% call field_pair("キーパーソン") %}{{ basic.key_person_name or "" }}{% if basic.key_person_relationship %}（{{ basic.key_person_relationship }}）{% endif %}{% endcall %}
+  {% call field_pair("キーパーソン", print_id="key-person") %}<span class="key-person__name">{{ basic.key_person_name or "" }}</span>{% if basic.key_person_relationship %}<span class="key-person__relationship">{{ basic.key_person_relationship }}</span>{% endif %}{% endcall %}
   {{ field_pair("連絡先①", basic.key_person_phone_1 or "", nowrap=true) }}
   {{ field_pair("連絡先②", basic.key_person_phone_2 or "", nowrap=true) }}
 </dl>
@@ -75,7 +75,10 @@
     <h1 class="report-title">{{ title }}</h1>
     {% if value %}<span class="field-value report-header__value">{{ value }}</span>{% endif %}
   </div>
-  <p class="report-meta">記載日 {{ written_on|ymd }}　利用者ID：{{ resident_number or "" }}</p>
+  <div class="report-meta" data-print-id="report-meta">
+    <span class="report-meta__item" data-print-id="report-written-date"><span class="report-meta__label">記載日</span><span class="report-meta__value">{{ written_on|ymd }}</span></span>
+    <span class="report-meta__item" data-print-id="report-resident-id"><span class="report-meta__label">利用者ID：</span><span class="report-meta__value">{{ resident_number or "" }}</span></span>
+  </div>
 </header>
 {%- endmacro %}
 
@@ -93,14 +96,14 @@
   {% endif %}
   {% if show_diseases %}
   {% call field_pair_dl() %}
-    {% call field_pair("現病名", layout="wide") -%}
+    {% call field_pair("現病名", layout="wide", print_id="current-diseases") -%}
       {%- for d in diseases if d.kind == "current" -%}
-        {{ d.name or "" }}{% if d|onset %}({{ d|onset }}){% endif %}{% if not loop.last %}, {% endif %}
+        <span class="disease-item" data-print-id="current-disease-{{ loop.index }}"><span class="disease-item__name">{{ d.name or "" }}</span>{% if d|onset %}<span class="disease-item__onset">{{ d|onset }}</span>{% endif %}</span>
       {%- endfor -%}
     {%- endcall %}
-    {% call field_pair("既往歴", layout="wide") -%}
+    {% call field_pair("既往歴", layout="wide", print_id="past-diseases") -%}
       {%- for d in diseases if d.kind == "past" -%}
-        {{ d.name or "" }}{% if d|onset %}({{ d|onset }}){% endif %}{% if not loop.last %}, {% endif %}
+        <span class="disease-item" data-print-id="past-disease-{{ loop.index }}"><span class="disease-item__name">{{ d.name or "" }}</span>{% if d|onset %}<span class="disease-item__onset">{{ d|onset }}</span>{% endif %}</span>
       {%- endfor -%}
     {%- endcall %}
     {% if past_history_note %}
@@ -196,8 +199,11 @@
 {# 印刷帳票のフッター。改定日・施設名と、宣言された場合に記載者情報を出す。 #}
 {% macro report_footer(revised, facility_name="", writer_floor="", writer="", show_writer=true, facility_tel="", facility_fax="") -%}
 <footer class="report-footer" data-ui="report_footer">
-  <span>{{ revised }}改定{% if facility_name %}　{{ facility_name }}{% endif %}{% if facility_tel %}　TEL {{ facility_tel }}{% endif %}{% if facility_fax %}　FAX {{ facility_fax }}{% endif %}</span>
-  {% if show_writer %}<span>記載者: {% if writer_floor %}{{ writer_floor }}　{% endif %}{{ writer or "" }}</span>{% endif %}
+  <span class="report-footer__revision" data-print-id="report-revision"><span class="report-footer__value">{{ revised }}</span><span class="report-footer__suffix">改定</span></span>
+  {% if facility_name %}<span class="report-footer__facility" data-print-id="report-facility">{{ facility_name }}</span>{% endif %}
+  {% if facility_tel %}<span class="report-footer__contact" data-print-id="report-tel"><span class="report-footer__label">TEL</span><span class="report-footer__value">{{ facility_tel }}</span></span>{% endif %}
+  {% if facility_fax %}<span class="report-footer__contact" data-print-id="report-fax"><span class="report-footer__label">FAX</span><span class="report-footer__value">{{ facility_fax }}</span></span>{% endif %}
+  {% if show_writer %}<span class="report-footer__writer" data-print-id="report-writer"><span class="report-footer__label">記載者:</span>{% if writer_floor %}<span class="report-footer__floor">{{ writer_floor }}</span>{% endif %}<span class="report-footer__value">{{ writer or "" }}</span></span>{% endif %}
 </footer>
 {%- endmacro %}
 

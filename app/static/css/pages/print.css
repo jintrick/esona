@@ -59,7 +59,8 @@
   font-weight: 700;
   white-space: nowrap;
 }
-.report-meta { margin: 0; font-size: var(--font-print-label); white-space: nowrap; }
+.report-meta { display: flex; gap: var(--space-3); margin: 0; font-size: var(--font-print-label); white-space: nowrap; }
+.report-meta__item { display: inline-flex; gap: var(--space-1); }
 
 .resident-basic-info { margin: 0 0 var(--space-2); }
 .resident-identity {
@@ -73,7 +74,13 @@
   display: grid;
   grid-template-columns: minmax(0, auto) auto;
   align-items: last baseline;
+  column-gap: var(--space-1);
 }
+.resident-identity [data-print-id="resident-name-row"] > .field-value { grid-template-columns: minmax(0, auto) auto; }
+.resident-honorific { white-space: nowrap; }
+.resident-identity [data-print-id="resident-birth-date"] > .field-value { display: inline-flex; gap: var(--space-1); }
+.resident-age::before { content: "（"; }
+.resident-age::after { content: "）"; }
 .resident-identity .resident-name {
   display: inline-grid;
   grid-template-rows: auto auto;
@@ -138,6 +145,9 @@
 
 .report-footer {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
   justify-content: space-between;
   margin-top: var(--space-3);
   padding-top: var(--space-2);
@@ -145,6 +155,15 @@
   font-family: var(--font-family);
   font-size: var(--font-print);
 }
+.report-footer__revision,
+.report-footer__contact,
+.report-footer__writer { display: inline-flex; gap: var(--space-1); }
+.report-footer__writer { gap: var(--space-2); }
+.key-person__relationship::before { content: "（"; }
+.key-person__relationship::after { content: "）"; }
+.disease-item + .disease-item::before { content: ", "; }
+.disease-item__onset::before { content: "("; }
+.disease-item__onset::after { content: ")"; }
 
 /* Structured print documents: declarations describe content and grouping;
    page geometry and appearance live here. */
