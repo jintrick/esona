@@ -4,7 +4,7 @@
     [string]$Action,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "rename_app_db")]
+    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db")]
     [string]$Batch,
 
     [Parameter(Mandatory = $true)]
@@ -22,6 +22,7 @@ $labels = @{
     "access_import"    = "Access帳票移行"
     "access_probe"     = "Access読み取りの調査"
     "imedic_check"     = "i-MEDIC データベースの調査"
+    "imedic_switch"    = "i-MEDIC の読み先の切り替え"
     "rename_app_db"    = "施設DBの名前の変更"
 }
 $failMessages = @{
@@ -30,6 +31,7 @@ $failMessages = @{
     "access_import"    = "移行を完了できませんでした。記録ファイルを開発担当に渡してください。"
     "access_probe"     = "読めなかった表があります。記録ファイルを開発担当に渡してください。"
     "imedic_check"     = "調べられなかった項目があります。記録ファイルを開発担当に渡してください。"
+    "imedic_switch"    = "読み先は変わっていません。上の説明を読むか、記録ファイルを開発担当に渡してください。"
     "rename_app_db"    = "名前の変更を完了できませんでした。上の説明を読むか、記録ファイルを開発担当に渡してください。"
 }
 
