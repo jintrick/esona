@@ -51,7 +51,7 @@ def load_targets(root: Path, ask: Callable[[str], str]) -> dict[str, dict[str, s
         if values["HOST"]:
             targets.setdefault("current" if values["HOST"] in LOCAL_HOSTS else "destination", values)
     if not targets:
-        raise Stop("i-MEDIC の接続設定がありません。先に trial_start で設定を済ませてください。")
+        raise Stop("i-MEDIC の接続設定がありません。先にメニューの「trial を起動」で設定を済ませてください。")
     known = next(iter(targets.values()))
     if "current" not in targets:
         # 現行の i-MEDIC は、esona と同じ機械で動いている。

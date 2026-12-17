@@ -245,7 +245,7 @@ def load_pyodbc() -> Any:
     try:
         import pyodbc
     except ImportError as error:
-        raise RuntimeError("pyodbcがありません。新しい配布一式でtrial_start.batを実行してください。") from error
+        raise RuntimeError("pyodbcがありません。新しい配布一式で、esonaのメニューの「trial を起動」を実行してください。") from error
     return pyodbc
 
 

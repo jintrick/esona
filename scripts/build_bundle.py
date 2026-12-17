@@ -18,6 +18,9 @@ from app.facility_settings import FACILITY_SETTING_KEYS
 from app.repo_paths import shared_repository_root
 
 SYSTEM_DIR_NAME = "system"
+BATCH_DIR_NAME = "batch"
+LAUNCHER_DIR_NAME = "launcher"
+ENTRY_BATCH = "esona.bat"
 FACILITY_DIR_NAME = "facility"
 FACILITY_BATCHES = ("production_start.bat", "trial_start.bat", "access_import.bat", "access_probe.bat", "imedic_check.bat", "imedic_switch.bat", "rename_app_db.bat", "backup_setup.bat", "restore.bat")
 FACILITY_SYSTEM_FILES = ("trial_setup.py", "imedic_check.py", "imedic_switch.py", "rename_app_db.py", "backup_setup.py", "restore.py")
@@ -137,7 +140,7 @@ def build_bundle(
     clean: bool = False,
     settings_file: Path | None = None,
 ) -> Path:
-    """Create the facility bundle with only batches and README at top level."""
+    """Create the facility bundle with only the menu batch and README at top level."""
     settings_src = _find_facility_settings(settings_file, repo_root=repo_root)
     problems = _facility_settings_problems(settings_src)
     if problems:
@@ -164,11 +167,18 @@ def build_bundle(
     system_dir = output_dir / SYSTEM_DIR_NAME
     system_dir.mkdir(parents=True, exist_ok=True)
 
-    for batch_name in FACILITY_BATCHES:
+    batch_dir = system_dir / BATCH_DIR_NAME
+    batch_dir.mkdir(exist_ok=True)
+    for batch_name, destination in [(ENTRY_BATCH, output_dir), *((name, batch_dir) for name in FACILITY_BATCHES)]:
         src = facility_dir / batch_name
         if not src.is_file():
             raise FileNotFoundError(f"施設用バッチが見つかりません: {src}")
-        shutil.copy2(src, output_dir / batch_name)
+        shutil.copy2(src, destination / batch_name)
+
+    launcher_dest = system_dir / LAUNCHER_DIR_NAME
+    if launcher_dest.exists():
+        shutil.rmtree(launcher_dest)
+    shutil.copytree(facility_dir / LAUNCHER_DIR_NAME, launcher_dest, ignore=_ignore_dev_artifacts)
 
     shutil.copy2(readme_src, output_dir / "README.md")
 

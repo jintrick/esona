@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>esona のメニュー</title>
+<link rel="stylesheet" href="/static/css/launcher.css">
+<script src="/static/js/launcher.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>esona のメニュー</h1>
+  <p id="message" role="status"></p>
+
+  <section>
+    <h2>使う</h2>
+    <article data-kind="trial">
+      <button type="button" data-batch="trial_start">trial を起動</button>
+      <p>試す用。書いた内容は <code>esona_app_trial</code> に入る。</p>
+      <p>次に起動したときに読む i-MEDIC: <strong data-status="imedic-trial"></strong></p>
+      <template>
+        <ul>
+          <li>ターミナルが開いて、esona が trial として起動します。画面に「開発用」と出ます。</li>
+          <li>書いた内容は <code>esona_app_trial</code> に入ります。本番のデータは変わりません。</li>
+          <li>使っている間は、そのターミナルを開いたままにします。</li>
+        </ul>
+      </template>
+    </article>
+    <article data-kind="production">
+      <button type="button" data-batch="production_start">本番を起動</button>
+      <p>職員が仕事で使う用。書いた内容は <code>esona_app</code> に入る。</p>
+      <p>次に起動したときに読む i-MEDIC: <strong data-status="imedic-production"></strong></p>
+      <template>
+        <ul>
+          <li>ターミナルが開いて、esona が<strong>本番</strong>として起動します。</li>
+          <li>書いた内容は <code>esona_app</code> に入ります。</li>
+          <li>初めて実行したときは、空の本番ができて、trial のポートが 8002 に変わります。</li>
+          <li>trial を起動中なら、先にそのターミナルを閉じてください。</li>
+        </ul>
+      </template>
+    </article>
+  </section>
+
+  <section>
+    <h2>設定</h2>
+    <article>
+      <button type="button" data-batch="imedic_switch">読む i-MEDIC を切り替える</button>
+      <p>現行のサーバーと、移行先のサーバー。</p>
+      <template>
+        <ul>
+          <li>ターミナルで、現行か移行先かを番号で選びます。</li>
+          <li>つながることを確かめてから切り替えます。書く先のデータベースは変わりません。</li>
+          <li>反映されるのは、esona を起動し直した後です。</li>
+        </ul>
+      </template>
+    </article>
+    <article>
+      <button type="button" data-batch="access_import">Access からマイグレーション</button>
+      <p>選んだ帳票を、Access から esona に移す。</p>
+      <template>
+        <ul>
+          <li>Access ファイルと、移す帳票を選びます。本番があるときは、書き込み先（本番か trial か）も選びます。</li>
+          <li>移し終わっている行は飛ばします。<strong>移した後に Access 側で直した内容は反映されません。</strong></li>
+          <li>Access ファイルは変わりません。</li>
+        </ul>
+      </template>
+    </article>
+    <article>
+      <button type="button" data-batch="backup_setup">バックアップの保存先を選ぶ</button>
+      <p>いまの保存先: <strong data-status="backup"></strong></p>
+      <template>
+        <ul>
+          <li>フォルダを選ぶ画面が出ます。NAS のフォルダを選びます。</li>
+          <li>その場で1回保存して、書き込めるか確かめます。</li>
+          <li>以後は、本番が動いている日に1日1回、自動で保存します。</li>
+        </ul>
+      </template>
+    </article>
+  </section>
+
+  <details>
+    <summary>開発担当に言われたときだけ</summary>
+    <article data-kind="danger">
+      <button type="button" data-batch="restore">バックアップから復元</button>
+      <p>ディスクの故障などで、全体がだめになったとき。</p>
+      <template>
+        <ul>
+          <li><strong>本番のデータ全体を、選んだ日の状態に戻します。それより後に職員が書いたものは、全部、画面から消えます。</strong></li>
+          <li><strong>先に、本番の esona のターミナルを閉じてください。</strong></li>
+          <li>1件を間違えたときに使うものではありません。</li>
+          <li>ターミナルで日付を選ぶまでは、何も変わりません。</li>
+        </ul>
+      </template>
+    </article>
+    <article>
+      <button type="button" data-batch="imedic_check">i-MEDIC の照合</button>
+      <p>現行と移行先で、利用者と入所の番号が合うか調べる。</p>
+      <template>
+        <ul><li>読むだけです。何も変わりません。</li></ul>
+      </template>
+    </article>
+    <article>
+      <button type="button" data-batch="access_probe">Access の読み取りの調査</button>
+      <p>マイグレーションが途中で止まるとき、止まる箇所を調べる。</p>
+      <template>
+        <ul><li>読むだけです。何も移さず、何も変わりません。</li></ul>
+      </template>
+    </article>
+  </details>
+
+  <dialog id="confirm">
+    <h2></h2>
+    <div></div>
+    <form method="dialog">
+      <button value="close">閉じる</button>
+      <button value="run">実行する</button>
+    </form>
+  </dialog>
+</main>
+</body>
+</html>

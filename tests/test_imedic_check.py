@@ -60,3 +60,11 @@ def test_reports_a_query_whose_table_is_missing(imedic_dev):
         conn.close()
     reasons = dict(problems)
     assert reasons["calendar_admissions.sql"].startswith("42P01")
+
+
+def test_destination_is_never_the_current_server(tmp_path):
+    env = {"IMEDIC_DB_HOST": "127.0.0.1", "IMEDIC_DB_PORT": "5432", "IMEDIC_DB_NAME": "imedic", "IMEDIC_DB_USER": "u"}
+    targets = tmp_path / "imedic_targets.json"
+    assert check.destination_settings(env, targets) is None
+    targets.write_text('{"destination": {"HOST": "db.example.invalid"}}', encoding="utf-8")
+    assert check.destination_settings(env, targets)["HOST"] == "db.example.invalid"

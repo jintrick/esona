@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -282,6 +283,18 @@ def report(log: BatchLogger, label: str, unit: str, result: Comparison) -> None:
     log.say(f"        移行先にだけある:   {result.only_destination:,} 件")
 
 
+def destination_settings(env: dict, targets_file: Path) -> dict[str, str] | None:
+    """移行先の接続設定。.env の読み先は現行に切り替わっていることがあるので、この機械を指す設定は使わない。"""
+    candidates = []
+    if targets_file.is_file():
+        candidates.append(json.loads(targets_file.read_text(encoding="utf-8")).get("destination") or {})
+    candidates.append({key: env.get(f"IMEDIC_DB_{key}") for key in ("HOST", "PORT", "NAME", "USER", "PASSWORD")})
+    for settings in candidates:
+        if settings.get("HOST") and settings["HOST"] not in ("127.0.0.1", "localhost"):
+            return settings
+    return None
+
+
 def run(log: BatchLogger, ask: Asker) -> int:
     env = dotenv_values(HERE / ".env", encoding="utf-8-sig", interpolate=False)
 
@@ -327,8 +340,12 @@ def run(log: BatchLogger, ask: Asker) -> int:
     if not all(env.get(key) for key in keys):
         log.say("[結果] 移行先の接続設定が .env に無いため、比べていません。")
         return 1
-    destination = Target(env["IMEDIC_DB_HOST"], int(env["IMEDIC_DB_PORT"]), env["IMEDIC_DB_USER"],
-                         env.get("IMEDIC_DB_PASSWORD") or "", env["IMEDIC_DB_NAME"])
+    settings = destination_settings(env, HERE / "imedic_targets.json")
+    if settings is None:
+        log.say("[結果] 移行先の i-MEDIC がどこか分からないため、比べていません。")
+        return 1
+    destination = Target(settings["HOST"], int(settings["PORT"]), settings["USER"],
+                         settings.get("PASSWORD") or "", settings["NAME"])
     log.say(f"      移行先: {destination.host}:{destination.port}、データベース名 {destination.name}")
     try:
         conn = connect(destination)

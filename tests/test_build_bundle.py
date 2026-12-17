@@ -38,9 +38,9 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
     top_entries = {p.name for p in output.iterdir()}
-    assert top_entries == {*build_bundle.FACILITY_BATCHES, "README.md", "system"}
+    assert top_entries == {"esona.bat", "README.md", "system"}
     for bat_name in build_bundle.FACILITY_BATCHES:
-        raw = (output / bat_name).read_bytes()
+        raw = (output / "system" / "batch" / bat_name).read_bytes()
         assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
 
@@ -50,6 +50,8 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
         "app",
         "sql",
         "wheels",
+        "batch",
+        "launcher",
         *build_bundle.FACILITY_SYSTEM_FILES,
         "requirements.txt",
         ".env.example",
@@ -91,7 +93,7 @@ def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly
 
     for bat_name in ("trial_start.bat", "access_import.bat", "access_probe.bat"):
         result = subprocess.run(
-            ["cmd.exe", "/c", str(output / bat_name)],
+            ["cmd.exe", "/c", str(output / "system" / "batch" / bat_name)],
             cwd=output,
             input="\n",
             capture_output=True,
@@ -166,7 +168,7 @@ def test_make_bundle_bat_rebuilds_cleanly_without_leaving_old_files(tmp_path):
     )
 
     assert result.returncode == 0
-    assert (output / "trial_start.bat").is_file()
+    assert (output / "system" / "batch" / "trial_start.bat").is_file()
     assert not (output / "stale.txt").exists()
     assert not (output / "make_bundle.bat").exists()
 
