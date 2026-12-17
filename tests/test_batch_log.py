@@ -53,7 +53,7 @@ def test_failure_log_captures_stage_settings_traceback_without_secrets_or_row_va
     monkeypatch.setenv("IMEDIC_DB_PASSWORD", "SecretImedicPw99")
     monkeypatch.setenv("APP_DB_HOST", "127.0.0.1")
     monkeypatch.setenv("APP_DB_PORT", "5433")
-    monkeypatch.setenv("APP_DB_NAME", "resona_app_trial")
+    monkeypatch.setenv("APP_DB_NAME", "esona_app_trial")
     monkeypatch.setenv("APP_DB_USER", "app_user")
     monkeypatch.setenv("APP_DB_PASSWORD", "SecretAppPw88")
     (tmp_path / "version.txt").write_text("git:abc1234\nbuilt_at:2026-12-02 12:00:00\n", encoding="utf-8")
@@ -82,7 +82,7 @@ def test_failure_log_captures_stage_settings_traceback_without_secrets_or_row_va
     assert "RuntimeError" in content
     assert "abc1234" in content
     assert "imedic.example.invalid" in content and "reader_user" in content
-    assert "resona_app_trial" in content and "app_user" in content
+    assert "esona_app_trial" in content and "app_user" in content
     assert str(mdb_path) in content
     assert "SQLSTATE=23505" in content
     assert "SecretImedicPw99" not in content

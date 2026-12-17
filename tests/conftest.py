@@ -11,7 +11,7 @@ import pytest
 
 from app import config, db
 
-TEST_APP_DB_PREFIX = "resona_app_test"
+TEST_APP_DB_PREFIX = "esona_app_test"
 TEST_APP_DB_NAME = f"{TEST_APP_DB_PREFIX}_{os.getpid()}_{uuid.uuid4().hex[:8]}"
 # .env を読み込む app.config の import 後にテスト用 DB 名で上書きする。
 os.environ["APP_DB_NAME"] = TEST_APP_DB_NAME

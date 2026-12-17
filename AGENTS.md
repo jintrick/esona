@@ -123,10 +123,10 @@ esona/
 ### 4.1 開発時の起動とテスト
 
 ```
-scripts\postgre_start.bat                           # 開発用PostgreSQLを起動（imedic_dev と resona_app_dev）
+scripts\postgre_start.bat                           # 開発用PostgreSQLを起動（imedic_dev と esona_app_dev）
 .venv\Scripts\python -m pip install -r requirements-dev.txt # 初回のみ。開発用依存（Ruff）を導入
 .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app --reload-dir sql
-.venv\Scripts\python -m pytest tests -q             # 結合テスト（PostgreSQLが起動している必要あり。アプリ用テストDB resona_app_test_* は自動作成・削除される）
+.venv\Scripts\python -m pytest tests -q             # 結合テスト（PostgreSQLが起動している必要あり。アプリ用テストDB esona_app_test_* は自動作成・削除される）
 npm install                                          # 初回のみ。worktree直下の node_modules がリンクでないと確認してから実行する
 npm run lint                                         # JavaScript・CSS・Python の静的検査
 npm test                                             # JavaScript の DOM テスト（Vitest + jsdom）
@@ -138,7 +138,7 @@ npm test                                             # JavaScript の DOM テス
 - **開発中は必ず `--reload` を付けて起動する。** 付けないと、画面のひな形（テンプレート）は開くたびに読み直されるのに、プログラム（`.py`）は起動時のまま使われ続ける。その結果「新しい画面に古いプログラム」という組み合わせになり、画面の一部が欠けて見える（2026-11-17、利用者一覧のフロア切り替えが「すべて」だけになった原因）。
 - 画面を変えたあとに表示がおかしいときは、まずアプリの起動時刻とプログラムの更新時刻を比べる。
 
-- 接続先は `.env`（`.env.example` を複写）で指定する。独自データ用の開発DBは `resona_app_dev`。
+- 接続先は `.env`（`.env.example` を複写）で指定する。独自データ用の開発DBは `esona_app_dev`。
 - 主なファイル: `app/forms/form_schema.py`（帳票項目の共通型）、`app/forms/input_layout.py`・`app/forms/print_layout.py`（配置の共通型と既定処理）、`app/forms/population.py`（i-MEDIC取り込み値と前回値からの初期値組み立て）、`app/forms/copy_policy.py`（共通の前回値引き継ぎ規則）、`app/doctype/<帳票キー>/<帳票キー>.py`（帳票ごとの項目・配置・取り込み元・引き継ぎ方針と固有業務ルール）、`app/importer.py`（i-MEDICからの取得と値の変換）、`app/store.py`（履歴つき保存）、`app/db/schema.sql`（独自DBのテーブル定義）、`sql/summary_*.sql`（取り込み用SQL）。帳票の登録は `app/doctype/__init__.py` で行う。
 - 開発機のPostgreSQLには匿名化前の `imedic` データベースも存在する。**接続しないこと。**
 - 試験のために作るファイル・フォルダ（架空の Access ファイル、試験用の一式など）は、OS の一時フォルダ（Python なら `tempfile`、pytest なら `tmp_path`）に作る。作業用フォルダ（worktree）の中にも、`C:Usersmgwork` の直下など作業用フォルダの外にも作らない。後片付けはしない。
