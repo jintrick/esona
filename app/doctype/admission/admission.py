@@ -463,8 +463,8 @@ PRINT_STRUCTURE = (PrintNode("document", identifier="admission-document", childr
             PrintNode("cell", identifier="resident-id", label="ID:", value_key="resident_id"),
             PrintNode("cell", identifier="resident-room", label="居室：", value_key="room_name"),
             PrintNode("cell", identifier="resident-name", children=(
-                PrintNode("value", value_key="resident_name"),
-                PrintNode("text", text="様"),
+                PrintNode("value", identifier="resident-name-value", value_key="resident_name"),
+                PrintNode("text", identifier="resident-name-honorific", text="様"),
             )),
         )),
         PrintNode("row", identifier="admission-consent-row", children=(

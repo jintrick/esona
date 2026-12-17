@@ -156,8 +156,8 @@ def _visit_times_row(prefix: str) -> PrintNode:
 def _visit_resident_row(prefix: str, *, with_honorific: bool) -> PrintNode:
     name_node = (
         PrintNode("cell", identifier=f"{prefix}-resident-name", label="利用者氏名", children=(
-            PrintNode("value", value_key="resident_name"),
-            PrintNode("text", text="様"),
+            PrintNode("value", identifier=f"{prefix}-resident-name-value", value_key="resident_name"),
+            PrintNode("text", identifier=f"{prefix}-resident-name-honorific", text="様"),
         ))
         if with_honorific
         else PrintNode("cell", identifier=f"{prefix}-resident-name", label="利用者氏名", value_key="resident_name")

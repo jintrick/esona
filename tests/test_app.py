@@ -688,7 +688,10 @@ def test_specified_disease_recalculates_derived_values_and_uses_its_print_sheet(
     assert edit.status_code == 200
     assert "肺炎" in edit.text
     assert 'class="source-reference"' not in edit.text
-    assert "99歳" in printed.text
+    printed_soup = BeautifulSoup(printed.text, "html.parser")
+    age = printed_soup.select_one(".resident-age")
+    assert age.select_one('[data-print-role="value"]').get_text() == "99"
+    assert age.select_one('[data-print-role="unit"]').get_text() == "歳"
     printed_soup = _soup(printed.text)
     assert printed_soup.select_one('[data-print-id="drug_2_period_from"]').get_text(strip=True) == "2024/3/13"
     assert printed_soup.select_one('[data-print-id="drug_2_period_to"]').get_text(strip=True) == "2024/3/15"
@@ -725,7 +728,10 @@ def test_specified_disease_print_uses_snapshot_age_when_latest_age_lookup_fails(
     printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
 
     assert printed.status_code == 200
-    assert "42歳" in printed.text
+    printed_soup = BeautifulSoup(printed.text, "html.parser")
+    age = printed_soup.select_one(".resident-age")
+    assert age.select_one('[data-print-role="value"]').get_text() == "42"
+    assert age.select_one('[data-print-role="unit"]').get_text() == "歳"
 
 
 @pytest.mark.parametrize("invalid", [

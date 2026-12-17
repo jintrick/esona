@@ -258,8 +258,8 @@ Toast.dismiss("admission-cancel");{% endraw %}</pre>
 
 {% call ui.panel("report_header・report_footer（印刷帳票のタイトル行とフッター）") %}
   <p>すべての印刷帳票で共通に使うタイトル行（左に帳票名と任意の補足値、右端に記載日と利用者ID）とフッターです。</p>
-  {{ ui.report_header("看護サマリー", "2026-11-19", "123") }}
-  {{ ui.report_header("所定疾患施設療養費　対象者報告", "2026-11-19", "123", value="令和8年11月分") }}
+  {{ ui.report_header("看護サマリー", "2026-11-19", "123", identifier="styleguide-kango") }}
+  {{ ui.report_header("所定疾患施設療養費　対象者報告", "2026-11-19", "123", value="令和8年11月分", identifier="styleguide-specified-disease") }}
   {{ ui.report_footer("2024年12月5日", facility_name(), "2F", "見本 看護師") }}
   <pre class="sg-code">{% raw %}{{ ui.report_header(form.print_title, values.get("written_on"), basic.resident_number, value=print_doc.header_value) }}
 {{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", "")) }}{% endraw %}</pre>

@@ -131,14 +131,14 @@
   white-space: nowrap;
 }
 
-[data-print-id="admission-document"] [data-print-id="resident-name"] > .print-value {
+[data-print-id="admission-document"] [data-print-id="resident-name-value"] > .print-value {
   font-size: var(--font-print-name);
   font-weight: 700;
   overflow: hidden;
   white-space: nowrap;
 }
 
-[data-print-id="admission-document"] [data-print-id="resident-name"] > [data-print-role="text"] {
+[data-print-id="admission-document"] [data-print-id="resident-name-honorific"] > .print-value {
   font-size: var(--font-print-label);
   flex-shrink: 0;
 }

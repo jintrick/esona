@@ -85,6 +85,8 @@
 [data-print-id="document-preparation-and-outside-row"],
 [data-print-id="meal-reservation-and-stop-row"] { display: contents; }
 [data-print-id="appointment-resident-name"] { display: flex; align-items: baseline; gap: var(--space-1); }
+[data-print-id$="-resident-name"] > [data-print-id$="-resident-name-value"] > .print-value { font-size: var(--font-print-name); font-weight: 700; }
+[data-print-id$="-resident-name-honorific"] > .print-value { white-space: nowrap; }
 [data-print-id="meal-stop"] { display: inline-flex; align-items: baseline; gap: var(--space-1); }
 [data-print-id="pre-visit-vitals"],
 [data-print-id="return-vitals"] { display: flex; align-items: baseline; gap: var(--space-2); }
