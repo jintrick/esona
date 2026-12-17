@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui %}
 {% block title %}看護処置状況{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/nursing-care-schedule.css') }}">{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("ダッシュボード", "/"), ("看護処置状況", none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("看護処置状況", none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title("看護処置状況") }}
 {% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}

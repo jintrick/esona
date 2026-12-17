@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="{{ static('css/tokens.css') }}">
 <link rel="stylesheet" href="{{ static('css/base.css') }}">
 <link rel="stylesheet" href="{{ static('css/components.css') }}">
+<link rel="stylesheet" href="{{ static('css/icons.css') }}">
 {% block page_css %}{% endblock %}
 {# 一覧表の並べ替えと、表示対象の切り替え（全ページ共通） #}
 <script src="{{ static('js/data-table.js') }}" defer></script>
@@ -31,7 +32,7 @@
      左  : アプリ名 → パンくず（いまいる場所と、上の階層への戻り道）
      右上: ログイン関係の情報だけ。それ以外（利用者名・メニュー・操作ボタンなど）を置かない。 #}
 <header class="app-bar no-print">
-  <a class="app-bar__name" href="/">{{ app_name }}</a>
+  <a class="app-bar__name" href="/">{% import "_ui.html" as base_ui %}{{ base_ui.icon("home") }} {{ app_name }}</a>
   {% if environment_label() %}<strong class="app-bar__environment">{{ environment_label() }}</strong>{% endif %}
   {% block crumbs %}{% endblock %}
   <div class="app-bar__account">{% block account %}{% endblock %}</div>

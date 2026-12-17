@@ -7,6 +7,7 @@ function pageWith(head, body) {
     '<link rel="stylesheet" href="/static/css/tokens.css?v=1">',
     '<link rel="stylesheet" href="/static/css/base.css?v=1">',
     '<link rel="stylesheet" href="/static/css/components.css?v=1">',
+    '<link rel="stylesheet" href="/static/css/icons.css?v=1">',
     head,
     '</head><body><script src="/static/js/data-table.js?v=1"></script>',
     body,

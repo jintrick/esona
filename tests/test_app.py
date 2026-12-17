@@ -1085,7 +1085,6 @@ def test_dashboard_links_to_every_entry_page(client):
         assert f'data-picker-url="{url}"' in page
     assert "/visit/pick" not in page                               # 受診予定はカレンダーから入力する
     assert "<dialog" in page
-    assert re.search(r'aria-current="page">ダッシュボード<', page)    # ダッシュボードにもパンくずを出す
 
 
 def test_calendar_index_lists_every_registered_calendar(client):
