@@ -6,11 +6,19 @@
   const dialog = document.getElementById("calendar-dialog");
   const dialogContent = document.getElementById("calendar-dialog-content");
   let currentMonth = grid.querySelector(".calendar")?.dataset.monthValue;
+  const showDeleted = page.querySelector("[data-calendar-show-deleted]");
   let selectedDate = "";
   const formUpdaters = new WeakMap();
 
   // 断片の読み込みと、ダイアログへの表示は共有の dialog-content.js（window.DialogContent）。
   const responseText = (url, options) => window.DialogContent.fetchHtml(url, options);
+
+  function applyDeletedVisibility() {
+    for (const entry of grid.querySelectorAll("[data-calendar-deleted]")) {
+      entry.hidden = !showDeleted?.checked;
+    }
+  }
+  showDeleted?.addEventListener("change", applyDeletedVisibility);
 
   // カレンダーのフォームだけの初期化。一覧表・切り替え・利用者選択・ウィザードの初期化は DialogContent.show が行う。
   function initializeCalendarForm() {
@@ -84,6 +92,7 @@
     url.searchParams.set("month", month);
     const { body } = await responseText(url);
     grid.innerHTML = body;
+    applyDeletedVisibility();
     currentMonth = month;
     const currentGrid = grid.querySelector(".calendar");
     const label = document.querySelector("[data-calendar-month-label]");

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import subprocess
@@ -12,7 +13,7 @@ from bs4 import BeautifulSoup
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from app import config, db
+from app import config, db, importer
 from app.doctype import FORM_DEFINITIONS
 from app.main import _render_print, app, summary_url
 from tests.admission_mock import mock_admission_import_queries
@@ -58,6 +59,39 @@ def test_styleguide_toast_examples_work_on_the_rendered_page(client):
     result = subprocess.run(
         ["node", "tests/js/run-styleguide-toast.js"],
         cwd=ROOT, input=response.text, text=True, encoding="utf-8",
+        capture_output=True, check=False, timeout=20,
+    )
+
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
+def test_admission_calendar_deleted_switch_works_on_the_rendered_page(client, monkeypatch):
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
+    next_month = (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    deleted_rows = [
+        {
+            "ptid": 80999991,
+            "rireki_id": str(record_id),
+            "calendar_date": date,
+            "admission_category": "S",
+            "is_cancelled": True,
+            "room_name": "架空居室1-2",
+            "resident_name": "削除予定の試験利用者",
+        }
+        for record_id, date in ((99111, today.replace(day=10)), (99112, next_month.replace(day=10)))
+    ]
+    monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: [dict(row) for row in deleted_rows])
+    monkeypatch.setattr(importer, "fetch_waiting_list_schedule_dates", lambda *_: {})
+
+    response = client.get("/calendars/admissions")
+    assert response.status_code == 200
+    month_response = client.get(f"/calendars/admissions/month?month={next_month:%Y-%m}")
+    assert month_response.status_code == 200
+    payload = json.dumps({"page": response.text, "month": month_response.text})
+
+    result = subprocess.run(
+        ["node", "tests/js/run-calendar-deleted-switch.js"],
+        cwd=ROOT, input=payload, text=True, encoding="utf-8",
         capture_output=True, check=False, timeout=20,
     )
 

@@ -52,6 +52,15 @@
 .badge--danger { border-color: var(--color-danger-line); background: var(--color-danger-bg); color: var(--color-danger); }
 .badge--ok { border-color: var(--color-ok-line); background: var(--color-ok-bg); color: var(--color-ok); }
 
+/* --- 二状態の表示切り替え --- */
+.switch { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.switch input { appearance: none; width: var(--space-6); height: var(--space-3-5); margin: 0; border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-pill); background: var(--color-surface-alt); cursor: pointer; }
+.switch input::before { content: ""; display: block; width: var(--space-2-5); height: var(--space-2-5); margin: var(--space-0-5); border-radius: 50%; background: var(--color-surface); }
+.switch input:checked { border-color: var(--color-accent); background: var(--color-accent); }
+.switch input:checked::before { transform: translateX(var(--space-3)); }
+.switch input:focus-visible { outline: var(--border-width-medium) solid var(--color-accent); outline-offset: 2px; }
+.switch__label { font-size: var(--font-sm); }
+
 /* --- 数値タイル（ダッシュボード用） --- */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-3); margin: var(--space-3) 0; }
 .stat { background: var(--color-surface); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); }

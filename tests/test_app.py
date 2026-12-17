@@ -1341,17 +1341,21 @@ class _CalendarGrid(NamedTuple):
     entries: dict[str, list[str]]
     no_print_entries: list[str]
     unsaved_entries: list[str]
+    hidden_entries: list[str]
 
 
 def _calendar_grid(html_text: str) -> _CalendarGrid:
-    grid = _CalendarGrid({}, [], [])
+    grid = _CalendarGrid({}, [], [], [])
     for cell in _soup(html_text).select('section[role="gridcell"]'):
         entries = grid.entries.setdefault(cell.get("aria-label", ""), [])
         for item in cell.select("li.calendar-entry"):
-            text = " ".join(item.get_text().split())
+            label = item.select_one(".calendar-entry__label")
+            text = " ".join(label.get_text().split()) if label else " ".join(item.get_text().split())
             entries.append(text)
             if "no-print" in item.get("class", []):
                 grid.no_print_entries.append(text)
+            if item.has_attr("hidden"):
+                grid.hidden_entries.append(text)
             if "calendar-entry--unsaved" in item.get("class", []):
                 grid.unsaved_entries.append(text)
     return grid
@@ -1422,8 +1426,6 @@ def _admission_display(row: dict, category: str | None = None) -> str:
         parts.append(row["room_name"])
     if row["pt_name"]:
         parts.append(row["pt_name"])
-    if row["is_cancelled"]:
-        parts.append("取消")
     return " ".join(parts)
 
 
@@ -2243,6 +2245,7 @@ def test_admission_calendar_includes_canceled_and_excludes_other_service_records
     expected_canceled = {_admission_display(row) for row in expected_rows if row["is_cancelled"]}
     assert expected_canceled
     assert set(rendered.no_print_entries) == expected_canceled
+    assert set(rendered.hidden_entries) == expected_canceled
 
 
 def test_admission_calendar_marks_entries_without_saved_form_as_unsaved(client, monkeypatch, cleanup):
