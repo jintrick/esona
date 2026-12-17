@@ -36,6 +36,8 @@
   {% block crumbs %}{% endblock %}
   <div class="app-bar__account">{% block account %}{% endblock %}</div>
 </header>
+{% set backup_message = backup_warning() %}
+{% if backup_message %}<p class="notice notice--danger no-print" role="alert">{{ backup_message }}</p>{% endif %}
 <main class="page{% block page_class %}{% endblock %}">
 {% block main %}{% endblock %}
 </main>

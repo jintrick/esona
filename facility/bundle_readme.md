@@ -9,6 +9,8 @@
 | `access_import.bat` | Access から帳票データを移行 |
 | `imedic_check.bat` | 現行の i-MEDIC データベースを特定し、移行先と番号が一致するか調べる（読み取りのみ） |
 | `imedic_switch.bat` | esona が読む i-MEDIC データベースを、現行と移行先の間で切り替える（切り替えたら esona を起動し直す） |
+| `backup_setup.bat` | 本番のバックアップの保存先（NAS のフォルダ）を選ぶ。以後は、本番の esona が起動している日に1日1回保存する |
+| `restore.bat` | 本番のデータを、選んだ日のバックアップに戻す（esona を止めてから実行） |
 | `rename_app_db.bat` | 施設DBの名前を `esona_app_trial` に変える（esona を止めてから、1回だけ実行） |
 
 ## 導入・更新
