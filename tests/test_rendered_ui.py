@@ -64,6 +64,19 @@ def test_styleguide_toast_examples_work_on_the_rendered_page(client):
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
+def test_admission_calendar_deleted_switch_works_on_the_rendered_page(client):
+    response = client.get("/calendars/admissions")
+    assert response.status_code == 200
+
+    result = subprocess.run(
+        ["node", "tests/js/run-calendar-deleted-switch.js"],
+        cwd=ROOT, input=response.text, text=True, encoding="utf-8",
+        capture_output=True, check=False, timeout=20,
+    )
+
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
 def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     pages: list[dict[str, str]] = []
 

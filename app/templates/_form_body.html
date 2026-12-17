@@ -68,7 +68,7 @@
     {% endfor %}
   {% endif %}
 </div>
-{% if external_cancelled %}<div>{{ ui.badge("取消", "danger") }}</div>{% endif %}
+{% if external_cancelled %}<div>{{ ui.badge("削除済み", "danger") }}</div>{% endif %}
 {% if form.show_resident_basic %}{% include "_patient.html" %}{% endif %}
 {% if not calendar_dialog and form.show_resident_basic %}
 <p class="text-note">上の基本情報{% if show_diseases %}と病名{% endif %}は i-MEDIC から取得したものです。修正は i-MEDIC 側で行ってください。</p>

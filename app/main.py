@@ -1202,9 +1202,9 @@ def delete_calendar_document(
         form_key = definition.waiting_list_form_key
         summary = store.get(summary_id)
         if not summary or summary["form_type"] != form_key:
-            raise HTTPException(403, "予定の取り消しは i-MEDIC から行ってください。")
+            raise HTTPException(403, "予定の削除は i-MEDIC から行ってください。")
     else:
-        raise HTTPException(403, "予定の取り消しは i-MEDIC から行ってください。")
+        raise HTTPException(403, "予定の削除は i-MEDIC から行ってください。")
     expected_version = _parse_save_version(save_version)
     try:
         store.delete(summary_id, form_key, expected_version=expected_version)
@@ -2038,7 +2038,7 @@ def _register_form_routes(slug: str, form_key: str) -> None:
         if external_record_id is not None and f.fetch_external_state is not None:
             external_state = _read_external_record_state(f, ptid, external_record_id)
             if external_state.get("cancelled"):
-                raise HTTPException(409, "取消された入所・SS の予定は印刷できません。")
+                raise HTTPException(409, "削除済みの入所・SS の予定は印刷できません。")
         snap = s["imedic_snapshot"]
         basic = dict(snap.get("basic", {}))
         if f.current_basic_fields:

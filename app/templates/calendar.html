@@ -16,6 +16,7 @@
     <div class="calendar-toolbar__actions no-print">
       {% if calendar.has_waiting_list %}{{ ui.button("待機者を登録", kind="secondary", attrs='data-calendar-create data-date=""') }}{% elif calendar.has_documents %}{{ ui.button("予定を追加", kind="secondary", attrs='data-calendar-create data-date=""') }}{% endif %}
       {{ ui.button("印刷", attrs='onclick="window.print()"') }}
+      {% if calendar.key == "admissions" %}{{ ui.switch("show-deleted", "i-MEDIC で削除した予定も表示", attrs='data-calendar-show-deleted') }}{% endif %}
     </div>
   </div>
   <div id="calendar-grid" aria-live="polite">

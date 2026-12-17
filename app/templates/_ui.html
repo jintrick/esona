@@ -381,6 +381,13 @@
 <span class="badge{% if kind %} badge--{{ kind }}{% endif %}" data-ui="badge">{{ text }}</span>
 {%- endmacro %}
 
+{% macro switch(name, label, checked=false, attrs="") -%}
+<label class="switch" data-ui="switch">
+  <input type="checkbox" role="switch" name="{{ name }}"{% if checked %} checked{% endif %}{% if attrs %} {{ attrs|safe }}{% endif %}>
+  <span class="switch__label">{{ label }}</span>
+</label>
+{%- endmacro %}
+
 {# 数値タイル（ダッシュボード用）。複数並べるときは <div class="stat-grid"> で囲む #}
 {% macro stat(label, value, unit="", note="") -%}
 <div class="stat" data-ui="stat">
