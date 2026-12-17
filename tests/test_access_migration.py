@@ -816,7 +816,7 @@ def test_worktree_batch_loads_workspace_env_when_it_has_no_local_env(monkeypatch
     env_file = repository_root / ".env"
     env_file.parent.mkdir(parents=True)
     env_file.write_text(
-        "IMEDIC_DB_NAME=imedic_dev\nAPP_DB_NAME=resona_app_dev\n",
+        "IMEDIC_DB_NAME=imedic_dev\nAPP_DB_NAME=esona_app_dev\n",
         encoding="utf-8",
     )
     for key in tracked_keys:
@@ -834,7 +834,7 @@ def test_worktree_batch_loads_workspace_env_when_it_has_no_local_env(monkeypatch
     access_migration._load_development_environment(app_root)
 
     assert os.environ["IMEDIC_DB_NAME"] == "imedic_dev"
-    assert os.environ["APP_DB_NAME"] == "resona_app_dev"
+    assert os.environ["APP_DB_NAME"] == "esona_app_dev"
 
     monkeypatch.undo()
     assert {key: os.environ.get(key) for key in tracked_keys} == original_values

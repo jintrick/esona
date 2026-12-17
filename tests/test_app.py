@@ -1,4 +1,4 @@
-"""結合テスト（i-MEDIC は imedic_dev、アプリ用 DB は実行ごとの resona_app_test_*）。
+"""結合テスト（i-MEDIC は imedic_dev、アプリ用 DB は実行ごとの esona_app_test_*）。
 
 i-MEDIC 側は読み取りのみ。独自データ側に作ったサマリーはテスト後に消す。
 """
@@ -915,7 +915,7 @@ def test_validation_rejects_too_long_text_and_renders_linked_error_summary(clien
 def test_new_input_shows_latest_height_and_weight_from_both_sources(client):
     """The form uses the newest of nutrition assessment and vital records for each value."""
     assert db.config.imedic_db().name == "imedic_dev"
-    assert db.config.app_db().name.startswith("resona_app_test")
+    assert db.config.app_db().name.startswith("esona_app_test")
     candidates = db.imedic_query("active_residents_roster.sql")[:60]
     source_sql = """
         WITH p AS (SELECT %(ptid)s::numeric AS ptid),
@@ -1429,7 +1429,7 @@ def _admission_display(row: dict, category: str | None = None) -> str:
 
 def test_admission_calendar_matches_september_imedic_records(client):
     assert db.config.imedic_db().name == "imedic_dev"
-    assert db.config.app_db().name.startswith("resona_app_test")
+    assert db.config.app_db().name.startswith("esona_app_test")
     start_date = dt.date(2026, 9, 1)
     expected_rows = _expected_admission_calendar_rows(start_date)
     assert expected_rows, "No September admission records are available in imedic_dev"

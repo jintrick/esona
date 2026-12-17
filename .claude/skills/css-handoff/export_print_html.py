@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SAMPLE_VALUES_DIR = Path(__file__).resolve().parent / "sample-values"
 sys.path.insert(0, str(ROOT))
 
-TEMP_DB = f"resona_app_test_export_{uuid.uuid4().hex[:8]}"
+TEMP_DB = f"esona_app_test_export_{uuid.uuid4().hex[:8]}"
 os.environ["APP_DB_NAME"] = TEMP_DB
 
 import psycopg2  # noqa: E402

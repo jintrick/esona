@@ -37,7 +37,7 @@ WHEELS = HERE / "wheels"
 ENV = HERE / ".env"
 LOG_DIR = default_log_dir(HERE)
 LOG = default_log_path(HERE)
-APP_DB_NAME = "resona_app_trial"
+APP_DB_NAME = "esona_app_trial"
 PG_MAJOR = os.environ.get("ESONA_PG_MAJOR", "17")  # 開発機での試験用（開発機は 13）
 IMEDIC_OPTIONS = "-c default_transaction_read_only=on -c statement_timeout=30000"
 DEFAULT_IMEDIC_PORT = "5432"

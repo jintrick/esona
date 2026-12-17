@@ -7,6 +7,7 @@
 | `trial_start.bat` | アプリの起動 |
 | `access_import.bat` | Access から帳票データを移行 |
 | `imedic_check.bat` | 現行の i-MEDIC データベースを特定し、移行先と番号が一致するか調べる（読み取りのみ） |
+| `rename_app_db.bat` | 施設DBの名前を `esona_app_trial` に変える（esona を止めてから、1回だけ実行） |
 
 ## 導入・更新
 

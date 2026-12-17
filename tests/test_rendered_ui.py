@@ -24,7 +24,7 @@ HTML_LINTER = ROOT / "tools" / "ui-lint" / "validate-rendered-html.mjs"
 @pytest.fixture(scope="module")
 def client():
     assert config.imedic_db().name == "imedic_dev", "i-MEDIC の開発 DB は imedic_dev に限定してください"
-    assert config.app_db().name.startswith("resona_app_test"), "アプリ用のテスト DB は resona_app_test で始まる名前に限定してください"
+    assert config.app_db().name.startswith("esona_app_test"), "アプリ用のテスト DB は esona_app_test で始まる名前に限定してください"
     with TestClient(app) as test_client:
         yield test_client
 

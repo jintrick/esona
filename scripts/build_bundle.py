@@ -19,8 +19,8 @@ from app.repo_paths import shared_repository_root
 
 SYSTEM_DIR_NAME = "system"
 FACILITY_DIR_NAME = "facility"
-FACILITY_BATCHES = ("trial_start.bat", "access_import.bat", "access_probe.bat", "imedic_check.bat")
-FACILITY_SYSTEM_FILES = ("trial_setup.py", "imedic_check.py")
+FACILITY_BATCHES = ("trial_start.bat", "access_import.bat", "access_probe.bat", "imedic_check.bat", "rename_app_db.bat")
+FACILITY_SYSTEM_FILES = ("trial_setup.py", "imedic_check.py", "rename_app_db.py")
 SYSTEM_FILES = ("requirements.txt", ".env.example")
 SYSTEM_DIRS = ("app", "sql")
 README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
