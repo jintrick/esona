@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 from app.repo_paths import shared_repository_root
 
@@ -1570,6 +1570,7 @@ def _choose_access_file() -> Path | None:
 
 def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
     def run_with_runtime(path: Path, log: batch_log.BatchLogger) -> int:
+        log.say(f"書き込み先のデータベース: {os.environ.get('APP_DB_NAME') or '(未設定)'}")
         log.set_stage("移行する帳票の選択", heartbeat=False)
         selected_forms = _choose_forms()
         if not selected_forms:
@@ -1590,5 +1591,24 @@ def main(argv: list[str] | None = None, *, log_path: Path | None = None) -> int:
     )
 
 
+def choose_environment(app_root: Path, read: Callable[[str], str] = input) -> None:
+    """書き込み先が本番か開発用かを決める。本番の設定が無ければ、今までどおり .env を使う。"""
+    production = app_root / ".env.production"
+    if not production.is_file():
+        return
+    choices = {"1": ("本番", production), "2": ("開発用", app_root / ".env")}
+    print("どちらのデータベースへ移行しますか。")
+    for number, (label, path) in choices.items():
+        print(f"  {number}: {label}（{dotenv_values(path, encoding='utf-8-sig').get('APP_DB_NAME')}）")
+    answer = ""
+    while answer not in choices:
+        answer = read("番号を入れて Enter: ").strip()
+    label, path = choices[answer]
+    os.environ["ESONA_ENV_FILE"] = str(path)
+    load_dotenv(path, override=True, encoding="utf-8-sig")
+    print(f"書き込み先: {label}（{os.environ.get('APP_DB_NAME')}）")
+
+
 if __name__ == "__main__":
+    choose_environment(Path(__file__).resolve().parent.parent)
     sys.exit(main())

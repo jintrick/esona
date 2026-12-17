@@ -4,7 +4,8 @@
 
 | ファイル | 用途 |
 |---|---|
-| `trial_start.bat` | アプリの起動 |
+| `production_start.bat` | 本番の起動。データは施設DB `esona_app` に保存する。設定は `system\.env.production` |
+| `trial_start.bat` | 開発用の起動。データは施設DB `esona_app_trial` に保存する。設定は `system\.env`。本番の設定ができた後のポートは `8002` |
 | `access_import.bat` | Access から帳票データを移行 |
 | `imedic_check.bat` | 現行の i-MEDIC データベースを特定し、移行先と番号が一致するか調べる（読み取りのみ） |
 | `rename_app_db.bat` | 施設DBの名前を `esona_app_trial` に変える（esona を止めてから、1回だけ実行） |

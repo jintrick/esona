@@ -48,6 +48,11 @@ def default_log_path(app_root: Path | None = None) -> Path:
     return default_log_dir(app_root) / LOG_FILENAME
 
 
+def _env_path(root: Path) -> Path:
+    configured = os.environ.get("ESONA_ENV_FILE", "").strip()
+    return Path(configured) if configured else root / ".env"
+
+
 def _read_env_file(env_path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     if not env_path.is_file():
@@ -214,7 +219,7 @@ def collect_safe_settings(
 ) -> list[tuple[str, str]]:
     """Collect runtime settings and environment metadata excluding secrets."""
     root = app_root or APP_ROOT
-    env_path = root / ".env"
+    env_path = _env_path(root)
     env_values = _read_env_file(env_path)
 
     def get_val(key: str) -> str:
@@ -343,7 +348,7 @@ class BatchLogger:
                 self._file = None
 
     def _secrets(self) -> list[str]:
-        return _collect_secrets(self.app_root / ".env")
+        return _collect_secrets(_env_path(self.app_root))
 
     def set_stage(
         self,
