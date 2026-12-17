@@ -80,6 +80,7 @@ def test_access_migration_writes_to_the_chosen_database(monkeypatch, tmp_path, a
 
 @pytest.mark.parametrize(("environment", "shown"), [("trial", True), ("production", False), (None, False)])
 def test_only_the_trial_app_is_marked_on_screen(monkeypatch, environment, shown):
+    from bs4 import BeautifulSoup
     from app.main import templates
 
     if environment is None:
@@ -87,4 +88,15 @@ def test_only_the_trial_app_is_marked_on_screen(monkeypatch, environment, shown)
     else:
         monkeypatch.setenv("ESONA_ENVIRONMENT", environment)
     html = templates.env.get_template("base.html").render()
-    assert ("app-bar__environment" in html) is shown
+    label = config.environment_label()
+    assert bool(label) is shown
+    soup = BeautifulSoup(html, "html.parser")
+    root = soup.select_one('nav[data-ui="crumbs"] li[data-ui="crumbs-root"]')
+    assert root is not None
+    name = root.select_one('a[href="/"], span[aria-current="page"]')
+    assert name is not None
+    rendered_label = root.select_one('[data-ui="environment-label"]')
+    assert (rendered_label is not None) is shown
+    if rendered_label is not None:
+        assert name.find_next_sibling() is rendered_label
+        assert rendered_label.get_text(strip=True) == label

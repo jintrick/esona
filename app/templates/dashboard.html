@@ -2,7 +2,6 @@
 {% import "_ui.html" as ui %}
 {% block title %}ホーム{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% endblock %}
-{% block crumbs %}{% endblock %}
 {% block main %}
 {{ ui.page_title("ホーム") }}
 {% call ui.panel("カレンダー", "calendar") %}

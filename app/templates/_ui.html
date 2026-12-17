@@ -11,15 +11,18 @@
 
 {% macro icon(name) -%}<span class="icon icon--{{ name }}" aria-hidden="true" data-ui="icon"></span>{%- endmacro %}
 
-{# パンくず。上部バーの左（アプリ名の直後）に出る。base.html の crumbs ブロックの中で呼ぶ。
+{# パンくず。上部バーの左に出る。base.html の crumbs ブロックの中で呼ぶ。
    階層を示す。どの画面から来たかで中身を変えない（docs/adr/0019）。
    帳票の画面は「利用者一覧 › [ID + 利用者名] › [帳票名] › [記載日 / 新規作成]」。利用者の文言は ui.resident_label で作る。
    items: [("利用者一覧", "/residents/"), (ui.resident_label(123, "○○"), "/residents/123"),
            ("看護サマリー", "/residents/123/ns_summary"), ("新規作成", none)]
           最後の要素がいまいるページ（リンクにしない）。上の階層はリンクにして、戻り道にする。
-          href が none の上の階層は、文字だけを出す。 #}
+          href が none の上の階層は、文字だけを出す。根の esona はこの部品が必ず付ける。 #}
 {% macro crumbs(items) -%}
 <nav aria-label="現在の場所" data-ui="crumbs"><ol class="crumbs">
+  {% set root_is_current = not items %}
+  {% set environment = environment_label() %}
+  <li class="crumbs__root" data-ui="crumbs-root">{% if root_is_current %}<span aria-current="page">{{ icon("home") }} {{ app_name }}</span>{% else %}<a href="/">{{ icon("home") }} {{ app_name }}</a>{% endif %}{% if environment %}<strong class="crumbs__environment" data-ui="environment-label">{{ environment }}</strong>{% endif %}</li>
   {% for item in items %}
   {% set label, href = item[0], item[1] %}
   {% set icon_name = item[2] if item|length > 2 else none %}
@@ -392,7 +395,7 @@
 </label>
 {%- endmacro %}
 
-{# 数値タイル（ダッシュボード用）。複数並べるときは <div class="stat-grid"> で囲む #}
+{# 数値タイル（ホーム用）。複数並べるときは <div class="stat-grid"> で囲む #}
 {% macro stat(label, value, unit="", note="") -%}
 <div class="stat" data-ui="stat">
   <div class="stat__label">{{ label }}</div>
