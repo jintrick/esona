@@ -6,6 +6,7 @@
 |---|---|
 | `trial_start.bat` | アプリの起動 |
 | `access_import.bat` | Access から帳票データを移行 |
+| `imedic_check.bat` | 現行の i-MEDIC データベースを特定し、移行先と番号が一致するか調べる（読み取りのみ） |
 
 ## 導入・更新
 
