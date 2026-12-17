@@ -83,7 +83,7 @@ def rename(env_path: Path, say, old: str = OLD_NAME, new: str = NEW_NAME) -> Non
             if existing == {old}:
                 cur.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = %s", (old,))
                 if cur.fetchone()[0]:
-                    raise Stop("施設DBが使用中です。esona の黒い窓を閉じてから、もう一度実行してください。何も変更していません。")
+                    raise Stop("施設DBが使用中です。esona のターミナルを閉じてから、もう一度実行してください。何も変更していません。")
                 _rename(cur, old, new)
                 renamed_here = True
                 say(f"データベースの名前を {old} から {new} に変えました。")
