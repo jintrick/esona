@@ -115,8 +115,8 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     pages.append({"name": "dashboard-picker-dialog",
                   "html": _insert_into_empty_element(dashboard, "picker-dialog-content", picker.text)})
     get_page("calendars-index", "/calendars/")
-    get_page("calendars-admissions", "/calendars/admissions")
-    get_page("calendars-visits", "/calendars/visits")
+    calendars_admissions = get_page("calendars-admissions", "/calendars/admissions")
+    calendars_visits = get_page("calendars-visits", "/calendars/visits")
     get_page("resident-detail", f"/residents/{ptid}")
     get_page("resident-picker", "/residents/")
     get_page("nursing-records-empty", f"/residents/{ptid}/ns_summary")
@@ -130,6 +130,24 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     for key in ("kango", "kaigo", "specified_disease", "discharge_info"):
         get_page(f"{key}-blank-input", summary_url(key, ptid) + "?blank=1")
     get_page("visit-new-input", summary_url("visit", ptid))
+    visit_dialog = client.get(f"{summary_url('visit', ptid)}?calendar_dialog=1")
+    assert visit_dialog.status_code == 200
+    pages.append({
+        "name": "visit-dialog",
+        "html": _insert_into_empty_element(calendars_visits, "calendar-dialog-content", visit_dialog.text),
+    })
+    waiting_dialog = client.get(f"/calendars/admissions/new/{ptid}?calendar_dialog=1")
+    assert waiting_dialog.status_code == 200
+    pages.append({
+        "name": "waiting_list-dialog",
+        "html": _insert_into_empty_element(calendars_admissions, "calendar-dialog-content", waiting_dialog.text),
+    })
+    waiting_action = BeautifulSoup(waiting_dialog.text, "html.parser").select_one("form[data-calendar-form]")["action"]
+    waiting_created = client.post(waiting_action, data={})
+    assert waiting_created.status_code == 200, waiting_created.text
+    waiting_id = waiting_created.json()["summary_id"]
+    cleanup.append(waiting_id)
+    get_page("waiting_list-edit", summary_url("waiting_list", ptid, waiting_id))
 
     payloads = {
         "kango": {"written_on": "2026-11-18", "writer": "テスト記載者", "writer_floor": "2F"},
@@ -172,7 +190,6 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
                 identity.group(1),
             ), f"{key} の印刷 HTML にフリガナのルビがありません"
 
-    # 看護師情報提供書は印刷だけを検査する。入力画面には、この検査の対象外の既存の指摘がある。
     nurse_info = client.post(
         summary_url("nurse_info", ptid),
         data={"written_on": "2026-11-18", "writer": "テスト記載者", "keika": "架空の経過"},
@@ -181,6 +198,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     assert nurse_info.status_code == 303, "nurse_info のテスト用の記録を保存できません"
     nurse_info_id = int(re.search(r"/(\d+)/print$", nurse_info.headers["location"]).group(1))
     cleanup.append(nurse_info_id)
+    get_page("nurse_info-edit", summary_url("nurse_info", ptid, nurse_info_id))
     get_page("nurse_info-print", summary_url("nurse_info", ptid, nurse_info_id, "print"))
 
     invalid = client.post(
