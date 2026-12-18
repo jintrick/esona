@@ -73,13 +73,23 @@ def test_export_styleguide_writes_standalone_html_with_commented_styles(tmp_path
         else:
             assert css_body == (ROOT / rel_path).read_text(encoding="utf-8").strip()
 
-    tokens_result = subprocess.run(
-        [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), "tokens-color", str(tmp_path)],
+    wizard_result = subprocess.run(
+        [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), "form-wizard", str(tmp_path)],
         capture_output=True, text=True, encoding="utf-8", env=utf8_env, cwd=ROOT, timeout=60,
     )
-    assert tokens_result.returncode == 0, tokens_result.stderr
-    tokens_html = (tmp_path / "styleguide-tokens-color.html").read_text(encoding="utf-8")
-    assert '[data-token="--color-accent"] { background: var(--color-accent); }' in tokens_html
+    assert wizard_result.returncode == 0, wizard_result.stderr
+    wizard_soup = BeautifulSoup((tmp_path / "styleguide-form-wizard.html").read_text(encoding="utf-8"), "html.parser")
+    wizard_dialog = wizard_soup.select_one("dialog[data-wizard-demo-dialog][open]")
+    assert wizard_dialog is not None
+    assert wizard_dialog.select_one("[data-wizard-demo-content] form") is not None
+
+    for excluded in ("tokens-color", "tokens-scale"):
+        excluded_result = subprocess.run(
+            [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), excluded, str(tmp_path)],
+            capture_output=True, text=True, encoding="utf-8", env=utf8_env, cwd=ROOT, timeout=60,
+        )
+        assert excluded_result.returncode != 0
+        assert not (tmp_path / f"styleguide-{excluded}.html").exists()
 
     bad = subprocess.run(
         [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), "no-such-component", str(tmp_path)],

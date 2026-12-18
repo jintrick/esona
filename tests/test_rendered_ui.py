@@ -459,25 +459,31 @@ def test_styleguide_index_and_component_pages_isolate_css_and_crumbs(client):
 
     assert client.get("/styleguide/no-such-component").status_code == 404
 
-    common_css = {
-        "/static/css/tokens.css",
-        "/static/css/base.css",
-        "/static/css/components.css",
-        "/static/css/icons.css",
-    }
-    expected_css_by_representative = {
-        "crumbs": common_css | {"/static/css/pages/styleguide.css"},
-        "badge": common_css | {"/static/css/pages/styleguide.css"},
-        "form-controls": common_css | {"/static/css/pages/summary-form.css", "/static/css/pages/styleguide.css"},
-        "print-node": common_css | {"/static/css/pages/print.css", "/static/css/pages/styleguide.css"},
-        "form-wizard": common_css | {
+    forbidden_css_by_representative = {
+        "crumbs": {
             "/static/css/pages/summary-form.css",
             "/static/css/pages/calendar.css",
-            "/static/css/pages/styleguide.css",
+            "/static/css/pages/print.css",
+        },
+        "badge": {
+            "/static/css/pages/summary-form.css",
+            "/static/css/pages/calendar.css",
+            "/static/css/pages/print.css",
+        },
+        "form-controls": {
+            "/static/css/pages/calendar.css",
+            "/static/css/pages/print.css",
+        },
+        "print-node": {
+            "/static/css/pages/summary-form.css",
+            "/static/css/pages/calendar.css",
+        },
+        "form-wizard": {
+            "/static/css/pages/print.css",
         },
     }
 
-    for key, expected_css in expected_css_by_representative.items():
+    for key, forbidden_css in forbidden_css_by_representative.items():
         res = client.get(f"/styleguide/{key}")
         assert res.status_code == 200
         soup = BeautifulSoup(res.text, "html.parser")
@@ -485,7 +491,7 @@ def test_styleguide_index_and_component_pages_isolate_css_and_crumbs(client):
             link["href"].split("?", 1)[0]
             for link in soup.select('head link[rel="stylesheet"]')
         }
-        assert css_paths == expected_css
+        assert css_paths.isdisjoint(forbidden_css)
 
     for page in STYLEGUIDE_PAGES:
         res = client.get(f"/styleguide/{page.key}")

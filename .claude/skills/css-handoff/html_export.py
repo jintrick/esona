@@ -42,21 +42,6 @@ def _inline_css_urls(css: str, css_file: Path, static_root: Path) -> str:
     return re.sub(r'url\((["\']?)([^)"\']+)\1\)', replace_url, css)
 
 
-def _token_preview_style(html: str) -> str:
-    """スクリプト除去後も色・文字サイズ・余白の見本が表示されるよう CSS ルールを生成する。"""
-    rules: list[str] = []
-    for token in dict.fromkeys(re.findall(r'\bdata-token="(--[a-z0-9-]+)"', html)):
-        rules.append(f'[data-token="{token}"] {{ background: var({token}); }}')
-    for token in dict.fromkeys(re.findall(r'\bdata-font="(--[a-z0-9-]+)"', html)):
-        rules.append(f'[data-font="{token}"] {{ font-size: var({token}); }}')
-    for token in dict.fromkeys(re.findall(r'\bdata-space="(--[a-z0-9-]+)"', html)):
-        rules.append(f'[data-space="{token}"] {{ width: var({token}); }}')
-    if not rules:
-        return ""
-    body = "\n".join(rules)
-    return f"<style>\n/* ===== styleguide tokens ===== */\n{body}\n</style>"
-
-
 def standalone(html: str, root: Path = ROOT) -> str:
     """外部 CSS リンクを <style> に埋め込み、<script> を取り除く。"""
     static_root = root / "app" / "static"
@@ -70,10 +55,4 @@ def standalone(html: str, root: Path = ROOT) -> str:
 
     html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', inline, html)
     html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
-    token_style = _token_preview_style(html)
-    if token_style:
-        if "</head>" in html:
-            html = html.replace("</head>", f"{token_style}\n</head>", 1)
-        else:
-            html = f"{token_style}\n{html}"
     return html
