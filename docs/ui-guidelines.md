@@ -270,6 +270,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
   - 並びの位置や先頭項目から黙って代わりの名前を作らない。定義に名前が無い区分・まとまりには、定義に名前を足す。
 - **CSS での指し方**: 帳票をまたいで同じ名前（`resident_id` など）があっても他の帳票に影響しないよう、`[data-print-form="<帳票キー>"] [data-print-id="<名前>"]` のように指定する（並びの位置 `:nth-child` などで特定しない）。
 - **リント検査**: html-validate の規則（`tools/ui-lint/htmlvalidate-plugin.mjs`）が、コード例（`pre`・`code`）外の `.form-section`・`.field-group`・`.form-field` に `data-print-id` が無い場合、`.summary-editor` に先祖の `data-print-form` が無い場合、および 1 つの HTML 内で `data-print-id` が重複する場合を報告する。
+- **文字数の表示**: 「入力した数 / 上限」の表示（`textarea` の `data-count`）は、上限（`maxlength`）のある入力欄にだけ付ける。上限の無い欄に付いていると html-validate の規則が報告する。
 
 ## 6.5 印刷面は構造と見た目を分ける
 

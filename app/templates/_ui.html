@@ -277,8 +277,8 @@
     <span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}" data-ui="field_control">{{ v or "" }}</span>
     {% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}
   {% elif f.kind == "textarea" %}
-    <textarea class="input input--paragraph" id="f_{{ f.key }}" name="{{ f.key }}" rows="{{ f.rows or [3, [f.maxlen // 110, 9]|min]|max }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %} data-count{% if f.rows %} data-autogrow{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">{{ v or "" }}</textarea>
-    <span class="character-count" data-for="f_{{ f.key }}"></span>
+    <textarea class="input input--paragraph" id="f_{{ f.key }}" name="{{ f.key }}" rows="{{ f.rows or [3, [f.maxlen // 110, 9]|min]|max }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}" data-count{% endif %}{% if f.rows %} data-autogrow{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">{{ v or "" }}</textarea>
+    {% if f.maxlen %}<span class="character-count" data-for="f_{{ f.key }}"></span>{% endif %}
   {% elif f.kind == "choice" and (f.compact_choice or f.allow_custom_choice) %}
     {% set custom = f.allow_custom_choice and v and v not in f.options %}
     {% if f.allow_custom_choice %}<div class="custom-choice">{% endif %}
