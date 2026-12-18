@@ -4,6 +4,7 @@ chcp 65001 >nul
 setlocal
 pushd "%~dp0"
 if errorlevel 1 goto :pushd_failed
+cls
 set "BUNDLE_DIR=%CD%"
 set "PYTHONUTF8=1"
 set "BASE_DIR=%BUNDLE_DIR%\"
