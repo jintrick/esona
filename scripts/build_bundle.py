@@ -13,6 +13,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from app.bundle_manifest import (
+    ENTRY_BATCH,
+    FACILITY_BATCHES,
+    FACILITY_SYSTEM_FILES,
+    SYSTEM_DIRS,
+    SYSTEM_FILES,
+    UPDATE_BATCH,
+)
 from app.config import parse_daily_log_floors
 from app.facility_settings import FACILITY_INSTALL_DIR_KEY, FACILITY_SETTING_KEYS
 from app.repo_paths import shared_repository_root
@@ -20,13 +28,7 @@ from app.repo_paths import shared_repository_root
 SYSTEM_DIR_NAME = "system"
 BATCH_DIR_NAME = "batch"
 LAUNCHER_DIR_NAME = "launcher"
-ENTRY_BATCH = "esona.bat"
-UPDATE_BATCH = "esona を更新する.bat"
 FACILITY_DIR_NAME = "facility"
-FACILITY_BATCHES = ("production_start.bat", "trial_start.bat", "access_import.bat", "access_probe.bat", "imedic_check.bat", "imedic_switch.bat", "rename_app_db.bat", "backup_setup.bat", "restore.bat")
-FACILITY_SYSTEM_FILES = ("trial_setup.py", "imedic_check.py", "imedic_switch.py", "rename_app_db.py", "backup_setup.py", "restore.py", "update.py")
-SYSTEM_FILES = ("requirements.txt", ".env.example")
-SYSTEM_DIRS = ("app", "sql")
 README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
 SITE_DIR_NAME = "site"
 FACILITY_SETTINGS_NAME = "facility.env"

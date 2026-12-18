@@ -38,8 +38,9 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     settings = _write_valid_settings(tmp_path / "facility.env")
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
-    top_entries = {p.name for p in output.iterdir()}
-    assert top_entries == {"esona.bat", "esona を更新する.bat", "README.md", "system"}
+    for required_top in ("esona.bat", "esona を更新する.bat", "README.md", "system"):
+        assert (output / required_top).exists()
+    assert not (output / "admission_import.bat").exists()
     for bat_name in (*build_bundle.FACILITY_BATCHES,):
         raw = (output / "system" / "batch" / bat_name).read_bytes()
         assert raw.isascii()

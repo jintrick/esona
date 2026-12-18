@@ -218,6 +218,9 @@ def test_update_rolls_back_and_logs_error_when_swap_fails(tmp_path, monkeypatch)
 
     log_text = (target_top / "esona.log").read_text(encoding="utf-8")
     assert "OSError" in log_text
+    assert "simulated swap failure" in log_text
+    assert "update.py" in log_text
+    assert "_swap_with_rollback" in log_text
     assert "スタックトレース" in log_text
 
 
@@ -335,3 +338,154 @@ def test_update_batch_logs_missing_python_when_py_unavailable(tmp_path):
     assert result.returncode == 1
     log_text = (output / "esona.log").read_text(encoding="utf-8")
     assert "PythonNotFound" in log_text
+
+
+def test_update_stops_and_preserves_existing_work_dirs(tmp_path):
+    target_top = _make_bundle(
+        tmp_path / "facility_esona",
+        git_rev="old1111",
+        built_at="2026-12-01 10:00:00",
+        app_files={"marker.py": "before"},
+    )
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="new2222",
+        built_at="2026-12-10 10:00:00",
+        install_dir=target_top,
+        app_files={"marker.py": "after"},
+    )
+
+    for dir_name in (update.STAGING_DIR_NAME, update.BACKUP_DIR_NAME):
+        work_dir = target_top / dir_name
+        work_dir.mkdir()
+        (work_dir / "keep.txt").write_text("do-not-delete", encoding="utf-8")
+
+        code = update.run_update(
+            source_top=source_top,
+            source_system=source_top / "system",
+            assume_yes=True,
+        )
+        assert code != 0
+        assert (work_dir / "keep.txt").read_text(encoding="utf-8") == "do-not-delete"
+        assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "before"
+        shutil.rmtree(work_dir)
+
+
+def test_update_rolls_back_when_archiving_unknown_fails(tmp_path, monkeypatch):
+    target_top = _make_bundle(
+        tmp_path / "facility_esona",
+        git_rev="old1111",
+        built_at="2026-12-01 10:00:00",
+        app_files={"marker.py": "old-program"},
+    )
+    (target_top / "system" / "lib").mkdir()
+    (target_top / "top_extra.txt").write_text("top-unknown", encoding="utf-8")
+    (target_top / "system" / "sys_extra.txt").write_text("sys-unknown", encoding="utf-8")
+
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="new2222",
+        built_at="2026-12-10 10:00:00",
+        install_dir=target_top,
+        app_files={"marker.py": "new-program"},
+    )
+
+    real_move = shutil.move
+
+    def failing_archive_move(src: str, dst: str, *args, **kwargs):
+        if Path(src) == target_top / "system" / "sys_extra.txt":
+            raise OSError("simulated archive failure")
+        return real_move(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(update.shutil, "move", failing_archive_move)
+
+    code = update.run_update(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+    )
+
+    assert code != 0
+    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "old-program"
+    assert "git:old1111" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
+    assert (target_top / "top_extra.txt").read_text(encoding="utf-8") == "top-unknown"
+    assert (target_top / "system" / "sys_extra.txt").read_text(encoding="utf-8") == "sys-unknown"
+    assert not list((target_top / "system").glob("old_layout/update-*"))
+
+
+def test_update_rolls_back_on_keyboard_interrupt(tmp_path, monkeypatch):
+    target_top = _make_bundle(
+        tmp_path / "facility_esona",
+        git_rev="old1111",
+        built_at="2026-12-01 10:00:00",
+        app_files={"marker.py": "old-program"},
+    )
+    (target_top / "system" / "lib").mkdir()
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="new2222",
+        built_at="2026-12-10 10:00:00",
+        install_dir=target_top,
+        app_files={"marker.py": "new-program"},
+    )
+
+    real_move = shutil.move
+
+    def interrupt_move(src: str, dst: str, *args, **kwargs):
+        if Path(dst) == target_top / "system" / "version.txt" and update.STAGING_DIR_NAME in Path(src).parts:
+            raise KeyboardInterrupt()
+        return real_move(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(update.shutil, "move", interrupt_move)
+
+    code = update.run_update(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+    )
+
+    assert code != 0
+    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "old-program"
+    assert "git:old1111" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
+    assert "KeyboardInterrupt" in (target_top / "esona.log").read_text(encoding="utf-8")
+
+
+def test_load_dotenv_values_falls_back_to_wheel_when_dotenv_missing(tmp_path, monkeypatch):
+    import builtins
+    import sys
+    import zipfile
+
+    wheels_dir = tmp_path / "wheels"
+    wheels_dir.mkdir()
+    wheel_path = wheels_dir / "python_dotenv-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel_path, "w") as zf:
+        zf.writestr(
+            "dotenv/__init__.py",
+            "def dotenv_values(path, encoding='utf-8-sig', interpolate=False):\n"
+            "    return {'FACILITY_INSTALL_DIR': 'D:/from_wheel'}\n",
+        )
+
+    env_path = tmp_path / "facility.env"
+    env_path.write_text("FACILITY_INSTALL_DIR=D:/from_wheel\n", encoding="utf-8")
+
+    saved_dotenv = {k: v for k, v in sys.modules.items() if k == "dotenv" or k.startswith("dotenv.")}
+    for k in saved_dotenv:
+        monkeypatch.delitem(sys.modules, k, raising=False)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if "site-packages" not in p])
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "dotenv" and str(wheel_path) not in sys.path:
+            raise ImportError("No module named 'dotenv'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    try:
+        values = update._load_dotenv_values(env_path, wheels_dir)
+        assert values == {"FACILITY_INSTALL_DIR": "D:/from_wheel"}
+    finally:
+        for k in list(sys.modules):
+            if k == "dotenv" or k.startswith("dotenv."):
+                sys.modules.pop(k, None)
+        sys.modules.update(saved_dotenv)
