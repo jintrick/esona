@@ -70,6 +70,12 @@
 [data-wizard-review] .calculated-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-wizard-review] .calculated-value:empty::before { content: "\00a0"; }
 
+/* 確認画面の取り込んだ内容は、「予定」などの小見出しを出さず、全部の項目を1行に並べる（入りきらなければ折り返す） */
+[data-wizard-imported] { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); }
+[data-wizard-imported] .field-group, [data-wizard-imported] .field-group__fields { display: contents; }
+[data-wizard-imported] .field-group > .field-label { display: none; }
+[data-wizard-imported] .field-group__messages { flex-basis: 100%; }
+
 @media (max-width: 860px) {
   .summary-editor:has(> .section-navigation) { grid-template-columns: 1fr; }
   .section-navigation { display: none; }
