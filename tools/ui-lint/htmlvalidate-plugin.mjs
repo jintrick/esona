@@ -20,9 +20,11 @@ const schemaKindClasses = new Set([
   "kind-check",
   "kind-choice",
   "kind-date",
+  "kind-month",
   "kind-multi",
   "kind-number",
   "kind-secondary",
+  "kind-suggest",
   "kind-text",
   "kind-textarea",
   "kind-time",
@@ -249,6 +251,27 @@ export class ResonaUiRule extends Rule {
         const role = attributeValue(element, "data-print-role");
         if (namedPrintRoles.has(role) && !attributeValue(element, "data-print-id")) {
           report(this, element, `Print ${role} element must have data-print-id`);
+        }
+      }
+
+      // 入力画面の区分・まとまり・項目も、CSS が並びの位置に頼らず指定できる名前と帳票スコープを持つ。
+      for (const [selector, role] of [
+        [".form-section", "section"],
+        [".field-group", "group"],
+        [".form-field", "field"],
+      ]) {
+        for (const element of document.querySelectorAll(selector)) {
+          if (isCodeSample(element)) continue;
+          if (!attributeValue(element, "data-print-id").trim()) {
+            report(this, element, `Input ${role} element must have data-print-id`);
+          }
+        }
+      }
+      for (const editor of document.querySelectorAll(".summary-editor")) {
+        if (isCodeSample(editor)) continue;
+        const scoped = editor.closest("[data-print-form]");
+        if (!scoped || !attributeValue(scoped, "data-print-form").trim()) {
+          report(this, editor, "Input form must be inside an element with data-print-form");
         }
       }
 

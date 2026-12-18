@@ -70,17 +70,19 @@ SCHEMA = FormSchema("visit", "受診予定", "2026-11-25", FIELDS)
 
 INPUT_SECTIONS = (
     Section("", (
-        Group("利用者", (Control("resident_id"), Control("resident_name"), Control("resident_floor")), header=True),
-        Group("日付", (Control("visit_date"), Control("planned_month", short="予定月（受診日が決まっていない場合のみ）"))),
+        Group("利用者", (Control("resident_id"), Control("resident_name"), Control("resident_floor")),
+              header=True, key="resident"),
+        Group("日付", (Control("visit_date"), Control("planned_month", short="予定月（受診日が決まっていない場合のみ）")),
+              key="date"),
         Group("区分・送迎", (Control("schedule_type"), Control("transport"), Control("public_car_arranged")),
-              gates=("schedule_type", "transport")),   # 定期・緊急と送迎方法を選ぶまで、時間以降は入力できない
-        Group("時間", (Control("departure_time"), Control("appointment_time"))),
-        Group("受診先", (Control("hospital"), Control("department"))),
-        Group("内容", (Control("visit_reason"),)),
-        Group("同行", (Control("family_meeting_place"), Control("wheelchair"))),
-        Group("補足", (Control("notes"),)),
-        Group("記載", (Control("written_on"), Control("writer"))),
-    )),
+              gates=("schedule_type", "transport"), key="category-transport"),   # 定期・緊急と送迎方法を選ぶまで、時間以降は入力できない
+        Group("時間", (Control("departure_time"), Control("appointment_time")), key="time"),
+        Group("受診先", (Control("hospital"), Control("department")), key="destination"),
+        Group("内容", (Control("visit_reason"),), key="reason"),
+        Group("同行", (Control("family_meeting_place"), Control("wheelchair")), key="companion-wheelchair"),
+        Group("補足", (Control("notes"),), key="notes"),
+        Group("記載", (Control("written_on"), Control("writer")), key="written"),
+    ), key="fields"),
 )
 
 def _print_extras(values):

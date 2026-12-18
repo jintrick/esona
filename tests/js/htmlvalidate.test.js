@@ -207,4 +207,35 @@ describe("rendered UI lint rules", () => {
     expect(inLines.map(({ offset }) => offset).sort()).toEqual([0, 1, 3]);
     expect(inLines.find(({ offset }) => offset === 3).message).toContain('"a"');
   });
+
+  it("reports input form elements that lack or repeat data-print-id or lack data-print-form", async () => {
+    const lines = [
+      '<div class="summary-editor">',
+      '  <section class="form-section">区分</section>',
+      '  <div class="field-group" data-print-id="">まとまり</div>',
+      '  <div class="form-field" data-print-id="dup_key">項目1</div>',
+      '  <div class="form-field" data-print-id="dup_key">項目2</div>',
+      '  <div class="form-field">項目3</div>',
+      "</div>",
+      '<div data-print-form="admission">',
+      '  <div class="summary-editor">',
+      '    <section class="form-section" data-print-id="fields">',
+      '      <div class="field-group" data-print-id="group-schedule">',
+      '        <div class="form-field" data-print-id="admission_time">入所時刻</div>',
+      "      </div>",
+      "    </section>",
+      "  </div>",
+      "</div>",
+      '<pre><code><div class="form-field">例</div></code></pre>',
+    ];
+    const html = pageWith("", `\n${lines.join("\n")}\n`);
+    const firstLine = html.split("\n").findIndex((line) => line === lines[0]) + 1;
+    const findings = await validatePages([{ name: "input-names", html }]);
+
+    const inLines = findings
+      .map((finding) => ({ offset: finding.line - firstLine, message: finding.message }))
+      .filter(({ offset }) => offset >= 0 && offset < lines.length);
+    expect(inLines.map(({ offset }) => offset).sort((a, b) => a - b)).toEqual([0, 1, 2, 4, 5]);
+    expect(inLines.find(({ offset }) => offset === 4).message).toContain('"dup_key"');
+  });
 });

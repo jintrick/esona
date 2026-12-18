@@ -252,7 +252,7 @@
    choice: app/forms/saved_form_copy.py の saved_record_choice_view が返す dict。
    選ぶと、form.js の [data-copy-values] の処理が写し先の入力欄に値を入れる。写した値はその画面で直せる。 #}
 {% macro saved_record_choice(choice) -%}
-<div class="field-group" data-ui="saved_record_choice">
+<div class="field-group" data-ui="saved_record_choice" data-print-id="group-saved-record-choice">
   <div class="field-label">{{ choice.label }}</div>
   <div class="field-group__fields">
     <span class="choices" role="radiogroup" aria-label="{{ choice.label }}">

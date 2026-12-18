@@ -106,63 +106,64 @@ SAVED_FORM_COPY = SavedFormCopy(
 _MARKS = {1: "①", 2: "②", 3: "③", 4: "④"}
 _JUSHIN_PARTS = (("date", "日付"), ("hospital", "病院名"), ("dept", "診療科"), ("reason", "理由"))
 _GEZAI = (
-    ("ピコスルファートNa", (("kango_gezai_pico", "使用"), ("kango_gezai_pico_drops", "量"), ("kango_gezai_pico_days", "－日で内服"))),
-    ("センノシド", (("kango_gezai_senno", "使用"), ("kango_gezai_senno_tabs", "量"), ("kango_gezai_senno_days", "－日で内服"))),
-    ("酸化マグネシウム", (("kango_gezai_mg", "使用"), ("kango_gezai_mg_mg", "量"), ("kango_gezai_mg_days", "－日で内服"))),
-    ("坐薬", (("kango_gezai_zayaku", "使用"), ("kango_gezai_zayaku_days", "－日で使用"))),
+    ("pico", "ピコスルファートNa", (("kango_gezai_pico", "使用"), ("kango_gezai_pico_drops", "量"), ("kango_gezai_pico_days", "－日で内服"))),
+    ("senno", "センノシド", (("kango_gezai_senno", "使用"), ("kango_gezai_senno_tabs", "量"), ("kango_gezai_senno_days", "－日で内服"))),
+    ("mg", "酸化マグネシウム", (("kango_gezai_mg", "使用"), ("kango_gezai_mg_mg", "量"), ("kango_gezai_mg_days", "－日で内服"))),
+    ("zayaku", "坐薬", (("kango_gezai_zayaku", "使用"), ("kango_gezai_zayaku_days", "－日で使用"))),
 )
 
 INPUT_LAYOUT = (
     Section("記載", (
-        Group("記載日", (Control("written_on"),)),
-        Group("記載者", (Control("writer"),)),
-    )),
+        Group("記載日", (Control("written_on"),), key="written-on"),
+        Group("記載者", (Control("writer"),), key="writer"),
+    ), key="written"),
     Section("医師・薬剤師", (
-        Group("医師名", (Control("医師名"),)),
-        Group("薬剤師名", (Control("薬剤師名"),)),
-        Group("指導内容（病状・服薬における注意点）", (Control("指導内容_医師薬剤師"),)),
-    )),
+        Group("医師名", (Control("医師名"),), key="doctor"),
+        Group("薬剤師名", (Control("薬剤師名"),), key="pharmacist"),
+        Group("指導内容（病状・服薬における注意点）", (Control("指導内容_医師薬剤師"),), key="medical-cautions"),
+    ), key="doctor-and-pharmacist"),
     Section("看護師", (
-        Group("記載者（看護サマリー）", (Control("kango_writer"),)),
-        Group("家族指導", (Control("kango_kazoku_shido"),)),
-    )),
+        Group("記載者（看護サマリー）", (Control("kango_writer"),), key="nursing-writer"),
+        Group("家族指導", (Control("kango_kazoku_shido"),), key="nursing-family-guidance"),
+    ), key="nursing"),
     Section("相談員", (
-        Group("相談員名", (Control("相談員名"),)),
-        Group("指導内容", (Control("指導内容_相談員"),)),
-    )),
+        Group("相談員名", (Control("相談員名"),), key="counselor-name"),
+        Group("指導内容", (Control("指導内容_相談員"),), key="counselor-guidance"),
+    ), key="counseling"),
     Section("介護支援専門員", (
-        Group("指導内容", (Control("指導内容_介護支援専門員"),)),
-    )),
+        Group("指導内容", (Control("指導内容_介護支援専門員"),), key="care-manager-guidance"),
+    ), key="care-management"),
     Section("看護サマリーより", (
         Group("感染症", (
             Control("kango_inf_hbs", short="HBs抗原"),
             Control("kango_inf_hcv", short="HCV"),
             Control("kango_inf_wa", short="W氏"),
             Control("kango_inf_mrsa", short="MRSA"),
-        )),
-        Group("薬剤アレルギー", (Control("kango_allergy_drug"),)),
-        Group("食物アレルギー", (Control("kango_allergy_food"),)),
+        ), key="infections"),
+        Group("薬剤アレルギー", (Control("kango_allergy_drug"),), key="drug-allergy"),
+        Group("食物アレルギー", (Control("kango_allergy_food"),), key="food-allergy"),
         Group("コロナワクチン", (
             Control("kango_vac_corona_count", short="回数"),
             Control("kango_vac_corona_date", short="接種日"),
-        )),
-        Group("肺炎球菌ワクチン", (Control("kango_vac_haien_date", short="接種日"),)),
+        ), key="corona-vaccine"),
+        Group("肺炎球菌ワクチン", (Control("kango_vac_haien_date", short="接種日"),), key="pneumococcal-vaccine"),
         *(
             Group(f"次回受診{_MARKS[n]}", tuple(
                 Control(f"kango_jushin_{n}_{part}", short=label) for part, label in _JUSHIN_PARTS
-            ))
+            ), key=f"visit-{n}")
             for n in (1, 2, 3, 4)
         ),
         Group("服薬方法", (
             Control("kango_fukuyaku", short="方法"),
             Control("kango_fukuyaku_other", short="その他の内容"),
-        )),
-        Group("処置内容", (Control("kango_shochi"),)),
+        ), key="medication-method"),
+        Group("処置内容", (Control("kango_shochi"),), key="treatment-details"),
         *(
-            Group(f"使用下剤 {name}", tuple(Control(key, short=label) for key, label in controls))
-            for name, controls in _GEZAI
+            Group(f"使用下剤 {name}", tuple(Control(key, short=label) for key, label in controls),
+                  key=f"laxative-{laxative_key}")
+            for laxative_key, name, controls in _GEZAI
         ),
-    )),
+    ), key="from-nursing-summary"),
 )
 
 # 区分の見出しは、値が空でも印刷に残る（共通の印刷処理は区分ごとに見出しを出す）。
@@ -214,10 +215,9 @@ PRINT_LAYOUT = (
             *(
                 PrintGroup(
                     f"使用下剤 {name}", tuple(PrintControl(key, short=label) for key, label in controls),
-                    # 先頭の項目キー（kango_gezai_<薬>_…）の薬の部分で、下剤ごとに違う名前にする。
-                    key=f"laxative-{controls[0][0].split('_')[2]}",
+                    key=f"laxative-{laxative_key}",
                 )
-                for name, controls in _GEZAI
+                for laxative_key, name, controls in _GEZAI
             ),
         ),
         notes=(

@@ -14,11 +14,23 @@ from app.importer import ImportKey
 
 
 FIELDS_BY_KEY = {field.key: field for field in FIELDS}
+_INPUT_SECTION_KEYS = {
+    "1 基本情報": "section-basic-info",
+    "2 家族連絡先": "section-family-contacts",
+    "3 意思疎通": "section-communication",
+    "4 口腔・栄養": "section-oral-and-nutrition",
+    "5 お薬": "section-medication",
+    "6 人生の最終段階における医療・ケア": "section-end-of-life-care",
+    "7 退所前の身体・生活機能": "section-adl-and-function",
+    "8 生活における介護・医療、本人の関心": "section-care-and-interest",
+    "9 かかりつけ医": "section-primary-doctors",
+    "10 カンファレンス": "section-conference",
+}
 INPUT_LAYOUT = tuple(
     Section(title, tuple(
-        Group(FIELDS_BY_KEY[key].label, (Control(key),))
+        Group(FIELDS_BY_KEY[key].label, (Control(key),), key=key)
         for key in keys
-    ))
+    ), key=_INPUT_SECTION_KEYS[title])
     for title, keys in SECTIONS
 )
 

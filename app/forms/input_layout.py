@@ -74,6 +74,7 @@ class Group:
 class Section:
     title: str
     groups: tuple[Group, ...]
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ class InputGroup:
     actions: tuple[FormAction, ...] = ()
     key: str = ""
     context_fields: tuple[InputField, ...] = ()
+    print_id: str = ""
 
     @property
     def visibility_values(self) -> dict[str, tuple[Any, ...]]:
@@ -123,6 +125,7 @@ class InputGroup:
 class InputSection:
     title: str
     groups: tuple[InputGroup, ...]
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -165,8 +168,9 @@ def resolve(
             Section(
                 "入力",
                 tuple(
-                    Group(item.label, (Control(item.key),)) for item in schema.fields
+                    Group(item.label, (Control(item.key),), key=item.key) for item in schema.fields
                 ),
+                key="fields",
             ),
         )
     used: set[str] = set()
@@ -219,6 +223,7 @@ def resolve(
             groups.append(InputGroup(
                 group.label, tuple(fields), group.hint, group.header, tuple(gates),
                 group.visible_when, group.actions, group.key,
+                print_id=f"group-{group.key}" if group.key else "",
             ))
             input_keys = {
                 field.key for field in fields
@@ -237,7 +242,7 @@ def resolve(
             elif wizard and not group.header and not input_keys and not fields:
                 raise ValueError(f"ウィザードの表示専用グループに項目がありません: {schema.key}.{group.label}")
             gates.extend(group.gates)
-        resolved_sections.append(InputSection(section.title, tuple(groups)))
+        resolved_sections.append(InputSection(section.title, tuple(groups), key=section.key))
     missing = [item for item in schema.fields if item.key not in used and item.input_visible]
     if missing and wizard:
         raise ValueError(
@@ -249,9 +254,15 @@ def resolve(
             InputSection(
                 "その他",
                 tuple(
-                    InputGroup(item.label, (InputField(item, "", "", ()),))
+                    InputGroup(
+                        item.label,
+                        (InputField(item, "", "", ()),),
+                        key=item.key,
+                        print_id=f"group-{item.key}",
+                    )
                     for item in missing
                 ),
+                key="other",
             )
         )
     if wizard:
@@ -318,6 +329,7 @@ def resolve(
                     )
                     for group, original_group in zip(section.groups, original_section.groups, strict=True)
                 ),
+                key=section.key,
             )
             for section, original_section in zip(resolved_sections, sections, strict=True)
         ]

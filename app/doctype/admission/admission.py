@@ -537,7 +537,7 @@ INPUT_SECTIONS = (
     Section("", (
         Group("", (
             Control("resident_id"), Control("resident_name"), Control("admission_category"),
-        ), header=True, context_fields=("admission_date",)),
+        ), header=True, context_fields=("admission_date",), key="resident"),
         Group("予定", (
             Control("admission_date"), Control("admission_time"),
             Control("discharge_date", visible_when=ValueCondition((("admission_category", ("S",)),))),
@@ -591,7 +591,7 @@ INPUT_SECTIONS = (
         Group("記載", (Control("written_on"), Control("writer")), key="written"),
         Group("キャンセル理由", (Control("cancel_reason"),),
               visible_when=ValueCondition((("_is_cancelled", (True,)),)), key="cancellation"),
-    )),
+    ), key="fields"),
 )
 
 ACCESS_MIGRATION = AccessMigration(

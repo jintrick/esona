@@ -21,9 +21,10 @@ INPUT_SECTIONS = (
             "利用者",
             (Control("resident_id"), Control("resident_name"), Control("admission_category")),
             header=True,
+            key="resident",
         ),
-        Group("備考", (Control("notes"),)),
-    )),
+        Group("備考", (Control("notes"),), key="notes"),
+    ), key="fields"),
 )
 
 

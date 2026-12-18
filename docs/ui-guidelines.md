@@ -258,6 +258,19 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 理由と経緯: docs/adr/0023-no-cancel-label-for-closing.md
 - ダイアログを閉じる操作（閉じるボタン・Esc・`form method="dialog"`）は、`FormWizard.requestClose()`（`app/static/js/wizard.js`。HTML 標準の `requestClose()` と `cancel` イベント）を通す。ボタンごとに `dialog.close()` を呼ばない。閉じる前の確認とフォーカスの戻し方は、`cancel` の処理1か所で行う。保存・削除が完了して閉じるときだけ、`dialog.close()` を直接呼んでよい。
 
+### 入力画面の区分・まとまり・項目の名前
+
+特定の帳票の入力画面（ウィザードのページ、カレンダーのポップアップ、全画面の入力）の区分・まとまり・項目だけを CSS で指せるように、共通テンプレート（`app/templates/_form_body.html`）で帳票スコープ（`data-print-form`）と要素の名前（`data-print-id`）を付与する。
+
+- **帳票スコープ（`data-print-form`）**: 入力画面全体を `<div data-print-form="<帳票キー>">`（値は `form.key`）で包む。ポップアップで見出し行（`[data-dialog-header]`）が `<dialog>` の `.dialog__bar` へ移動するときも、`DialogContent.show` が `data-print-form` を `<dialog>` へ引き継ぐ。印刷面（`app/templates/print.html`）の `data-print-form` は定義の `print_document_identifier`（`daily-log`・`discharge-info` の2帳票のみ）であり、入力画面の `form.key`（`daily_log`・`discharge_info` など全帳票）とは値が異なる。
+- **区分・まとまり・項目の名前（`data-print-id`）**:
+  - 区分（`.form-section`）: 定義の `Section.key` をそのまま使う（自動補完区分は `"fields"` / `"other"`）。
+  - まとまり（`.field-group`）: 定義の `Group.key` から `group-<Group.key>` を付ける（項目キーとの衝突を避けるため）。
+  - 項目（`.form-field`）: 定義の項目キー（`field.key`）をそのまま使う。ただし見出し（`header=True` のまとまり。ウィザードの `context_fields` を含む）の項目は、本文の項目との重複を避けるため `header-<項目キー>` とする。`form-messages.js` が使う `.form-field[data-key]` は変更しない。
+  - 並びの位置や先頭項目から黙って代わりの名前を作らない。定義に名前が無い区分・まとまりには、定義に名前を足す。
+- **CSS での指し方**: 帳票をまたいで同じ名前（`resident_id` など）があっても他の帳票に影響しないよう、`[data-print-form="<帳票キー>"] [data-print-id="<名前>"]` のように指定する（並びの位置 `:nth-child` などで特定しない）。
+- **リント検査**: html-validate の規則（`tools/ui-lint/htmlvalidate-plugin.mjs`）が、コード例（`pre`・`code`）外の `.form-section`・`.field-group`・`.form-field` に `data-print-id` が無い場合、`.summary-editor` に先祖の `data-print-form` が無い場合、および 1 つの HTML 内で `data-print-id` が重複する場合を報告する。
+
 ## 6.5 印刷面は構造と見た目を分ける
 
 帳票の印刷構造は `PrintNode`（`app/forms/print_layout.py`）で定義し、`ui.print_node`（`app/templates/_ui.html`）が HTML にします。

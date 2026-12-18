@@ -241,8 +241,10 @@ INPUT_LAYOUT = (
                         Control("writer_floor", short="フロア"),
                         Control("writer", short="記載者", size="m"),
                     ),
+                    key="record-entry",
                 ),
             ),
+            key="record",
         ),
         Section(
             "食事",
@@ -250,6 +252,7 @@ INPUT_LAYOUT = (
                 Group(
                     "介助",
                     (Control("shokuji_kaijo"),),
+                    key="meal-assistance",
                 ),
                 Group(
                     "食欲・むせ込み",
@@ -257,16 +260,20 @@ INPUT_LAYOUT = (
                         Control("shokuyoku", short="食欲"),
                         Control("musekomi", short="むせ込み"),
                     ),
+                    key="appetite-and-choking",
                 ),
                 Group(
                     "嫌食",
                     (Control("kenshoku"),),
+                    key="disliked-food",
                 ),
                 Group(
                     "食事 備考",
                     (Control("shokuji_note"),),
+                    key="meal-note",
                 ),
             ),
+            key="meals",
         ),
         Section(
             "口腔ケア",
@@ -274,6 +281,7 @@ INPUT_LAYOUT = (
                 Group(
                     "介助",
                     (Control("koku_kaijo"),),
+                    key="oral-care-assistance",
                 ),
                 Group(
                     "義歯",
@@ -282,12 +290,15 @@ INPUT_LAYOUT = (
                         Control("gishi_pos", short="位置"),
                     ),
                     hint="i-MEDICからは有無だけ取り込みます。総義歯・部分義歯は選び直してください",
+                    key="dentures",
                 ),
                 Group(
                     "口腔ケア 備考",
                     (Control("koku_note"),),
+                    key="oral-care-note",
                 ),
             ),
+            key="oral-care",
         ),
         Section(
             "排せつ",
@@ -299,6 +310,7 @@ INPUT_LAYOUT = (
                         Control("beni", short="便意あり"),
                         Control("shikkin", short="失禁あり"),
                     ),
+                    key="continence",
                 ),
                 Group(
                     "日中 着用",
@@ -308,10 +320,12 @@ INPUT_LAYOUT = (
                         Control("hai_day_size_pad", short="パッドのサイズ"),
                         Control("hai_day_size_omutsu", short="オムツのサイズ"),
                     ),
+                    key="daytime-wear",
                 ),
                 Group(
                     "日中 手段",
                     (Control("hai_day_how"),),
+                    key="daytime-method",
                 ),
                 Group(
                     "夜間 着用",
@@ -321,16 +335,20 @@ INPUT_LAYOUT = (
                         Control("hai_night_size_pad", short="パッドのサイズ"),
                         Control("hai_night_size_omutsu", short="オムツのサイズ"),
                     ),
+                    key="nighttime-wear",
                 ),
                 Group(
                     "夜間 手段",
                     (Control("hai_night_how"),),
+                    key="nighttime-method",
                 ),
                 Group(
                     "排せつ 備考",
                     (Control("haisetsu_note"),),
+                    key="excretion-note",
                 ),
             ),
+            key="excretion",
         ),
         Section(
             "入浴",
@@ -338,20 +356,25 @@ INPUT_LAYOUT = (
                 Group(
                     "介助",
                     (Control("nyuyoku_kaijo"),),
+                    key="bathing-assistance",
                 ),
                 Group(
                     "浴槽",
                     (Control("yokuso"),),
+                    key="bathtub",
                 ),
                 Group(
                     "最終入浴",
                     (Control("nyuyoku_last"),),
+                    key="last-bath",
                 ),
                 Group(
                     "入浴 備考",
                     (Control("nyuyoku_note"),),
+                    key="bathing-note",
                 ),
             ),
+            key="bathing",
         ),
         Section(
             "移動",
@@ -363,6 +386,7 @@ INPUT_LAYOUT = (
                         Control("ido_hoko_kaijo", short="歩行の介助"),
                         Control("ido_kuruma_kaijo", short="車いすの介助"),
                     ),
+                    key="mobility-method",
                 ),
                 Group(
                     "補助具",
@@ -370,12 +394,15 @@ INPUT_LAYOUT = (
                         Control("hojogu", short="種類"),
                         Control("hojogu_other", short="その他の内容", size="m"),
                     ),
+                    key="mobility-aids",
                 ),
                 Group(
                     "移動 備考",
                     (Control("ido_note"),),
+                    key="mobility-note",
                 ),
             ),
+            key="mobility",
         ),
         Section(
             "起居移乗",
@@ -383,28 +410,35 @@ INPUT_LAYOUT = (
                 Group(
                     "寝返り",
                     (Control("negaeri"),),
+                    key="rolling-over",
                 ),
                 Group(
                     "起き上がり",
                     (Control("okiagari"),),
+                    key="sitting-up",
                 ),
                 Group(
                     "立ち上がり",
                     (Control("tachiagari"),),
+                    key="standing-up",
                 ),
                 Group(
                     "座位保持",
                     (Control("zai"),),
+                    key="sitting-balance",
                 ),
                 Group(
                     "立位保持",
                     (Control("ritsui"),),
+                    key="standing-balance",
                 ),
                 Group(
                     "起居移乗 備考",
                     (Control("kikyo_note"),),
+                    key="bed-and-transfer-note",
                 ),
             ),
+            key="bed-and-transfer",
         ),
         Section(
             "更衣",
@@ -412,16 +446,20 @@ INPUT_LAYOUT = (
                 Group(
                     "介助",
                     (Control("koi_kaijo"),),
+                    key="dressing-assistance",
                 ),
                 Group(
                     "パジャマ更衣",
                     (Control("pajama"),),
+                    key="pajama-change",
                 ),
                 Group(
                     "更衣 備考",
                     (Control("koi_note"),),
+                    key="dressing-note",
                 ),
             ),
+            key="dressing",
         ),
         Section(
             "睡眠",
@@ -429,12 +467,15 @@ INPUT_LAYOUT = (
                 Group(
                     "状況",
                     (Control("suimin"),),
+                    key="sleep-status",
                 ),
                 Group(
                     "睡眠 備考",
                     (Control("suimin_note"),),
+                    key="sleep-note",
                 ),
             ),
+            key="sleep",
         ),
         Section(
             "身体状況",
@@ -446,6 +487,7 @@ INPUT_LAYOUT = (
                         Control("mahi_note", short="備考", size="l"),
                     ),
                     hint="備考の例: 右上肢、右下肢、左上肢、左下肢、右上下肢、左上下肢",
+                    key="paralysis",
                 ),
                 Group(
                     "拘縮",
@@ -453,6 +495,7 @@ INPUT_LAYOUT = (
                         Control("koshuku", short="あり"),
                         Control("koshuku_note", short="備考", size="l"),
                     ),
+                    key="contracture",
                 ),
                 Group(
                     "言語障害",
@@ -460,6 +503,7 @@ INPUT_LAYOUT = (
                         Control("gengo", short="あり"),
                         Control("gengo_note", short="備考", size="l"),
                     ),
+                    key="speech-impairment",
                 ),
                 Group(
                     "視力障害",
@@ -467,6 +511,7 @@ INPUT_LAYOUT = (
                         Control("shiryoku", short="あり"),
                         Control("shiryoku_note", short="備考", size="l"),
                     ),
+                    key="vision-impairment",
                 ),
                 Group(
                     "聴力障害",
@@ -474,6 +519,7 @@ INPUT_LAYOUT = (
                         Control("choryoku", short="あり"),
                         Control("choryoku_note", short="備考", size="l"),
                     ),
+                    key="hearing-impairment",
                 ),
                 Group(
                     "認知症状",
@@ -481,8 +527,10 @@ INPUT_LAYOUT = (
                         Control("ninchi_shojo", short="問題あり"),
                         Control("ninchi_shojo_note", short="備考", size="l"),
                     ),
+                    key="cognitive-symptoms",
                 ),
             ),
+            key="physical-condition",
         ),
         Section(
             "問題行動・その他／リハビリより",
@@ -490,12 +538,15 @@ INPUT_LAYOUT = (
                 Group(
                     "問題行動、その他",
                     (Control("mondai"),),
+                    key="problem-behavior",
                 ),
                 Group(
                     "リハビリより",
                     (Control("riha"),),
+                    key="from-rehabilitation",
                 ),
             ),
+            key="behavior-and-rehabilitation",
         ),
     )
 PRINT_LAYOUT = (

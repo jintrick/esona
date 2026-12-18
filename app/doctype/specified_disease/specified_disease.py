@@ -260,14 +260,17 @@ INPUT_LAYOUT = (
                 Group(
                     "医師名",
                     (Control("doctor_name", size="m"),),
+                    key="doctor",
                 ),
                 Group(
                     "病名",
                     (Control("disease_name"),),
+                    key="disease",
                 ),
                 Group(
                     "診断日",
                     (Control("diagnosis_date"),),
+                    key="diagnosis-date",
                 ),
                 Group(
                     "治療期間",
@@ -275,12 +278,15 @@ INPUT_LAYOUT = (
                         Control("treatment_from", short="開始"),
                         Control("treatment_to", short="終了"),
                     ),
+                    key="treatment-period",
                 ),
                 Group(
                     "対象報告年月",
                     (Control("report_month"),),
+                    key="report-month",
                 ),
             ),
+            key="diagnosis-and-treatment",
         ),
         Section(
             "投薬",
@@ -300,6 +306,7 @@ INPUT_LAYOUT = (
                         Control("drug_1_delay", short="開始日遅延", size="s"),
                         Control("drug_1_period", short="投与期間"),
                     ),
+                    key="drug-1",
                 ),
                 Group(
                     "投薬2",
@@ -316,8 +323,10 @@ INPUT_LAYOUT = (
                         Control("drug_2_delay", short="開始日遅延", size="s"),
                         Control("drug_2_period", short="投与期間"),
                     ),
+                    key="drug-2",
                 ),
             ),
+            key="medication",
         ),
         Section(
             "検査",
@@ -330,24 +339,30 @@ INPUT_LAYOUT = (
                         Control("urine_leukocyte", short="白血球"),
                         Control("urine_protein", short="蛋白"),
                     ),
+                    key="urine-test",
                 ),
                 Group(
                     "血液検査",
                     (Control("blood_test"),),
+                    key="blood-test",
                 ),
                 Group(
                     "血液検査の内容",
                     (Control("blood_test_note"),),
+                    key="blood-test-note",
                 ),
                 Group(
                     "その他検査",
                     (Control("other_test"),),
+                    key="other-test",
                 ),
                 Group(
                     "その他検査の内容",
                     (Control("other_test_note"),),
+                    key="other-test-note",
                 ),
             ),
+            key="tests",
         ),
         Section(
             "点滴",
@@ -361,6 +376,7 @@ INPUT_LAYOUT = (
                         Control("lactec_d_delay", short="開始日遅延"),
                         Control("lactec_d_period", short="期間"),
                     ),
+                    key="lactec-d",
                 ),
                 Group(
                     "ラクテック 500ml",
@@ -371,6 +387,7 @@ INPUT_LAYOUT = (
                         Control("lactec_delay", short="開始日遅延"),
                         Control("lactec_period", short="期間"),
                     ),
+                    key="lactec",
                 ),
                 Group(
                     "生食100ml＋セフトリアキソンNa",
@@ -381,6 +398,7 @@ INPUT_LAYOUT = (
                         Control("ceftriaxone_delay", short="開始日遅延"),
                         Control("ceftriaxone_period", short="期間"),
                     ),
+                    key="ceftriaxone",
                 ),
                 Group(
                     "ユナスピン",
@@ -392,6 +410,7 @@ INPUT_LAYOUT = (
                         Control("unasyn_delay", short="開始日遅延"),
                         Control("unasyn_period", short="期間"),
                     ),
+                    key="unasyn",
                 ),
                 Group(
                     "点滴その他",
@@ -399,8 +418,10 @@ INPUT_LAYOUT = (
                         Control("other_infusion_used", short="実施"),
                         Control("other_infusion_note", short="内容"),
                     ),
+                    key="other-infusion",
                 ),
             ),
+            key="infusions",
         ),
         Section(
             "処置",
@@ -412,6 +433,7 @@ INPUT_LAYOUT = (
                         Control("oxygen_flow", short="流量"),
                         Control("oxygen_device", short="デバイス"),
                     ),
+                    key="oxygen",
                 ),
                 Group(
                     "ネブライザー",
@@ -423,6 +445,7 @@ INPUT_LAYOUT = (
                         Control("nebulizer_bisolvon", short="ビソルボン"),
                         Control("nebulizer_benetolin", short="ベネトリン"),
                     ),
+                    key="nebulizer",
                 ),
                 Group(
                     "処置その他",
@@ -430,8 +453,10 @@ INPUT_LAYOUT = (
                         Control("other_procedure_used", short="実施"),
                         Control("other_procedure_note", short="内容"),
                     ),
+                    key="other-procedure",
                 ),
             ),
+            key="procedures",
         ),
         Section(
             "記載",
@@ -443,8 +468,10 @@ INPUT_LAYOUT = (
                         Control("writer_floor", short="フロア"),
                         Control("writer", short="記載者", size="m"),
                     ),
+                    key="record-entry",
                 ),
             ),
+            key="record",
         ),
     )
 def _format_period(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
