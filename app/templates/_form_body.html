@@ -130,10 +130,7 @@
   {% for group in wizard_review_groups %}
   {# 入力画面のまとまりと同じ表組にする。「変更」は見出しの欄に置く。 #}
   <section class="field-group" data-print-id="review-{{ group.key }}" aria-labelledby="wizard-review-{{ group.key }}">
-    <div class="field-label">
-      <span id="wizard-review-{{ group.key }}">{{ group.label }}</span>
-      {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
-    </div>
+    <div class="field-label"><span id="wizard-review-{{ group.key }}">{{ group.label }}</span></div>
     <div class="field-group__fields">
       {% for key, label, value in group.fields %}
       <div class="form-field kind-calculated{% if origin.get(key) == 'imedic' %} imported{% elif origin.get(key) == 'prev' %} carried{% endif %}" data-print-id="{{ key }}">
@@ -141,6 +138,9 @@
         <div class="form-field__controls">{{ ui.field_control({"key": "review_" ~ key, "kind": "calculated"}, value) }}</div>
       </div>
       {% endfor %}
+    </div>
+    <div class="field-group__action">
+      {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
     </div>
   </section>
   {% endfor %}
