@@ -465,25 +465,32 @@ def test_styleguide_index_and_component_pages_isolate_css_and_crumbs(client):
         "/static/css/components.css",
         "/static/css/icons.css",
     }
-    optional_page_css = {
-        "/static/css/pages/summary-form.css",
-        "/static/css/pages/calendar.css",
-        "/static/css/pages/print.css",
+    expected_css_by_representative = {
+        "crumbs": common_css | {"/static/css/pages/styleguide.css"},
+        "badge": common_css | {"/static/css/pages/styleguide.css"},
+        "form-controls": common_css | {"/static/css/pages/summary-form.css", "/static/css/pages/styleguide.css"},
+        "print-node": common_css | {"/static/css/pages/print.css", "/static/css/pages/styleguide.css"},
+        "form-wizard": common_css | {
+            "/static/css/pages/summary-form.css",
+            "/static/css/pages/calendar.css",
+            "/static/css/pages/styleguide.css",
+        },
     }
+
+    for key, expected_css in expected_css_by_representative.items():
+        res = client.get(f"/styleguide/{key}")
+        assert res.status_code == 200
+        soup = BeautifulSoup(res.text, "html.parser")
+        css_paths = {
+            link["href"].split("?", 1)[0]
+            for link in soup.select('head link[rel="stylesheet"]')
+        }
+        assert css_paths == expected_css
 
     for page in STYLEGUIDE_PAGES:
         res = client.get(f"/styleguide/{page.key}")
         assert res.status_code == 200
         soup = BeautifulSoup(res.text, "html.parser")
-
-        css_paths = {
-            link["href"].split("?", 1)[0]
-            for link in soup.select('head link[rel="stylesheet"]')
-        }
-        expected_css = common_css | {f"/static/{path}" for path in page.css_files}
-        assert css_paths == expected_css
-        for unused in optional_page_css - expected_css:
-            assert unused not in css_paths
 
         crumbs = soup.select_one("body > header.app-bar [data-ui='crumbs']")
         assert crumbs is not None

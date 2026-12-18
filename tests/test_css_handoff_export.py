@@ -1,14 +1,18 @@
 """css-handoff の書き出し（.claude/skills/css-handoff/export_print_html.py）が、印刷できる帳票すべてを書き出せること。"""
 from __future__ import annotations
 
+import base64
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from bs4 import BeautifulSoup
+from fastapi.testclient import TestClient
 
 from app.doctype import FORM_DEFINITIONS
+from app.main import app
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT_TOOL = ROOT / ".claude" / "skills" / "css-handoff" / "export_print_html.py"
@@ -33,6 +37,14 @@ def test_export_writes_every_printable_form(tmp_path):
 
 
 def test_export_styleguide_writes_standalone_html_with_commented_styles(tmp_path):
+    rendered = TestClient(app).get("/styleguide/crumbs")
+    assert rendered.status_code == 200
+    rendered_soup = BeautifulSoup(rendered.text, "html.parser")
+    expected_rel_paths = [
+        f"app/{link['href'].split('?', 1)[0].lstrip('/')}"
+        for link in rendered_soup.select('head link[rel="stylesheet"]')
+    ]
+
     utf8_env = {**os.environ, "PYTHONUTF8": "1"}
     result = subprocess.run(
         [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), "crumbs", str(tmp_path)],
@@ -45,15 +57,29 @@ def test_export_styleguide_writes_standalone_html_with_commented_styles(tmp_path
     soup = BeautifulSoup(out_file.read_text(encoding="utf-8"), "html.parser")
     assert soup.select('link[rel="stylesheet"]') == []
     assert soup.select("script") == []
-    styles = [style.get_text() for style in soup.select("style")]
-    assert len(styles) >= 5
-    for css_text in styles:
-        assert css_text.lstrip().startswith("/* ===== app/static/")
-    joined = "\n".join(styles)
-    assert "app/static/css/pages/styleguide.css" in joined
-    assert "app/static/css/pages/summary-form.css" not in joined
-    assert "app/static/css/pages/calendar.css" not in joined
-    assert "app/static/css/pages/print.css" not in joined
+
+    style_blocks: list[tuple[str, str]] = []
+    for style in soup.select("style"):
+        match = re.match(r"^\s*/\* ===== ([^*]+?) ===== \*/\n([\s\S]*)$", style.get_text())
+        assert match is not None
+        style_blocks.append((match.group(1), match.group(2).strip()))
+
+    assert [name for name, _ in style_blocks] == expected_rel_paths
+    for rel_path, css_body in style_blocks:
+        if rel_path == "app/static/css/icons.css":
+            assert "../icons/" not in css_body
+            home_svg = base64.b64encode((ROOT / "app/static/icons/home.svg").read_bytes()).decode("ascii")
+            assert f'url("data:image/svg+xml;base64,{home_svg}")' in css_body
+        else:
+            assert css_body == (ROOT / rel_path).read_text(encoding="utf-8").strip()
+
+    tokens_result = subprocess.run(
+        [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), "tokens-color", str(tmp_path)],
+        capture_output=True, text=True, encoding="utf-8", env=utf8_env, cwd=ROOT, timeout=60,
+    )
+    assert tokens_result.returncode == 0, tokens_result.stderr
+    tokens_html = (tmp_path / "styleguide-tokens-color.html").read_text(encoding="utf-8")
+    assert '[data-token="--color-accent"] { background: var(--color-accent); }' in tokens_html
 
     bad = subprocess.run(
         [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), "no-such-component", str(tmp_path)],

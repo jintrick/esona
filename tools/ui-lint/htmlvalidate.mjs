@@ -1,6 +1,9 @@
 import { HtmlValidate } from "html-validate";
 import { JSDOM } from "jsdom";
-import resonaPlugin from "./htmlvalidate-plugin.mjs";
+import resonaPlugin, {
+  collectRenderedComponents,
+  findMissingSharedComponents,
+} from "./htmlvalidate-plugin.mjs";
 
 function createHtmlValidate(sharedComponents) {
   return new HtmlValidate({
@@ -68,37 +71,25 @@ export function getValidatablePageCount(pages) {
   return pages.filter((page) => typeof page.html === "string" && page.html.trim() !== "").length;
 }
 
-function collectRenderedComponents(html) {
-  const dom = new JSDOM(html);
-  const rendered = new Set();
-  for (const element of dom.window.document.querySelectorAll("[data-ui]")) {
-    if (element.closest("pre, code")) continue;
-    const name = element.getAttribute("data-ui")?.trim();
-    if (name) rendered.add(name);
-  }
-  dom.window.close();
-  return rendered;
-}
-
 export async function validateStyleguidePages(pages, sharedComponents = []) {
   const findings = await validatePages(pages);
   const rendered = new Set();
   for (const page of pages) {
     if (typeof page.html !== "string") continue;
-    for (const name of collectRenderedComponents(page.html)) {
+    const dom = new JSDOM(page.html);
+    for (const name of collectRenderedComponents(dom.window.document)) {
       rendered.add(name);
     }
+    dom.window.close();
   }
-  for (const name of sharedComponents) {
-    if (!rendered.has(name)) {
-      findings.push({
-        page: "styleguide",
-        line: 1,
-        column: 1,
-        ruleId: "resona/rendered-ui",
-        message: `Shared component "${name}" from _ui.html is not rendered on /styleguide`,
-      });
-    }
+  for (const name of findMissingSharedComponents(sharedComponents, rendered)) {
+    findings.push({
+      page: "styleguide",
+      line: 1,
+      column: 1,
+      ruleId: "resona/rendered-ui",
+      message: `Shared component "${name}" from _ui.html is not rendered on /styleguide`,
+    });
   }
   return findings;
 }
