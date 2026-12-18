@@ -189,7 +189,7 @@ export class ResonaUiRule extends Rule {
         }
       }
 
-      const requiredStylesheets = ["css/tokens.css", "css/base.css", "css/components.css"];
+      const requiredStylesheets = ["css/tokens.css", "css/base.css", "css/components.css", "css/icons.css"];
       const linkedStylesheets = new Set();
       for (const link of stylesheetLinks) {
         const path = this.localStaticPath(link, "href");

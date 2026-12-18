@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}カレンダー{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("カレンダー", none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("カレンダー", none, "calendar")]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title("カレンダー") }}
 {% call ui.toolbar(print=false) %}

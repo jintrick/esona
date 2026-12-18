@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui %}
 {% block title %}{{ form.title }}{% if floor_day %} {{ floor_day.date|ymd }} {{ floor_day.floor }}{% else %} {{ basic.name or "" }} 様{% endif %}{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/print.css') }}">{% for stylesheet in form.stylesheets %}<link rel="stylesheet" href="{{ static(stylesheet) }}">{% endfor %}{% endblock %}
-{% block crumbs %}{% if floor_day %}{{ ui.crumbs([("施設業務日誌", floor_day.list_url), (floor_day.date|ymd ~ " " ~ floor_day.floor, none)]) }}{% else %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(basic.resident_number, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, form_records_url(form.key, summary.ptid)), ((summary.written_on or summary.created_at)|ymd, none)]) }}{% endif %}{% endblock %}
+{% block crumbs %}{% if floor_day %}{{ ui.crumbs([("施設業務日誌", floor_day.list_url, "document"), (floor_day.date|ymd ~ " " ~ floor_day.floor, none)]) }}{% else %}{{ ui.crumbs([("利用者一覧", "/residents/", "person"), (ui.resident_label(basic.resident_number, basic.name or ""), "/residents/" ~ summary.ptid), (form.title, form_records_url(form.key, summary.ptid), "document"), ((summary.written_on or summary.created_at)|ymd, none)]) }}{% endif %}{% endblock %}
 {% block main %}
 {% call ui.toolbar(print=false) %}
   {{ ui.button("印刷", attrs='onclick="window.print()"') }}

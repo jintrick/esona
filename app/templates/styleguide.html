@@ -30,10 +30,17 @@
 {% endcall %}
 
 {% call ui.panel("crumbs（パンくず）") %}
-  <p>上部バーの左、アプリ名の直後に出ます（このページの一番上にある「見本」がそれです）。上の階層はリンクにして戻り道にし、最後がいまいるページです。</p>
+  <p>上部バーの左に、根の「esona」から続けて出ます。ホームでは根がいまいる場所になり、それ以外ではホームへのリンクになります。上の階層はリンクにして戻り道にし、最後がいまいるページです。</p>
   <p class="text-note">位置は変えません。上部バーの右上はログイン関係の情報のための場所で、利用者名・メニュー・操作ボタンなどは置きません。</p>
   <p>パンくずは階層を示し、どの画面から来たかで変えません。帳票の画面の形は「利用者一覧 › [ID + 利用者名] › [帳票名] › [記載日 / 新規作成]」で、帳票名はその利用者のその帳票の一覧へのリンクです。利用者の文言は resident_label で作ります: <span class="resident-label-example">{{ ui.resident_label("123", "見本 太郎") }}</span></p>
-  <pre class="sg-code">{% raw %}{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/"), (ui.resident_label(basic.resident_number, basic.name), "/residents/" ~ ptid), (form.title, form_records_url(form.key, ptid)), ("新規作成", none)]) }}{% endblock %}{% endraw %}</pre>
+  {{ ui.crumbs([("利用者一覧", "/residents/", "person"), ("看護サマリー", none, "document")]) }}
+  <pre class="sg-code">{% raw %}{% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/", "person"), (ui.resident_label(basic.resident_number, basic.name), "/residents/" ~ ptid), (form.title, form_records_url(form.key, ptid), "document"), ("新規作成", none)]) }}{% endblock %}{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("icon（アイコン）") %}
+  <p>{{ ui.icon("home") }} esona　{{ ui.icon("calendar") }} カレンダー　{{ ui.icon("document") }} 帳票　{{ ui.icon("person") }} 利用者</p>
+  <p class="text-note">アイコンは文字と並べて使います。表示は <code>icons.css</code>、絵は <code>app/static/icons/</code> に置きます。</p>
+  <pre class="sg-code">{% raw %}{{ ui.icon("calendar") }} カレンダー{% endraw %}</pre>
 {% endcall %}
 
 {% call ui.panel("page_title（ページの見出し）") %}

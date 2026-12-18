@@ -8,9 +8,13 @@
 .page-title { font-size: var(--font-xl); margin: var(--space-2) 0 var(--space-3); }
 .page-title small { font-size: var(--font-sm); font-weight: normal; color: var(--color-muted); margin-left: var(--space-2); }
 
-/* --- パンくず（上部バーの左、アプリ名の直後に置く。いまいる場所と、上の階層への戻り道） --- */
+/* --- パンくず（上部バーの左。esona を根にした階層と、上の階層への戻り道） --- */
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
 .crumbs li + li::before { content: "›"; margin-right: var(--space-2); opacity: .7; }
+.crumbs li > a, .crumbs li > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.crumbs__root { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 700; }
+.crumbs__root [aria-current=page] { font-weight: inherit; }
+.crumbs__environment { color: var(--color-danger); background: var(--color-danger-bg); border: 1px solid var(--color-danger-line); border-radius: var(--radius-sm); padding: 0 var(--space-2); }
 .crumbs a { text-decoration: underline; }
 .crumbs [aria-current=page] { font-weight: 600; }
 

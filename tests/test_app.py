@@ -1081,11 +1081,14 @@ def test_dashboard_links_to_every_entry_page(client):
     for href in ("/calendars/visits", "/residents/"):
         assert f'href="{href}"' in page
     # 帳票のボタンは、ページを移らずに利用者選択のポップアップを開く
+    picker_urls = {
+        json.loads(button["data-picker-url"])
+        for button in _soup(page).select("button[data-picker-url]")
+    }
     for url in ("/ns_summary/pick", "/cw_summary/pick", "/specified_disease/pick"):
-        assert f'data-picker-url="{url}"' in page
+        assert url in picker_urls
     assert "/visit/pick" not in page                               # 受診予定はカレンダーから入力する
     assert "<dialog" in page
-    assert re.search(r'aria-current="page">ダッシュボード<', page)    # ダッシュボードにもパンくずを出す
 
 
 def test_calendar_index_lists_every_registered_calendar(client):

@@ -1,4 +1,4 @@
-// ダッシュボードの帳票のボタン（data-picker-url）で、利用者を選ぶポップアップを開く。
+// ui.button の JSON 化された data-picker-url で、利用者を選ぶポップアップを開く。
 // 選んだ後の移動は resident-picker.js（行の data-href）。閉じてもダッシュボードは何も変わらない。
 (() => {
   const dialog = document.querySelector("[data-picker-dialog]");
@@ -11,7 +11,13 @@
     const button = event.target.closest?.("[data-picker-url]");
     if (!button) return;
     try {
-      const { body } = await window.DialogContent.fetchHtml(button.dataset.pickerUrl);
+      const pickerUrlJson = button.dataset.pickerUrl;
+      if (!pickerUrlJson) throw new Error("利用者の一覧を読み込めませんでした。");
+      const pickerUrl = JSON.parse(pickerUrlJson);
+      if (typeof pickerUrl !== "string" || !pickerUrl) {
+        throw new Error("利用者の一覧を読み込めませんでした。");
+      }
+      const { body } = await window.DialogContent.fetchHtml(pickerUrl);
       window.DialogContent.show(dialog, content, body);
     } catch (error) {
       window.DialogContent.showError(dialog, content, error.message || "利用者の一覧を読み込めませんでした。");

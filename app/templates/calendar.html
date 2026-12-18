@@ -3,7 +3,7 @@
 {% block title %}{{ calendar.title }}{% endblock %}
 {% block page_class %} page--calendar{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calendar.css') }}">{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("カレンダー", "/calendars/"), (calendar.title, none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("カレンダー", "/calendars/", "calendar"), (calendar.title, none)]) }}{% endblock %}
 {% block main %}
 <div class="calendar-page" data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month"{% if calendar.can_add %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
   <div class="calendar-header">

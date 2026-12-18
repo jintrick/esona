@@ -1,0 +1,5 @@
+.icon { display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; background-color: currentColor; mask-repeat: no-repeat; mask-position: center; mask-size: contain; }
+.icon--home { mask-image: url("../icons/home.svg"); }
+.icon--calendar { mask-image: url("../icons/calendar.svg"); }
+.icon--document { mask-image: url("../icons/document.svg"); }
+.icon--person { mask-image: url("../icons/person.svg"); }

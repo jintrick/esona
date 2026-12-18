@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui %}
 {# 施設業務日誌の一覧。フロアと日付ごとの記録を月ごとに並べ、日誌を開く・新しく作る入口になる（docs/adr/0022）。 #}
 {% block title %}{{ form.title }}{% endblock %}
-{% block crumbs %}{{ ui.crumbs([("ダッシュボード", "/"), (form.title, none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([(form.title, none, "document")]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title(form.title, month_label) }}
 {% if not floors %}

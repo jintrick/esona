@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ form.title }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("見本", "/styleguide"), (form.title, none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title(form.title, "入力内容を確認しました") }}
 {% call ui.field_pair_dl() %}
