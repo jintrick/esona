@@ -33,8 +33,9 @@
 .form-field { display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-1) var(--space-2); border: var(--border-width-thin) solid transparent; border-radius: var(--radius-md); min-width: 0; }
 .form-field--inactive { opacity: .45; }
 .form-field.kind-textarea { flex: 1 1 100%; }
-.form-field.kind-calculated { align-self: stretch; }
-.calculated-value { min-width: 5ch; font-weight: 600; }
+.form-field.kind-calculated { align-self: stretch; gap: 0; }
+.form-field.kind-calculated > .field-label { line-height: 1.2; font-weight: 400; }
+.calculated-value { min-width: 5ch; font-weight: 600; line-height: 1.25; }
 .form-field.imported { background: var(--source-imedic-bg); border-color: var(--source-imedic-line); }
 .form-field.carried { background: var(--source-prev-bg); border-color: var(--source-prev-line); }
 .form-field.has-error { background: var(--color-danger-bg); border-color: var(--color-danger-line); }
