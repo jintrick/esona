@@ -9,7 +9,7 @@ afterEach(() => {
 function dashboardPage() {
   document.body.innerHTML = `
     <main>
-      <button type="button" data-picker-url="/ns_summary/pick">看護サマリー</button>
+      <button type="button" data-picker-url='"/ns_summary/pick"'>看護サマリー</button>
       <dialog data-picker-dialog>
         <form method="dialog"><h2 data-dialog-title></h2><button type="submit">閉じる</button></form>
         <div data-picker-dialog-content></div>
@@ -54,13 +54,13 @@ describe("dashboard resident picker dialog", () => {
     const dialog = dashboardPage();
     const content = dialog.querySelector("[data-picker-dialog-content]");
     const before = window.location.href;
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false, status: 500, text: async () => "" }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500, text: async () => "一時的なエラーです。" }));
     await loadScripts();
 
     document.querySelector("[data-picker-url]").click();
     await vi.waitFor(() => expect(dialog.open).toBe(true));
 
-    expect(content.textContent.trim()).not.toBe("");
+    expect(content.textContent).toBe("一時的なエラーです。");
     expect(window.location.href).toBe(before);
     expect(document.querySelector("[data-picker-url]")).not.toBeNull();
   });
