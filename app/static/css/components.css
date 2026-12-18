@@ -113,6 +113,9 @@
 /* 全画面の帳票の見出しの帯（.form-header）は、見出しのほかに中身があるとき、ポップアップの帯と同じに並べる */
 .dialog__bar, .form-header:has(> :nth-child(2)) { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-2); }
 .dialog__bar .page-title, .form-header:has(> :nth-child(2)) .page-title { margin: 0; white-space: nowrap; }
+/* 見出しの行の要素どうしと、操作ボタンの置き場に置かれたボタンどうしの間隔 */
+.dialog__bar { gap: var(--space-2); }
+[data-dialog-actions] { display: flex; gap: var(--space-2); }
 .dialog__title { margin: 0 0 var(--space-2); font-size: var(--font-lg); }
 .dialog__content { max-height: calc(100vh - 8rem); overflow: auto; }
 
