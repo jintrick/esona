@@ -208,6 +208,22 @@ describe("rendered UI lint rules", () => {
     expect(inLines.find(({ offset }) => offset === 3).message).toContain('"a"');
   });
 
+  it("reports a character-counted textarea without maxlength", async () => {
+    const lines = [
+      '<textarea data-count></textarea>',
+      '<textarea data-count maxlength="20"></textarea>',
+      '<textarea></textarea>',
+    ];
+    const html = pageWith("", `\n${lines.join("\n")}\n`);
+    const firstLine = html.split("\n").findIndex((line) => line === lines[0]) + 1;
+    const findings = await validatePages([{ name: "character-count", html }]);
+
+    const offsets = findings
+      .map((finding) => finding.line - firstLine)
+      .filter((offset) => offset >= 0 && offset < lines.length);
+    expect(offsets).toEqual([0]);
+  });
+
   it("reports input form elements that lack or repeat data-print-id or lack data-print-form", async () => {
     const lines = [
       '<div class="summary-editor">',

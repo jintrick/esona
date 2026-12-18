@@ -288,6 +288,14 @@ export class ResonaUiRule extends Rule {
         printIds.add(id);
       }
 
+      // 文字数の表示は「入力した数 / 上限」なので、上限の無い欄に付けると上限が -1 になる。
+      for (const textarea of document.querySelectorAll("textarea[data-count]")) {
+        if (isCodeSample(textarea)) continue;
+        if (!textarea.hasAttribute("maxlength")) {
+          report(this, textarea, "Textarea with data-count must have maxlength");
+        }
+      }
+
       for (const panel of document.querySelectorAll("[data-copy-panel]")) {
         if (isCodeSample(panel)) continue;
         if (attributeValue(panel, "data-ui") !== "copy_panel") {
