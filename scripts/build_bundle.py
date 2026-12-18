@@ -13,19 +13,22 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from app.bundle_manifest import (
+    ENTRY_BATCH,
+    FACILITY_BATCHES,
+    FACILITY_SYSTEM_FILES,
+    SYSTEM_DIRS,
+    SYSTEM_FILES,
+    UPDATE_BATCH,
+)
 from app.config import parse_daily_log_floors
-from app.facility_settings import FACILITY_SETTING_KEYS
+from app.facility_settings import FACILITY_INSTALL_DIR_KEY, FACILITY_SETTING_KEYS
 from app.repo_paths import shared_repository_root
 
 SYSTEM_DIR_NAME = "system"
 BATCH_DIR_NAME = "batch"
 LAUNCHER_DIR_NAME = "launcher"
-ENTRY_BATCH = "esona.bat"
 FACILITY_DIR_NAME = "facility"
-FACILITY_BATCHES = ("production_start.bat", "trial_start.bat", "access_import.bat", "access_probe.bat", "imedic_check.bat", "imedic_switch.bat", "rename_app_db.bat", "backup_setup.bat", "restore.bat")
-FACILITY_SYSTEM_FILES = ("trial_setup.py", "imedic_check.py", "imedic_switch.py", "rename_app_db.py", "backup_setup.py", "restore.py")
-SYSTEM_FILES = ("requirements.txt", ".env.example")
-SYSTEM_DIRS = ("app", "sql")
 README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
 SITE_DIR_NAME = "site"
 FACILITY_SETTINGS_NAME = "facility.env"
@@ -112,7 +115,7 @@ def _facility_settings_problems(path: Path) -> list[str]:
     except (OSError, UnicodeDecodeError, ValueError) as error:
         return [f"読み取れません: {path}（{type(error).__name__}）"]
     problems: list[str] = []
-    for key in FACILITY_SETTING_KEYS:
+    for key in (*FACILITY_SETTING_KEYS, FACILITY_INSTALL_DIR_KEY):
         value = values.get(key)
         if value is None or not value.strip():
             problems.append(f"{key} が無い、または空です。")
@@ -169,7 +172,7 @@ def build_bundle(
 
     batch_dir = system_dir / BATCH_DIR_NAME
     batch_dir.mkdir(exist_ok=True)
-    for batch_name, destination in [(ENTRY_BATCH, output_dir), *((name, batch_dir) for name in FACILITY_BATCHES)]:
+    for batch_name, destination in [(ENTRY_BATCH, output_dir), (UPDATE_BATCH, output_dir), *((name, batch_dir) for name in FACILITY_BATCHES)]:
         src = facility_dir / batch_name
         if not src.is_file():
             raise FileNotFoundError(f"施設用バッチが見つかりません: {src}")

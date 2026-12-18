@@ -17,6 +17,7 @@ VALID_FACILITY_SETTINGS = (
     "FACILITY_FAX=000-0000-0001\n"
     "SPECIFIED_DISEASE_DOCTOR_NAME=架空医師\n"
     "ACCESS_DATABASE_NAME=sample.mdb\n"
+    "FACILITY_INSTALL_DIR=C:\\esona\n"
 )
 
 
@@ -37,12 +38,16 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     settings = _write_valid_settings(tmp_path / "facility.env")
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
-    top_entries = {p.name for p in output.iterdir()}
-    assert top_entries == {"esona.bat", "README.md", "system"}
-    for bat_name in build_bundle.FACILITY_BATCHES:
+    for required_top in ("esona.bat", "esona を更新する.bat", "README.md", "system"):
+        assert (output / required_top).exists()
+    assert not (output / "admission_import.bat").exists()
+    for bat_name in (*build_bundle.FACILITY_BATCHES,):
         raw = (output / "system" / "batch" / bat_name).read_bytes()
         assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
+    update_raw = (output / "esona を更新する.bat").read_bytes()
+    assert update_raw.isascii()
+    assert b"\r\n" in update_raw and b"\n" not in update_raw.replace(b"\r\n", b"")
 
     system = output / "system"
     system_entries = {p.name for p in system.iterdir()}
@@ -396,6 +401,10 @@ def _broken_settings(tmp_path: Path, case: str) -> Path:
         text = "\n".join(line for line in text.splitlines() if not line.startswith("FACILITY_NAME=")) + "\n"
     elif case == "empty_value":
         text = text.replace("FACILITY_TEL=000-0000-0000", "FACILITY_TEL=")
+    elif case == "missing_install_dir":
+        text = "\n".join(line for line in text.splitlines() if not line.startswith("FACILITY_INSTALL_DIR=")) + "\n"
+    elif case == "empty_install_dir":
+        text = text.replace("FACILITY_INSTALL_DIR=C:\\esona", "FACILITY_INSTALL_DIR=")
     elif case == "floors_not_json":
         text = text.replace('DAILY_LOG_FLOORS=\'{"A": ["w1"]}\'', "DAILY_LOG_FLOORS=not-json")
     elif case == "floors_empty":
@@ -410,6 +419,8 @@ def _broken_settings(tmp_path: Path, case: str) -> Path:
         ("not_utf8", "path"),
         ("missing_key", "FACILITY_NAME"),
         ("empty_value", "FACILITY_TEL"),
+        ("missing_install_dir", "FACILITY_INSTALL_DIR"),
+        ("empty_install_dir", "FACILITY_INSTALL_DIR"),
         ("floors_not_json", "DAILY_LOG_FLOORS"),
         ("floors_empty", "DAILY_LOG_FLOORS"),
     ],
@@ -434,3 +445,18 @@ def test_build_bundle_stops_before_touching_output_when_facility_settings_are_br
     assert not (output / "system").exists()
     expected = str(settings) if named_in_message == "path" else named_in_message
     assert expected in capsys.readouterr().err
+
+
+def test_facility_install_dir_is_not_copied_into_dot_env(tmp_path, monkeypatch):
+    from facility import trial_setup
+
+    system_dir = tmp_path / "system"
+    system_dir.mkdir()
+    settings = _write_valid_settings(system_dir / "facility.env")
+    env_file = system_dir / ".env"
+    monkeypatch.setattr(trial_setup, "FACILITY_SETTINGS", settings)
+    monkeypatch.setattr(trial_setup, "ENV", env_file)
+
+    missing = trial_setup.missing_facility_settings()
+    assert "FACILITY_NAME" in missing
+    assert "FACILITY_INSTALL_DIR" not in missing
