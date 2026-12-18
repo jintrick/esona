@@ -1,4 +1,4 @@
-"""本番の施設DBのバックアップの保存先を決め、その場で1回取って確かめる。backup_setup.bat から実行する。"""
+"""本番のアプリ用DBのバックアップの保存先を決め、その場で1回取って確かめる。backup_setup.bat から実行する。"""
 from __future__ import annotations
 
 import argparse

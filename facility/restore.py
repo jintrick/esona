@@ -1,4 +1,4 @@
-"""本番の施設DBを、選んだ日のバックアップに戻す。restore.bat から実行する。"""
+"""本番のアプリ用DBを、選んだ日のバックアップに戻す。restore.bat から実行する。"""
 from __future__ import annotations
 
 import datetime as dt

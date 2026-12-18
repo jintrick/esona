@@ -183,7 +183,7 @@ def main() -> int:
     layout = Layout(HERE)
     browser = find_chrome()
     if browser is None:
-        message = "Google Chrome が見つかりません。Chrome を入れてから、もう一度 esona.bat を押してください。"
+        message = "Google Chrome が見つかりません。Chrome をインストールしてから、もう一度 esona.bat を実行してください。"
         print(message, flush=True)
         record(layout, message)
         return 1

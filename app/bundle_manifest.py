@@ -1,8 +1,8 @@
-"""施設へ持ち込む一式に含まれるファイル・フォルダの正本定義。"""
+"""施設へ配布するバンドルに含まれるファイル・フォルダの正本定義。"""
 from __future__ import annotations
 
 ENTRY_BATCH = "esona.bat"
-UPDATE_BATCH = "esona を更新する.bat"
+UPDATE_BATCH = "update.bat"
 FACILITY_BATCHES = (
     "production_start.bat",
     "trial_start.bat",

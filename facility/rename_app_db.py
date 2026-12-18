@@ -1,4 +1,4 @@
-"""施設DBの名前を resona_app_trial から esona_app_trial に変え、.env を合わせる。
+"""アプリ用DBの名前を resona_app_trial から esona_app_trial に変え、.env を合わせる。
 
 DB名だけ、または .env だけが変わった状態で trial_start.bat を動かすと空の DB が作られるので、
 両方を1回で変え、途中で失敗したら元に戻す。何度実行してもよい。rename_app_db.bat から実行する。
@@ -61,7 +61,7 @@ def rename(env_path: Path, say, old: str = OLD_NAME, new: str = NEW_NAME) -> Non
     env = dotenv_values(env_path, encoding="utf-8", interpolate=False)
     configured = env.get("APP_DB_NAME")
     if configured not in (old, new):
-        raise Stop(f".env の施設DBの名前が {configured} です。{old} ではないので、何も変更していません。")
+        raise Stop(f".env のアプリ用DBの名前が {configured} です。{old} ではないので、何も変更していません。")
 
     admin = _connect(env, "postgres")
     try:
@@ -83,7 +83,7 @@ def rename(env_path: Path, say, old: str = OLD_NAME, new: str = NEW_NAME) -> Non
             if existing == {old}:
                 cur.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = %s", (old,))
                 if cur.fetchone()[0]:
-                    raise Stop("施設DBが使用中です。esona のターミナルを閉じてから、もう一度実行してください。何も変更していません。")
+                    raise Stop("アプリ用DBが使用中です。esona のターミナルを閉じてから、もう一度実行してください。何も変更していません。")
                 _rename(cur, old, new)
                 renamed_here = True
                 say(f"データベースの名前を {old} から {new} に変えました。")
@@ -105,7 +105,7 @@ def rename(env_path: Path, say, old: str = OLD_NAME, new: str = NEW_NAME) -> Non
 
 
 def main() -> int:
-    with BatchLogger("施設DBの名前の変更", default_log_path(), app_root=HERE) as log:
+    with BatchLogger("アプリ用DB名の変更", default_log_path(), app_root=HERE) as log:
         try:
             rename(HERE / ".env", log.say)
             return 0

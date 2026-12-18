@@ -129,13 +129,13 @@ def switch(root: Path, say: Callable[[str], None], ask: Callable[[str], str]) ->
     env_path = root / ".env"
     production = root / ".env.production"
     if production.is_file():
-        env_path = _choose("どちらの esona の読み先を変えますか。",
-                           {str(production): "本番", str(env_path): "開発用"}, ask)
+        env_path = _choose("どちらの esona の接続先を変えますか。",
+                           {str(production): "本番", str(env_path): "trial"}, ask)
         env_path = Path(env_path)
     targets = load_targets(root, ask)
     now = _imedic_values(env_path)
-    say(f"いまの読み先: {now['HOST']}:{now['PORT']} の {now['NAME']}")
-    key = _choose("読み先をどちらにしますか。", {
+    say(f"いまの接続先: {now['HOST']}:{now['PORT']} の {now['NAME']}")
+    key = _choose("接続先をどちらにしますか。", {
         key: f"{label}（{targets[key]['HOST']}:{targets[key]['PORT']} の {targets[key]['NAME']}）"
         for key, label in TARGETS.items()
     }, ask)
@@ -144,13 +144,13 @@ def switch(root: Path, say: Callable[[str], None], ask: Callable[[str], str]) ->
     say("読み取り専用で接続できることを確かめました。")
     save_targets(root, targets)
     write_env(env_path, target)
-    say(f"読み先を{TARGETS[key]}にしました。esona を起動し直すと反映されます。")
+    say(f"接続先を{TARGETS[key]}にしました。esona を起動し直すと反映されます。")
 
 
 def main() -> int:
-    with BatchLogger("i-MEDIC の読み先の切り替え", default_log_path(), app_root=HERE) as log:
+    with BatchLogger("i-MEDIC 接続先の切り替え", default_log_path(), app_root=HERE) as log:
         def ask(label: str) -> str:
-            # 答えにはパスワードが含まれるので、記録ファイルには質問だけを残す。
+            # 答えにはパスワードが含まれるので、ログファイルには質問だけを残す。
             log.say(label)
             return input("入力: ").strip()
 
