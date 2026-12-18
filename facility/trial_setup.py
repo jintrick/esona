@@ -630,24 +630,34 @@ def prepare_access_runtime(runtime_root: Path | None = None, wheels_dir: Path | 
     say("      帳票の読み取り準備ができました。")
 
 
-def prepare_python_packages() -> None:
+def prepare_python_packages(
+    *,
+    lib_dir: Path | None = None,
+    wheels_dir: Path | None = None,
+    requirements_file: Path | None = None,
+    force: bool = False,
+) -> None:
     """必要なときだけ wheels から Python 部品を lib へ導入する。"""
-    if ((LIB / "fastapi").exists() and (LIB / "psycopg2").exists()
-            and any(LIB.glob("pyodbc*.pyd"))):
+    target_lib = LIB if lib_dir is None else lib_dir
+    source_wheels = WHEELS if wheels_dir is None else wheels_dir
+    req_file = (HERE / "requirements.txt") if requirements_file is None else requirements_file
+
+    if not force and ((target_lib / "fastapi").exists() and (target_lib / "psycopg2").exists()
+            and any(target_lib.glob("pyodbc*.pyd"))):
         say("      アプリの起動に必要な部品はそろっています。")
         return
 
     say("      アプリの起動に必要な部品を準備しています。時間がかかることがあります。")
-    pip_wheels = sorted(WHEELS.glob("pip-*.whl"))
+    pip_wheels = sorted(source_wheels.glob("pip-*.whl"))
     if not pip_wheels:
         fail(
-            f"Offline package installer is missing from {WHEELS}",
+            f"Offline package installer is missing from {source_wheels}",
             display_message="起動に必要なファイルが見つかりません。新しい一式をもう一度コピーして起動してください。",
         )
     code = run_with_heartbeat(
-        [sys.executable, str(pip_wheels[-1] / "pip"), "install", "--no-index", "--find-links", str(WHEELS),
-         "--target", str(LIB), "--no-warn-script-location", "--progress-bar", "off",
-         "-r", str(HERE / "requirements.txt")],
+        [sys.executable, str(pip_wheels[-1] / "pip"), "install", "--no-index", "--find-links", str(source_wheels),
+         "--target", str(target_lib), "--no-warn-script-location", "--progress-bar", "off",
+         "-r", str(req_file)],
         INSTALL_TIMEOUT_SEC,
     )
     if code != 0:

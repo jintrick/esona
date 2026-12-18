@@ -4,7 +4,7 @@
     [string]$Action,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db", "backup_setup", "restore")]
+    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db", "backup_setup", "restore", "update")]
     [string]$Batch,
 
     [Parameter(Mandatory = $true)]
@@ -26,6 +26,7 @@ $labels = @{
     "rename_app_db"    = "施設DBの名前の変更"
     "backup_setup"     = "バックアップの設定"
     "restore"          = "バックアップからの復元"
+    "update"           = "esona の更新"
 }
 $failMessages = @{
     "production_start" = "起動を完了できませんでした。施設担当者にご相談ください。"
@@ -37,6 +38,7 @@ $failMessages = @{
     "backup_setup"     = "バックアップを設定できませんでした。上の説明を読むか、記録ファイルを開発担当に渡してください。"
     "restore"          = "復元を完了できませんでした。上の説明を読むか、記録ファイルを開発担当に渡してください。"
     "rename_app_db"    = "名前の変更を完了できませんでした。上の説明を読むか、記録ファイルを開発担当に渡してください。"
+    "update"           = "更新を完了できませんでした。記録ファイルを開発担当に渡してください。"
 }
 
 if ($Action -eq "missing_python") {
