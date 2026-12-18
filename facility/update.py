@@ -199,7 +199,6 @@ def _prepare_staging(
     source_system: Path,
     staging_top: Path,
     *,
-    rebuild_access: bool,
     logger: BatchLogger,
 ) -> None:
     if staging_top.exists():
@@ -228,13 +227,12 @@ def _prepare_staging(
         )
         logger.finish_stage("新しいアプリ部品を準備しました")
 
-        if rebuild_access:
-            logger.set_stage("Access読み取り環境の準備", display_stage="Access読み取り環境を準備しています")
-            trial_setup.prepare_access_runtime(
-                runtime_root=staging_system / "runtime" / "access32",
-                wheels_dir=staging_system / "wheels",
-            )
-            logger.finish_stage("Access読み取り環境を準備しました")
+        logger.set_stage("Access読み取り環境の準備", display_stage="Access読み取り環境を準備しています")
+        trial_setup.prepare_access_runtime(
+            runtime_root=staging_system / "runtime" / "access32",
+            wheels_dir=staging_system / "wheels",
+        )
+        logger.finish_stage("Access読み取り環境を準備しました")
     finally:
         trial_setup._logger = prev_logger
 
@@ -256,10 +254,7 @@ def _archive_unknown_entries(target_top: Path, target_system: Path, logger: Batc
     allowed_system = set(SYSTEM_MANAGED_DIRS) | set(SYSTEM_MANAGED_FILES) | SYSTEM_KEEP_NAMES
 
     unknown_top = [p for p in sorted(target_top.iterdir()) if p.name not in allowed_top]
-    unknown_system = [
-        p for p in sorted(target_system.iterdir())
-        if p.name not in allowed_system and not p.name.endswith(".bak")
-    ]
+    unknown_system = [p for p in sorted(target_system.iterdir()) if p.name not in allowed_system]
     if not unknown_top and not unknown_system:
         return
 
@@ -287,7 +282,6 @@ def _apply_staged_update(
     target_system: Path,
     staging_top: Path,
     *,
-    rebuild_access: bool,
     logger: BatchLogger,
 ) -> None:
     staging_system = staging_top / "system"
@@ -296,8 +290,7 @@ def _apply_staged_update(
         _replace_dir(staging_system / dir_name, target_system / dir_name)
 
     _replace_dir(staging_system / "lib", target_system / "lib")
-    if rebuild_access:
-        _replace_dir(staging_system / "runtime" / "access32", target_system / "runtime" / "access32")
+    _replace_dir(staging_system / "runtime" / "access32", target_system / "runtime" / "access32")
 
     for name in TOP_MANAGED_FILES:
         os.replace(staging_top / name, target_top / name)
@@ -344,15 +337,13 @@ def run_update(
             print("更新を中止しました。何も変更していません。")
             return 0
 
-    rebuild_access = (target_system / "runtime" / "access32").exists()
     lock_targets = [
         *(target_top / name for name in TOP_MANAGED_FILES),
         *(target_system / name for name in SYSTEM_MANAGED_DIRS),
         *(target_system / name for name in SYSTEM_MANAGED_FILES),
         target_system / "lib",
+        target_system / "runtime" / "access32",
     ]
-    if rebuild_access:
-        lock_targets.append(target_system / "runtime" / "access32")
 
     try:
         _check_replace_locks(lock_targets)
@@ -375,7 +366,6 @@ def run_update(
                 source_top,
                 source_system,
                 staging_top,
-                rebuild_access=rebuild_access,
                 logger=logger,
             )
             logger.finish_stage("新しいファイルを準備しました")
@@ -392,7 +382,6 @@ def run_update(
                 target_top,
                 target_system,
                 staging_top,
-                rebuild_access=rebuild_access,
                 logger=logger,
             )
             if staging_top.exists():

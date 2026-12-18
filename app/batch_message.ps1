@@ -7,14 +7,33 @@
     [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db", "backup_setup", "restore", "update")]
     [string]$Batch,
 
-    [Parameter(Mandatory = $true)]
-    [string]$LogPath,
+    [Parameter(Mandatory = $false)]
+    [AllowEmptyString()]
+    [string]$LogPath = "",
 
     [int]$ExitCode = 0
 )
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = $utf8NoBom
+
+if ($Batch -eq "update") {
+    $facilityEnv = Join-Path (Split-Path -Parent $PSScriptRoot) "facility.env"
+    $targetDir = ""
+    if (Test-Path -LiteralPath $facilityEnv) {
+        foreach ($line in [System.IO.File]::ReadAllLines($facilityEnv, $utf8NoBom)) {
+            if ($line -match '^\s*FACILITY_INSTALL_DIR\s*=\s*(.+)$') {
+                $targetDir = $matches[1].Trim().Trim([char]39, [char]34)
+                break
+            }
+        }
+    }
+    if ($targetDir -and (Test-Path -LiteralPath $targetDir -PathType Container)) {
+        $LogPath = Join-Path $targetDir "esona.log"
+    } else {
+        $LogPath = ""
+    }
+}
 
 $labels = @{
     "production_start" = "アプリ起動（本番）"
@@ -60,11 +79,14 @@ if ($Action -eq "missing_python") {
         "エラー詳細: $errorDetail"
     )
     $prefix = ""
-    if ((Test-Path -LiteralPath $LogPath) -and ((Get-Item -LiteralPath $LogPath).Length -gt 0)) {
-        $prefix = [Environment]::NewLine
+    $logParent = if ($LogPath) { Split-Path -Parent $LogPath } else { "" }
+    if ($LogPath -and $logParent -and (Test-Path -LiteralPath $logParent -PathType Container)) {
+        if ((Test-Path -LiteralPath $LogPath) -and ((Get-Item -LiteralPath $LogPath).Length -gt 0)) {
+            $prefix = [Environment]::NewLine
+        }
+        $text = $prefix + ($lines -join [Environment]::NewLine) + [Environment]::NewLine
+        [System.IO.File]::AppendAllText($LogPath, $text, $utf8NoBom)
     }
-    $text = $prefix + ($lines -join [Environment]::NewLine) + [Environment]::NewLine
-    [System.IO.File]::AppendAllText($LogPath, $text, $utf8NoBom)
     if ($Batch -in @("production_start", "trial_start")) {
         [Console]::WriteLine("[エラー] アプリの起動に必要な環境が見つかりません。施設担当者にご相談ください。")
     } else {
@@ -73,7 +95,7 @@ if ($Action -eq "missing_python") {
     [Console]::WriteLine("")
     if ($Batch -in @("production_start", "trial_start")) {
         [Console]::WriteLine("解決しない場合は、このフォルダーの esona.log を担当者にお渡しください。")
-    } else {
+    } elseif ($LogPath) {
         [Console]::WriteLine("記録ファイル: $LogPath")
     }
     exit 0
@@ -106,6 +128,6 @@ if ($Batch -in @("production_start", "trial_start")) {
     } else {
         [Console]::WriteLine("解決しない場合は、このフォルダーの esona.log を担当者にお渡しください。")
     }
-} else {
+} elseif ($LogPath) {
     [Console]::WriteLine("記録ファイル: $LogPath")
 }

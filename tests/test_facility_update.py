@@ -85,6 +85,16 @@ def _stub_prepare_python_packages(marker_text: str = "built"):
     return _prepare
 
 
+def _stub_prepare_access_runtime(marker_text: str = "access32-built"):
+    def _prepare(runtime_root: Path | None = None, wheels_dir: Path | None = None):
+        assert runtime_root is not None
+        assert wheels_dir is not None and wheels_dir.is_dir()
+        runtime_root.mkdir(parents=True, exist_ok=True)
+        (runtime_root / "access_marker.txt").write_text(marker_text, encoding="utf-8")
+
+    return _prepare
+
+
 def test_update_replaces_program_removes_obsolete_preserves_settings_and_archives_unknown(tmp_path, monkeypatch):
     target_top = _make_bundle(
         tmp_path / "facility_esona",
@@ -99,6 +109,7 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
     (target_system / ".env").write_text("IMEDIC_DB_HOST=127.0.0.1\n", encoding="utf-8")
     (target_system / ".env.production").write_text("IMEDIC_DB_HOST=prod.local\n", encoding="utf-8")
     (target_system / ".env.bak").write_text("OLD_BAK=1\n", encoding="utf-8")
+    (target_system / "other.bak").write_text("not-settings-bak\n", encoding="utf-8")
     (target_system / "backup.json").write_text('{"destination": "D:/backup"}\n', encoding="utf-8")
     (target_top / "esona.log").write_text("previous log line\n", encoding="utf-8")
     (target_system / "extra.txt").write_text("unexpected file", encoding="utf-8")
@@ -112,6 +123,7 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
         sql_files={"new.sql": "SELECT 2;"},
     )
     monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("new-lib"))
+    monkeypatch.setattr(trial_setup, "prepare_access_runtime", _stub_prepare_access_runtime("new-access32"))
 
     code = update.run_update(
         source_top=source_top,
@@ -127,10 +139,13 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
     assert (target_system / "sql" / "new.sql").is_file()
     assert "git:new2222" in (target_system / "version.txt").read_text(encoding="utf-8")
     assert (target_system / "lib" / "pkg_marker.txt").read_text(encoding="utf-8") == "new-lib"
+    assert (target_system / "runtime" / "access32" / "access_marker.txt").read_text(encoding="utf-8") == "new-access32"
 
     assert (target_system / ".env").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=127.0.0.1\n"
     assert (target_system / ".env.production").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=prod.local\n"
     assert (target_system / ".env.bak").read_text(encoding="utf-8") == "OLD_BAK=1\n"
+    assert not (target_system / "other.bak").exists()
+    assert list((target_system / "old_layout").glob("update-*/system/other.bak"))
     assert (target_system / "backup.json").read_text(encoding="utf-8") == '{"destination": "D:/backup"}\n'
 
     assert not (target_system / "extra.txt").exists()
@@ -240,6 +255,7 @@ def test_update_stops_when_esona_starts_during_staging(tmp_path, monkeypatch):
             )
 
         monkeypatch.setattr(trial_setup, "prepare_python_packages", start_during_prepare)
+        monkeypatch.setattr(trial_setup, "prepare_access_runtime", _stub_prepare_access_runtime())
         code = update.run_update(
             source_top=source_top,
             source_system=source_top / "system",
@@ -268,6 +284,7 @@ def test_update_retries_after_failure_and_logs_error_details(tmp_path, monkeypat
         app_files={"marker.py": "new-program"},
     )
     monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("new-lib"))
+    monkeypatch.setattr(trial_setup, "prepare_access_runtime", _stub_prepare_access_runtime())
 
     real_replace = os.replace
     should_fail = True
@@ -340,6 +357,7 @@ def test_update_rebuilds_lib_on_every_update_and_keeps_old_on_failure(tmp_path, 
     assert "git:old1111" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
 
     monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("v2"))
+    monkeypatch.setattr(trial_setup, "prepare_access_runtime", _stub_prepare_access_runtime())
     ok_code = update.run_update(
         source_top=source_top,
         source_system=source_top / "system",
@@ -423,15 +441,21 @@ def test_load_dotenv_values_falls_back_to_wheel_when_dotenv_missing(tmp_path, mo
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
 def test_update_batch_logs_missing_python_when_py_unavailable(tmp_path):
     from scripts import build_bundle
-    from tests.test_build_bundle import _write_valid_settings
+    from tests.test_build_bundle import VALID_FACILITY_SETTINGS, _write_valid_settings
 
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
+    target_dir = tmp_path / "facility_esona"
+    target_dir.mkdir()
+    settings_text = VALID_FACILITY_SETTINGS.replace(
+        "FACILITY_INSTALL_DIR=C:\\esona",
+        f"FACILITY_INSTALL_DIR={target_dir}",
+    )
     output = tmp_path / "bundle_out"
     build_bundle.build_bundle(
         output,
         wheels_dir=wheels,
-        settings_file=_write_valid_settings(tmp_path / "facility.env"),
+        settings_file=_write_valid_settings(tmp_path / "facility.env", settings_text),
     )
 
     fake_bin = tmp_path / "fake_bin"
@@ -456,5 +480,8 @@ def test_update_batch_logs_missing_python_when_py_unavailable(tmp_path):
     )
 
     assert result.returncode == 1
-    log_text = (output / "esona.log").read_text(encoding="utf-8")
-    assert "PythonNotFound" in log_text
+    assert not (output / "esona.log").exists()
+    target_log = target_dir / "esona.log"
+    assert target_log.is_file()
+    assert "PythonNotFound" in target_log.read_text(encoding="utf-8")
+    assert str(target_log) in result.stdout
