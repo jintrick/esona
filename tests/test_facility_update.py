@@ -1,10 +1,12 @@
 """Tests for facility/update.py and facility/esona を更新する.bat."""
 from __future__ import annotations
 
+import builtins
 import os
-import shutil
 import socket
 import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -72,7 +74,18 @@ def _make_bundle(
     return root
 
 
-def test_update_replaces_program_removes_obsolete_preserves_settings_and_archives_unknown(tmp_path):
+def _stub_prepare_python_packages(marker_text: str = "built"):
+    def _prepare(*, lib_dir: Path, wheels_dir: Path, requirements_file: Path, force: bool = False):
+        assert force is True
+        assert wheels_dir.is_dir()
+        assert requirements_file.is_file()
+        lib_dir.mkdir(parents=True, exist_ok=True)
+        (lib_dir / "pkg_marker.txt").write_text(marker_text, encoding="utf-8")
+
+    return _prepare
+
+
+def test_update_replaces_program_removes_obsolete_preserves_settings_and_archives_unknown(tmp_path, monkeypatch):
     target_top = _make_bundle(
         tmp_path / "facility_esona",
         git_rev="old1111",
@@ -82,7 +95,7 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
     )
     target_system = target_top / "system"
     (target_system / "lib").mkdir()
-    (target_system / "lib" / "existing_pkg.txt").write_text("keep-lib", encoding="utf-8")
+    (target_system / "lib" / "old_pkg.txt").write_text("old-lib", encoding="utf-8")
     (target_system / ".env").write_text("IMEDIC_DB_HOST=127.0.0.1\n", encoding="utf-8")
     (target_system / ".env.production").write_text("IMEDIC_DB_HOST=prod.local\n", encoding="utf-8")
     (target_system / ".env.bak").write_text("OLD_BAK=1\n", encoding="utf-8")
@@ -98,6 +111,7 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
         app_files={"keep.py": "new", "added.py": "added"},
         sql_files={"new.sql": "SELECT 2;"},
     )
+    monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("new-lib"))
 
     code = update.run_update(
         source_top=source_top,
@@ -112,12 +126,12 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
     assert not (target_system / "sql" / "obsolete.sql").exists()
     assert (target_system / "sql" / "new.sql").is_file()
     assert "git:new2222" in (target_system / "version.txt").read_text(encoding="utf-8")
+    assert (target_system / "lib" / "pkg_marker.txt").read_text(encoding="utf-8") == "new-lib"
 
     assert (target_system / ".env").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=127.0.0.1\n"
     assert (target_system / ".env.production").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=prod.local\n"
     assert (target_system / ".env.bak").read_text(encoding="utf-8") == "OLD_BAK=1\n"
     assert (target_system / "backup.json").read_text(encoding="utf-8") == '{"destination": "D:/backup"}\n'
-    assert (target_system / "lib" / "existing_pkg.txt").read_text(encoding="utf-8") == "keep-lib"
 
     assert not (target_system / "extra.txt").exists()
     archived = list((target_system / "old_layout").glob("update-*/system/extra.txt"))
@@ -128,10 +142,9 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
     assert "previous log line" in log_text
     assert "old1111" in log_text
     assert "new2222" in log_text
-    assert "成功" in log_text
 
 
-def test_update_stops_when_esona_is_running_or_target_invalid(tmp_path):
+def test_update_stops_when_esona_is_running_target_invalid_or_source_incomplete(tmp_path):
     target_top = _make_bundle(
         tmp_path / "facility_esona",
         git_rev="old1111",
@@ -180,15 +193,73 @@ def test_update_stops_when_esona_is_running_or_target_invalid(tmp_path):
     )
     assert not_bundle_code != 0
 
+    incomplete_source = _make_bundle(
+        tmp_path / "incomplete_bundle",
+        git_rev="new2222",
+        built_at="2026-12-10 10:00:00",
+        install_dir=target_top,
+        app_files={"marker.py": "after"},
+    )
+    (incomplete_source / "system" / "requirements.txt").unlink()
+    incomplete_code = update.run_update(
+        source_top=incomplete_source,
+        source_system=incomplete_source / "system",
+        assume_yes=True,
+    )
+    assert incomplete_code != 0
+    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "before"
 
-def test_update_rolls_back_and_logs_error_when_swap_fails(tmp_path, monkeypatch):
+
+def test_update_stops_when_esona_starts_during_staging(tmp_path, monkeypatch):
+    target_top = _make_bundle(
+        tmp_path / "facility_esona",
+        git_rev="old1111",
+        built_at="2026-12-01 10:00:00",
+        app_files={"marker.py": "before"},
+    )
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="new2222",
+        built_at="2026-12-10 10:00:00",
+        install_dir=target_top,
+        app_files={"marker.py": "after"},
+    )
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        port = sock.getsockname()[1]
+
+        def start_during_prepare(*, lib_dir: Path, wheels_dir: Path, requirements_file: Path, force: bool = False):
+            _stub_prepare_python_packages("staged")(
+                lib_dir=lib_dir, wheels_dir=wheels_dir, requirements_file=requirements_file, force=force,
+            )
+            (target_top / "system" / ".env").write_text(
+                f"APP_PORT={port}\nTRIAL_APP_BIND_HOST=127.0.0.1\n",
+                encoding="utf-8",
+            )
+
+        monkeypatch.setattr(trial_setup, "prepare_python_packages", start_during_prepare)
+        code = update.run_update(
+            source_top=source_top,
+            source_system=source_top / "system",
+            assume_yes=True,
+        )
+
+    assert code != 0
+    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "before"
+    assert not (target_top / update.STAGING_DIR_NAME).exists()
+
+
+def test_update_retries_after_failure_and_logs_error_details(tmp_path, monkeypatch):
     target_top = _make_bundle(
         tmp_path / "facility_esona",
         git_rev="old1111",
         built_at="2026-12-01 10:00:00",
         app_files={"marker.py": "old-program"},
     )
-    (target_top / "system" / "lib").mkdir()
+    (target_top / "system" / ".env").write_text("IMEDIC_DB_HOST=127.0.0.1\n", encoding="utf-8")
+    (target_top / "system" / "backup.json").write_text('{"destination": "D:/backup"}\n', encoding="utf-8")
     source_top = _make_bundle(
         tmp_path / "incoming_bundle",
         git_rev="new2222",
@@ -196,35 +267,47 @@ def test_update_rolls_back_and_logs_error_when_swap_fails(tmp_path, monkeypatch)
         install_dir=target_top,
         app_files={"marker.py": "new-program"},
     )
+    monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("new-lib"))
 
-    real_move = shutil.move
+    real_replace = os.replace
+    should_fail = True
 
-    def failing_move(src: str, dst: str, *args, **kwargs):
-        if Path(dst) == target_top / "system" / "version.txt" and update.STAGING_DIR_NAME in Path(src).parts:
+    def flaky_replace(src, dst, *args, **kwargs):
+        if should_fail and update.STAGING_DIR_NAME in Path(src).parts and Path(dst) == target_top / "system" / "version.txt":
             raise OSError("simulated swap failure")
-        return real_move(src, dst, *args, **kwargs)
+        return real_replace(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr(update.shutil, "move", failing_move)
+    monkeypatch.setattr(update.os, "replace", flaky_replace)
 
-    code = update.run_update(
+    first_code = update.run_update(
         source_top=source_top,
         source_system=source_top / "system",
         assume_yes=True,
     )
-
-    assert code != 0
-    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "old-program"
-    assert "git:old1111" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
+    assert first_code != 0
+    assert (target_top / "system" / ".env").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=127.0.0.1\n"
+    assert (target_top / "system" / "backup.json").read_text(encoding="utf-8") == '{"destination": "D:/backup"}\n'
 
     log_text = (target_top / "esona.log").read_text(encoding="utf-8")
     assert "OSError" in log_text
     assert "simulated swap failure" in log_text
     assert "update.py" in log_text
-    assert "_swap_with_rollback" in log_text
-    assert "スタックトレース" in log_text
+
+    # 失敗時に残った作業フォルダがあっても、そのまま再実行で完了できる。
+    should_fail = False
+    retry_code = update.run_update(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+    )
+    assert retry_code == 0
+    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "new-program"
+    assert "git:new2222" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
+    assert (target_top / "system" / ".env").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=127.0.0.1\n"
+    assert (target_top / "system" / "backup.json").read_text(encoding="utf-8") == '{"destination": "D:/backup"}\n'
 
 
-def test_update_rebuilds_lib_when_requirements_change_and_keeps_old_on_failure(tmp_path, monkeypatch):
+def test_update_rebuilds_lib_on_every_update_and_keeps_old_on_failure(tmp_path, monkeypatch):
     target_top = _make_bundle(
         tmp_path / "facility_esona",
         git_rev="old1111",
@@ -234,12 +317,13 @@ def test_update_rebuilds_lib_when_requirements_change_and_keeps_old_on_failure(t
     (target_top / "system" / "lib").mkdir()
     (target_top / "system" / "lib" / "old_pkg.txt").write_text("v1", encoding="utf-8")
 
+    # requirements.txt が同じでも毎回 lib を作り直す。
     source_top = _make_bundle(
         tmp_path / "incoming_bundle",
         git_rev="new2222",
         built_at="2026-12-10 10:00:00",
         install_dir=target_top,
-        requirements="fastapi==0.2.0\nhttpx==1.0.0\n",
+        requirements="fastapi==0.1.0\n",
     )
 
     def fail_prepare(*, lib_dir: Path, wheels_dir: Path, requirements_file: Path, force: bool = False):
@@ -255,21 +339,14 @@ def test_update_rebuilds_lib_when_requirements_change_and_keeps_old_on_failure(t
     assert (target_top / "system" / "lib" / "old_pkg.txt").read_text(encoding="utf-8") == "v1"
     assert "git:old1111" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
 
-    def succeed_prepare(*, lib_dir: Path, wheels_dir: Path, requirements_file: Path, force: bool = False):
-        assert force is True
-        assert wheels_dir.is_dir()
-        assert requirements_file.is_file()
-        lib_dir.mkdir(parents=True, exist_ok=True)
-        (lib_dir / "new_pkg.txt").write_text("v2", encoding="utf-8")
-
-    monkeypatch.setattr(trial_setup, "prepare_python_packages", succeed_prepare)
+    monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("v2"))
     ok_code = update.run_update(
         source_top=source_top,
         source_system=source_top / "system",
         assume_yes=True,
     )
     assert ok_code == 0
-    assert (target_top / "system" / "lib" / "new_pkg.txt").read_text(encoding="utf-8") == "v2"
+    assert (target_top / "system" / "lib" / "pkg_marker.txt").read_text(encoding="utf-8") == "v2"
     assert not (target_top / "system" / "lib" / "old_pkg.txt").exists()
 
 
@@ -300,10 +377,53 @@ def test_update_warns_when_source_version_is_older_than_target(tmp_path, capsys,
     assert "git:newer99" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
 
 
+def test_load_dotenv_values_falls_back_to_wheel_when_dotenv_missing(tmp_path, monkeypatch):
+    wheels_dir = tmp_path / "wheels"
+    wheels_dir.mkdir()
+    wheel_path = wheels_dir / "python_dotenv-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel_path, "w") as zf:
+        zf.writestr(
+            "dotenv/__init__.py",
+            "from pathlib import Path\n"
+            "def dotenv_values(path, encoding='utf-8-sig', interpolate=False):\n"
+            "    result = {}\n"
+            "    for line in Path(path).read_text(encoding=encoding).splitlines():\n"
+            "        if '=' in line and not line.lstrip().startswith('#'):\n"
+            "            k, v = line.split('=', 1)\n"
+            "            result[k.strip()] = v.strip()\n"
+            "    return result\n",
+        )
+
+    env_path = tmp_path / "facility.env"
+    env_path.write_text("FACILITY_INSTALL_DIR=E:/custom/esona_dir\n", encoding="utf-8")
+
+    saved_dotenv = {k: v for k, v in sys.modules.items() if k == "dotenv" or k.startswith("dotenv.")}
+    for k in saved_dotenv:
+        monkeypatch.delitem(sys.modules, k, raising=False)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if "site-packages" not in p])
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "dotenv" and str(wheel_path) not in sys.path:
+            raise ImportError("No module named 'dotenv'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    try:
+        values = update._load_dotenv_values(env_path, wheels_dir)
+        assert values == {"FACILITY_INSTALL_DIR": "E:/custom/esona_dir"}
+    finally:
+        for k in list(sys.modules):
+            if k == "dotenv" or k.startswith("dotenv."):
+                sys.modules.pop(k, None)
+        sys.modules.update(saved_dotenv)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
 def test_update_batch_logs_missing_python_when_py_unavailable(tmp_path):
-    from tests.test_build_bundle import _write_valid_settings
     from scripts import build_bundle
+    from tests.test_build_bundle import _write_valid_settings
 
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
@@ -338,154 +458,3 @@ def test_update_batch_logs_missing_python_when_py_unavailable(tmp_path):
     assert result.returncode == 1
     log_text = (output / "esona.log").read_text(encoding="utf-8")
     assert "PythonNotFound" in log_text
-
-
-def test_update_stops_and_preserves_existing_work_dirs(tmp_path):
-    target_top = _make_bundle(
-        tmp_path / "facility_esona",
-        git_rev="old1111",
-        built_at="2026-12-01 10:00:00",
-        app_files={"marker.py": "before"},
-    )
-    source_top = _make_bundle(
-        tmp_path / "incoming_bundle",
-        git_rev="new2222",
-        built_at="2026-12-10 10:00:00",
-        install_dir=target_top,
-        app_files={"marker.py": "after"},
-    )
-
-    for dir_name in (update.STAGING_DIR_NAME, update.BACKUP_DIR_NAME):
-        work_dir = target_top / dir_name
-        work_dir.mkdir()
-        (work_dir / "keep.txt").write_text("do-not-delete", encoding="utf-8")
-
-        code = update.run_update(
-            source_top=source_top,
-            source_system=source_top / "system",
-            assume_yes=True,
-        )
-        assert code != 0
-        assert (work_dir / "keep.txt").read_text(encoding="utf-8") == "do-not-delete"
-        assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "before"
-        shutil.rmtree(work_dir)
-
-
-def test_update_rolls_back_when_archiving_unknown_fails(tmp_path, monkeypatch):
-    target_top = _make_bundle(
-        tmp_path / "facility_esona",
-        git_rev="old1111",
-        built_at="2026-12-01 10:00:00",
-        app_files={"marker.py": "old-program"},
-    )
-    (target_top / "system" / "lib").mkdir()
-    (target_top / "top_extra.txt").write_text("top-unknown", encoding="utf-8")
-    (target_top / "system" / "sys_extra.txt").write_text("sys-unknown", encoding="utf-8")
-
-    source_top = _make_bundle(
-        tmp_path / "incoming_bundle",
-        git_rev="new2222",
-        built_at="2026-12-10 10:00:00",
-        install_dir=target_top,
-        app_files={"marker.py": "new-program"},
-    )
-
-    real_move = shutil.move
-
-    def failing_archive_move(src: str, dst: str, *args, **kwargs):
-        if Path(src) == target_top / "system" / "sys_extra.txt":
-            raise OSError("simulated archive failure")
-        return real_move(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(update.shutil, "move", failing_archive_move)
-
-    code = update.run_update(
-        source_top=source_top,
-        source_system=source_top / "system",
-        assume_yes=True,
-    )
-
-    assert code != 0
-    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "old-program"
-    assert "git:old1111" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
-    assert (target_top / "top_extra.txt").read_text(encoding="utf-8") == "top-unknown"
-    assert (target_top / "system" / "sys_extra.txt").read_text(encoding="utf-8") == "sys-unknown"
-    assert not list((target_top / "system").glob("old_layout/update-*"))
-
-
-def test_update_rolls_back_on_keyboard_interrupt(tmp_path, monkeypatch):
-    target_top = _make_bundle(
-        tmp_path / "facility_esona",
-        git_rev="old1111",
-        built_at="2026-12-01 10:00:00",
-        app_files={"marker.py": "old-program"},
-    )
-    (target_top / "system" / "lib").mkdir()
-    source_top = _make_bundle(
-        tmp_path / "incoming_bundle",
-        git_rev="new2222",
-        built_at="2026-12-10 10:00:00",
-        install_dir=target_top,
-        app_files={"marker.py": "new-program"},
-    )
-
-    real_move = shutil.move
-
-    def interrupt_move(src: str, dst: str, *args, **kwargs):
-        if Path(dst) == target_top / "system" / "version.txt" and update.STAGING_DIR_NAME in Path(src).parts:
-            raise KeyboardInterrupt()
-        return real_move(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(update.shutil, "move", interrupt_move)
-
-    code = update.run_update(
-        source_top=source_top,
-        source_system=source_top / "system",
-        assume_yes=True,
-    )
-
-    assert code != 0
-    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "old-program"
-    assert "git:old1111" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
-    assert "KeyboardInterrupt" in (target_top / "esona.log").read_text(encoding="utf-8")
-
-
-def test_load_dotenv_values_falls_back_to_wheel_when_dotenv_missing(tmp_path, monkeypatch):
-    import builtins
-    import sys
-    import zipfile
-
-    wheels_dir = tmp_path / "wheels"
-    wheels_dir.mkdir()
-    wheel_path = wheels_dir / "python_dotenv-1.0.0-py3-none-any.whl"
-    with zipfile.ZipFile(wheel_path, "w") as zf:
-        zf.writestr(
-            "dotenv/__init__.py",
-            "def dotenv_values(path, encoding='utf-8-sig', interpolate=False):\n"
-            "    return {'FACILITY_INSTALL_DIR': 'D:/from_wheel'}\n",
-        )
-
-    env_path = tmp_path / "facility.env"
-    env_path.write_text("FACILITY_INSTALL_DIR=D:/from_wheel\n", encoding="utf-8")
-
-    saved_dotenv = {k: v for k, v in sys.modules.items() if k == "dotenv" or k.startswith("dotenv.")}
-    for k in saved_dotenv:
-        monkeypatch.delitem(sys.modules, k, raising=False)
-    monkeypatch.setattr(sys, "path", [p for p in sys.path if "site-packages" not in p])
-
-    real_import = builtins.__import__
-
-    def fake_import(name, *args, **kwargs):
-        if name == "dotenv" and str(wheel_path) not in sys.path:
-            raise ImportError("No module named 'dotenv'")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", fake_import)
-    try:
-        values = update._load_dotenv_values(env_path, wheels_dir)
-        assert values == {"FACILITY_INSTALL_DIR": "D:/from_wheel"}
-    finally:
-        for k in list(sys.modules):
-            if k == "dotenv" or k.startswith("dotenv."):
-                sys.modules.pop(k, None)
-        sys.modules.update(saved_dotenv)

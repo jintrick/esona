@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import os
 import shutil
 import sys
@@ -47,11 +46,6 @@ SYSTEM_KEEP_NAMES = frozenset({
 })
 
 STAGING_DIR_NAME = ".esona-update-staging"
-BACKUP_DIR_NAME = ".esona-update-backup"
-ACCESS_SOURCE_FILES = (
-    trial_setup.ACCESS_PYTHON_ARCHIVE.name,
-    trial_setup.ACCESS_PYODBC_WHEEL.name,
-)
 
 
 class UpdateStopped(RuntimeError):
@@ -108,46 +102,6 @@ def _parse_version_info(system_dir: Path) -> tuple[str, dt.datetime | None, str]
     return (label, built_dt, git_rev)
 
 
-def _sha256_file(path: Path) -> str | None:
-    if not path.is_file():
-        return None
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _wheels_signature(wheels_dir: Path) -> list[tuple[str, str]] | None:
-    if not wheels_dir.is_dir():
-        return None
-    entries: list[tuple[str, str]] = []
-    for item in sorted(wheels_dir.rglob("*")):
-        if item.is_file():
-            rel = item.relative_to(wheels_dir).as_posix()
-            digest = _sha256_file(item)
-            if digest is not None:
-                entries.append((rel, digest))
-    return entries
-
-
-def _needs_lib_rebuild(source_system: Path, target_system: Path) -> bool:
-    if not (target_system / "lib").is_dir():
-        return True
-    if _sha256_file(source_system / "requirements.txt") != _sha256_file(target_system / "requirements.txt"):
-        return True
-    return _wheels_signature(source_system / "wheels") != _wheels_signature(target_system / "wheels")
-
-
-def _needs_access_runtime_rebuild(source_system: Path, target_system: Path) -> bool:
-    if not (target_system / "runtime" / "access32").exists():
-        return False
-    for name in ACCESS_SOURCE_FILES:
-        if _sha256_file(source_system / "wheels" / name) != _sha256_file(target_system / "wheels" / name):
-            return True
-    return False
-
-
 def _is_target_esona_running(target_top: Path, target_system: Path) -> bool:
     if (target_system / "launcher").is_dir():
         layout = launcher.Layout(target_system / "launcher")
@@ -185,6 +139,24 @@ def _check_replace_locks(paths: list[Path]) -> None:
             ) from error
 
 
+def _validate_source(source_top: Path, source_system: Path) -> None:
+    missing: list[str] = []
+    for name in TOP_MANAGED_FILES:
+        if not (source_top / name).is_file():
+            missing.append(name)
+    for dir_name in SYSTEM_MANAGED_DIRS:
+        if not (source_system / dir_name).is_dir():
+            missing.append(f"system/{dir_name}")
+    for file_name in SYSTEM_MANAGED_FILES:
+        if not (source_system / file_name).is_file():
+            missing.append(f"system/{file_name}")
+    if missing:
+        raise UpdateStopped(
+            f"持ち込んだ一式に必要なファイルまたはフォルダがありません: {', '.join(missing)}",
+            action_hint="開発担当者に連絡し、一式を作り直してもらってください。",
+        )
+
+
 def _resolve_target_dir(source_system: Path, target_override: Path | None) -> Path:
     if target_override is not None:
         return target_override
@@ -220,13 +192,6 @@ def _validate_target(source_top: Path, target_top: Path) -> None:
             "esona が起動中です。",
             action_hint="esona のターミナルをすべて閉じてから、もう一度実行してください。",
         )
-    for work_dir_name in (STAGING_DIR_NAME, BACKUP_DIR_NAME):
-        work_dir = target_top / work_dir_name
-        if work_dir.exists():
-            raise UpdateStopped(
-                f"更新用の作業フォルダが残っています: {work_dir}",
-                action_hint="別の更新が実行中でないか確認し、前回の更新が途中で止まっている場合は状態を確認してからやり直してください。",
-            )
 
 
 def _prepare_staging(
@@ -234,41 +199,34 @@ def _prepare_staging(
     source_system: Path,
     staging_top: Path,
     *,
-    rebuild_lib: bool,
     rebuild_access: bool,
     logger: BatchLogger,
 ) -> None:
-    staging_top.mkdir(parents=False, exist_ok=False)
+    if staging_top.exists():
+        shutil.rmtree(staging_top)
     staging_system = staging_top / "system"
-    staging_system.mkdir(parents=False, exist_ok=False)
+    staging_system.mkdir(parents=True, exist_ok=True)
 
     for name in TOP_MANAGED_FILES:
-        src = source_top / name
-        if src.is_file():
-            shutil.copy2(src, staging_top / name)
+        shutil.copy2(source_top / name, staging_top / name)
 
     for dir_name in SYSTEM_MANAGED_DIRS:
-        src_dir = source_system / dir_name
-        if src_dir.is_dir():
-            shutil.copytree(src_dir, staging_system / dir_name)
+        shutil.copytree(source_system / dir_name, staging_system / dir_name)
 
     for file_name in SYSTEM_MANAGED_FILES:
-        src_file = source_system / file_name
-        if src_file.is_file():
-            shutil.copy2(src_file, staging_system / file_name)
+        shutil.copy2(source_system / file_name, staging_system / file_name)
 
     prev_logger = trial_setup._logger
     trial_setup._logger = logger
     try:
-        if rebuild_lib:
-            logger.set_stage("新しい部品の準備", display_stage="新しいアプリ部品を準備しています")
-            trial_setup.prepare_python_packages(
-                lib_dir=staging_system / "lib",
-                wheels_dir=staging_system / "wheels",
-                requirements_file=staging_system / "requirements.txt",
-                force=True,
-            )
-            logger.finish_stage("新しいアプリ部品を準備しました")
+        logger.set_stage("新しい部品の準備", display_stage="新しいアプリ部品を準備しています")
+        trial_setup.prepare_python_packages(
+            lib_dir=staging_system / "lib",
+            wheels_dir=staging_system / "wheels",
+            requirements_file=staging_system / "requirements.txt",
+            force=True,
+        )
+        logger.finish_stage("新しいアプリ部品を準備しました")
 
         if rebuild_access:
             logger.set_stage("Access読み取り環境の準備", display_stage="Access読み取り環境を準備しています")
@@ -281,13 +239,20 @@ def _prepare_staging(
         trial_setup._logger = prev_logger
 
 
-def _collect_unknown_entries(target_top: Path, target_system: Path) -> tuple[list[Path], list[Path]]:
+def _replace_dir(src_dir: Path, dest_dir: Path) -> None:
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    dest_dir.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(src_dir, dest_dir)
+
+
+def _archive_unknown_entries(target_top: Path, target_system: Path, logger: BatchLogger) -> None:
     legacy_top_names = (
         set(launcher.FORMER_TOP_BATCHES)
         | set(trial_setup.LEGACY_DIRS)
         | set(trial_setup.LEGACY_FILES)
     )
-    allowed_top = set(TOP_MANAGED_FILES) | TOP_KEEP_NAMES | legacy_top_names | {STAGING_DIR_NAME, BACKUP_DIR_NAME}
+    allowed_top = set(TOP_MANAGED_FILES) | TOP_KEEP_NAMES | legacy_top_names | {STAGING_DIR_NAME}
     allowed_system = set(SYSTEM_MANAGED_DIRS) | set(SYSTEM_MANAGED_FILES) | SYSTEM_KEEP_NAMES
 
     unknown_top = [p for p in sorted(target_top.iterdir()) if p.name not in allowed_top]
@@ -295,99 +260,52 @@ def _collect_unknown_entries(target_top: Path, target_system: Path) -> tuple[lis
         p for p in sorted(target_system.iterdir())
         if p.name not in allowed_system and not p.name.endswith(".bak")
     ]
-    return unknown_top, unknown_system
+    if not unknown_top and not unknown_system:
+        return
+
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    archive_dir = target_system / "old_layout" / f"update-{stamp}"
+    index = 1
+    while archive_dir.exists():
+        index += 1
+        archive_dir = target_system / "old_layout" / f"update-{stamp}_{index}"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+
+    for item in unknown_top:
+        dest = archive_dir / item.name
+        shutil.move(str(item), str(dest))
+        logger.record(f"構成外の項目を退避しました: {item} -> {dest}")
+    for item in unknown_system:
+        dest = archive_dir / "system" / item.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(item), str(dest))
+        logger.record(f"構成外の項目を退避しました: {item} -> {dest}")
 
 
-def _swap_with_rollback(
+def _apply_staged_update(
     target_top: Path,
     target_system: Path,
     staging_top: Path,
-    backup_top: Path,
     *,
-    rebuild_lib: bool,
     rebuild_access: bool,
     logger: BatchLogger,
 ) -> None:
-    backup_top.mkdir(parents=False, exist_ok=False)
-    backup_system = backup_top / "system"
-    backup_system.mkdir(parents=False, exist_ok=False)
     staging_system = staging_top / "system"
 
-    moved_pairs: list[tuple[Path, Path]] = []
-    placed_paths: list[Path] = []
-    created_archive_dir: Path | None = None
+    for dir_name in SYSTEM_MANAGED_DIRS:
+        _replace_dir(staging_system / dir_name, target_system / dir_name)
 
-    def move_and_record(orig: Path, dest: Path) -> None:
-        if orig.exists():
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(orig), str(dest))
-            moved_pairs.append((orig, dest))
+    _replace_dir(staging_system / "lib", target_system / "lib")
+    if rebuild_access:
+        _replace_dir(staging_system / "runtime" / "access32", target_system / "runtime" / "access32")
 
-    def place_from_staging(staged: Path, dest: Path) -> None:
-        if staged.exists():
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(staged), str(dest))
-            placed_paths.append(dest)
+    for name in TOP_MANAGED_FILES:
+        os.replace(staging_top / name, target_top / name)
 
-    try:
-        for name in TOP_MANAGED_FILES:
-            move_and_record(target_top / name, backup_top / name)
-        for dir_name in SYSTEM_MANAGED_DIRS:
-            move_and_record(target_system / dir_name, backup_system / dir_name)
-        for file_name in SYSTEM_MANAGED_FILES:
-            move_and_record(target_system / file_name, backup_system / file_name)
-        if rebuild_lib:
-            move_and_record(target_system / "lib", backup_system / "lib")
-        if rebuild_access:
-            move_and_record(target_system / "runtime" / "access32", backup_system / "runtime" / "access32")
+    for file_name in SYSTEM_MANAGED_FILES:
+        os.replace(staging_system / file_name, target_system / file_name)
 
-        for name in TOP_MANAGED_FILES:
-            place_from_staging(staging_top / name, target_top / name)
-        for dir_name in SYSTEM_MANAGED_DIRS:
-            place_from_staging(staging_system / dir_name, target_system / dir_name)
-        for file_name in SYSTEM_MANAGED_FILES:
-            place_from_staging(staging_system / file_name, target_system / file_name)
-        if rebuild_lib:
-            place_from_staging(staging_system / "lib", target_system / "lib")
-        if rebuild_access:
-            place_from_staging(staging_system / "runtime" / "access32", target_system / "runtime" / "access32")
-
-        unknown_top, unknown_system = _collect_unknown_entries(target_top, target_system)
-        if unknown_top or unknown_system:
-            stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-            archive_dir = target_system / "old_layout" / f"update-{stamp}"
-            index = 1
-            while archive_dir.exists():
-                index += 1
-                archive_dir = target_system / "old_layout" / f"update-{stamp}_{index}"
-            archive_dir.mkdir(parents=True, exist_ok=False)
-            created_archive_dir = archive_dir
-
-            for item in unknown_top:
-                dest = archive_dir / item.name
-                move_and_record(item, dest)
-                logger.record(f"構成外の項目を退避しました: {item} -> {dest}")
-            for item in unknown_system:
-                dest = archive_dir / "system" / item.name
-                move_and_record(item, dest)
-                logger.record(f"構成外の項目を退避しました: {item} -> {dest}")
-    except BaseException:
-        logger.record("入れ替え中にエラーまたは中断が発生したため、更新前の状態へ戻します。")
-        for placed in reversed(placed_paths):
-            if placed.is_dir():
-                shutil.rmtree(placed, ignore_errors=True)
-            elif placed.exists():
-                placed.unlink(missing_ok=True)
-        for orig, dest in reversed(moved_pairs):
-            if dest.exists() and not orig.exists():
-                try:
-                    orig.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(dest), str(orig))
-                except OSError as rollback_err:
-                    logger.record(f"ロールバック中に一部を戻せませんでした: {orig} ({rollback_err})")
-        if created_archive_dir is not None and created_archive_dir.exists():
-            shutil.rmtree(created_archive_dir, ignore_errors=True)
-        raise
+    _archive_unknown_entries(target_top, target_system, logger)
 
 
 def run_update(
@@ -398,6 +316,7 @@ def run_update(
     assume_yes: bool = False,
 ) -> int:
     try:
+        _validate_source(source_top, source_system)
         target_top = _resolve_target_dir(source_system, target_override)
         _validate_target(source_top, target_top)
     except UpdateStopped as stopped:
@@ -425,16 +344,13 @@ def run_update(
             print("更新を中止しました。何も変更していません。")
             return 0
 
-    rebuild_lib = _needs_lib_rebuild(source_system, target_system)
-    rebuild_access = _needs_access_runtime_rebuild(source_system, target_system)
-
+    rebuild_access = (target_system / "runtime" / "access32").exists()
     lock_targets = [
         *(target_top / name for name in TOP_MANAGED_FILES),
         *(target_system / name for name in SYSTEM_MANAGED_DIRS),
         *(target_system / name for name in SYSTEM_MANAGED_FILES),
+        target_system / "lib",
     ]
-    if rebuild_lib:
-        lock_targets.append(target_system / "lib")
     if rebuild_access:
         lock_targets.append(target_system / "runtime" / "access32")
 
@@ -446,10 +362,7 @@ def run_update(
         return 1
 
     staging_top = target_top / STAGING_DIR_NAME
-    backup_top = target_top / BACKUP_DIR_NAME
     log_path = target_top / "esona.log"
-    created_staging = False
-    created_backup = False
 
     with BatchLogger("esona の更新", log_path, app_root=target_system) as logger:
         logger.record(f"更新元: {source_top}")
@@ -458,30 +371,30 @@ def run_update(
         logger.record(f"更新後の版: {source_ver_label}")
         try:
             logger.set_stage("更新ファイルの準備", display_stage="新しいファイルを準備しています")
-            created_staging = not staging_top.exists()
             _prepare_staging(
                 source_top,
                 source_system,
                 staging_top,
-                rebuild_lib=rebuild_lib,
                 rebuild_access=rebuild_access,
                 logger=logger,
             )
             logger.finish_stage("新しいファイルを準備しました")
 
+            if _is_target_esona_running(target_top, target_system):
+                shutil.rmtree(staging_top, ignore_errors=True)
+                logger.record("結果: 停止（入れ替え直前に esona の起動を検出）")
+                logger.say("[停止] esona が起動中です。")
+                logger.say("次にすること: esona のターミナルをすべて閉じてから、もう一度実行してください。")
+                return 1
+
             logger.set_stage("ファイルの入れ替え", display_stage="プログラムを入れ替えています")
-            created_backup = not backup_top.exists()
-            _swap_with_rollback(
+            _apply_staged_update(
                 target_top,
                 target_system,
                 staging_top,
-                backup_top,
-                rebuild_lib=rebuild_lib,
                 rebuild_access=rebuild_access,
                 logger=logger,
             )
-            if backup_top.exists():
-                shutil.rmtree(backup_top, ignore_errors=True)
             if staging_top.exists():
                 shutil.rmtree(staging_top, ignore_errors=True)
             logger.finish_stage("プログラムを入れ替えました")
@@ -490,24 +403,13 @@ def run_update(
             logger.say("更新しました。esona.bat から起動してください。")
             return 0
         except KeyboardInterrupt:
-            if created_staging and staging_top.exists():
-                shutil.rmtree(staging_top, ignore_errors=True)
-            if created_backup and backup_top.exists() and not any(backup_top.iterdir()):
-                shutil.rmtree(backup_top, ignore_errors=True)
             logger.record("結果: 中断（KeyboardInterrupt）")
-            logger.say("更新を中断しました。更新前の状態に戻しています。")
+            logger.say("更新を中断しました。同じ更新バッチをもう一度実行してください。")
             return 130
-        except FileExistsError as error:
-            logger.record(f"結果: 停止（作業フォルダが既に存在します: {error}）")
-            logger.say(f"[停止] 作業フォルダが既に存在するため中断しました: {error}")
-            return 1
         except Exception as error:  # noqa: BLE001
-            if created_staging and staging_top.exists():
-                shutil.rmtree(staging_top, ignore_errors=True)
-            if created_backup and backup_top.exists() and not any(backup_top.iterdir()):
-                shutil.rmtree(backup_top, ignore_errors=True)
             logger.record(f"結果: 失敗（{type(error).__name__}）")
             logger.record_failure(error)
+            logger.say("更新を完了できませんでした。同じ更新バッチをもう一度実行してください。")
             return 1
 
 
