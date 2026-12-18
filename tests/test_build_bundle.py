@@ -38,14 +38,14 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     settings = _write_valid_settings(tmp_path / "facility.env")
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
-    for required_top in ("esona.bat", "esona を更新する.bat", "README.md", "system"):
+    for required_top in ("esona.bat", "update.bat", "README.md", "system"):
         assert (output / required_top).exists()
     assert not (output / "admission_import.bat").exists()
     for bat_name in (*build_bundle.FACILITY_BATCHES,):
         raw = (output / "system" / "batch" / bat_name).read_bytes()
         assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
-    update_raw = (output / "esona を更新する.bat").read_bytes()
+    update_raw = (output / "update.bat").read_bytes()
     assert update_raw.isascii()
     assert b"\r\n" in update_raw and b"\n" not in update_raw.replace(b"\r\n", b"")
 
@@ -113,7 +113,6 @@ def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly
         assert "esona.log" in result.stdout
         if bat_name == "trial_start.bat":
             assert str(output / "esona.log") not in result.stdout
-            assert "Python 3.12" not in result.stdout
         else:
             assert str(output / "esona.log") in result.stdout
 

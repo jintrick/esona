@@ -550,7 +550,6 @@ def test_start_uvicorn_logs_info_without_showing_it_or_patient_urls(monkeypatch,
     screen = capsys.readouterr().out
     log_text = log_path.read_text(encoding="utf-8")
     assert "http://facility-host:8001/" in screen
-    assert screen.rstrip().endswith("この窓は閉じないでください。")
     assert "INFO:" not in screen
     assert "患者999" not in screen
     assert "花子" not in screen

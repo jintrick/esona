@@ -1,4 +1,4 @@
-"""Tests for facility/update.py and facility/esona を更新する.bat."""
+"""Tests for facility/update.py and facility/update.bat."""
 from __future__ import annotations
 
 import builtins
@@ -34,7 +34,7 @@ def _make_bundle(
 
     (root / "esona.bat").write_text("@echo off\r\n", encoding="ascii")
     (root / "README.md").write_text(f"# esona {git_rev}\n", encoding="utf-8")
-    (root / "esona を更新する.bat").write_text("@echo off\r\n", encoding="ascii")
+    (root / "update.bat").write_text("@echo off\r\n", encoding="ascii")
 
     (system / "app" / "__init__.py").write_text("", encoding="utf-8")
     for rel, content in (app_files or {}).items():
@@ -467,7 +467,7 @@ def test_update_batch_logs_missing_python_when_py_unavailable(tmp_path):
         "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
     }
     result = subprocess.run(
-        ["cmd.exe", "/c", str(output / "esona を更新する.bat")],
+        ["cmd.exe", "/c", str(output / "update.bat")],
         cwd=output,
         input="\n",
         capture_output=True,

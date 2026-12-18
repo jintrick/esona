@@ -1,6 +1,6 @@
 """現行の i-MEDIC DB を特定し、esona が読めるか、移行先と番号が一致するかを調べる。
 
-すべて読み取り専用。画面と記録ファイルに出すのは、接続先・DB名・テーブル名・列名・件数だけで、
+すべて読み取り専用。画面とログファイルに出すのは、接続先・DB名・テーブル名・列名・件数だけで、
 利用者のデータは出さない。施設のサーバーで imedic_check.bat から実行する。
 """
 from __future__ import annotations
@@ -190,7 +190,7 @@ def read_numbers(conn: Any) -> tuple[dict, dict]:
 
 
 def service_ports() -> list[int]:
-    """この機械の PostgreSQL のポート。Windows のサービス設定から読む。"""
+    """このサーバーの PostgreSQL のポート。Windows のサービス設定から読む。"""
     preset = os.environ.get("ESONA_PG_PORTS")  # 開発機での試験用（開発機の PostgreSQL はサービスではない）
     if preset:
         return [int(port) for port in preset.split(",")]
@@ -227,7 +227,7 @@ class Asker:
         self.read = read
 
     def __call__(self, label: str) -> str:
-        # 答えにはパスワードが含まれるので、記録ファイルには質問だけを残す。
+        # 答えにはパスワードが含まれるので、ログファイルには質問だけを残す。
         self.log.set_stage_heartbeat(False)
         self.log.say(f"      {label}")
         try:
@@ -304,11 +304,11 @@ def run(log: BatchLogger, ask: Asker) -> int:
         skip.add(int(env["APP_DB_PORT"]))
     skip -= {int(p) for p in os.environ.get("ESONA_PG_PORTS", "").split(",") if p}
     ports = service_ports()
-    log.say(f"      この機械の PostgreSQL のポート: {', '.join(map(str, ports)) or 'なし'}")
+    log.say(f"      このサーバーの PostgreSQL ポート: {', '.join(map(str, ports)) or 'なし'}")
     candidates: list[Target] = []
     for port in ports:
         if port in skip:
-            log.say(f"      ポート {port} は esona の施設DBなので調べません。")
+            log.say(f"      ポート {port} は esona のアプリ用DBなのでスキップします。")
         else:
             candidates += find_on_port(port, log, ask)
     if not candidates:
@@ -328,11 +328,11 @@ def run(log: BatchLogger, ask: Asker) -> int:
     finally:
         conn.close()
     if problems:
-        log.say(f"[結果] 読める取り込み {ok} 本、読めない取り込み {len(problems)} 本")
+        log.say(f"[結果] PREPARE 成功 {ok} 本、失敗 {len(problems)} 本")
         for name, reason in problems:
             log.say(f"        {name}: {reason}")
     else:
-        log.say(f"[結果] 取り込み {ok} 本すべて読めます。")
+        log.say(f"[結果] SQL {ok} 本すべて PREPARE 成功しました。")
 
     log.say()
     log.set_stage("移行先の i-MEDIC と番号を比べています")
@@ -360,8 +360,8 @@ def run(log: BatchLogger, ask: Asker) -> int:
         conn.close()
     patients = compare(numbers[0], other[0])
     admissions = compare(numbers[1], other[1])
-    report(log, "利用者（利用者ID が同じ人の、内部番号 ptid）", "ptid ", patients)
-    report(log, "入所・SS（利用者ID・日時・種類が同じものの、履歴番号 rireki_id）", "rireki_id ", admissions)
+    report(log, "利用者（利用者ID が同じ人の ptid）", "ptid ", patients)
+    report(log, "入所・SS（利用者ID・日時・種類が同じものの rireki_id）", "rireki_id ", admissions)
     log.say()
     if not patients.same + patients.different or not admissions.same + admissions.different:
         log.say("[結果] 両方にある利用者か入所が 1 件も無いため、番号が一致するか判断できません。")
@@ -373,7 +373,7 @@ def run(log: BatchLogger, ask: Asker) -> int:
 
 
 def main() -> int:
-    with BatchLogger("i-MEDIC データベースの調査", default_log_path(), app_root=HERE) as log:
+    with BatchLogger("i-MEDIC DB の照合", default_log_path(), app_root=HERE) as log:
         try:
             return run(log, Asker(log))
         except KeyboardInterrupt:

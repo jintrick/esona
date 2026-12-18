@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-rem 施設へ持ち込む一式を ..\esona_bundle\esona_日付-時刻 に作る（前の版は残る）。
+rem 配布バンドルを ..\esona_bundle\esona_日付-時刻 に作る（前の版は残る）。
 setlocal
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
@@ -33,11 +33,11 @@ if defined ESONA_BUNDLE_OUTPUT (
   )
 )
 
-echo 施設へ持ち込む一式を作成しています: %OUTPUT_DIR%
+echo 配布バンドルを作成しています: %OUTPUT_DIR%
 "%PYTHON%" "%REPO_ROOT%\scripts\build_bundle.py" --output "%OUTPUT_DIR%" --clean
 if errorlevel 1 (
   echo.
-  echo [エラー] 持ち込む一式を作成できませんでした。
+  echo [エラー] 配布バンドルを作成できませんでした。
   pause
   exit /b 1
 )

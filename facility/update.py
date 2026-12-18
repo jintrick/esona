@@ -1,4 +1,4 @@
-"""施設の esona を持ち込んだ一式で更新する。esona を更新する.bat から実行する。"""
+"""施設の esona をバンドルで更新する。update.bat から実行する。"""
 from __future__ import annotations
 
 import argparse
@@ -152,8 +152,8 @@ def _validate_source(source_top: Path, source_system: Path) -> None:
             missing.append(f"system/{file_name}")
     if missing:
         raise UpdateStopped(
-            f"持ち込んだ一式に必要なファイルまたはフォルダがありません: {', '.join(missing)}",
-            action_hint="開発担当者に連絡し、一式を作り直してもらってください。",
+            f"バンドルに必要なファイルまたはフォルダがありません: {', '.join(missing)}",
+            action_hint="バンドルを再作成してください。",
         )
 
 
@@ -165,7 +165,7 @@ def _resolve_target_dir(source_system: Path, target_override: Path | None) -> Pa
     if not raw:
         raise UpdateStopped(
             f"facility.env に {FACILITY_INSTALL_DIR_KEY} が設定されていません。",
-            action_hint="開発担当者に連絡し、更新先の設定を含めて一式を作り直してもらってください。",
+            action_hint="FACILITY_INSTALL_DIR を設定してバンドルを再作成してください。",
         )
     return Path(raw)
 
@@ -173,19 +173,19 @@ def _resolve_target_dir(source_system: Path, target_override: Path | None) -> Pa
 def _validate_target(source_top: Path, target_top: Path) -> None:
     if not target_top.is_dir():
         raise UpdateStopped(
-            f"更新先のフォルダが見つかりません: {target_top}",
-            action_hint="初回導入の場合は README.md の「導入」手順を行ってください。",
+            f"インストール先フォルダが見つかりません: {target_top}",
+            action_hint="初回インストールの場合は README.md の「インストール」手順を行ってください。",
         )
     if source_top.resolve() == target_top.resolve():
         raise UpdateStopped(
-            "更新元と更新先のフォルダが同じです。",
-            action_hint="更新先のフォルダの中にあるバッチではなく、新しく持ち込んだ一式のバッチを実行してください。",
+            "更新元とインストール先のフォルダが同じです。",
+            action_hint="インストール先ではなく、新しいバンドルの update.bat を実行してください。",
         )
     target_system = target_top / "system"
     if not (target_system / "version.txt").is_file() and not (target_top / "esona.bat").is_file():
         raise UpdateStopped(
-            f"更新先のフォルダは esona の一式ではありません: {target_top}",
-            action_hint="設定されたコピー先フォルダを確認してください。",
+            f"インストール先フォルダは esona のバンドル構成ではありません: {target_top}",
+            action_hint="FACILITY_INSTALL_DIR の設定を確認してください。",
         )
     if _is_target_esona_running(target_top, target_system):
         raise UpdateStopped(
@@ -218,21 +218,21 @@ def _prepare_staging(
     prev_logger = trial_setup._logger
     trial_setup._logger = logger
     try:
-        logger.set_stage("新しい部品の準備", display_stage="新しいアプリ部品を準備しています")
+        logger.set_stage("Python パッケージのインストール", display_stage="Python パッケージをインストールしています")
         trial_setup.prepare_python_packages(
             lib_dir=staging_system / "lib",
             wheels_dir=staging_system / "wheels",
             requirements_file=staging_system / "requirements.txt",
             force=True,
         )
-        logger.finish_stage("新しいアプリ部品を準備しました")
+        logger.finish_stage("Python パッケージをインストールしました")
 
-        logger.set_stage("Access読み取り環境の準備", display_stage="Access読み取り環境を準備しています")
+        logger.set_stage("Access 読み取り用の 32 ビット版 Python の準備", display_stage="Access 読み取り用の 32 ビット版 Python を準備しています")
         trial_setup.prepare_access_runtime(
             runtime_root=staging_system / "runtime" / "access32",
             wheels_dir=staging_system / "wheels",
         )
-        logger.finish_stage("Access読み取り環境を準備しました")
+        logger.finish_stage("Access 読み取り用の 32 ビット版 Python を準備しました")
     finally:
         trial_setup._logger = prev_logger
 
@@ -322,11 +322,11 @@ def run_update(
     source_ver_label, source_dt, _ = _parse_version_info(source_system)
 
     print("esona を更新します。")
-    print(f"  更新先フォルダ: {target_top}")
-    print(f"  入っている版  : {target_ver_label}")
-    print(f"  持ち込んだ版  : {source_ver_label}")
+    print(f"  インストール先    : {target_top}")
+    print(f"  現在のバージョン  : {target_ver_label}")
+    print(f"  新しいバージョン  : {source_ver_label}")
     if source_dt is not None and target_dt is not None and source_dt < target_dt:
-        print("[警告] 持ち込んだ版の方が、現在入っている版より古い日時です。")
+        print("[警告] 新しいバージョンの方が、現在のバージョンより古い日時です。")
 
     if not assume_yes:
         try:
@@ -357,9 +357,9 @@ def run_update(
 
     with BatchLogger("esona の更新", log_path, app_root=target_system) as logger:
         logger.record(f"更新元: {source_top}")
-        logger.record(f"更新先: {target_top}")
-        logger.record(f"更新前の版: {target_ver_label}")
-        logger.record(f"更新後の版: {source_ver_label}")
+        logger.record(f"インストール先: {target_top}")
+        logger.record(f"更新前バージョン: {target_ver_label}")
+        logger.record(f"更新後バージョン: {source_ver_label}")
         try:
             logger.set_stage("更新ファイルの準備", display_stage="新しいファイルを準備しています")
             _prepare_staging(
@@ -393,18 +393,18 @@ def run_update(
             return 0
         except KeyboardInterrupt:
             logger.record("結果: 中断（KeyboardInterrupt）")
-            logger.say("更新を中断しました。同じ更新バッチをもう一度実行してください。")
+            logger.say("更新を中断しました。update.bat をもう一度実行してください。")
             return 130
         except Exception as error:  # noqa: BLE001
             logger.record(f"結果: 失敗（{type(error).__name__}）")
             logger.record_failure(error)
-            logger.say("更新を完了できませんでした。同じ更新バッチをもう一度実行してください。")
+            logger.say("更新を完了できませんでした。update.bat をもう一度実行してください。")
             return 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="施設の esona を持ち込んだ一式で更新します")
-    parser.add_argument("--target", type=Path, help="更新先フォルダ（省略時は facility.env の FACILITY_INSTALL_DIR）")
+    parser = argparse.ArgumentParser(description="施設の esona をバンドルで更新します")
+    parser.add_argument("--target", type=Path, help="インストール先フォルダ（省略時は facility.env の FACILITY_INSTALL_DIR）")
     parser.add_argument("--yes", action="store_true", help="確認を省略して更新を実行する")
     args = parser.parse_args(argv)
     return run_update(target_override=args.target, assume_yes=args.yes)

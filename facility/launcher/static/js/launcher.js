@@ -2,7 +2,7 @@ const token = location.hash.slice(1);
 const headers = { "X-Token": token };
 const dialog = document.getElementById("confirm");
 const message = document.getElementById("message");
-const stopped = "メニューが終わっています。このページを閉じて、esona.bat をもう一度押してください。";
+const stopped = "メニューが終わっています。このページを閉じて、esona.bat をもう一度実行してください。";
 let chosen = null;
 
 async function refresh() {

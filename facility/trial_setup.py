@@ -1,6 +1,6 @@
 """本番試用の準備と起動。trial_start.bat から実行する。インターネットには出ない。
 
-必要なときだけ部品と32ビット Access ランタイムを用意し、両DBへの接続確認・表の更新を行ってから
+必要なときだけ Python パッケージと Access 読み取り用の 32 ビット版 Python を用意し、両DBへの接続確認・スキーマ更新を行ってから
 アプリを起動する。2回目以降は済んでいる準備を飛ばしてすぐ起動する。
 """
 from __future__ import annotations
@@ -114,7 +114,7 @@ def fail(msg: str, *, display_message: str | None = None) -> None:
 
 def _failure_for_stage() -> str:
     return (
-        "処理を完了できませんでした。記録ファイルの esona.log を担当者にお渡しください。"
+        "処理を完了できませんでした。esona.log を確認してください。"
     )
 
 
@@ -193,9 +193,9 @@ def write_env(v: dict[str, str]) -> None:
     if ENV.exists():
         backup = ENV.with_name(f"{ENV.name}.bak")
         ENV.replace(backup)
-        say("      前の設定を控えとして保存しました。")
+        say("      前の設定をバックアップしました。")
         if _logger is not None:
-            _logger.record(f"以前の設定を控えとして保存しました: {backup}")
+            _logger.record(f"以前の設定をバックアップしました: {backup}")
     lines = ["# trial_setup.py が作った設定。"]
     lines.extend(f"{key}={value}" for key, value in v.items())
     ENV.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -249,9 +249,9 @@ def migrate_legacy_layout() -> None:
                 _logger.record(line)
             _logger.record(f"--- 旧 {legacy_log_name} ここまで ---")
             migrated_logs.append(legacy_log)
-            _logger.record(f"以前の記録を引き継ぎました: {legacy_log}")
+            _logger.record(f"以前のログを引き継ぎました: {legacy_log}")
     if migrated_logs:
-        say(f"      以前の記録を引き継ぎました（{len(migrated_logs)} 件）。")
+        say(f"      以前のログを引き継ぎました（{len(migrated_logs)} 件）。")
 
     archive_dir = _unique_archive_dir(
         here_resolved / "old_layout",
@@ -275,8 +275,8 @@ def migrate_legacy_layout() -> None:
         if name in present_files
     ]
     if retired_batches:
-        say(f"      旧版の起動・移行用バッチを整理しました（{'、'.join(retired_batches)}）。")
-    say(f"      以前のファイルを整理しました（フォルダー {len(present_dirs)} 個、ファイル {len(present_files)} 個）。")
+        say(f"      旧バージョンのバッチを退避しました（{'、'.join(retired_batches)}）。")
+    say(f"      旧構成のファイルを退避しました（フォルダ {len(present_dirs)} 個、ファイル {len(present_files)} 個）。")
     if _logger is not None:
         _logger.record(f"以前のファイルの退避先: {archive_dir}")
     finish_stage("以前の設定とファイルを整理しました")
@@ -294,7 +294,7 @@ def ensure_trial_settings(v: dict[str, str]) -> None:
     except ValueError:
         fail(
             f"APP_PORT must be a number: {v['APP_PORT']}",
-            display_message="アプリの待受設定を確認できませんでした。施設担当者にご相談ください。",
+            display_message="APP_PORT の設定が不正です。esona.log を確認してください。",
         )
     if not v.get("TRIAL_APP_BIND_HOST"):
         v["TRIAL_APP_BIND_HOST"] = DEFAULT_BIND_HOST
@@ -353,7 +353,7 @@ def connect_until_ok(
                 f"{what} に接続できませんでした。\n{problem.message}",
                 display_message=(
                     "データベースに接続できませんでした。入力した接続先と施設内の接続状態を確認してください。"
-                    "解決しない場合は記録ファイルの esona.log を担当者にお渡しください。"
+                    "詳細は esona.log を確認してください。"
                 ),
             ) from caught_error
         say("      もう一度接続を確認します。")
@@ -398,7 +398,7 @@ def run_with_heartbeat(cmd: list[str], timeout: int) -> int:
                 return
             if time.monotonic() - last[0] >= HEARTBEAT_SEC:
                 if _logger is not None:
-                    _logger.record(f"依存部品の準備を実行中です（経過 {time.monotonic() - t0:.0f} 秒）")
+                    _logger.record(f"Python パッケージをインストール中です（経過 {time.monotonic() - t0:.0f} 秒）")
                 last[0] = time.monotonic()
 
     threading.Thread(target=watch, daemon=True).start()
@@ -406,7 +406,7 @@ def run_with_heartbeat(cmd: list[str], timeout: int) -> int:
         assert proc.stdout is not None
         for line in proc.stdout:
             if line.strip() and _logger is not None:
-                _logger.record(f"[依存部品の準備] {line.rstrip()}")
+                _logger.record(f"[pip install] {line.rstrip()}")
             last[0] = time.monotonic()
         code = proc.wait()
     finally:
@@ -421,7 +421,7 @@ def find_postgresql() -> tuple[str, int]:
     except ImportError:
         fail(
             "PostgreSQL service discovery is available only on Windows.",
-            display_message="このパソコンでアプリ用データベースを確認できませんでした。施設担当者にご相談ください。",
+            display_message="このサーバーで PostgreSQL サービスを確認できませんでした。",
         )
     if os.environ.get("ESONA_PG_PORT"):  # 開発機での試験用（開発機の PostgreSQL はサービスではない）
         return "（試験用の指定）", int(os.environ["ESONA_PG_PORT"])
@@ -445,7 +445,7 @@ def find_postgresql() -> tuple[str, int]:
     if not found:
         fail(
             "No PostgreSQL service was found on this machine.",
-            display_message="アプリ用データベースが見つかりません。施設担当者にご相談ください。",
+            display_message="PostgreSQL サービスが見つかりません。",
         )
     for name, image in found:
         if _logger is not None:
@@ -458,7 +458,7 @@ def find_postgresql() -> tuple[str, int]:
     if len(matching_services) != 1:
         fail(
             f"Expected one PostgreSQL {PG_MAJOR} service, found {len(matching_services)}.",
-            display_message="アプリ用データベースを特定できませんでした。施設担当者にご相談ください。",
+            display_message="PostgreSQL サービスの特定に失敗しました。esona.log を確認してください。",
         )
     name, image = matching_services[0]
     if _logger is not None:
@@ -467,7 +467,7 @@ def find_postgresql() -> tuple[str, int]:
     if not m:
         fail(
             "Could not read the PostgreSQL data directory from its service configuration.",
-            display_message="アプリ用データベースの接続先を確認できませんでした。施設担当者にご相談ください。",
+            display_message="PostgreSQL のデータディレクトリを確認できませんでした。",
         )
     conf = Path(m.group(1)) / "postgresql.conf"
     try:
@@ -475,7 +475,7 @@ def find_postgresql() -> tuple[str, int]:
     except OSError:
         fail(
             f"Could not read PostgreSQL configuration: {conf}",
-            display_message="アプリ用データベースの設定を確認できませんでした。施設担当者にご相談ください。",
+            display_message="postgresql.conf を読み取れませんでした。",
         )
     pm = re.search(r"^\s*port\s*=\s*(\d+)", text, re.M)
     if pm:
@@ -538,7 +538,7 @@ def _extract_access_runtime(
     if not python_archive.is_file() or not pyodbc_wheel.is_file():
         fail(
             f"Required Access reader files are missing: {python_archive}, {pyodbc_wheel}",
-            display_message="帳票の読み取りに必要なファイルが見つかりません。新しい一式をもう一度コピーして起動してください。",
+            display_message="Access 読み取り用の 32 ビット版 Python のファイルが見つかりません。バンドルを確認してください。",
         )
 
     if runtime_stage.exists():
@@ -572,7 +572,7 @@ def _extract_access_runtime(
 
         extension = list(site_packages.glob("pyodbc*.pyd"))
         if not extension or not list(site_packages.glob("msvcp140-*.dll")):
-            raise ValueError("pyodbc の32ビット部品が不完全です。")
+            raise ValueError("pyodbc の 32 ビットパッケージが不完全です。")
         pth = runtime_stage / "python312._pth"
         if not pth.is_file():
             raise ValueError("32ビット Python の検索パス設定が見つかりません。")
@@ -587,7 +587,7 @@ def _extract_access_runtime(
             shutil.rmtree(runtime_stage)
         raise SetupError(
             f"Could not prepare the Access reader runtime: {error}",
-            display_message="帳票の読み取り準備に失敗しました。新しい一式をもう一度コピーして起動してください。",
+            display_message="Access 読み取り用の 32 ビット版 Python の展開に失敗しました。バンドルを確認してください。",
         ) from error
 
 
@@ -601,10 +601,10 @@ def prepare_access_runtime(runtime_root: Path | None = None, wheels_dir: Path | 
     pyodbc_wheel = ACCESS_PYODBC_WHEEL if wheels_dir is None else wheels / ACCESS_PYODBC_WHEEL.name
 
     if _verify_access_runtime(runtime / "python.exe"):
-        say("      帳票の読み取り準備はできています。")
+        say("      Access 読み取り用の 32 ビット版 Python はインストール済みです。")
         return
 
-    say("      帳票の読み取りを準備しています。")
+    say("      Access 読み取り用の 32 ビット版 Python を展開しています。")
     _extract_access_runtime(runtime_stage, python_archive, pyodbc_wheel)
     if runtime_backup.exists():
         shutil.rmtree(runtime_backup)
@@ -623,11 +623,11 @@ def prepare_access_runtime(runtime_root: Path | None = None, wheels_dir: Path | 
             runtime_backup.replace(runtime)
         fail(
             f"Could not start the Access reader runtime: {runtime / 'python.exe'}",
-            display_message="帳票の読み取り準備に失敗しました。記録ファイルの esona.log を担当者にお渡しください。",
+            display_message="Access 読み取り用の 32 ビット版 Python の検証に失敗しました。esona.log を確認してください。",
         )
     if runtime_backup.exists():
         shutil.rmtree(runtime_backup)
-    say("      帳票の読み取り準備ができました。")
+    say("      Access 読み取り用の 32 ビット版 Python の準備が完了しました。")
 
 
 def prepare_python_packages(
@@ -637,22 +637,22 @@ def prepare_python_packages(
     requirements_file: Path | None = None,
     force: bool = False,
 ) -> None:
-    """必要なときだけ wheels から Python 部品を lib へ導入する。"""
+    """必要なときだけ wheels から Python パッケージを lib へインストールする。"""
     target_lib = LIB if lib_dir is None else lib_dir
     source_wheels = WHEELS if wheels_dir is None else wheels_dir
     req_file = (HERE / "requirements.txt") if requirements_file is None else requirements_file
 
     if not force and ((target_lib / "fastapi").exists() and (target_lib / "psycopg2").exists()
             and any(target_lib.glob("pyodbc*.pyd"))):
-        say("      アプリの起動に必要な部品はそろっています。")
+        say("      Python パッケージはインストール済みです。")
         return
 
-    say("      アプリの起動に必要な部品を準備しています。時間がかかることがあります。")
+    say("      Python パッケージをインストールしています。時間がかかることがあります。")
     pip_wheels = sorted(source_wheels.glob("pip-*.whl"))
     if not pip_wheels:
         fail(
             f"Offline package installer is missing from {source_wheels}",
-            display_message="起動に必要なファイルが見つかりません。新しい一式をもう一度コピーして起動してください。",
+            display_message="wheels フォルダに pip の wheel が見つかりません。バンドルを確認してください。",
         )
     code = run_with_heartbeat(
         [sys.executable, str(pip_wheels[-1] / "pip"), "install", "--no-index", "--find-links", str(source_wheels),
@@ -663,14 +663,14 @@ def prepare_python_packages(
     if code != 0:
         fail(
             f"Dependency installation failed with exit code {code}.",
-            display_message="起動に必要な部品を準備できませんでした。新しい一式をもう一度コピーして起動してください。",
+            display_message="Python パッケージのインストールに失敗しました。esona.log を確認してください。",
         )
 
 
 def ensure_app_database(v: dict[str, str]) -> None:
     """独自データ用 DB の作成と接続確認を行う。すでに接続できるなら検索と作成を飛ばす。"""
     if _try_existing_app_db(v):
-        say("      施設内データベースへの接続を確認しました。")
+        say("      アプリ用DBへの接続を確認しました。")
         return
 
     if not v.get("APP_DB_HOST"):
@@ -681,34 +681,34 @@ def ensure_app_database(v: dict[str, str]) -> None:
     if not v.get("APP_DB_NAME"):
         v["APP_DB_NAME"] = APP_DB_NAME
     if not v.get("APP_DB_USER"):
-        v["APP_DB_USER"] = ask("施設内データベースのユーザー名", default="postgres")
+        v["APP_DB_USER"] = ask("アプリ用DBのユーザー名", default="postgres")
 
     from psycopg2 import sql
 
-    conn = connect_until_ok(v, "APP_DB", "施設内データベース", dbname="postgres")
+    conn = connect_until_ok(v, "APP_DB", "アプリ用DB", dbname="postgres")
     conn.autocommit = True
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT version()")
             version = cur.fetchone()[0].split(",")[0]
             if _logger is not None:
-                _logger.record(f"施設内データベースの接続先: {version}")
+                _logger.record(f"アプリ用DBの接続先: {version}")
             if not version.startswith(f"PostgreSQL {PG_MAJOR}."):
                 fail(
                     f"Connected database version does not match PostgreSQL {PG_MAJOR}: {version}",
-                    display_message="施設内データベースのバージョンが合いません。施設担当者にご相談ください。変更は行っていません。",
+                    display_message="アプリ用DBのバージョンが合いません。esona.log を確認してください。変更は行っていません。",
                 )
             db_name = v["APP_DB_NAME"]
             cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db_name,))
             if cur.fetchone():
-                say("      保存済みの施設内データベースを使います。")
+                say("      既存のアプリ用DBを使用します。")
             else:
                 cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(db_name)))
-                say("      施設内データベースを準備しました。")
+                say("      アプリ用DBを作成しました。")
     finally:
         conn.close()
-    connect_until_ok(v, "APP_DB", "施設内データベース").close()
-    say("      施設内データベースへの接続を確認しました。")
+    connect_until_ok(v, "APP_DB", "アプリ用DB").close()
+    say("      アプリ用DBへの接続を確認しました。")
 
 
 def missing_facility_settings() -> dict[str, str]:
@@ -775,28 +775,28 @@ def _ensure_import_paths() -> None:
 
 
 def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
-    """部品準備・設定確認・両DB接続・DB表更新・ポート確認をまとめて行う。"""
+    """パッケージ準備・設定確認・両DB接続・DBスキーマ更新・ポート確認をまとめて行う。"""
     say("アプリの起動準備を始めます。")
     if _logger is not None:
         _logger.record(f"起動する場所: {HERE}")
         _logger.record(f"使用する Python: {sys.executable}（{sys.version.split()[0]}）")
-    set_stage("Pythonの実行環境確認", display_stage="起動に必要な環境を確認しています")
+    set_stage("Python 3.12 の確認", display_stage="Python 3.12 を確認しています")
     if sys.version_info[:2] != (3, 12):
         fail(
             f"Python 3.12 is required, current version is {sys.version.split()[0]}.",
-            display_message="起動に必要な環境が見つかりません。施設担当者にご相談ください。",
+            display_message="Python 3.12 が見つかりません。",
         )
-    finish_stage("起動に必要な環境を確認しました")
+    finish_stage("Python 3.12 を確認しました")
 
     migrate_legacy_layout()
 
-    set_stage("アプリ依存部品の確認", display_stage="アプリに必要な部品を確認・準備しています")
+    set_stage("Python パッケージの確認", display_stage="Python パッケージを確認・インストールしています")
     prepare_python_packages()
-    finish_stage("アプリに必要な部品を確認しました")
+    finish_stage("Python パッケージを確認しました")
 
-    set_stage("Access読み取り環境の確認", display_stage="帳票の読み取り環境を確認・準備しています")
+    set_stage("Access 読み取り用の 32 ビット版 Python の確認", display_stage="Access 読み取り用の 32 ビット版 Python を確認・準備しています")
     prepare_access_runtime()
-    finish_stage("帳票の読み取り環境を確認しました")
+    finish_stage("Access 読み取り用の 32 ビット版 Python を確認しました")
     _ensure_import_paths()
 
     set_stage("設定の確認", display_stage="保存済みの設定を確認しています")
@@ -814,12 +814,12 @@ def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
         v = initial_production_settings(
             {k: x for k, x in dotenv_values(trial_env, encoding="utf-8-sig", interpolate=False).items() if x is not None}
         )
-        say("      本番の設定を、開発用の設定をもとに作ります。")
+        say("      本番の設定を、trial の設定をもとに作成します。")
     elif not ENV.exists():
         say("      保存済みの .env が見つかりません。初回設定の入力をお願いします。")
         say(
             f"      以前の .env が残っている場合は、{ENV.parent} に戻すと入力は不要です。"
-            "この窓を閉じてもう一度起動してください。新しく設定する場合は、続けて表示される項目を入力してください。"
+            "このターミナルを閉じてもう一度起動してください。新しく設定する場合は、続けて表示される項目を入力してください。"
         )
         if _logger is not None:
             _logger.record(f"設定ファイルが見つかりません: {ENV}")
@@ -828,9 +828,9 @@ def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
     ensure_trial_settings(v)
     finish_stage("保存済みの設定を確認しました")
 
-    set_stage("施設内データベースの準備と接続確認", display_stage="施設内データベースを準備・確認しています")
+    set_stage("アプリ用DBの準備と接続確認", display_stage="アプリ用DBを準備・確認しています")
     ensure_app_database(v)
-    finish_stage("施設内データベースを準備・確認しました")
+    finish_stage("アプリ用DBを準備・確認しました")
 
     set_stage("i-MEDICへの接続確認", display_stage="i-MEDICへの接続を確認しています")
     if not (v.get("IMEDIC_DB_NAME") and v.get("IMEDIC_DB_USER") and "IMEDIC_DB_PASSWORD" in v):
@@ -858,28 +858,28 @@ def prepare_and_check(*, run_migrations: bool = True) -> dict[str, str]:
     finish_stage("設定を保存しました")
 
     if run_migrations:
-        set_stage("施設内データベースの表の更新", display_stage="施設内データベースを更新しています")
+        set_stage("アプリ用DBのスキーマ更新", display_stage="アプリ用DBのスキーマを更新しています")
         from app import db
 
         db.init_app_db()
-        say("      施設内データベースを最新の状態にしました。")
-        finish_stage("施設内データベースを最新の状態にしました")
+        say("      アプリ用DBのスキーマを更新しました。")
+        finish_stage("アプリ用DBのスキーマを更新しました")
 
-    set_stage("待受ポートの確認", display_stage="アプリが使う通信口を確認しています")
+    set_stage("待受ポートの確認", display_stage="待受ポートを確認しています")
     app_port = int(v["APP_PORT"])
     bind_host = v["TRIAL_APP_BIND_HOST"]
     if port_in_use(bind_host, app_port):
         fail(
             f"Port {app_port} is already in use.",
-            display_message="アプリはすでに起動しているか、別のプログラムが通信口を使っています。"
-            "先に起動したアプリの窓を確認してください。",
+            display_message="アプリはすでに起動しているか、別のプロセスがポートを使用しています。"
+            "先に起動したターミナルを確認してください。",
         )
-    finish_stage("アプリが使う通信口を確認しました")
+    finish_stage("待受ポートを確認しました")
     return v
 
 
 def check() -> None:
-    """既存の呼び出し互換用: DB接続とポートの空きを確認する（部品がある前提）。"""
+    """既存の呼び出し互換用: DB接続とポートの空きを確認する（パッケージがある前提）。"""
     if not (LIB / "fastapi").exists():
         fail(
             f"Application dependencies were not found in {LIB}.",
@@ -895,8 +895,8 @@ def check() -> None:
     v = read_env()
     before = dict(v)
     ensure_trial_settings(v)
-    connect_until_ok(v, "APP_DB", "施設内データベース").close()
-    say("      施設内データベースへの接続を確認しました。")
+    connect_until_ok(v, "APP_DB", "アプリ用DB").close()
+    say("      アプリ用DBへの接続を確認しました。")
     connect_until_ok(v, "IMEDIC_DB", "i-MEDIC", options=IMEDIC_OPTIONS).close()
     say("      i-MEDICへの接続を確認しました。")
     if v != before:
@@ -906,8 +906,8 @@ def check() -> None:
     if port_in_use(v["TRIAL_APP_BIND_HOST"], app_port):
         fail(
             f"Port {app_port} is already in use.",
-            display_message="アプリはすでに起動しているか、別のプログラムが通信口を使っています。"
-            "先に起動したアプリの窓を確認してください。",
+            display_message="アプリはすでに起動しているか、別のプロセスがポートを使用しています。"
+            "先に起動したターミナルを確認してください。",
         )
     finish_stage("起動前の確認が終わりました")
 
@@ -962,7 +962,7 @@ def _run_uvicorn(command: list[str], *, cwd: Path, env: dict[str, str], url: str
             finish_stage("アプリを起動できました")
             say("アプリを利用できます。")
             say(f"職員端末で次のURLを開いてください: {url}")
-            say("この窓は閉じないでください。")
+            say("このターミナルは閉じないでください。")
             ready.set()
 
     def capture_line(line: str) -> None:
@@ -973,7 +973,7 @@ def _run_uvicorn(command: list[str], *, cwd: Path, env: dict[str, str], url: str
             error_lines.append(safe_line)
             with error_lock:
                 if not error_reported.is_set():
-                    say("[エラー] アプリでエラーが発生しました。詳細はこのフォルダーの esona.log を担当者にお渡しください。")
+                    say("[エラー] アプリでエラーが発生しました。詳細は esona.log を確認してください。")
                     error_reported.set()
         if not ready.is_set():
             startup_lines.append(safe_line)
@@ -1019,15 +1019,15 @@ def _run_uvicorn(command: list[str], *, cwd: Path, env: dict[str, str], url: str
         detail = f"\nエラー出力:\n{excerpt}" if excerpt else ""
         prefix = "The application failed to start" if not ready.is_set() else "The application stopped unexpectedly"
         display_message = (
-            "アプリを起動できませんでした。もう一度起動してください。解決しない場合は、記録ファイルの esona.log を担当者にお渡しください。"
+            "アプリを起動できませんでした。もう一度起動してください。解決しない場合は、esona.log を確認してください。"
             if not ready.is_set()
-            else "アプリが停止しました。もう一度起動してください。解決しない場合は、記録ファイルの esona.log を担当者にお渡しください。"
+            else "アプリが停止しました。もう一度起動してください。解決しない場合は、esona.log を確認してください。"
         )
         raise SetupError(f"{prefix} (exit code {code}).{detail}", display_message=display_message)
     if not ready.is_set():
         raise SetupError(
             "The application exited before it started accepting requests.",
-            display_message="アプリが要求を受け付ける前に終了しました。記録ファイルの esona.log を担当者にお渡しください。",
+            display_message="uvicorn がリクエスト受付前に終了しました。esona.log を確認してください。",
         )
     return 0
 
@@ -1040,7 +1040,7 @@ def start(*, run_setup: bool = True) -> None:
     set_stage("アプリの起動", display_stage="アプリを起動しています")
     if _logger is not None:
         _logger.record(f"職員端末向けURL: {url}")
-        _logger.record(f"記録ファイル: {LOG}")
+        _logger.record(f"ログファイル: {LOG}")
     python_path = os.pathsep.join(
         path for path in (str(LIB), str(HERE), os.environ.get("PYTHONPATH", "")) if path
     )
@@ -1062,7 +1062,7 @@ def run_cli(argv: list[str] | None = None, *, log_path: Path | None = None) -> i
     if "--production" in args:
         use_production()
     os.environ["ESONA_ENV_FILE"] = str(ENV)
-    batch = "production_start・本番" if PRODUCTION else "trial_start・開発用"
+    batch = "production_start・本番" if PRODUCTION else "trial_start・trial"
     label = f"アプリの起動準備・起動 ({batch})" if "--start" in args or "--check" not in args else "接続確認"
     with BatchLogger(label, resolved_log, app_root=HERE) as logger:
         _logger = logger

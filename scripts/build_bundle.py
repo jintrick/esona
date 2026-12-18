@@ -81,7 +81,7 @@ def _git_revision(repo_root: Path) -> str:
 
 
 class FacilitySettingsError(ValueError):
-    """施設固有の設定ファイルに不備があるため、一式を作らずに止めた。"""
+    """施設固有の設定ファイルに不備があるため、バンドルを作らずに止めた。"""
 
 
 def _find_facility_settings(settings_file: Path | None, *, repo_root: Path) -> Path:
@@ -149,7 +149,7 @@ def build_bundle(
     if problems:
         detail = "\n".join(f"  ・{problem}" for problem in problems)
         raise FacilitySettingsError(
-            f"施設固有の設定ファイルに不備があるため、一式を作りませんでした（{settings_src}）:\n{detail}"
+            f"施設固有の設定ファイルに不備があるため、バンドルを作りませんでした（{settings_src}）:\n{detail}"
         )
     resolved_wheels = _resolve_wheels_dir(wheels_dir, repo_root=repo_root)
     if not resolved_wheels.is_dir():
@@ -224,8 +224,8 @@ def build_bundle(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="施設へ持ち込む一式を作成します")
-    parser.add_argument("--output", type=Path, required=True, help="一式を出力するフォルダ")
+    parser = argparse.ArgumentParser(description="施設へ配布するバンドルを作成します")
+    parser.add_argument("--output", type=Path, required=True, help="バンドルを出力するフォルダ")
     parser.add_argument("--wheels", type=Path, help="取り込む wheels フォルダ（省略時は ESONA_WHEELS_DIR または wheels/）")
     parser.add_argument("--clean", action="store_true", help="出力先をいったん空にしてから作成する")
     args = parser.parse_args(argv)
@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     except (FileNotFoundError, OSError, FacilitySettingsError) as error:
         print(f"[エラー] {error}", file=sys.stderr)
         return 1
-    print(f"持ち込む一式を作成しました: {built}")
+    print(f"配布バンドルを作成しました: {built}")
     return 0
 
 
