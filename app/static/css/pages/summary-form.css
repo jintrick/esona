@@ -34,6 +34,8 @@
 .form-field--inactive { opacity: .45; }
 .form-field.kind-textarea { flex: 1 1 100%; }
 .form-field.kind-calculated { align-self: stretch; gap: 0; }
+/* 入力欄と同じ行に並ぶ取り込み値は、隣の高さに合わせて伸ばさない */
+.field-group__fields:has(> .form-field:not(.kind-calculated)) > .form-field.kind-calculated { align-self: flex-start; }
 .form-field.kind-calculated > .field-label { line-height: 1.2; font-weight: 400; }
 .calculated-value { min-width: 5ch; font-weight: 600; line-height: 1.25; }
 .form-field.imported { background: var(--source-imedic-bg); border-color: var(--source-imedic-line); }
