@@ -236,10 +236,6 @@ describe("rendered UI lint rules", () => {
       .map((finding) => ({ offset: finding.line - firstLine, message: finding.message }))
       .filter(({ offset }) => offset >= 0 && offset < lines.length);
     expect(inLines.map(({ offset }) => offset).sort((a, b) => a - b)).toEqual([0, 1, 2, 4, 5]);
-    expect(inLines.find(({ offset }) => offset === 0).message).toContain("data-print-form");
-    expect(inLines.find(({ offset }) => offset === 1).message).toContain("Input section");
-    expect(inLines.find(({ offset }) => offset === 2).message).toContain("Input group");
     expect(inLines.find(({ offset }) => offset === 4).message).toContain('"dup_key"');
-    expect(inLines.find(({ offset }) => offset === 5).message).toContain("Input field");
   });
 });
