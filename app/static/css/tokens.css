@@ -27,6 +27,8 @@
   --color-danger-bg: #fdecea;
   --color-danger-line: #e3a29d;
   --color-on-danger: #ffffff;
+  --color-sunday: #b3261e;         /* カレンダーの日曜の日付と曜日 */
+  --color-saturday: #1f5fa8;       /* カレンダーの土曜の日付と曜日 */
   --color-caution: #c98a00;        /* 要確認 */
   --color-caution-bg: #fff3c9;
   --color-caution-line: #e2c268;

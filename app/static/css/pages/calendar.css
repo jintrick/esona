@@ -22,6 +22,11 @@
 .calendar-day--today { outline: var(--border-width-medium) solid var(--color-accent); outline-offset: -2px; }
 .calendar-day__header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-1); }
 .calendar-day__date { font-size: var(--font-md); font-weight: 700; }
+/* 日曜と土曜は、曜日の見出しと日付だけに色を付ける（予定の文字は変えない）。白黒の印刷には出さない。 */
+@media screen {
+  .calendar__weekday:first-child, .calendar__week > .calendar-day:first-child:not(.calendar-day--outside) .calendar-day__date { color: var(--color-sunday); }
+  .calendar__weekday:last-child, .calendar__week > .calendar-day:last-child:not(.calendar-day--outside) .calendar-day__date { color: var(--color-saturday); }
+}
 .calendar-day__add { padding: 0 var(--space-1-5); border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-accent); font: inherit; cursor: pointer; }
 .calendar-day__entries, .calendar-undated__entries { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
 .calendar-day__entries { display: grid; gap: var(--space-1); }
