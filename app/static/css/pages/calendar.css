@@ -1,18 +1,35 @@
 .page--calendar { max-width: none; }
-.calendar-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-3); margin: var(--space-3) 0; }
-.calendar-header .page-title { margin: 0; justify-self: start; }
-.calendar-header .calendar-toolbar__actions { justify-self: end; }
-.calendar-toolbar__month, .calendar-toolbar__actions { display: flex; align-items: center; gap: var(--space-2); }
+/* 見出し・月の切り替え・操作は、画面の幅に合わせて並べる。
+   狭いときは月の切り替えを見出しに寄せて操作を右端に置き、入りきらなければ操作のまとまりを次の行の右端に送る。
+   幅が十分なときは、月の切り替えを中央に置く。どの幅でも、ボタンや文言の途中では折り返さない。 */
+.calendar-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: var(--space-3) 0; }
+.calendar-header .page-title { margin: 0; white-space: nowrap; }
+.calendar-header .calendar-toolbar__actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.calendar-toolbar__month, .calendar-toolbar__actions { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .calendar-toolbar__month h2 { margin: 0 var(--space-2); font-size: var(--font-xl); }
+
+@media (min-width: 80rem) {
+  .calendar-header { display: grid; grid-template-columns: 1fr auto 1fr; }
+  .calendar-header .page-title { justify-self: start; }
+  .calendar-header .calendar-toolbar__actions { flex-wrap: nowrap; justify-self: end; margin-left: 0; }
+}
 .calendar { border: var(--border-width-thin) solid var(--color-line); background: var(--color-surface); }
 .calendar__weekdays, .calendar__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .calendar__weekday { padding: var(--space-1) var(--space-2); background: var(--color-surface-alt); border-bottom: var(--border-width-thin) solid var(--color-line); text-align: center; font-weight: 600; }
 .calendar-day { min-width: 0; min-height: 9rem; padding: var(--space-1-5); border-right: var(--border-width-thin) solid var(--color-line-soft); border-bottom: var(--border-width-thin) solid var(--color-line-soft); }
 .calendar-day:nth-child(7n) { border-right: 0; }
 .calendar-day--outside { color: var(--color-muted); background: var(--color-surface-subtle); }
-.calendar-day--today { outline: var(--border-width-medium) solid var(--color-accent); outline-offset: -2px; }
 .calendar-day__header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-1); }
 .calendar-day__date { font-size: var(--font-md); font-weight: 700; }
+/* 日曜と土曜は、曜日の見出しと日付だけに色を付ける（予定の文字は変えない）。白黒の印刷には出さない。 */
+@media screen {
+  .calendar__weekday:first-child, .calendar__week > .calendar-day:first-child:not(.calendar-day--outside) .calendar-day__date { color: var(--color-sunday); }
+  .calendar__weekday:last-child, .calendar__week > .calendar-day:last-child:not(.calendar-day--outside) .calendar-day__date { color: var(--color-saturday); }
+}
+/* 今日は、日付の数字を塗りつぶした丸で示す。セルを枠で囲むと選択中に見える。土日の文字色より優先する。 */
+@media screen {
+  .calendar__week > .calendar-day.calendar-day--today .calendar-day__date[aria-current="date"] { display: inline-grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 50%; background: var(--color-accent); color: var(--color-on-accent); }
+}
 .calendar-day__add { padding: 0 var(--space-1-5); border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-accent); font: inherit; cursor: pointer; }
 .calendar-day__entries, .calendar-undated__entries { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
 .calendar-day__entries { display: grid; gap: var(--space-1); }
