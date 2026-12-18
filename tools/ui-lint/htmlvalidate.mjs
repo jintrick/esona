@@ -1,4 +1,5 @@
 import { HtmlValidate } from "html-validate";
+import { JSDOM } from "jsdom";
 import resonaPlugin from "./htmlvalidate-plugin.mjs";
 
 function createHtmlValidate(sharedComponents) {
@@ -65,4 +66,39 @@ export async function validatePages(pages) {
 
 export function getValidatablePageCount(pages) {
   return pages.filter((page) => typeof page.html === "string" && page.html.trim() !== "").length;
+}
+
+function collectRenderedComponents(html) {
+  const dom = new JSDOM(html);
+  const rendered = new Set();
+  for (const element of dom.window.document.querySelectorAll("[data-ui]")) {
+    if (element.closest("pre, code")) continue;
+    const name = element.getAttribute("data-ui")?.trim();
+    if (name) rendered.add(name);
+  }
+  dom.window.close();
+  return rendered;
+}
+
+export async function validateStyleguidePages(pages, sharedComponents = []) {
+  const findings = await validatePages(pages);
+  const rendered = new Set();
+  for (const page of pages) {
+    if (typeof page.html !== "string") continue;
+    for (const name of collectRenderedComponents(page.html)) {
+      rendered.add(name);
+    }
+  }
+  for (const name of sharedComponents) {
+    if (!rendered.has(name)) {
+      findings.push({
+        page: "styleguide",
+        line: 1,
+        column: 1,
+        ruleId: "resona/rendered-ui",
+        message: `Shared component "${name}" from _ui.html is not rendered on /styleguide`,
+      });
+    }
+  }
+  return findings;
 }

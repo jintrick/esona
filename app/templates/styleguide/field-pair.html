@@ -1,0 +1,19 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("field_pair_dl・field_pair（印刷帳票のラベル＋値）") %}
+  <p>印刷面で項目名と記入値を並べる共通部品です。幅いっぱい（wide）・改行して下に値（multiline）・値のみ（value-only）を切り替えられます。</p>
+  {% call ui.field_pair_dl() %}
+    {{ ui.field_pair("寝たきり度", "J2") }}
+    {{ ui.field_pair("認知度", "Ⅱa") }}
+    {{ ui.field_pair("現病名", "高血圧症, 糖尿病", layout="wide") }}
+    {{ ui.field_pair("既往歴の備考", "小児喘息は完治", layout="multiline") }}
+    {{ ui.field_pair("", "2026/11/5 9:05", layout="value-only") }}
+  {% endcall %}
+  <pre class="sg-code">{% raw %}{% call ui.field_pair_dl() %}
+  {{ ui.field_pair("寝たきり度", "J2") }}
+  {{ ui.field_pair("現病名", "高血圧症", layout="wide") }}
+  {{ ui.field_pair("備考", "小児喘息は完治", layout="multiline") }}
+  {{ ui.field_pair("", "2026/11/5 9:05", layout="value-only") }}
+{% endcall %}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

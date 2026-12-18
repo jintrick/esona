@@ -1,0 +1,8 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("icon（アイコン）") %}
+  <p>{{ ui.icon("home") }} esona　{{ ui.icon("calendar") }} カレンダー　{{ ui.icon("document") }} 帳票　{{ ui.icon("person") }} 利用者</p>
+  <p class="text-note">アイコンは文字と並べて使います。表示は <code>icons.css</code>、絵は <code>app/static/icons/</code> に置きます。</p>
+  <pre class="sg-code">{% raw %}{{ ui.icon("calendar") }} カレンダー{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

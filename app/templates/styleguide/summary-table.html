@@ -1,0 +1,11 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("summary_table（保存済みの帳票の記録の表）") %}
+  <p>利用者のページの「作成済みのサマリー」と、利用者ごとの帳票の一覧で使います。各行に「表示・印刷」「修正」「これを元に新規作成」が付きます。
+     「種類」はその利用者のその帳票の一覧へのリンクです。記録が無いときは、表の代わりに文言を出します。</p>
+  {{ ui.summary_table(sg_summaries, 6080, sg_summary_forms) }}
+  {{ ui.summary_table([], 6080, sg_summary_forms, show_form=false, empty="この方の看護サマリーはまだありません。") }}
+  <pre class="sg-code">{% raw %}{{ ui.summary_table(summaries, ptid, summary_forms) }}
+{{ ui.summary_table(summaries, ptid, {form.key: form}, show_form=false, empty="この方の" ~ form.title ~ "はまだありません。") }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("Toast（操作への警告をトーストで出す）") %}
+  <p class="text-note">項目に結び付かない、操作の結果への警告に使います。項目の誤り・警告は、トーストではなく行の下のメッセージに出します。閉じるまで消えません。</p>
+  <div class="toolbar">
+    {{ ui.button("警告を出す", kind="secondary", attrs='data-toast-demo="new"') }}
+    {{ ui.button("同じ通知を繰り返す", kind="secondary", attrs='data-toast-demo="repeat"') }}
+    {{ ui.button("ダイアログの中で出す", kind="secondary", attrs='data-toast-demo="dialog"') }}
+  </div>
+  <pre class="sg-code">{% raw %}Toast.show({ kind: "warning", text: "……", id: "admission-cancel" });
+Toast.dismiss("admission-cancel");{% endraw %}</pre>
+{% endcall %}
+<dialog class="dialog" data-toast-demo-dialog aria-label="トーストの見本">
+  <form method="dialog" class="dialog__bar">
+    <h2 class="page-title">トーストの見本</h2>
+    <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
+  </form>
+  <div class="dialog__content">
+    {{ ui.button("このダイアログの中で警告を出す", kind="secondary", attrs='data-toast-demo="in-dialog"') }}
+  </div>
+</dialog>
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}

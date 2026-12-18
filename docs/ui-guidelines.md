@@ -25,7 +25,7 @@
 | 複数のページで使う部品の見た目 | `app/static/css/components.css` |
 | 1つのページだけで使う見た目 | `app/static/css/pages/<ページ名>.css` |
 | 部品（マクロ） | `app/templates/_ui.html` |
-| 部品の見本 | `app/templates/styleguide.html`（URLは `/styleguide`） |
+| 部品の見本 | `app/templates/styleguide.html`（目次: `/styleguide`）、`app/templates/styleguide/*.html`（部品ごと: `/styleguide/<部品キー>`） |
 
 読み込み順は 定義 → 土台 → 部品 → ページ固有。共通の3つは `base.html` が読み込む。ページ固有のCSSは、そのテンプレートの `page_css` ブロックで読み込む。
 
@@ -368,7 +368,7 @@ Toast.dismiss("admission-cancel");
 - クリップボードにコピーするボタンが `copy_panel` で作られていること（`data-ui="copy_panel"`、`[data-copy-trigger]`、`copy_panel` 外のクリップボード用ボタン禁止）。
 - 描画 HTML（`html-validate`）および `app/static/js/`（ESLint）の文言で、クリップボードか紙の複写かが分からない「コピー」表記が無いこと。
 
-`_ui.html` の各部品が `/styleguide` に描かれていることは、`npm run lint` が描画した `/styleguide` の HTML（`<pre>`・`<code>` 内のコード例を除く）を通して確認する。静的ファイルを `static()` 経由で参照すること、CSS の読み込みを `base.html` と `page_css` に置くことはソースをレビューする。
+`_ui.html` の各部品が見本ページ（`/styleguide` と各 `/styleguide/<部品キー>`）のいずれかに描かれていることは、`npm run lint` が描画した各見本ページの HTML（`<pre>`・`<code>` 内のコード例を除く）を通して確認する。静的ファイルを `static()` 経由で参照すること、CSS の読み込みを `base.html` と `page_css` に置くことはソースをレビューする。
 
 人が守るもの:
 

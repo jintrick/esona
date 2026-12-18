@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from app import config, db, importer
 from app.doctype import FORM_DEFINITIONS
-from app.main import _render_print, app, summary_url
+from app.main import STYLEGUIDE_PAGES, _render_print, app, summary_url
 from tests.admission_mock import mock_admission_import_queries
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,7 +53,7 @@ def cleanup():
 
 
 def test_styleguide_toast_examples_work_on_the_rendered_page(client):
-    response = client.get("/styleguide")
+    response = client.get("/styleguide/toast")
     assert response.status_code == 200
 
     result = subprocess.run(
@@ -123,6 +123,8 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     get_page("care-records-empty", f"/residents/{ptid}/cw_summary")
     get_page("disease-records-empty", f"/residents/{ptid}/specified_disease")
     get_page("styleguide", "/styleguide")
+    for sg_page in STYLEGUIDE_PAGES:
+        get_page(f"styleguide-{sg_page.key}", f"/styleguide/{sg_page.key}")
     get_page("nursing-care-schedule", "/nursing-care-schedule/")
 
     for key in ("kango", "kaigo", "specified_disease", "discharge_info"):
@@ -445,3 +447,51 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     pages.append(wrap_dialog("admission-unsaved-error-dialog", invalid_update.text))
 
     _validate_rendered_pages(pages)
+
+
+def test_styleguide_index_and_component_pages_isolate_css_and_crumbs(client):
+    index = client.get("/styleguide")
+    assert index.status_code == 200
+    index_soup = BeautifulSoup(index.text, "html.parser")
+    hrefs = {a["href"] for a in index_soup.select("main a[href^='/styleguide/']")}
+    expected_hrefs = {f"/styleguide/{page.key}" for page in STYLEGUIDE_PAGES}
+    assert hrefs == expected_hrefs
+
+    assert client.get("/styleguide/no-such-component").status_code == 404
+
+    common_css = {
+        "/static/css/tokens.css",
+        "/static/css/base.css",
+        "/static/css/components.css",
+        "/static/css/icons.css",
+    }
+    optional_page_css = {
+        "/static/css/pages/summary-form.css",
+        "/static/css/pages/calendar.css",
+        "/static/css/pages/print.css",
+    }
+
+    for page in STYLEGUIDE_PAGES:
+        res = client.get(f"/styleguide/{page.key}")
+        assert res.status_code == 200
+        soup = BeautifulSoup(res.text, "html.parser")
+
+        css_paths = {
+            link["href"].split("?", 1)[0]
+            for link in soup.select('head link[rel="stylesheet"]')
+        }
+        expected_css = common_css | {f"/static/{path}" for path in page.css_files}
+        assert css_paths == expected_css
+        for unused in optional_page_css - expected_css:
+            assert unused not in css_paths
+
+        crumbs = soup.select_one("body > header.app-bar [data-ui='crumbs']")
+        assert crumbs is not None
+        links = crumbs.select("a")
+        assert [a["href"] for a in links] == ["/", "/styleguide"]
+        assert links[1].get_text(strip=True) == "見本"
+        assert crumbs.select_one("[aria-current='page']").get_text(strip=True) == page.title
+
+    crumbs_res = client.get("/styleguide/crumbs")
+    crumbs_soup = BeautifulSoup(crumbs_res.text, "html.parser")
+    assert crumbs_soup.select_one("main .app-bar [data-ui='crumbs']") is not None

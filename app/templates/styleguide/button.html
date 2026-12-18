@@ -1,0 +1,22 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("button・toolbar（ボタンと、ボタンを並べる帯）") %}
+  {% call ui.toolbar() %}
+    {{ ui.button("保存する") }}
+    {{ ui.button("新規作成", href="#", kind="secondary") }}
+    {{ ui.button("確認", kind="small") }}
+    {{ ui.button("削除する", kind="danger") }}
+    {{ ui.button("印刷する", kind="secondary", attrs="disabled") }}
+    {{ ui.switch("show-deleted-example", "削除済みの予定も表示") }}
+    <a href="#">戻る</a>
+  {% endcall %}
+  <p class="text-note">主操作（primary）は1画面に1つ。副操作は secondary、項目の横に置く小さな操作は small、単なる移動はリンクにします。今は押せない操作は、attrs に disabled を渡します（薄く表示され、押せません）。</p>
+  <pre class="sg-code">{% raw %}{% call ui.toolbar() %}
+  {{ ui.button("保存する", type="submit") }}
+  {{ ui.button("新規作成", href="/...", kind="secondary") }}
+  {{ ui.button("確認", kind="small") }}
+  {{ ui.button("削除する", kind="danger") }}
+  {{ ui.button("印刷する", kind="secondary", attrs="disabled") }}
+{% endcall %}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

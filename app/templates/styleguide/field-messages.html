@@ -1,0 +1,53 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("行の下に出す（同じ行に誤りと警告が出た場合）") %}
+  <p class="text-note">メッセージは項目の欄の真下ではなく、その行の下に、行全体の幅で出します。先頭に項目名を付けて、どの欄の話かを示します。</p>
+  <div class="field-group">
+    <div class="field-label">投薬</div>
+    <div class="field-group__fields">
+      <div class="form-field has-error" data-key="sg_row_1">
+        <span class="with-unit"><input type="text" class="input input--long" value="セフカペンピボキシル塩酸塩錠１００ｍｇ"></span>
+      </div>
+      <div class="form-field has-warning" data-key="sg_row_2">
+        <span class="with-unit"><input type="text" class="input input--long" value="フラジール内服錠２５０ｍｇ"></span>
+      </div>
+    </div>
+    <div class="field-group__messages">
+      {{ ui.message("error", "投薬の入力に誤りがあります。", label="投薬1") }}
+      {{ ui.message("warning", "帯状疱疹では通常使わない薬剤です。", label="投薬2") }}
+    </div>
+  </div>
+  <pre class="sg-code">{% raw %}&lt;div class="field-group"&gt;
+  &lt;div class="field-label"&gt;投薬&lt;/div&gt;
+  &lt;div class="field-group__fields"&gt;  ...項目（.form-field、誤りは has-error、警告は has-warning）...  &lt;/div&gt;
+  &lt;div class="field-group__messages"&gt;
+    {{ ui.message("error", "……", label="投薬1") }}
+    {{ ui.message("warning", "……", label="投薬2") }}
+  &lt;/div&gt;
+&lt;/div&gt;{% endraw %}</pre>
+{% endcall %}
+
+{% call ui.panel("FormMessages（ブラウザ側から出す・消す）") %}
+  <p class="text-note">入力中に判定して出すメッセージの動きを試せます。同じ見た目で、行の下に出ます。同じ id のメッセージは置き換わり、枠の色は残っているメッセージで決まります。</p>
+  <div class="field-group">
+    <div class="field-label">見本の入力欄</div>
+    <div class="field-group__fields">
+      <div class="form-field" data-key="sg_live">
+        <span class="with-unit"><input type="text" class="input input--long" value="ここに入力してみてください"></span>
+      </div>
+    </div>
+  </div>
+  <div class="toolbar">
+    {{ ui.button("警告を出す", kind="secondary", attrs='data-demo="warning"') }}
+    {{ ui.button("誤りを出す", kind="secondary", attrs='data-demo="error"') }}
+    {{ ui.button("消す", kind="secondary", attrs='data-demo="clear"') }}
+  </div>
+  <pre class="sg-code">{% raw %}FormMessages.set("drug_1", { kind: "warning", text: "……", id: "disease" });
+FormMessages.clear("drug_1", "disease");     // その項目の、その id のメッセージを消す
+FormMessages.clearAll("disease");            // 全項目から、その id のメッセージを消す{% endraw %}</pre>
+{% endcall %}
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/form.js') }}" defer></script>
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}

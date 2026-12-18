@@ -1,0 +1,8 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("print_node（意味構造で組む印刷面）") %}
+  {{ ui.print_node(print_example, print_example_values) }}
+  <p class="text-note">帳票定義の PrintNode は項目・並び・まとまりを表します。配置、寸法、線、文字、寄せ方、余白は印刷のスタイルシート（共通は <code>print.css</code>、帳票固有は <code>print-&lt;帳票キー&gt;.css</code>）に置きます。固定高欄の折り返しと寸法も CSS で定義します。</p>
+  <pre class="sg-code">{% raw %}PrintNode("cell", identifier="sample-notes", label="備考：", value_key="notes"){% endraw %}</pre>
+{% endcall %}
+{% endblock %}

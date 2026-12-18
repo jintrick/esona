@@ -1,0 +1,7 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("page_title（ページの見出し）") %}
+  {{ ui.page_title("利用者一覧", "在所中 193名") }}
+  <pre class="sg-code">{% raw %}{{ ui.page_title("利用者一覧", "在所中 193名") }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

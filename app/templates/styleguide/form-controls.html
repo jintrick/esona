@@ -1,0 +1,33 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("入力欄・選択肢") %}
+  <p><input type="text" class="input input--short" value="短い（s）"> <input type="text" class="input input--medium" value="中くらい（m）">
+     <span class="with-unit"><input type="text" class="input input--num" value="36.5"><span class="unit">℃</span></span>
+     <input type="text" class="input input--medium" value="入力できない欄" disabled></p>
+  <p class="text-note">別の項目に値があるあいだ入力できない欄は、薄い灰色で表示されます（帳票の項目定義の inactive_when で指定します。特定の値のときだけなら inactive_values も）。</p>
+  <div class="field-group" inert><div class="field-label">時間</div><div class="field-group__fields"><input type="text" class="input input--medium" value="選ぶまで入力できないまとまり"></div></div>
+  <p class="text-note">ほかの項目を選ぶまで入力できないまとまりは、薄く表示され、操作できません。値は消えず、そのまま送られる（入力配置の Group の gates で指定します）。</p>
+  <p><span class="choices">
+    <label class="pill"><input type="radio" name="sg-r" checked><span>自立</span></label>
+    <label class="pill"><input type="radio" name="sg-r"><span>一部介助</span></label>
+    <label class="pill"><input type="radio" name="sg-r"><span>全介助</span></label>
+    <label class="pill pill--clear"><input type="radio" name="sg-r"><span>未選択</span></label>
+  </span></p>
+  <p class="text-note">1つだけ選ぶ項目はラジオ、複数選べる項目はチェックボックスを、同じ pill の見た目で使います。</p>
+  <p>帳票定義から入力欄を描画する例: {{ ui.field_control({"key": "sg_doctor", "kind": "text", "size": "m", "maxlen": 40, "unit": ""}, "記載例") }}
+     {{ ui.field_control({"key": "sg_disease", "kind": "choice", "options": ["肺炎", "尿路感染症"]}, "肺炎") }}
+     {{ ui.field_control({"key": "sg_days", "kind": "calculated", "unit": "日分"}, 7) }}
+     {{ ui.field_control({"key": "sg_time", "kind": "time", "time_slots": ["08:30", "08:45", "09:00"]}, "08:45") }}</p>
+  <p class="text-note">時刻は一覧から選びます。</p>
+  <label for="f_sg_compact_choice">送迎方法</label>
+  {{ ui.field_control({"key": "sg_compact_choice", "kind": "choice", "label": "送迎方法", "allow_custom_choice": true, "options": ["公用車", "家族", "タクシー"]}, "") }}
+  <label for="f_sg_arrival_time">到着時刻</label>
+  {{ ui.field_control({"key": "sg_arrival_time", "kind": "time", "time_slots": ["09:30", "09:40", "09:50"]}, "", time_suggestion="09:40") }}
+  <label for="f_sg_toggled_time">抗原検査の時刻</label>
+  {{ ui.field_control({"key": "sg_toggled_time", "kind": "time", "time_slots": ["09:50", "10:00", "10:10"], "time_toggle_label": "抗原検査"}, "", time_suggestion="10:00") }}
+  <pre class="sg-code">{% raw %}{{ ui.field_control(field, values.get(field.key)) }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/form.js') }}" defer></script>
+{% endblock %}

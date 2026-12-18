@@ -1,0 +1,7 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("panel（枠つきのまとまり）") %}
+  <p>いま見ているこの枠が panel です。見出しを省くと、帯のない枠になります。</p>
+  <pre class="sg-code">{% raw %}{% call ui.panel("見出し") %}...{% endcall %}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

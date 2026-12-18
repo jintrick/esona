@@ -1,0 +1,30 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("data-table（一覧表）・switcher（切り替え）") %}
+  {% call ui.toolbar() %}
+    {{ ui.switcher("sg-ward", [{"value": "", "label": "すべて", "count": 3}, {"value": "2F", "label": "2F", "count": 2}, {"value": "3F", "label": "3F", "count": 1}],
+                   selected="", target="#sg-table", label="フロア") }}
+    <span class="text-note">表示 <span data-switch-count="#sg-table">3</span>名</span>
+  {% endcall %}
+  <table class="data-table" id="sg-table">
+    <thead><tr><th>居室</th><th>フリガナ</th><th class="num">年齢</th><th>入所日</th><th>状態</th><th data-sort="off">操作</th></tr></thead>
+    <tbody>
+      <tr data-filter-value="2F"><td>201-2</td><td>ﾐﾎﾝ ﾀﾛｳ</td><td class="num">85</td><td data-sort-value="2026-02-23">2026/2/23</td><td>{{ ui.badge("完了", "ok") }}</td><td><a href="#">開く</a></td></tr>
+      <tr data-filter-value="3F"><td>1001-1</td><td>ﾐﾎﾝ ﾊﾅｺ</td><td class="num">101</td><td data-sort-value="2025-11-05">2025/11/5</td><td>{{ ui.badge("要確認", "caution") }}</td><td><a href="#">開く</a></td></tr>
+      <tr data-filter-value="2F"><td>35-1</td><td>ﾐﾎﾝ ｲﾁﾛｳ</td><td class="num"></td><td data-sort-value="">　</td><td>{{ ui.badge("完了", "ok") }}</td><td><a href="#">開く</a></td></tr>
+    </tbody>
+  </table>
+  <p class="text-note">一覧の表示対象を絞るときは、文字で絞り込む欄ではなく、切り替え（switcher）を使います。見た目は入力画面の選択肢と同じです。行に <code>data-filter-value</code> を付けると、選んだ値の行だけが表示されます。</p>
+  <p class="text-note">一覧表は標準で並べ替えできます。見出しを押すたびに 昇順 → 降順 → 元の並び と切り替わります。
+    数値・日付・文字は自動で見分け、空欄は常に最後に置きます。操作のリンクが並ぶ列は <code>data-sort="off"</code> で対象から外します。</p>
+  <pre class="sg-code">{% raw %}{{ ui.switcher("ward", options, selected=default_ward, target="#roster", remember="residents.ward", label="フロア") }}
+<table class="data-table" id="roster">
+  <thead><tr><th>居室</th><th class="num">年齢</th><th>入所日</th><th data-sort="off">操作</th></tr></thead>
+  <tbody>
+    <tr data-filter-value="2F"><td>201-2</td><td class="num">85</td>
+        <td data-sort-value="{{ r.admission_date }}">{{ r.admission_date|ymd }}</td>   {# 表示と違う値で並べるとき #}
+        <td><a href="...">開く</a></td></tr>
+  </tbody>
+</table>{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

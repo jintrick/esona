@@ -1,0 +1,7 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("badge（状態の札）") %}
+  <p>{{ ui.badge("修正 2回") }} {{ ui.badge("取り込み", "info") }} {{ ui.badge("要確認", "caution") }} {{ ui.badge("期限切れ", "danger") }} {{ ui.badge("完了", "ok") }}</p>
+  <pre class="sg-code">{% raw %}{{ ui.badge("要確認", "caution") }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

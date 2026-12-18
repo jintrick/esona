@@ -1,0 +1,8 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("report_callout（印刷帳票の左上隅の枠つき強調）") %}
+  <p>算定要件などに関わる重要な項目を、印刷面の左上隅に四角い枠で示します。</p>
+  {{ ui.report_callout("肺炎") }}
+  <pre class="sg-code">{% raw %}{{ ui.report_callout(print_doc.callout_value) }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

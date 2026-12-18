@@ -1,0 +1,14 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("文字サイズ・余白") %}
+  <div class="sg-scale">
+    {% for name, note in tokens.fonts %}<div class="sg-font" data-font="{{ name }}"><code>{{ name }}</code> {{ note }}</div>{% endfor %}
+  </div>
+  <div class="sg-scale">
+    {% for name in tokens.spaces %}<div class="sg-space"><span class="sg-bar" data-space="{{ name }}"></span><code>{{ name }}</code></div>{% endfor %}
+  </div>
+{% endcall %}
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}
