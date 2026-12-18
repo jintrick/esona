@@ -2410,6 +2410,7 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("form-controls", "入力欄・選択肢", "帳票入力部品", "styleguide/form-controls.html", _SG_FORM_CSS),
     StyleguidePage("saved-record-choice", "saved_record_choice（ほかの帳票の記録を選んで写す）", "帳票入力部品", "styleguide/saved-record-choice.html", _SG_FORM_CSS),
     StyleguidePage("source-legend", "source_legend（データの出どころ）", "帳票入力部品", "styleguide/source-legend.html", _SG_FORM_CSS),
+    StyleguidePage("imported-value", "取り込んだ値の枠（i-MEDIC から取り込んだ項目）", "帳票入力部品", "styleguide/imported-value.html", _SG_FORM_CSS),
     StyleguidePage("form-wizard", "ウィザード（入力ページと見直し）", "ウィザード部品", "styleguide/form-wizard.html", _SG_WIZARD_CSS),
     StyleguidePage("print-node", "print_node（意味構造で組む印刷面）", "印刷部品", "styleguide/print-node.html", _SG_PRINT_CSS),
     StyleguidePage("report-callout", "report_callout（印刷帳票の左上隅の枠つき強調）", "印刷部品", "styleguide/report-callout.html", _SG_PRINT_CSS),
