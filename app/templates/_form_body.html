@@ -122,10 +122,10 @@
   {% for group in wizard_review_groups %}
   <section aria-labelledby="wizard-review-{{ group.key }}">
     {% if group.label %}<h3 id="wizard-review-{{ group.key }}">{{ group.label }}</h3>{% endif %}
+    {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
     {% call ui.field_pair_dl() %}
       {% for label, value in group.fields %}{{ ui.field_pair(label, value) }}{% endfor %}
     {% endcall %}
-    {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
   </section>
   {% endfor %}
 </div>

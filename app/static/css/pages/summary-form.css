@@ -73,3 +73,8 @@
 
 /* Form layout rules set display explicitly, so restore the HTML hidden behavior afterward. */
 [hidden] { display: none !important; }
+
+/* 入力内容の確認: 「変更」は見出しの右隣に置く。値の無い項目も、値のある項目と同じ高さにそろえる。 */
+[data-wizard-review] > section { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-block: var(--space-2); }
+[data-wizard-review] h3 { margin: 0; }
+[data-wizard-review] .field-value:empty::before { content: "\00a0"; }
