@@ -117,15 +117,31 @@
 {% if wizard_enabled %}<input type="hidden" name="_wizard_id" value="{{ wizard_id }}">{% endif %}
 {% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
 {% if wizard_enabled and wizard_review %}
+{# 取り込んだ値は職員が入力した内容ではないので、確認の一覧とは別の区分に、入力画面と同じ部品で出す。 #}
+{% if wizard_imported_groups %}
+{% call ui.panel("i-MEDIC から取り込んだ内容") %}
+<div data-wizard-imported>
+  {% for group, fields in wizard_imported_groups %}{{ render_group(group, fields) }}{% endfor %}
+</div>
+{% endcall %}
+{% endif %}
 {% call ui.panel("入力内容の確認") %}
 <div data-wizard-review>
   {% for group in wizard_review_groups %}
-  <section aria-labelledby="wizard-review-{{ group.key }}">
-    {% if group.label %}<h3 id="wizard-review-{{ group.key }}">{{ group.label }}</h3>{% endif %}
-    {% call ui.field_pair_dl() %}
-      {% for label, value in group.fields %}{{ ui.field_pair(label, value) }}{% endfor %}
-    {% endcall %}
-    {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
+  {# 入力画面のまとまりと同じ表組にする。「変更」は見出しの欄に置く。 #}
+  <section class="field-group" data-print-id="review-{{ group.key }}" aria-labelledby="wizard-review-{{ group.key }}">
+    <div class="field-label"><span id="wizard-review-{{ group.key }}">{{ group.label }}</span></div>
+    <div class="field-group__fields">
+      {% for key, label, value in group.fields %}
+      <div class="form-field kind-calculated{% if origin.get(key) == 'imedic' %} imported{% elif origin.get(key) == 'prev' %} carried{% endif %}" data-print-id="{{ key }}">
+        <span class="field-label">{{ label }}</span>
+        <div class="form-field__controls">{{ ui.field_control({"key": "review_" ~ key, "kind": "calculated"}, value) }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="field-group__action">
+      {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
+    </div>
   </section>
   {% endfor %}
 </div>

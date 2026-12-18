@@ -482,6 +482,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "wizard_current_page": wizard_state.get("page") if wizard_state else None,
         "wizard_review": wizard_state.get("stage") == "review" if wizard_state else False,
         "wizard_review_groups": wizard_state.get("review_groups", ()) if wizard_state else (),
+        "wizard_imported_groups": wizard_state.get("imported_groups", ()) if wizard_state else (),
         "wizard_dirty": wizard_state.get("dirty", False) if wizard_state else False,
         "wizard_action": wizard_state.get("action", "next") if wizard_state else "next",
         "wizard_next_label": wizard_state.get("next_label", "次へ") if wizard_state else "次へ",
@@ -737,10 +738,11 @@ def _render_wizard(
     display_values = form_wizard.restrict_answers(layout, current_invalid_values, active)
     visible_form_values.update(display_values)
     review_groups = []
+    imported_groups = []
     if payload["stage"] == "review":
         for page in active:
             group_fields = [
-                (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
+                (field.key, field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
                 for field in page.group.fields if field.key in page.field_keys
             ]
             review_groups.append({
@@ -753,17 +755,10 @@ def _render_wizard(
             for group in section.groups:
                 if group.header:   # 帯に出すので、一覧には重ねて出さない
                     continue
-                group_fields = [
-                    (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
-                    for field in group.fields if field.key in display_keys
-                ]
+                # 取り込んだ値は、入力画面と同じ部品で描くので、定義のまま渡す。
+                group_fields = [field for field in group.fields if field.key in display_keys]
                 if group_fields:
-                    review_groups.append({
-                        "key": group.key or f"display-{len(review_groups)}",
-                        "label": group.label,
-                        "fields": group_fields,
-                        "changeable": False,
-                    })
+                    imported_groups.append((group, group_fields))
 
     summary_id = payload["target"].get("summary_id")
     summary = store.get(summary_id) if summary_id is not None else None
@@ -795,6 +790,7 @@ def _render_wizard(
         "stage": payload["stage"],
         "page": current_page,
         "review_groups": review_groups,
+        "imported_groups": imported_groups,
         "dirty": bool(payload.get("modified")),
         "action": "confirm" if payload["stage"] == "review" else "next",
         "next_label": next_label,

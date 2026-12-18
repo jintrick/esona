@@ -27,7 +27,7 @@
 .field-group--header { display: block; border: 0; }
 .field-group--header > .field-label { display: none; }
 .field-group--header .field-group__fields { padding: 0; gap: var(--space-2); }
-.form-header > .field-group--header { flex: 1; min-width: 0; margin: 0 var(--space-3); }
+.form-header > .field-group--header { order: 1; flex-basis: 100%; min-width: 0; }
 
 /* 項目。出どころ（i-MEDIC・前回）と誤りは、項目単位で色を付ける */
 .form-field { display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-1) var(--space-2); border: var(--border-width-thin) solid transparent; border-radius: var(--radius-md); min-width: 0; }
@@ -64,10 +64,22 @@
 /* 進む向きの主ボタン（「次へ」「完了」）は押しやすいよう横幅を倍にする。「戻る」などの副ボタンは広げない */
 [data-wizard] .form-actions .btn:not(.btn--secondary, .btn--danger) { min-width: 5.7rem; }
 
+/* 入力内容の確認: 「変更」はいちばん右の列に置く。値の無い項目も同じ高さにし、複数行の値は改行どおりに出す。 */
+[data-wizard-review] > section.field-group { grid-template-columns: var(--width-label) minmax(0, 1fr) auto; }
+.field-group__action { align-self: center; padding: var(--space-1) var(--space-2); }
+[data-wizard-review] .calculated-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-wizard-review] .calculated-value:empty::before { content: "\00a0"; }
+
+/* 確認画面の取り込んだ内容は、「予定」などの小見出しを出さず、全部の項目を1行に並べる（入りきらなければ折り返す） */
+[data-wizard-imported] { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); }
+[data-wizard-imported] .field-group, [data-wizard-imported] .field-group__fields { display: contents; }
+[data-wizard-imported] .field-group > .field-label { display: none; }
+[data-wizard-imported] .field-group__messages { flex-basis: 100%; }
+
 @media (max-width: 860px) {
   .summary-editor:has(> .section-navigation) { grid-template-columns: 1fr; }
   .section-navigation { display: none; }
-  .field-group { grid-template-columns: 1fr; }
+  .field-group, [data-wizard-review] > section.field-group { grid-template-columns: 1fr; }
   .field-group > .field-label { border-right: 0; border-bottom: var(--border-width-thin) solid var(--color-line-soft); padding: var(--space-1-5) var(--space-3); }
 }
 

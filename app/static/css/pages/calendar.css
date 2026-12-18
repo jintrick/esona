@@ -22,7 +22,9 @@
 .calendar-undated { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border: var(--border-width-thin) solid var(--color-line); background: var(--color-surface); }
 .calendar-undated h2 { margin: 0; font-size: var(--font-lg); }
 .calendar-undated__entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--space-1) var(--space-3); }
-.calendar-dialog__bar-info { flex: 1; min-width: 0; margin: 0 var(--space-3); }
+/* 利用者の情報は、見出しと操作の行の下（2行目）に横幅いっぱいで出す */
+.calendar-dialog__bar-info { order: 1; flex-basis: 100%; min-width: 0; }
+.calendar-dialog__bar-info:empty { display: none; }
 .calendar-dialog__form .panel { margin-top: 0; }
 .calendar-dialog__form .section-navigation { display: none; }
 .calendar-dialog__form .summary-editor { margin-top: var(--space-2); }
