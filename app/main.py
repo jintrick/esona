@@ -95,6 +95,8 @@ templates.env.filters["wareki"] = wareki
 templates.env.filters["ymd"] = _ymd
 templates.env.filters["onset"] = _onset
 templates.env.filters["nl2br"] = _nl2br
+# 値の出どころを、背景色を付けるクラスにする。入力画面と確認の一覧で同じ対応を使う。
+templates.env.filters["source_class"] = lambda origin: {"imedic": "imported", "prev": "carried"}.get(origin, "")
 
 
 def _form(key: str) -> FormDefinition:
@@ -740,7 +742,7 @@ def _render_wizard(
     if payload["stage"] == "review":
         for page in active:
             group_fields = [
-                (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
+                (field.key, field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
                 for field in page.group.fields if field.key in page.field_keys
             ]
             review_groups.append({
@@ -754,7 +756,7 @@ def _render_wizard(
                 if group.header:   # 帯に出すので、一覧には重ねて出さない
                     continue
                 group_fields = [
-                    (field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
+                    (field.key, field.label, _wizard_display_value(field.definition, visible_form_values.get(field.key)))
                     for field in group.fields if field.key in display_keys
                 ]
                 if group_fields:

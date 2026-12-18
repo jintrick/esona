@@ -16,6 +16,15 @@
 {% if wizard_form and visibility.missing %}{% set action_attrs.value = action_attrs.value ~ ' data-server-visible' %}{% endif %}
 {{ ui.button(action.label, kind="small", attrs=action_attrs.value, data_attrs=action_data.values) }}
 {%- endmacro %}
+{% macro review_group(group, origin) -%}
+  <section aria-labelledby="wizard-review-{{ group.key }}">
+    {% if group.label %}<h3 id="wizard-review-{{ group.key }}">{{ group.label }}</h3>{% endif %}
+    {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
+    {% call ui.field_pair_dl() %}
+      {% for key, label, value in group.fields %}{{ ui.field_pair(label, value, print_id=key, extra_class=origin.get(key)|source_class) }}{% endfor %}
+    {% endcall %}
+  </section>
+{%- endmacro %}
 {% macro render_group(g, fields) -%}
   {% set single = fields|length == 1 %}
   {% set visibility = namespace(missing=false) %}
@@ -28,7 +37,7 @@
       {% set src = origin.get(f.key) %}
       {% set field_visibility = namespace(missing=false) %}
       {% for key in f.visibility_values %}{% if key not in rendered_field_keys %}{% set field_visibility.missing = true %}{% endif %}{% endfor %}
-      <div class="form-field kind-{{ f.kind }}{% if f.key in errors_by_field %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" data-print-id="{{ 'header-' ~ f.key if g.header else f.key }}" id="item-{{ f.key }}"{% if wizard_enabled and f.visible_when and f.visibility_values %} data-visible-when="{{ f.visibility_values|tojson|forceescape }}"{% if field_visibility.missing %} data-server-visible{% endif %}{% if not f.visible_when(values) %} hidden{% endif %}{% endif %}>
+      <div class="form-field kind-{{ f.kind }}{% if f.key in errors_by_field %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src|source_class %} {{ src|source_class }}{% endif %}" data-key="{{ f.key }}" data-print-id="{{ 'header-' ~ f.key if g.header else f.key }}" id="item-{{ f.key }}"{% if wizard_enabled and f.visible_when and f.visibility_values %} data-visible-when="{{ f.visibility_values|tojson|forceescape }}"{% if field_visibility.missing %} data-server-visible{% endif %}{% if not f.visible_when(values) %} hidden{% endif %}{% endif %}>
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
@@ -117,17 +126,18 @@
 {% if wizard_enabled %}<input type="hidden" name="_wizard_id" value="{{ wizard_id }}">{% endif %}
 {% if external_record_id is not none %}<input type="hidden" name="_external_summary_id" value="{{ summary.id if summary else '' }}">{% endif %}
 {% if wizard_enabled and wizard_review %}
+{# 取り込んだ値は職員が入力した内容ではないので、確認の一覧とは別の区分に出す。 #}
+{% set imported_groups = wizard_review_groups|rejectattr("changeable")|list %}
+{% if imported_groups %}
+{% call ui.panel("i-MEDIC から取り込んだ内容") %}
+<div data-wizard-imported>
+  {% for group in imported_groups %}{{ review_group(group, origin) }}{% endfor %}
+</div>
+{% endcall %}
+{% endif %}
 {% call ui.panel("入力内容の確認") %}
 <div data-wizard-review>
-  {% for group in wizard_review_groups %}
-  <section aria-labelledby="wizard-review-{{ group.key }}">
-    {% if group.label %}<h3 id="wizard-review-{{ group.key }}">{{ group.label }}</h3>{% endif %}
-    {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
-    {% call ui.field_pair_dl() %}
-      {% for label, value in group.fields %}{{ ui.field_pair(label, value) }}{% endfor %}
-    {% endcall %}
-  </section>
-  {% endfor %}
+  {% for group in wizard_review_groups|selectattr("changeable") %}{{ review_group(group, origin) }}{% endfor %}
 </div>
 {% endcall %}
 {% endif %}

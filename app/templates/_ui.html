@@ -40,10 +40,10 @@
    nowrap: true のとき値の折り返しを禁止する
    labelled: 指定したときは、{% call %} の中身を dt と dd としてそのまま入れる。値は dt があるかどうか。
    print_role・print_id: ペアの data-print-role と data-print-id #}
-{% macro field_pair(label="", value="", layout="", nowrap=false, labelled=none, print_role="", print_id="") -%}
+{% macro field_pair(label="", value="", layout="", nowrap=false, labelled=none, print_role="", print_id="", extra_class="") -%}
 {%- set has_label = label if labelled is none else labelled -%}
 {%- set cls = "field-pair" ~ (" field-pair--" ~ layout if layout else "") ~ (" field-pair--value-only" if not has_label and layout != "value-only" else "") -%}
-<div class="{{ cls }}" data-ui="field_pair"{% if print_role %} data-print-role="{{ print_role }}"{% endif %}{% if print_id %} data-print-id="{{ print_id }}"{% endif %}>{% if labelled is not none %}{{ caller() }}{% else %}{% if label %}<dt class="field-label">{{ label }}</dt>{% endif %}<dd class="field-value{% if nowrap %} field-value--single-line{% endif %}"{% if print_role == "row" %} data-print-role="cell"{% if print_id %} data-print-id="{{ print_id }}-value"{% endif %}{% endif %}>{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd>{% endif %}</div>
+<div class="{{ cls }}{% if extra_class %} {{ extra_class }}{% endif %}" data-ui="field_pair"{% if print_role %} data-print-role="{{ print_role }}"{% endif %}{% if print_id %} data-print-id="{{ print_id }}"{% endif %}>{% if labelled is not none %}{{ caller() }}{% else %}{% if label %}<dt class="field-label">{{ label }}</dt>{% endif %}<dd class="field-value{% if nowrap %} field-value--single-line{% endif %}"{% if print_role == "row" %} data-print-role="cell"{% if print_id %} data-print-id="{{ print_id }}-value"{% endif %}{% endif %}>{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd>{% endif %}</div>
 {%- endmacro %}
 
 {# 印刷帳票の項目ペア（field_pair）を並べるリスト。 #}
