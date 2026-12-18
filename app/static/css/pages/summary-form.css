@@ -57,6 +57,9 @@
   background: var(--surface-translucent); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: var(--shadow-raised);
 }
 
+/* ウィザードのボタン行は右寄せにし、「戻る」の有無にかかわらず「次へ」を右端に固定する */
+[data-wizard] .form-actions { justify-content: flex-end; }
+
 @media (max-width: 860px) {
   .summary-editor:has(> .section-navigation) { grid-template-columns: 1fr; }
   .section-navigation { display: none; }
