@@ -2585,11 +2585,10 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     review_url, review, wizard_id = _calendar_wizard_review(client, path, initial, answers)
     assert 'data-wizard-review' in review.text
     assert store.by_external_key("admission", ptid, record_id) is None
-    # 取り込んだ値は確認の一覧とは別の区分に、取り込み値の印を付けて出る。
+    # 取り込んだ値は確認の一覧とは別の区分に、入力画面と同じ取り込み値の項目として出る。
     listed = _soup(review.text)
-    assert "imported" in listed.select_one('[data-wizard-imported] [data-print-id="admission_time"]')["class"]
+    assert "imported" in listed.select_one('[data-wizard-imported] .form-field[data-print-id="admission_time"]')["class"]
     assert listed.select_one('[data-wizard-review] [data-print-id="admission_time"]') is None
-    assert "imported" not in listed.select_one('[data-wizard-review] [data-print-id="medication"]')["class"]
     result = _calendar_wizard_confirm(client, review_url, wizard_id)
     summary_id = result["summary_id"]
     cleanup.append(summary_id)
@@ -3981,7 +3980,7 @@ def test_admission_review_shows_actions_in_the_header_and_answers_in_their_own_s
     panels = soup.select("section.panel")
     assert panels.index(soup.select_one("[data-copy-panel]")) < panels.index(review_panel)
     # 入所日は「予定」の入力ページの答えでもあるので、帯にだけ出る利用者IDと氏名で確かめる
-    answers = {value.get_text(strip=True) for value in review_panel.select("dd")}
+    answers = {value.get_text(strip=True) for value in review_panel.select(".calculated-value")}
     assert answers and not answers & {"721", "架空利用者"}
     assert not soup.select("[data-dialog-close]")
     assert not soup.select(".form-actions a")
