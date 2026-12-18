@@ -1,0 +1,7 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("source_legend（データの出どころ）") %}
+  {{ ui.source_legend() }}
+  <p class="text-note">青は「i-MEDIC から取り込んだ値」、黄は「前回の記録から引き継いだ値」。この意味はアプリ全体で固定し、他の用途に使いません。</p>
+{% endcall %}
+{% endblock %}

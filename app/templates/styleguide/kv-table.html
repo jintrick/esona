@@ -1,0 +1,9 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("kv-table（見出しと値の表）") %}
+  <table class="kv-table">
+    <tr><th>氏名</th><td>見本 太郎 様</td><th>性別</th><td>男性</td></tr>
+    <tr><th>住所</th><td colspan="3">架空県テスト市1-2-3</td></tr>
+  </table>
+{% endcall %}
+{% endblock %}

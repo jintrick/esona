@@ -1,0 +1,10 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("message（入力のエラー・警告の1件）") %}
+  <p class="text-note">エラー（赤・✖）は保存させない誤り、警告（黄・⚠）は保存はできる注意。色だけでなく記号と文言でも区別します。</p>
+  {{ ui.message("error", "治療期間が7日を超えています。", label="治療期間") }}
+  {{ ui.message("warning", "通常は使わない薬剤です。保存はできます。", label="投薬1") }}
+  <pre class="sg-code">{% raw %}{{ ui.message("error", "治療期間が7日を超えています。", label="治療期間") }}
+{{ ui.message("warning", "通常は使わない薬剤です。保存はできます。", label="投薬1") }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

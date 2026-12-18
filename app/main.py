@@ -10,6 +10,7 @@ import secrets
 import unicodedata
 from collections import Counter
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 import re
@@ -2371,16 +2372,75 @@ def _design_tokens() -> dict[str, Any]:
     return {"colors": colors, "fonts": fonts, "spaces": spaces}
 
 
-@app.get("/styleguide", response_class=HTMLResponse)
-def styleguide(request: Request):
-    """色・文字・部品の見本。新しいページはここにある部品で組み立てる。"""
+@dataclass(frozen=True)
+class StyleguidePage:
+    key: str
+    title: str
+    group: str
+    template: str
+    css_files: tuple[str, ...] = ("css/pages/styleguide.css",)
+
+
+_SG_BASE_CSS = ("css/pages/styleguide.css",)
+_SG_FORM_CSS = ("css/pages/summary-form.css", "css/pages/styleguide.css")
+_SG_WIZARD_CSS = ("css/pages/summary-form.css", "css/pages/calendar.css", "css/pages/styleguide.css")
+_SG_PRINT_CSS = ("css/pages/print.css", "css/pages/styleguide.css")
+
+STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
+    StyleguidePage("tokens-color", "色（tokens）", "基本・トークン", "styleguide/tokens-color.html", _SG_BASE_CSS),
+    StyleguidePage("tokens-scale", "文字サイズ・余白（tokens）", "基本・トークン", "styleguide/tokens-scale.html", _SG_BASE_CSS),
+    StyleguidePage("crumbs", "crumbs（パンくず）", "共通部品", "styleguide/crumbs.html", _SG_BASE_CSS),
+    StyleguidePage("icon", "icon（アイコン）", "共通部品", "styleguide/icon.html", _SG_BASE_CSS),
+    StyleguidePage("page-title", "page_title（ページの見出し）", "共通部品", "styleguide/page-title.html", _SG_BASE_CSS),
+    StyleguidePage("button", "button・toolbar（ボタンと、ボタンを並べる帯）", "共通部品", "styleguide/button.html", _SG_BASE_CSS),
+    StyleguidePage("notice", "notice（お知らせ）", "共通部品", "styleguide/notice.html", _SG_BASE_CSS),
+    StyleguidePage("message", "message（入力のエラー・警告の1件）", "共通部品", "styleguide/message.html", _SG_BASE_CSS),
+    StyleguidePage("error-summary", "error_summary（保存できなかったときの画面上部のまとめ）", "共通部品", "styleguide/error-summary.html", _SG_BASE_CSS),
+    StyleguidePage("toast", "Toast（操作への警告をトーストで出す）", "共通部品", "styleguide/toast.html", _SG_BASE_CSS),
+    StyleguidePage("badge", "badge（状態の札）", "共通部品", "styleguide/badge.html", _SG_BASE_CSS),
+    StyleguidePage("stat", "stat（数値タイル。ダッシュボード用）", "共通部品", "styleguide/stat.html", _SG_BASE_CSS),
+    StyleguidePage("panel", "panel（枠つきのまとまり）", "共通部品", "styleguide/panel.html", _SG_BASE_CSS),
+    StyleguidePage("data-table", "data-table（一覧表）・switcher（切り替え）", "共通部品", "styleguide/data-table.html", _SG_BASE_CSS),
+    StyleguidePage("incremental-input", "incremental_input（打ちながら絞り込む欄）", "共通部品", "styleguide/incremental-input.html", _SG_BASE_CSS),
+    StyleguidePage("resident-picker", "resident_picker（利用者選択）", "共通部品", "styleguide/resident-picker.html", _SG_BASE_CSS),
+    StyleguidePage("summary-table", "summary_table（保存済みの帳票の記録の表）", "共通部品", "styleguide/summary-table.html", _SG_BASE_CSS),
+    StyleguidePage("kv-table", "kv-table（見出しと値の表）", "共通部品", "styleguide/kv-table.html", _SG_BASE_CSS),
+    StyleguidePage("copy-panel", "copy_panel（連絡文をクリップボードにコピーするパネル）", "共通部品", "styleguide/copy-panel.html", _SG_BASE_CSS),
+    StyleguidePage("field-messages", "行の下に出す・FormMessages（入力行の誤りと警告）", "帳票入力部品", "styleguide/field-messages.html", _SG_FORM_CSS),
+    StyleguidePage("form-controls", "入力欄・選択肢", "帳票入力部品", "styleguide/form-controls.html", _SG_FORM_CSS),
+    StyleguidePage("saved-record-choice", "saved_record_choice（ほかの帳票の記録を選んで写す）", "帳票入力部品", "styleguide/saved-record-choice.html", _SG_FORM_CSS),
+    StyleguidePage("source-legend", "source_legend（データの出どころ）", "帳票入力部品", "styleguide/source-legend.html", _SG_FORM_CSS),
+    StyleguidePage("form-wizard", "ウィザード（入力ページと見直し）", "ウィザード部品", "styleguide/form-wizard.html", _SG_WIZARD_CSS),
+    StyleguidePage("print-node", "print_node（意味構造で組む印刷面）", "印刷部品", "styleguide/print-node.html", _SG_PRINT_CSS),
+    StyleguidePage("report-callout", "report_callout（印刷帳票の左上隅の枠つき強調）", "印刷部品", "styleguide/report-callout.html", _SG_PRINT_CSS),
+    StyleguidePage("report-header", "report_header・report_footer（印刷帳票のタイトル行とフッター）", "印刷部品", "styleguide/report-header.html", _SG_PRINT_CSS),
+    StyleguidePage("resident-basic-info", "resident_basic_info・resident_identity・resident_keyperson（印刷帳票の基本情報）", "印刷部品", "styleguide/resident-basic-info.html", _SG_PRINT_CSS),
+    StyleguidePage("report-notes", "report_notes（印刷帳票の参照用リスト）", "印刷部品", "styleguide/report-notes.html", _SG_PRINT_CSS),
+    StyleguidePage("report-section", "report_section（印刷帳票のセクション）", "印刷部品", "styleguide/report-section.html", _SG_PRINT_CSS),
+    StyleguidePage("field-pair", "field_pair_dl・field_pair（印刷帳票のラベル＋値）", "印刷部品", "styleguide/field-pair.html", _SG_PRINT_CSS),
+)
+
+STYLEGUIDE_PAGES_BY_KEY: dict[str, StyleguidePage] = {page.key: page for page in STYLEGUIDE_PAGES}
+
+
+def _styleguide_groups() -> list[tuple[str, list[StyleguidePage]]]:
+    groups: list[tuple[str, list[StyleguidePage]]] = []
+    for page in STYLEGUIDE_PAGES:
+        if not groups or groups[-1][0] != page.group:
+            groups.append((page.group, []))
+        groups[-1][1].append(page)
+    return groups
+
+
+def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
     example = PrintNode(
         "cell",
         identifier="sample-notes",
         label="備考：",
         value_key="notes",
     )
-    return templates.TemplateResponse(request, "styleguide.html", {
+    return {
+        "page": page,
         "tokens": _design_tokens(),
         "print_example": example,
         "print_example_values": {"notes": "印刷項目の値"},
@@ -2392,4 +2452,21 @@ def styleguide(request: Request):
              "updated_at": dt.datetime(2026, 8, 3, 10, 5), "revisions": 0},
         ],
         "sg_summary_forms": {"kango": FORM_DEFINITIONS["kango"]},
+    }
+
+
+@app.get("/styleguide", response_class=HTMLResponse)
+def styleguide(request: Request):
+    """色・文字・部品の見本目次。新しいページはここにある部品で組み立てる。"""
+    return templates.TemplateResponse(request, "styleguide.html", {
+        "groups": _styleguide_groups(),
     })
+
+
+@app.get("/styleguide/{key}", response_class=HTMLResponse)
+def styleguide_page(request: Request, key: str):
+    """部品ごとの見本ページ。その部品に必要な CSS だけを読み込む。"""
+    page = STYLEGUIDE_PAGES_BY_KEY.get(key)
+    if page is None:
+        raise HTTPException(404, "指定された見本ページはありません。")
+    return templates.TemplateResponse(request, page.template, _styleguide_context(page))

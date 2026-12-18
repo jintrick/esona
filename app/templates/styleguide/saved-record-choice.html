@@ -1,0 +1,19 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("saved_record_choice（ほかの帳票の記録を選んで写す）") %}
+  {{ ui.saved_record_choice({
+    "name": "sg_saved_record_choice", "label": "受診予定から写す", "source_title": "受診予定",
+    "target_keys": ["sg_visit_date", "sg_hospital"], "target_labels": ["受診日", "病院名"],
+    "options": [
+      {"value": "2", "label": "2026/12/15 架空病院 内科", "copy_values": {"sg_visit_date": "2026-12-15", "sg_hospital": "架空病院"}, "checked": true},
+      {"value": "1", "label": "2026/11/20 架空総合病院 整形外科", "copy_values": {"sg_visit_date": "2026-11-20", "sg_hospital": "架空総合病院"}, "checked": false},
+    ],
+    "none_option": {"label": "選ばない", "copy_values": {"sg_visit_date": "", "sg_hospital": ""}, "checked": false},
+  }) }}
+  <p class="text-note">新規作成の画面で、ほかの帳票の保存済みの記録を1件選ぶと、写し先の入力欄に値が入ります（帳票定義の SavedFormCopy の choice で指定します）。写した値はその画面で直せます。</p>
+  <pre class="sg-code">{% raw %}{{ ui.saved_record_choice(saved_record_choice) }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/form.js') }}" defer></script>
+{% endblock %}

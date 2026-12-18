@@ -1,0 +1,13 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("stat（数値タイル。ダッシュボード用）") %}
+  <div class="stat-grid">
+    {{ ui.stat("在所者", 193, "名", "定員 201名") }}
+    {{ ui.stat("空床", 8, "床") }}
+    {{ ui.stat("今月のサマリー", 24, "件") }}
+  </div>
+  <pre class="sg-code">{% raw %}<div class="stat-grid">
+  {{ ui.stat("在所者", 193, "名", "定員 201名") }}
+</div>{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

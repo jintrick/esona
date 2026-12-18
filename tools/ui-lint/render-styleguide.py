@@ -1,4 +1,4 @@
-"""Render /styleguide and extract shared macro names from _ui.html for UI lint."""
+"""Render /styleguide index and component pages, and extract shared macro names from _ui.html for UI lint."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.main import BASE, app, templates  # noqa: E402
+from app.main import BASE, STYLEGUIDE_PAGES, app, templates  # noqa: E402
 
 
 def main() -> int:
@@ -24,12 +24,19 @@ def main() -> int:
         print(json.dumps({"error": "No shared macros found in app/templates/_ui.html"}))
         return 1
 
-    response = TestClient(app).get("/styleguide")
-    if response.status_code != 200 or not response.text.strip():
-        print(json.dumps({"error": f"Failed to render /styleguide: status={response.status_code}"}))
-        return 1
+    client = TestClient(app)
+    targets = [("styleguide", "/styleguide")] + [
+        (f"styleguide-{page.key}", f"/styleguide/{page.key}") for page in STYLEGUIDE_PAGES
+    ]
+    pages: list[dict[str, str]] = []
+    for name, path in targets:
+        response = client.get(path)
+        if response.status_code != 200 or not response.text.strip():
+            print(json.dumps({"error": f"Failed to render {path}: status={response.status_code}"}))
+            return 1
+        pages.append({"name": name, "html": response.text})
 
-    print(json.dumps({"html": response.text, "components": components}))
+    print(json.dumps({"pages": pages, "components": components}))
     return 0
 
 

@@ -1,0 +1,19 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("ウィザード（入力ページと見直し）") %}
+  <p>送迎方法で必要な入力ページが変わります。日付の組み合わせと入力文字数の誤りも確認できます。</p>
+  {{ ui.button("新しい入力を始める", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?calendar_dialog=1"') }}
+  {{ ui.button("保存済みの値を見直す", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?calendar_dialog=1&source=saved"') }}
+{% endcall %}
+<dialog class="dialog" data-wizard-demo-dialog aria-label="入力ウィザードの見本">
+  <form method="dialog" class="dialog__bar">
+    <h2 class="page-title" data-dialog-title>入力ウィザードの見本</h2>
+    <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
+  </form>
+  <div class="dialog__content" data-wizard-demo-content></div>
+</dialog>
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/form.js') }}" defer></script>
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}

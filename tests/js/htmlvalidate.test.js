@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validatePages } from "../../tools/ui-lint/htmlvalidate.mjs";
+import { validatePages, validateStyleguidePages } from "../../tools/ui-lint/htmlvalidate.mjs";
 
 function pageWith(head, body) {
   return [
@@ -49,6 +49,34 @@ describe("rendered UI lint rules", () => {
       ),
       sharedComponents: ["badge", "missing_part"],
     }]);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0].ruleId).toBe("resona/rendered-ui");
+    expect(findings[0].message).toContain('"missing_part"');
+  });
+
+  it("aggregates rendered components across split styleguide pages outside code samples", async () => {
+    const sharedScripts = [
+      "js/switcher.js",
+      "js/kana.js",
+      "js/incremental.js",
+      "js/resident-picker.js",
+      "js/form-messages.js",
+      "js/toast.js",
+    ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
+    const findings = await validateStyleguidePages([
+      {
+        name: "styleguide-badge",
+        html: pageWith("", `${sharedScripts}<span class="badge" data-ui="badge">済</span>`),
+      },
+      {
+        name: "styleguide-notice",
+        html: pageWith(
+          "",
+          `${sharedScripts}<div class="notice notice--info" data-ui="notice">案内</div><pre><code><span data-ui="missing_part">例</span></code></pre>`,
+        ),
+      },
+    ], ["badge", "notice", "missing_part"]);
 
     expect(findings).toHaveLength(1);
     expect(findings[0].ruleId).toBe("resona/rendered-ui");

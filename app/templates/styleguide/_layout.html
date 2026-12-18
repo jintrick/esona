@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}{{ page.title }}｜見本（スタイルガイド）{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("見本", "/styleguide"), (page.title, none)]) }}{% endblock %}
+{% block page_css %}{% for css_path in page.css_files %}<link rel="stylesheet" href="{{ static(css_path) }}">{% endfor %}{% endblock %}
+{% block main %}
+{{ ui.page_title(page.title, page.group) }}
+{% block styleguide_body %}{% endblock %}
+{% block styleguide_scripts %}{% endblock %}
+{% endblock %}

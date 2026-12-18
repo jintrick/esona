@@ -19,7 +19,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[3]
+from html_export import ROOT, standalone  # noqa: E402
+
 SAMPLE_VALUES_DIR = Path(__file__).resolve().parent / "sample-values"
 sys.path.insert(0, str(ROOT))
 
@@ -166,18 +167,6 @@ def _post_payload(form: FormDefinition, fields: dict[str, Any]) -> dict[str, Any
             continue
         payload[field.key] = str(value)
     return payload
-
-
-def standalone(html: str) -> str:
-    def inline(m: re.Match[str]) -> str:
-        href = m.group(1).split("?")[0]
-        rel = href.split("/static/", 1)[1]
-        css = (ROOT / "app" / "static" / rel).read_text(encoding="utf-8")
-        return f"<style>\n/* ===== app/static/{rel} ===== */\n{css}\n</style>"
-
-    html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', inline, html)
-    html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
-    return html
 
 
 def admin():

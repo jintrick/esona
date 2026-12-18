@@ -1,0 +1,16 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("色") %}
+  {% for group, names in tokens.colors %}
+  <h3 class="sg-heading">{{ group }}</h3>
+  <div class="sg-swatches">
+    {% for name, note in names %}
+    <div class="sg-swatch"><span class="sg-chip" data-token="{{ name }}"></span><code>{{ name }}</code><span class="text-note">{{ note }}</span></div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+{% endcall %}
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}

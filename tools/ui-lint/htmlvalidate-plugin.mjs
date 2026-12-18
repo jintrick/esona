@@ -74,6 +74,20 @@ function isCodeSample(node) {
   return Boolean(node.closest("pre, code"));
 }
 
+export function collectRenderedComponents(document) {
+  const rendered = new Set();
+  for (const element of document.querySelectorAll("[data-ui]")) {
+    if (isCodeSample(element)) continue;
+    const name = attributeValue(element, "data-ui").trim();
+    if (name) rendered.add(name);
+  }
+  return rendered;
+}
+
+export function findMissingSharedComponents(sharedComponents, renderedComponents) {
+  return sharedComponents.filter((name) => !renderedComponents.has(name));
+}
+
 const excludedTextContainers = "pre, code, script, style, textarea";
 const inlinePhrasingTags = new Set([
   "span", "strong", "em", "b", "i", "u", "small", "mark", "abbr",
@@ -316,20 +330,13 @@ export class ResonaUiRule extends Rule {
       }
 
       if (Array.isArray(this.options?.sharedComponents)) {
-        const renderedComponents = new Set(
-          [...document.querySelectorAll("[data-ui]")]
-            .filter((element) => !isCodeSample(element))
-            .map((element) => attributeValue(element, "data-ui"))
-            .filter(Boolean),
-        );
-        for (const name of this.options.sharedComponents) {
-          if (!renderedComponents.has(name)) {
-            report(
-              this,
-              document.documentElement,
-              `Shared component "${name}" from _ui.html is not rendered on /styleguide`,
-            );
-          }
+        const renderedComponents = collectRenderedComponents(document);
+        for (const name of findMissingSharedComponents(this.options.sharedComponents, renderedComponents)) {
+          report(
+            this,
+            document.documentElement,
+            `Shared component "${name}" from _ui.html is not rendered on /styleguide`,
+          );
         }
       }
     });

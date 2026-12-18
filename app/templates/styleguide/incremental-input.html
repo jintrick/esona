@@ -1,0 +1,28 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("incremental_input（打ちながら絞り込む欄）") %}
+  <p>IDかフリガナを打つと、打つそばから候補が絞られます。打って探す欄は、必ずこの部品を使います。</p>
+  {% call ui.toolbar() %}
+    {{ ui.incremental_input(target="#sg-inc") }}
+    <span class="text-note">表示 <span data-incremental-count="#sg-inc">3</span>名</span>
+  {% endcall %}
+  <table class="data-table" id="sg-inc">
+    <thead><tr><th class="num">ID</th><th>氏名</th><th>フリガナ</th></tr></thead>
+    <tbody>
+      <tr data-id="6080" data-kana="ミホン タロウ"><td class="num">6080</td><td>見本 太郎</td><td>ミホン タロウ</td></tr>
+      <tr data-id="6112" data-kana="ミホン ハナコ"><td class="num">6112</td><td>見本 花子</td><td>ミホン ハナコ</td></tr>
+      <tr data-id="5021" data-kana="レイジ イチロウ"><td class="num">5021</td><td>例示 一郎</td><td>レイジ イチロウ</td></tr>
+    </tbody>
+  </table>
+  <ul class="text-note">
+    <li>何を打っても半角カタカナになります。日本語入力がオフのまま <code>mihon</code> と打てば <code>ﾐﾎﾝ</code> になります。</li>
+    <li>数字だけならID、それ以外はフリガナとして、前方一致で探します。名（<code>hanako</code>）の側からでも探せます。</li>
+    <li>Enterでは何も起きません。打っている途中のEnterで、選んだつもりのないページへ移らないようにするためです。Escで空になります。</li>
+  </ul>
+  <pre class="sg-code">{% raw %}{{ ui.incremental_input(target="#roster") }}
+<table class="data-table" id="roster">
+  ...
+  <tr data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}">...</tr>
+</table>{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

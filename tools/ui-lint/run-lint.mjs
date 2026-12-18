@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { ESLint } from "eslint";
-import { validatePages } from "./htmlvalidate.mjs";
+import { validateStyleguidePages } from "./htmlvalidate.mjs";
 import { lintCss } from "./lint-css.mjs";
 
 function findPythonExecutable() {
@@ -110,7 +110,7 @@ async function lintStyleguide() {
       }],
     }];
   }
-  if (!payload?.html || !Array.isArray(payload.components) || payload.components.length === 0) {
+  if (!Array.isArray(payload?.pages) || payload.pages.length === 0 || !Array.isArray(payload.components) || payload.components.length === 0) {
     return [{
       filePath,
       messages: [{
@@ -122,19 +122,22 @@ async function lintStyleguide() {
       }],
     }];
   }
-  const findings = await validatePages([
-    { name: "styleguide", html: payload.html, sharedComponents: payload.components },
-  ]);
-  return [{
-    filePath,
-    messages: findings.map((finding) => ({
+  const findings = await validateStyleguidePages(payload.pages, payload.components);
+  const byFile = new Map();
+  for (const finding of findings) {
+    const targetPath = finding.page === "styleguide"
+      ? filePath
+      : resolve(`app/templates/styleguide/${finding.page.replace(/^styleguide-/, "")}.html`);
+    if (!byFile.has(targetPath)) byFile.set(targetPath, []);
+    byFile.get(targetPath).push({
       ruleId: finding.ruleId,
       message: finding.message,
       severity: 2,
       line: finding.line,
       column: finding.column,
-    })),
-  }];
+    });
+  }
+  return [...byFile.entries()].map(([targetPath, messages]) => ({ filePath: targetPath, messages }));
 }
 
 const eslint = new ESLint();
