@@ -61,6 +61,12 @@ async function checkGuidanceToast(document, buttons, host) {
   await wait();
 
   const dialog = document.getElementById("calendar-dialog");
+  assert.equal(dialog.dataset.printForm, "admission", "ダイアログに帳票の data-print-form が引き継がれる");
+  assert.equal(
+    document.querySelectorAll('[data-print-form="admission"] [data-print-id="resident_id"]').length,
+    1,
+    "見出し行へ移った項目も帳票スコープ付きで1つだけ選べる",
+  );
   const bar = dialog.querySelector(".dialog__bar");
   const [title, info, actions, close] = bar.children;
   assert.ok(title.matches("[data-dialog-title]") && title.textContent.trim() !== "", "帯の先頭は見出し");

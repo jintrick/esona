@@ -2,18 +2,18 @@
 {% block styleguide_body %}
 {% call ui.panel("取り込んだ値の枠（i-MEDIC から取り込んだ項目）") %}
   <p class="text-note">i-MEDIC から取り込んだ値の項目は、青い枠（<code>.form-field.imported</code>）で囲みます。前回の記録から引き継いだ値の黄色い枠は <code>.carried</code> です。この色の意味はアプリ全体で固定です（<a href="/styleguide/source-legend">データの出どころ</a>）。</p>
-  <div class="field-group">
+  <div class="field-group" data-print-id="sg-group-imported">
     <div class="field-label">利用者</div>
     <div class="field-group__fields">
-      <div class="form-field kind-calculated imported" data-key="sg_resident_id">
+      <div class="form-field kind-calculated imported" data-key="sg_resident_id" data-print-id="sg_resident_id">
         <label class="field-label">利用者ID</label>
         <div class="form-field__controls">{{ ui.field_control({"key": "sg_resident_id", "kind": "calculated"}, "6080") }}</div>
       </div>
-      <div class="form-field kind-calculated imported" data-key="sg_resident_name">
+      <div class="form-field kind-calculated imported" data-key="sg_resident_name" data-print-id="sg_resident_name">
         <label class="field-label">氏名</label>
         <div class="form-field__controls">{{ ui.field_control({"key": "sg_resident_name", "kind": "calculated"}, "三郷 一郎") }}</div>
       </div>
-      <div class="form-field kind-calculated imported" data-key="sg_care_level">
+      <div class="form-field kind-calculated imported" data-key="sg_care_level" data-print-id="sg_care_level">
         <label class="field-label">要介護度</label>
         <div class="form-field__controls">{{ ui.field_control({"key": "sg_care_level", "kind": "calculated"}, "要介護3") }}</div>
       </div>

@@ -850,18 +850,15 @@ def test_unreadable_dates_keep_previous_values_and_render_field_warnings(monkeyp
         "vital_p": "bad-pulse-date",
         "vital_spo2": "bad-spo2-date",
     }
-    group_starts = list(re.finditer(r'<div class="field-group(?: [^"]*)?">', response.text))
+    soup = BeautifulSoup(response.text, "html.parser")
     for field_key, raw in warning_by_field.items():
-        field_marker = f'data-key="{field_key}"'
-        field_position = response.text.index(field_marker)
-        group_index = max(index for index, match in enumerate(group_starts) if match.start() < field_position)
-        group_start = group_starts[group_index].start()
-        group_end = group_starts[group_index + 1].start() if group_index + 1 < len(group_starts) else len(response.text)
-        group_html = response.text[group_start:group_end]
-        assert field_marker in group_html
-        messages = re.search(r'<div class="field-group__messages">(.*?)</div>', group_html, flags=re.DOTALL)
-        assert messages is not None
-        assert raw in messages.group(1)
+        field = soup.select_one(f'.form-field[data-key="{field_key}"]')
+        assert field is not None, field_key
+        group = field.find_parent(class_="field-group")
+        assert group is not None, field_key
+        messages = group.select_one(".field-group__messages")
+        assert messages is not None, field_key
+        assert raw in messages.get_text()
 
 
 def test_blood_pressure_inputs_reject_non_numeric_and_non_finite_values():

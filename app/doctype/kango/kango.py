@@ -380,6 +380,7 @@ INPUT_LAYOUT = (
                         Control("writer_floor", short="フロア"),
                         Control("writer", short="記載者", size="m"),
                     ),
+                    key="record-entry",
                 ),
                 Group(
                     "入所期間",
@@ -387,8 +388,10 @@ INPUT_LAYOUT = (
                         Control("stay_from", short="開始"),
                         Control("stay_to", short="終了"),
                     ),
+                    key="stay-period",
                 ),
             ),
+            key="record",
         ),
         Section(
             "感染症・アレルギー",
@@ -401,16 +404,20 @@ INPUT_LAYOUT = (
                         Control("inf_wa", short="W氏"),
                         Control("inf_mrsa", short="MRSA"),
                     ),
+                    key="infections",
                 ),
                 Group(
                     "薬剤アレルギー",
                     (Control("allergy_drug"),),
+                    key="drug-allergy",
                 ),
                 Group(
                     "食物アレルギー",
                     (Control("allergy_food"),),
+                    key="food-allergy",
                 ),
             ),
+            key="infections-and-allergies",
         ),
         Section(
             "自立度・身体",
@@ -418,10 +425,12 @@ INPUT_LAYOUT = (
                 Group(
                     "寝たきり度（障害自立度）",
                     (Control("netakiri"),),
+                    key="bedridden-level",
                 ),
                 Group(
                     "認知度（認知症自立度）",
                     (Control("ninchi"),),
+                    key="dementia-level",
                 ),
                 Group(
                     "長谷川式",
@@ -429,6 +438,7 @@ INPUT_LAYOUT = (
                         Control("hdsr", short="点数"),
                         Control("hdsr_date", short="評価日"),
                     ),
+                    key="hdsr",
                 ),
                 Group(
                     "身長・体重",
@@ -436,8 +446,10 @@ INPUT_LAYOUT = (
                         Control("height", short="身長"),
                         Control("weight", short="体重"),
                     ),
+                    key="body-measurements",
                 ),
             ),
+            key="independence-and-body",
         ),
         Section(
             "ワクチン",
@@ -451,6 +463,7 @@ INPUT_LAYOUT = (
                         Control("vac_corona_when", short="接種時期", size="s"),
                     ),
                     hint="接種日が不明なときは接種時期に記入",
+                    key="corona-vaccine",
                 ),
                 Group(
                     "肺炎球菌",
@@ -459,6 +472,7 @@ INPUT_LAYOUT = (
                         Control("vac_haien_date", short="接種日"),
                         Control("vac_haien_when", short="接種時期", size="s"),
                     ),
+                    key="pneumococcal-vaccine",
                 ),
                 Group(
                     "インフルエンザ",
@@ -467,12 +481,15 @@ INPUT_LAYOUT = (
                         Control("vac_influ_date", short="接種日"),
                         Control("vac_influ_when", short="接種時期", size="s"),
                     ),
+                    key="influenza-vaccine",
                 ),
                 Group(
                     "ワクチン 備考",
                     (Control("vac_note"),),
+                    key="vaccine-note",
                 ),
             ),
+            key="vaccines",
         ),
         Section(
             "既往歴の備考・入所中の経過",
@@ -480,12 +497,15 @@ INPUT_LAYOUT = (
                 Group(
                     "既往歴の備考",
                     (Control("kiou_note"),),
+                    key="past-history-note",
                 ),
                 Group(
                     "入所中の経過",
                     (Control("keika"),),
+                    key="progress",
                 ),
             ),
+            key="history-and-progress",
         ),
         Section(
             "次回受診予定",
@@ -498,6 +518,7 @@ INPUT_LAYOUT = (
                         Control("jushin_1_dept", short="診療科", size="s"),
                         Control("jushin_1_reason", short="理由", size="l"),
                     ),
+                    key="appointment-1",
                 ),
                 Group(
                     "次回受診②",
@@ -507,6 +528,7 @@ INPUT_LAYOUT = (
                         Control("jushin_2_dept", short="診療科", size="s"),
                         Control("jushin_2_reason", short="理由", size="l"),
                     ),
+                    key="appointment-2",
                 ),
                 Group(
                     "次回受診③",
@@ -516,6 +538,7 @@ INPUT_LAYOUT = (
                         Control("jushin_3_dept", short="診療科", size="s"),
                         Control("jushin_3_reason", short="理由", size="l"),
                     ),
+                    key="appointment-3",
                 ),
                 Group(
                     "次回受診④",
@@ -525,8 +548,10 @@ INPUT_LAYOUT = (
                         Control("jushin_4_dept", short="診療科", size="s"),
                         Control("jushin_4_reason", short="理由", size="l"),
                     ),
+                    key="appointment-4",
                 ),
             ),
+            key="next-appointments",
         ),
         Section(
             "最終バイタル",
@@ -537,6 +562,7 @@ INPUT_LAYOUT = (
                         Control("vital_date", short="測定日"),
                         Control("vital_time", short="時刻"),
                     ),
+                    key="vitals-measured-at",
                 ),
                 Group(
                     "測定値",
@@ -545,6 +571,7 @@ INPUT_LAYOUT = (
                         Control("vital_p", short="P"),
                         Control("vital_spo2", short="SPO₂"),
                     ),
+                    key="vitals-values",
                 ),
                 Group(
                     "血圧",
@@ -552,8 +579,10 @@ INPUT_LAYOUT = (
                         Control("vital_bp_systolic", short="最高血圧", size="s"),
                         Control("vital_bp_diastolic", short="最低血圧", size="s"),
                     ),
+                    key="blood-pressure",
                 ),
             ),
+            key="latest-vitals",
         ),
         Section(
             "処置",
@@ -564,6 +593,7 @@ INPUT_LAYOUT = (
                         Control("kyuin", short="有無"),
                         Control("kyuin_count", short="頻度"),
                     ),
+                    key="suction",
                 ),
                 Group(
                     "褥瘡",
@@ -571,12 +601,15 @@ INPUT_LAYOUT = (
                         Control("jokuso_part", short="部位"),
                         Control("jokuso_other", short="その他の部位", size="m"),
                     ),
+                    key="pressure-ulcer",
                 ),
                 Group(
                     "処置内容",
                     (Control("shochi"),),
+                    key="treatment-details",
                 ),
             ),
+            key="treatments",
         ),
         Section(
             "食事",
@@ -588,10 +621,12 @@ INPUT_LAYOUT = (
                         Control("chiryoshoku1_kcal", short="カロリー"),
                     ),
                     hint="カロリーは糖尿食のときに記入",
+                    key="therapeutic-diet-1",
                 ),
                 Group(
                     "治療食②（自由記述）",
                     (Control("chiryoshoku2"),),
+                    key="therapeutic-diet-2",
                 ),
                 Group(
                     "主食",
@@ -600,6 +635,7 @@ INPUT_LAYOUT = (
                         Control("shushoku_other", short="その他の内容", size="m"),
                     ),
                     hint="常食(大盛) などは「その他」を選び、内容を記述",
+                    key="staple-food",
                 ),
                 Group(
                     "副食",
@@ -608,6 +644,7 @@ INPUT_LAYOUT = (
                         Control("fukushoku_other", short="その他の内容", size="m"),
                     ),
                     hint="普通(1/2量) などは「その他」を選び、内容を記述",
+                    key="side-dish",
                 ),
                 Group(
                     "摂取量",
@@ -615,10 +652,12 @@ INPUT_LAYOUT = (
                         Control("sesshu", short="状況"),
                         Control("sesshu_note", short="備考", size="l"),
                     ),
+                    key="intake-amount",
                 ),
                 Group(
                     "とろみ",
                     (Control("toromi"),),
+                    key="thickener",
                 ),
                 Group(
                     "補食・禁食",
@@ -626,6 +665,7 @@ INPUT_LAYOUT = (
                         Control("hoshoku", short="補食", size="m"),
                         Control("kinshoku", short="禁食", size="m"),
                     ),
+                    key="snacks-and-restrictions",
                 ),
                 Group(
                     "服薬方法",
@@ -633,12 +673,15 @@ INPUT_LAYOUT = (
                         Control("fukuyaku", short="方法"),
                         Control("fukuyaku_other", short="その他の内容", size="m"),
                     ),
+                    key="medication-method",
                 ),
                 Group(
                     "食事 自由記述",
                     (Control("shokuji_note"),),
+                    key="meal-note",
                 ),
             ),
+            key="meals",
         ),
         Section(
             "胃ろう",
@@ -649,6 +692,7 @@ INPUT_LAYOUT = (
                         Control("irou", short="有無"),
                         Control("irou_made", short="造設日"),
                     ),
+                    key="gastrostomy-status",
                 ),
                 Group(
                     "種類",
@@ -658,6 +702,7 @@ INPUT_LAYOUT = (
                         Control("irou_fr", short="径"),
                         Control("irou_water", short="固定水"),
                     ),
+                    key="gastrostomy-tube",
                 ),
                 Group(
                     "朝",
@@ -667,6 +712,7 @@ INPUT_LAYOUT = (
                         Control("irou_asa_packs", short="パック数"),
                         Control("irou_asa_water", short="白湯"),
                     ),
+                    key="gastrostomy-morning",
                 ),
                 Group(
                     "昼",
@@ -676,6 +722,7 @@ INPUT_LAYOUT = (
                         Control("irou_hiru_packs", short="パック数"),
                         Control("irou_hiru_water", short="白湯"),
                     ),
+                    key="gastrostomy-noon",
                 ),
                 Group(
                     "夕",
@@ -685,6 +732,7 @@ INPUT_LAYOUT = (
                         Control("irou_yu_packs", short="パック数"),
                         Control("irou_yu_water", short="白湯"),
                     ),
+                    key="gastrostomy-evening",
                 ),
                 Group(
                     "眠前",
@@ -694,6 +742,7 @@ INPUT_LAYOUT = (
                         Control("irou_min_packs", short="パック数"),
                         Control("irou_min_water", short="白湯"),
                     ),
+                    key="gastrostomy-bedtime",
                 ),
                 Group(
                     "交換",
@@ -701,12 +750,15 @@ INPUT_LAYOUT = (
                         Control("irou_hospital", short="交換病院", size="m"),
                         Control("irou_changed", short="最終交換日"),
                     ),
+                    key="gastrostomy-exchange",
                 ),
                 Group(
                     "胃ろう 自由記述",
                     (Control("irou_note"),),
+                    key="gastrostomy-note",
                 ),
             ),
+            key="gastrostomy",
         ),
         Section(
             "排せつ",
@@ -719,6 +771,7 @@ INPUT_LAYOUT = (
                         Control("balloon_changed", short="最終交換日"),
                         Control("nyoryo", short="尿量"),
                     ),
+                    key="balloon-catheter",
                 ),
                 Group(
                     "排便頻度",
@@ -726,6 +779,7 @@ INPUT_LAYOUT = (
                         Control("haiben_days", short="日数"),
                         Control("haiben_count", short="回数"),
                     ),
+                    key="bowel-frequency",
                 ),
                 Group(
                     "最終排便",
@@ -734,6 +788,7 @@ INPUT_LAYOUT = (
                         Control("haiben_form", short="性状", size="s"),
                         Control("haiben_amount", short="量", size="s"),
                     ),
+                    key="last-bowel-movement",
                 ),
                 Group(
                     "下剤 ピコスルファートNa",
@@ -742,6 +797,7 @@ INPUT_LAYOUT = (
                         Control("gezai_pico_drops", short="量"),
                         Control("gezai_pico_days", short="－日で内服", size="s"),
                     ),
+                    key="laxative-pico",
                 ),
                 Group(
                     "下剤 センノシド",
@@ -750,6 +806,7 @@ INPUT_LAYOUT = (
                         Control("gezai_senno_tabs", short="量"),
                         Control("gezai_senno_days", short="－日で内服", size="s"),
                     ),
+                    key="laxative-senno",
                 ),
                 Group(
                     "下剤 酸化マグネシウム",
@@ -758,6 +815,7 @@ INPUT_LAYOUT = (
                         Control("gezai_mg_mg", short="量"),
                         Control("gezai_mg_days", short="－日で内服", size="s"),
                     ),
+                    key="laxative-mg",
                 ),
                 Group(
                     "下剤 テレミンソフト坐薬",
@@ -765,16 +823,20 @@ INPUT_LAYOUT = (
                         Control("gezai_zayaku", short="使用"),
                         Control("gezai_zayaku_days", short="－日で使用", size="s"),
                     ),
+                    key="laxative-zayaku",
                 ),
                 Group(
                     "その他の下剤",
                     (Control("gezai_other"),),
+                    key="other-laxatives",
                 ),
                 Group(
                     "排せつ 自由記述",
                     (Control("haisetsu_note"),),
+                    key="excretion-note",
                 ),
             ),
+            key="excretion",
         ),
         Section(
             "添付書類・備考・家族指導",
@@ -782,17 +844,21 @@ INPUT_LAYOUT = (
                 Group(
                     "添付書類",
                     (Control("tenpu"),),
+                    key="attachments",
                 ),
                 Group(
                     "備考",
                     (Control("biko"),),
+                    key="notes",
                 ),
                 Group(
                     "家族指導",
                     (Control("kazoku_shido"),),
                     hint="退所時指導書に反映されます",
+                    key="family-guidance",
                 ),
             ),
+            key="attachments-and-notes",
         ),
     )
 _DATE_MD_PATTERNS = (

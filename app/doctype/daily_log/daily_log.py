@@ -190,51 +190,51 @@ def _controls(*keys: str) -> tuple[Control, ...]:
     return tuple(Control(key) for key in keys)
 
 
-def _group(label: str, *keys: str) -> Group:
-    return Group(label, _controls(*keys))
+def _group(key: str, label: str, *keys: str) -> Group:
+    return Group(label, _controls(*keys), key=key)
 
 
 INPUT_LAYOUT = (
-    Section("責任者", (_group("責任者", "manager_care", "manager_nursing"),)),
+    Section("責任者", (_group("managers", "責任者", "manager_care", "manager_nursing"),), key="managers"),
     Section("入所者数・要介護度", (
-        _group("入所者総数", "total"),
-        _group("入所", "admit_male", "admit_female"),
-        _group("ショートステイ", "stay_male", "stay_female"),
-        _group("要介護度", "care_support1", "care_support2", "care_level1", "care_level2",
+        _group("total", "入所者総数", "total"),
+        _group("admit", "入所", "admit_male", "admit_female"),
+        _group("stay", "ショートステイ", "stay_male", "stay_female"),
+        _group("care-levels", "要介護度", "care_support1", "care_support2", "care_level1", "care_level2",
                "care_level3", "care_level4", "care_level5", "care_applying"),
-        _group("介護度加重合計", "care_weighted_total"),
-    )),
+        _group("care-weighted-total", "介護度加重合計", "care_weighted_total"),
+    ), key="population-and-care"),
     Section("入退所等人数・救護区分・寝たきり度", (
-        _group("入退所等人数", "moved_in_facility", "moved_out_facility", "transfer_in", "transfer_out"),
-        _group("救護区分", "rescue_stretcher", "rescue_wheelchair", "rescue_walking"),
-        _group("障害高齢者の日常生活自立度（寝たきり度）", "bedridden_j1", "bedridden_j2", "bedridden_a1",
+        _group("movement", "入退所等人数", "moved_in_facility", "moved_out_facility", "transfer_in", "transfer_out"),
+        _group("rescue", "救護区分", "rescue_stretcher", "rescue_wheelchair", "rescue_walking"),
+        _group("bedridden", "障害高齢者の日常生活自立度（寝たきり度）", "bedridden_j1", "bedridden_j2", "bedridden_a1",
                "bedridden_a2", "bedridden_b1", "bedridden_b2", "bedridden_c1", "bedridden_c2"),
-    )),
+    ), key="movement-and-adl"),
     Section("認知度・フロアの負担の度合い", (
-        _group("認知症高齢者の日常生活自立度（認知度）", "dementia_none", "dementia_1", "dementia_2a", "dementia_2b",
+        _group("dementia", "認知症高齢者の日常生活自立度（認知度）", "dementia_none", "dementia_1", "dementia_2a", "dementia_2b",
                "dementia_3a", "dementia_3b", "dementia_4", "dementia_m"),
-        _group("スタッフ数", "nurse_staff", "care_staff"),
-        _group("スタッフ一人当たりの介護度加重合計", "nurse_per_staff", "care_per_staff"),
-    )),
-    Section("レクリエーション・行事・その他", (_group("レクリエーション・行事・その他", "recreation"),)),
+        _group("staff", "スタッフ数", "nurse_staff", "care_staff"),
+        _group("burden-per-staff", "スタッフ一人当たりの介護度加重合計", "nurse_per_staff", "care_per_staff"),
+    ), key="dementia-and-staff"),
+    Section("レクリエーション・行事・その他", (_group("recreation", "レクリエーション・行事・その他", "recreation"),), key="recreation-section"),
     *(
         Section(title, (
             *(
                 Group(f"{row}", tuple(
                     Control(f"{prefix}_{row}_{column}", short=label)
                     for column, label in columns
-                ))
+                ), key=f"{prefix}-{row}")
                 for row in range(1, ROWS + 1)
             ),
-            *((_group("件数", *counts),) if counts else ()),
-        ))
+            *((_group(f"{prefix}-counts", "件数", *counts),) if counts else ()),
+        ), key=prefix)
         for prefix, title, columns, counts in (
             ("visit", "受診状況", VISIT_COLUMNS, ("visit_regular_count", "visit_temporary_count")),
             ("outing", "外出・外泊", OUTING_COLUMNS, ("outing_count", "overnight_count")),
             ("transfer", "転入・転出", TRANSFER_COLUMNS, ()),
         )
     ),
-    Section("看護処置等", (_group("看護処置等", *PROCEDURE_KEYS.values()),)),
+    Section("看護処置等", (_group("procedures", "看護処置等", *PROCEDURE_KEYS.values()),), key="procedures"),
 )
 
 

@@ -252,6 +252,27 @@ export class ResonaUiRule extends Rule {
         }
       }
 
+      // 入力画面の区分・まとまり・項目も、CSS が並びの位置に頼らず指定できる名前と帳票スコープを持つ。
+      for (const [selector, role] of [
+        [".form-section", "section"],
+        [".field-group", "group"],
+        [".form-field", "field"],
+      ]) {
+        for (const element of document.querySelectorAll(selector)) {
+          if (isCodeSample(element)) continue;
+          if (!attributeValue(element, "data-print-id").trim()) {
+            report(this, element, `Input ${role} element must have data-print-id`);
+          }
+        }
+      }
+      for (const editor of document.querySelectorAll(".summary-editor")) {
+        if (isCodeSample(editor)) continue;
+        const scoped = editor.closest("[data-print-form]");
+        if (!scoped || !attributeValue(scoped, "data-print-form").trim()) {
+          report(this, editor, "Input form must be inside an element with data-print-form");
+        }
+      }
+
       // 同じ内容を複数部印刷する帳票では、各部（data-print-role="copy"）の中で名前が重ならなければよい。
       const printIdsByScope = new Map();
       for (const element of document.querySelectorAll("[data-print-id]")) {

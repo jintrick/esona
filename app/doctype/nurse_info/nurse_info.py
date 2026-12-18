@@ -55,45 +55,49 @@ INPUT_LAYOUT = (
             Control("written_on", short="記載日"),
             Control("writer_floor", short="フロア"),
             Control("writer", short="記載者", size="m"),
-        )),
-    )),
+        ), key="written-info"),
+    ), key="written"),
     Section("基本情報", (
         Group("身長・体重", (
             Control("height", short="身長"),
             Control("weight", short="体重"),
-        )),
-    )),
+        ), key="body-measurements"),
+    ), key="basic-info"),
     Section("受診先", (
         Group("受診先", (
             Control("hospital", short="病院名", size="l"),
             Control("department", short="診療科", size="m"),
-        )),
-        Group("受診日", (Control("visit_date"),)),
-    )),
+        ), key="destination"),
+        Group("受診日", (Control("visit_date"),), key="destination-date"),
+    ), key="visit-destination"),
     Section("経過", (
-        Group("経過", (Control("keika"),)),
-    )),
+        Group("経過", (Control("keika"),), key="progress-text"),
+    ), key="progress"),
     # 様式の順（BT、BP、P、SPO₂、測定日時）。
     Section("最終バイタル", (
-        Group("BT", (Control("vital_bt"),)),
+        Group("BT", (Control("vital_bt"),), key="vital-bt"),
         Group("BP", (
             Control("vital_bp_systolic", short="最高血圧", size="s"),
             Control("vital_bp_diastolic", short="最低血圧", size="s"),
-        )),
-        Group("P", (Control("vital_p"),)),
-        Group("SPO₂", (Control("vital_spo2"),)),
+        ), key="vital-bp"),
+        Group("P", (Control("vital_p"),), key="vital-p"),
+        Group("SPO₂", (Control("vital_spo2"),), key="vital-spo2"),
         Group("測定日時", (
             Control("vital_date", short="測定日"),
             Control("vital_time", short="時刻"),
-        )),
-    )),
+        ), key="vitals-measured-at"),
+    ), key="latest-vitals"),
     Section("知覚・言語", tuple(
         Group(label, (
             Control(key, short="あり／なし"),
             Control(f"{key}_note", short="備考", size="l"),
-        ))
-        for key, label in (("shiryoku", "視力障害"), ("choryoku", "聴力障害"), ("gengo", "言語障害"))
-    )),
+        ), key=group_key)
+        for key, label, group_key in (
+            ("shiryoku", "視力障害", "vision-impairment"),
+            ("choryoku", "聴力障害", "hearing-impairment"),
+            ("gengo", "言語障害", "speech-impairment"),
+        )
+    ), key="perception-and-language"),
 )
 
 PRINT_LAYOUT = (

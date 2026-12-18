@@ -508,3 +508,63 @@ def test_styleguide_index_and_component_pages_isolate_css_and_crumbs(client):
     crumbs_res = client.get("/styleguide/crumbs")
     crumbs_soup = BeautifulSoup(crumbs_res.text, "html.parser")
     assert crumbs_soup.select_one("main .app-bar [data-ui='crumbs']") is not None
+
+
+def test_admission_and_visit_input_pages_isolate_fields_by_data_print_form(client, ptid, monkeypatch, cleanup):
+    with monkeypatch.context() as m:
+        admission_ptid, record_id, _, _, _ = mock_admission_import_queries(m, admission_category="新")
+        wizard_path = f"/calendars/admissions/records/{admission_ptid}/{record_id}?calendar_dialog=1"
+        wizard_page = client.get(wizard_path)
+        assert wizard_page.status_code == 200
+        wizard_soup = BeautifulSoup(wizard_page.text, "html.parser")
+
+        # 予定ページに admission_time があり、帳票スコープ付きで1要素だけ選ばれる。
+        admission_time = wizard_soup.select('[data-print-form="admission"] [data-print-id="admission_time"]')
+        assert len(admission_time) == 1
+        assert admission_time[0].get("data-key") == "admission_time"
+
+        # ウィザードを最後まで進めて保存し、全画面の入力画面も確認する。
+        wizard_id = re.search(r'name="_wizard_id" value="([^"]+)"', wizard_page.text).group(1)
+        url = wizard_path
+        current = wizard_page
+        while 'data-wizard-review' not in current.text:
+            page_key = re.search(r'data-wizard-page="([^"]+)"', current.text).group(1)
+            answers = {
+                "transport": {"admission_transport": "家族", "discharge_transport": "家族"},
+                "written": {"written_on": "2026-11-27"},
+            }.get(page_key, {})
+            saved = client.post(url, data={"_wizard_id": wizard_id, "_wizard_action": "next", **answers})
+            assert saved.status_code == 200, saved.text
+            url = saved.json()["next_url"]
+            current = client.get(url)
+            assert current.status_code == 200, current.text
+        confirmed = client.post(url, data={"_wizard_id": wizard_id, "_wizard_action": "confirm"})
+        assert confirmed.status_code == 200, confirmed.text
+        summary_id = confirmed.json()["summary_id"]
+        cleanup.append(summary_id)
+
+        full_page = client.get(summary_url("admission", admission_ptid, summary_id))
+        assert full_page.status_code == 200
+        full_soup = BeautifulSoup(full_page.text, "html.parser")
+        full_resident = full_soup.select('[data-print-form="admission"] [data-print-id="resident_id"]')
+        assert len(full_resident) == 1
+        assert full_resident[0].get("data-key") == "resident_id"
+        full_ids = [el["data-print-id"] for el in full_soup.select("[data-print-id]")]
+        assert len(full_ids) == len(set(full_ids))
+
+    # 全画面入力画面（看護サマリー）でも、帳票スコープ付きで項目・まとまり・区分を1つずつ選べる。
+    kango_page = client.get(f"{summary_url('kango', ptid)}?blank=1")
+    assert kango_page.status_code == 200
+    kango_soup = BeautifulSoup(kango_page.text, "html.parser")
+    kango_keika = kango_soup.select('[data-print-form="kango"] [data-print-id="keika"]')
+    assert len(kango_keika) == 1
+    assert kango_keika[0].get("data-key") == "keika"
+
+    # 他帳票（受診予定）にも同じ resident_id があるが、data-print-form="admission" では選ばれない。
+    visit_page = client.get(f"{summary_url('visit', ptid)}?calendar_dialog=1")
+    assert visit_page.status_code == 200
+    visit_soup = BeautifulSoup(visit_page.text, "html.parser")
+    assert visit_soup.select('[data-print-form="admission"] [data-print-id="resident_id"]') == []
+    assert len(visit_soup.select('[data-print-form="visit"] [data-print-id="resident_id"]')) == 1
+    visit_ids = [el["data-print-id"] for el in visit_soup.select("[data-print-id]")]
+    assert len(visit_ids) == len(set(visit_ids))

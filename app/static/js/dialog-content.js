@@ -19,6 +19,9 @@
 
   // 見出し（「受診予定 修正」「利用者を選ぶ」など）は、「閉じる」と同じ行に出す。
   function moveHeading(dialog, content) {
+    const printForm = content.querySelector("[data-print-form]")?.dataset.printForm;
+    if (printForm) dialog.dataset.printForm = printForm;
+    else delete dialog.dataset.printForm;
     const title = dialog.querySelector("[data-dialog-title]");
     if (!title) return;
     const heading = content.querySelector(".page-title, .dialog__title");
@@ -51,6 +54,7 @@
 
   // 読み込めなかったときは、ページを移らずに、ポップアップの中に知らせを出す。
   function showError(dialog, content, message) {
+    delete dialog.dataset.printForm;
     dialog.querySelector("[data-dialog-title]")?.replaceChildren();
     dialog.querySelector("[data-dialog-info]")?.replaceChildren();
     dialog.querySelector("[data-dialog-actions]")?.replaceChildren();

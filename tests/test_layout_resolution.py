@@ -14,7 +14,7 @@ from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, FORMS, SLUG_OF, register_f
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.importer import Imported
-from app.forms.input_layout import Control, Group, Section, ValueCondition
+from app.forms.input_layout import Control, Group, Section, ValueCondition, resolve as resolve_input_layout
 from app.forms.printing import (
     format_field_pairs,
     format_field_summary,
@@ -982,3 +982,53 @@ def test_print_group_items_rejects_undefined_key_unless_marked_derived():
         key="g-derived",
     )
     assert print_group_items(derived_group, {}) == [derived_cell]
+
+
+def test_input_layout_preserves_explicit_keys_and_does_not_fabricate_missing_names():
+    schema = FormSchema(
+        "sample",
+        "見本",
+        "2026-12-18",
+        (
+            FieldDefinition("alpha", "項目A"),
+            FieldDefinition("beta", "項目B"),
+            FieldDefinition("gamma", "項目C"),
+            FieldDefinition("extra", "未配置項目"),
+        ),
+    )
+
+    default_form = resolve_input_layout(schema)
+    assert [s.key for s in default_form.sections] == ["fields"]
+    assert [g.print_id for g in default_form.sections[0].groups] == [
+        "group-alpha", "group-beta", "group-gamma", "group-extra",
+    ]
+
+    explicit = resolve_input_layout(
+        schema,
+        (
+            Section("区分1", (
+                Group("まとまり1", (Control("alpha"), Control("beta")), key="pair"),
+                Group("名前なし", (Control("gamma"),)),
+            ), key="first-sec"),
+            Section("名前なし区分", ()),
+        ),
+    )
+    assert explicit.sections[0].key == "first-sec"
+    assert explicit.sections[0].groups[0].print_id == "group-pair"
+    assert explicit.sections[0].groups[1].print_id == ""
+    assert explicit.sections[1].key == ""
+    assert explicit.sections[2].key == "other"
+    assert explicit.sections[2].groups[0].print_id == "group-extra"
+
+    reordered = resolve_input_layout(
+        schema,
+        (
+            Section("名前なし区分", ()),
+            Section("区分1", (
+                Group("名前なし", (Control("gamma"),)),
+                Group("まとまり1", (Control("extra"), Control("alpha"), Control("beta")), key="pair"),
+            ), key="first-sec"),
+        ),
+    )
+    assert reordered.sections[1].key == "first-sec"
+    assert reordered.sections[1].groups[1].print_id == "group-pair"
