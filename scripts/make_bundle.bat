@@ -1,6 +1,6 @@
 @echo off
-rem 施設へ持ち込む一式を本体リポジトリ隣の ..\esona_bundle\esona に作り直し、エクスプローラーで開く。
 chcp 65001 >nul
+rem 施設へ持ち込む一式を ..\esona_bundle\esona_日付-時刻 に作る（前の版は残る）。
 setlocal
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
@@ -28,7 +28,9 @@ if not exist "%PYTHON%" (
 if defined ESONA_BUNDLE_OUTPUT (
   for %%I in ("%ESONA_BUNDLE_OUTPUT%") do set "OUTPUT_DIR=%%~fI"
 ) else (
-  for %%I in ("%MAIN_WORKSPACE%\..\esona_bundle\esona") do set "OUTPUT_DIR=%%~fI"
+  for /f "usebackq delims=" %%T in (`call "%PYTHON%" -c "import time; print(time.strftime('%%Y%%m%%d-%%H%%M%%S'))"`) do (
+    for %%I in ("%MAIN_WORKSPACE%\..\esona_bundle\esona_%%T") do set "OUTPUT_DIR=%%~fI"
+  )
 )
 
 echo 施設へ持ち込む一式を作成しています: %OUTPUT_DIR%

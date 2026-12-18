@@ -237,7 +237,9 @@ def test_make_bundle_bat_from_worktree_outputs_beside_main_repo(tmp_path):
     )
 
     assert result.returncode == 0
-    assert Path(recorded_file.read_text(encoding="utf-8")) == main_repo.parent / "esona_bundle" / "esona"
+    output = Path(recorded_file.read_text(encoding="utf-8"))
+    assert output.parent == main_repo.parent / "esona_bundle"
+    assert output.name.startswith("esona_")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
@@ -331,7 +333,9 @@ def test_make_bundle_bat_double_click_without_git_in_path_uses_repo_venv(tmp_pat
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert Path(recorded_file.read_text(encoding="utf-8")) == main_repo.parent / "esona_bundle" / "esona"
+    output = Path(recorded_file.read_text(encoding="utf-8"))
+    assert output.parent == main_repo.parent / "esona_bundle"
+    assert output.name.startswith("esona_")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
@@ -363,7 +367,9 @@ def test_make_bundle_bat_from_worktree_without_git_in_path_outputs_beside_main_r
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert Path(recorded_file.read_text(encoding="utf-8")) == main_repo.parent / "esona_bundle" / "esona"
+    output = Path(recorded_file.read_text(encoding="utf-8"))
+    assert output.parent == main_repo.parent / "esona_bundle"
+    assert output.name.startswith("esona_")
 
 
 def test_build_bundle_includes_given_facility_settings_byte_for_byte(tmp_path):
