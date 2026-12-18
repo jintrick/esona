@@ -49,6 +49,9 @@
 理由と経緯: docs/adr/0018-keep-hidden-field-values.md
 理由と経緯: docs/adr/0020-nursing-care-schedule-not-form.md
 理由と経緯: docs/adr/0022-floor-day-form-shares-record-store.md
+8. **掲示板の字数制限は、連絡文をコピーする所だけのもの**:
+   - 400バイトの制限があるのは、掲示板に貼る連絡文だけである。帳票のデータとして登録する文には制約が無い。長さは、連絡文をクリップボードにコピーする所で調整する。掲示板の制限を理由に、入力欄へ上限や警告を足さない。
+理由と経緯: docs/adr/0028-board-limit-only-at-copy.md
 
 ### 2.2 アーキテクチャ・非機能要件
 1. **運用形態**:
