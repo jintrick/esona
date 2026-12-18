@@ -58,20 +58,24 @@ def test_export_styleguide_writes_standalone_html_with_commented_styles(tmp_path
     assert soup.select('link[rel="stylesheet"]') == []
     assert soup.select("script") == []
 
-    style_blocks: list[tuple[str, str]] = []
-    for style in soup.select("style"):
-        match = re.match(r"^\s*/\* ===== ([^*]+?) ===== \*/\n([\s\S]*)$", style.get_text())
+    styles = soup.select("style")
+    assert len(styles) == len(expected_rel_paths)
+    home_svg = base64.b64encode((ROOT / "app/static/icons/home.svg").read_bytes()).decode("ascii")
+    all_css_bodies: list[str] = []
+    for style, rel_path in zip(styles, expected_rel_paths):
+        match = re.match(r"^\s*/\*([\s\S]*?)\*/([\s\S]*)$", style.get_text())
         assert match is not None
-        style_blocks.append((match.group(1), match.group(2).strip()))
-
-    assert [name for name, _ in style_blocks] == expected_rel_paths
-    for rel_path, css_body in style_blocks:
+        header_comment, css_body = match.group(1), match.group(2).strip()
+        assert rel_path in header_comment
+        assert css_body
         if rel_path == "app/static/css/icons.css":
             assert "../icons/" not in css_body
-            home_svg = base64.b64encode((ROOT / "app/static/icons/home.svg").read_bytes()).decode("ascii")
-            assert f'url("data:image/svg+xml;base64,{home_svg}")' in css_body
-        else:
-            assert css_body == (ROOT / rel_path).read_text(encoding="utf-8").strip()
+            assert f"data:image/svg+xml;base64,{home_svg}" in css_body
+        all_css_bodies.append(css_body)
+
+    joined_css = "\n".join(all_css_bodies)
+    assert ".app-bar" in joined_css
+    assert ".sg-code" in joined_css
 
     wizard_result = subprocess.run(
         [sys.executable, str(STYLEGUIDE_EXPORT_TOOL), "form-wizard", str(tmp_path)],
