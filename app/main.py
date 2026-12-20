@@ -16,7 +16,7 @@ from typing import Any
 import re
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -28,6 +28,7 @@ from app import (
     db,
     importer,
     nursing_care_schedule,
+    page_icons,
     store,
 )
 from app.calendars import (
@@ -1022,9 +1023,121 @@ def calendar_index(request: Request):
 def calendar_page(request: Request, calendar_key: str):
     definition = _calendar_definition(calendar_key)
     month = _calendar_data(definition, today_month())
+    icon_key = page_icons.calendar_page_key(definition.key)
+    icon_meta = page_icons.get_icon_metadata(icon_key)
+    page_icon = {"key": icon_key, "version": icon_meta["version"]} if icon_meta else None
     return templates.TemplateResponse(request, "calendar.html", {
-        "calendar": definition, "month": month,
+        "calendar": definition, "month": month, "page_icon": page_icon,
     })
+
+
+def _render_settings_icons(
+    request: Request,
+    *,
+    saved: str = "",
+    errors: dict[str, str] | None = None,
+    save_conflict_url: str = "",
+    save_version_missing: bool = False,
+    status_code: int = 200,
+) -> HTMLResponse:
+    targets = page_icons.list_targets()
+    metadata = page_icons.list_icon_metadata()
+    rows = [
+        {
+            "target": target,
+            "version": metadata[target.key]["version"] if target.key in metadata else 0,
+        }
+        for target in targets
+    ]
+    saved_target = page_icons.get_target(saved) if saved else None
+    labels = {target.key: target.title for target in targets}
+    return templates.TemplateResponse(
+        request,
+        "settings_icons.html",
+        {
+            "rows": rows,
+            "saved_target": saved_target,
+            "errors": errors or {},
+            "labels": labels,
+            "save_conflict_url": save_conflict_url,
+            "save_version_missing": save_version_missing,
+        },
+        status_code=status_code,
+    )
+
+
+@app.get("/settings/icons", response_class=HTMLResponse)
+def settings_icons(request: Request, saved: str = ""):
+    return _render_settings_icons(request, saved=saved)
+
+
+@app.post("/settings/icons/{page_key}", response_class=HTMLResponse)
+async def save_settings_icon(
+    request: Request,
+    page_key: str,
+    icon_file: UploadFile = File(...),
+    version: str = Form(""),
+):
+    if page_icons.get_target(page_key) is None:
+        raise HTTPException(404, "指定されたページは見つかりません。")
+    try:
+        expected_version: int | None = int(version)
+    except ValueError:
+        expected_version = None
+    data = await icon_file.read()
+    try:
+        page_icons.save_icon(page_key, data, expected_version=expected_version)
+    except page_icons.InvalidIconError as exc:
+        return _render_settings_icons(
+            request, errors={page_key: str(exc)}, status_code=422,
+        )
+    except SaveConflict:
+        return _render_settings_icons(
+            request,
+            errors={page_key: "ほかの職員が先に保存しました。画面を開き直してから保存してください。"},
+            save_conflict_url="/settings/icons",
+            save_version_missing=(expected_version is None),
+            status_code=409,
+        )
+    return RedirectResponse(f"/settings/icons?saved={quote(page_key)}", status_code=303)
+
+
+@app.get("/page-icons/{page_key}/icon-{size}.png")
+def get_page_icon_png(page_key: str, size: int):
+    if page_icons.get_target(page_key) is None:
+        raise HTTPException(404, "指定されたページは見つかりません。")
+    data = page_icons.get_icon_binary(page_key, size)
+    if data is None:
+        raise HTTPException(404, "アイコンは設定されていません。")
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/page-icons/{page_key}/manifest.webmanifest")
+def get_page_icon_manifest(page_key: str):
+    target = page_icons.get_target(page_key)
+    if target is None:
+        raise HTTPException(404, "指定されたページは見つかりません。")
+    meta = page_icons.get_icon_metadata(page_key)
+    if meta is None:
+        raise HTTPException(404, "アイコンは設定されていません。")
+    v = meta["version"]
+    manifest = {
+        "id": target.start_url,
+        "name": target.title,
+        "short_name": target.title,
+        "start_url": target.start_url,
+        "scope": target.scope,
+        "display": "standalone",
+        "icons": [
+            {"src": f"/page-icons/{target.key}/icon-192.png?v={v}", "sizes": "192x192", "type": "image/png"},
+            {"src": f"/page-icons/{target.key}/icon-512.png?v={v}", "sizes": "512x512", "type": "image/png"},
+        ],
+    }
+    return JSONResponse(
+        content=manifest,
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/calendars/{calendar_key}/month", response_class=HTMLResponse)

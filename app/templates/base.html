@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}帳票{% endblock %}</title>
+{% if page_icon %}
+<link rel="icon" type="image/png" sizes="192x192" href="/page-icons/{{ page_icon.key }}/icon-192.png?v={{ page_icon.version }}">
+<link rel="manifest" href="/page-icons/{{ page_icon.key }}/manifest.webmanifest?v={{ page_icon.version }}">
+{% endif %}
 {# 読み込み順: 定義（トークン） → 土台 → 共通部品 → そのページだけのもの #}
 <link rel="stylesheet" href="{{ static('css/tokens.css') }}">
 <link rel="stylesheet" href="{{ static('css/base.css') }}">

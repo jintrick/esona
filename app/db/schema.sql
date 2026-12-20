@@ -75,3 +75,11 @@ CREATE TABLE IF NOT EXISTS wizard_session (
 );
 
 CREATE INDEX IF NOT EXISTS wizard_session_expires_idx ON wizard_session (expires_at);
+
+CREATE TABLE IF NOT EXISTS page_icon (
+    page_key   text        PRIMARY KEY,
+    icon_192   bytea       NOT NULL,
+    icon_512   bytea       NOT NULL,
+    version    bigint      NOT NULL DEFAULT 0,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
