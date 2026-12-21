@@ -17,6 +17,7 @@ from app.bundle_manifest import (
     ENTRY_BATCH,
     FACILITY_BATCHES,
     FACILITY_SYSTEM_FILES,
+    INSTALL_BATCH,
     SYSTEM_DIRS,
     SYSTEM_FILES,
     UPDATE_BATCH,
@@ -164,15 +165,21 @@ def build_bundle(
         shutil.rmtree(output_dir)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    retired_batch = output_dir / "admission_import.bat"
-    if retired_batch.exists():
-        retired_batch.unlink()
+    for obsolete_name in ("admission_import.bat", ENTRY_BATCH):
+        obsolete_path = output_dir / obsolete_name
+        if obsolete_path.exists():
+            obsolete_path.unlink()
     system_dir = output_dir / SYSTEM_DIR_NAME
     system_dir.mkdir(parents=True, exist_ok=True)
 
     batch_dir = system_dir / BATCH_DIR_NAME
     batch_dir.mkdir(exist_ok=True)
-    for batch_name, destination in [(ENTRY_BATCH, output_dir), (UPDATE_BATCH, output_dir), *((name, batch_dir) for name in FACILITY_BATCHES)]:
+    for batch_name, destination in [
+        (ENTRY_BATCH, system_dir),
+        (INSTALL_BATCH, output_dir),
+        (UPDATE_BATCH, output_dir),
+        *((name, batch_dir) for name in FACILITY_BATCHES),
+    ]:
         src = facility_dir / batch_name
         if not src.is_file():
             raise FileNotFoundError(f"施設用バッチが見つかりません: {src}")

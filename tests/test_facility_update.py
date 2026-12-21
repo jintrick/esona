@@ -24,6 +24,7 @@ def _make_bundle(
     sql_files: dict[str, str] | None = None,
     requirements: str = "fastapi==0.1.0\n",
     wheels: dict[str, bytes] | None = None,
+    entry_at_top: bool = False,
 ) -> Path:
     system = root / "system"
     (system / "app").mkdir(parents=True, exist_ok=True)
@@ -32,9 +33,15 @@ def _make_bundle(
     (system / "launcher").mkdir(parents=True, exist_ok=True)
     (system / "wheels").mkdir(parents=True, exist_ok=True)
 
-    (root / "esona.bat").write_text("@echo off\r\n", encoding="ascii")
+    entry_content = f"@echo off\r\nrem esona {git_rev}\r\n"
+    if entry_at_top:
+        (root / "esona.bat").write_text(entry_content, encoding="ascii")
+        (root / "update.bat").write_text("@echo off\r\n", encoding="ascii")
+    else:
+        (system / "esona.bat").write_text(entry_content, encoding="ascii")
+        (root / "install.bat").write_text("@echo off\r\n", encoding="ascii")
+        (root / "update.bat").write_text("@echo off\r\n", encoding="ascii")
     (root / "README.md").write_text(f"# esona {git_rev}\n", encoding="utf-8")
-    (root / "update.bat").write_text("@echo off\r\n", encoding="ascii")
 
     (system / "app" / "__init__.py").write_text("", encoding="utf-8")
     for rel, content in (app_files or {}).items():
@@ -102,6 +109,7 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
         built_at="2026-12-01 10:00:00",
         app_files={"keep.py": "old", "obsolete.py": "remove-me"},
         sql_files={"obsolete.sql": "SELECT 1;"},
+        entry_at_top=True,
     )
     target_system = target_top / "system"
     (target_system / "lib").mkdir()
@@ -140,6 +148,9 @@ def test_update_replaces_program_removes_obsolete_preserves_settings_and_archive
     assert "git:new2222" in (target_system / "version.txt").read_text(encoding="utf-8")
     assert (target_system / "lib" / "pkg_marker.txt").read_text(encoding="utf-8") == "new-lib"
     assert (target_system / "runtime" / "access32" / "access_marker.txt").read_text(encoding="utf-8") == "new-access32"
+    assert "rem esona new2222" in (target_top / "esona.bat").read_text(encoding="ascii")
+    assert not (target_top / "update.bat").exists()
+    assert list((target_system / "old_layout").glob("update-*/update.bat"))
 
     assert (target_system / ".env").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=127.0.0.1\n"
     assert (target_system / ".env.production").read_text(encoding="utf-8") == "IMEDIC_DB_HOST=prod.local\n"
@@ -485,3 +496,124 @@ def test_update_batch_logs_missing_python_when_py_unavailable(tmp_path):
     assert target_log.is_file()
     assert "PythonNotFound" in target_log.read_text(encoding="utf-8")
     assert str(target_log) in result.stdout
+
+
+@pytest.mark.parametrize("create_empty_dir", [False, True])
+def test_install_creates_missing_or_empty_target_and_update_rejects_them(
+    tmp_path, monkeypatch, create_empty_dir,
+):
+    target_top = tmp_path / "facility_esona"
+    if create_empty_dir:
+        target_top.mkdir()
+
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="new2222",
+        built_at="2026-12-10 10:00:00",
+        install_dir=target_top,
+        app_files={"marker.py": "installed"},
+    )
+    monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("new-lib"))
+    monkeypatch.setattr(trial_setup, "prepare_access_runtime", _stub_prepare_access_runtime("new-access32"))
+
+    update_code = update.run_update(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+        allow_install=False,
+    )
+    assert update_code != 0
+    assert not (target_top / "esona.bat").exists()
+
+    install_code = update.run_update(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+        allow_install=True,
+    )
+    assert install_code == 0
+    assert (target_top / "esona.bat").is_file()
+    assert "rem esona new2222" in (target_top / "esona.bat").read_text(encoding="ascii")
+    assert (target_top / "README.md").is_file()
+    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "installed"
+    assert (target_top / "system" / "lib" / "pkg_marker.txt").read_text(encoding="utf-8") == "new-lib"
+    assert (target_top / "esona.log").is_file()
+    assert not (target_top / "install.bat").exists()
+    assert not (target_top / "update.bat").exists()
+
+
+def test_install_rejects_non_empty_non_esona_directory(tmp_path):
+    non_empty = tmp_path / "other_files"
+    non_empty.mkdir()
+    (non_empty / "unrelated.txt").write_text("keep", encoding="utf-8")
+
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="new2222",
+        built_at="2026-12-10 10:00:00",
+        install_dir=non_empty,
+    )
+
+    code = update.run_update(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+        allow_install=True,
+    )
+    assert code != 0
+    assert not (non_empty / "esona.bat").exists()
+    assert (non_empty / "unrelated.txt").read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_install_batch_passes_install_flag_and_invokes_update_script(tmp_path):
+    from scripts import build_bundle
+    from tests.test_build_bundle import VALID_FACILITY_SETTINGS, _write_valid_settings
+
+    wheels = tmp_path / "wheels_src"
+    wheels.mkdir()
+    target_dir = tmp_path / "facility_esona"
+    settings_text = VALID_FACILITY_SETTINGS.replace(
+        "FACILITY_INSTALL_DIR=C:\\esona",
+        f"FACILITY_INSTALL_DIR={target_dir}",
+    )
+    output = tmp_path / "bundle_out"
+    build_bundle.build_bundle(
+        output,
+        wheels_dir=wheels,
+        settings_file=_write_valid_settings(tmp_path / "facility.env", settings_text),
+    )
+
+    recorded = tmp_path / "py_args.txt"
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    (fake_bin / "py.cmd").write_text(
+        "@echo off\r\n"
+        "if \"%1\"==\"-3.12\" if \"%2\"==\"--version\" exit /b 0\r\n"
+        f"> \"{recorded}\" echo %*\r\n"
+        "exit /b 0\r\n",
+        encoding="ascii",
+    )
+
+    env = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(output / "install.bat"), "--yes"],
+        cwd=output,
+        input="\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args_text = recorded.read_text(encoding="utf-8")
+    assert str(output / "system" / "update.py") in args_text
+    assert "--install" in args_text
+    assert "--yes" in args_text
