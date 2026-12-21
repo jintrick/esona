@@ -1483,6 +1483,152 @@ def test_admission_calendar_matches_september_imedic_records(client):
     assert client.post("/calendars/admissions/documents/1/delete").status_code == 403
 
 
+def _entry_matches_resident_and_time(text: str, name: str, t: dt.time | None) -> bool:
+    if name and name.strip() not in text:
+        return False
+    if t is not None and re.search(rf"(?<!\d)0?{t.hour}\D+0?{t.minute}(?!\d)", text) is None:
+        return False
+    return True
+
+
+def test_discharge_calendar_entry_points_and_page_icon(client):
+    dashboard = _soup(client.get("/").text)
+    assert dashboard.select_one('a[href="/calendars/discharges"]') is not None
+
+    index = _soup(client.get("/calendars/").text)
+    assert index.select_one('a[href="/calendars/discharges"]') is not None
+
+    icons = _soup(client.get("/settings/icons").text)
+    assert icons.select_one("tr#item-calendar_discharges") is not None
+
+    page = client.get("/calendars/discharges")
+    assert page.status_code == 200
+    soup = _soup(page.text)
+    assert soup.select_one("[data-calendar-show-deleted]") is None
+    assert soup.select_one("[data-calendar-create]") is None
+    assert client.get("/calendars/discharges/new").status_code == 404
+
+
+def test_discharge_calendar_matches_august_imedic_records(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    start_date = dt.date(2026, 8, 1)
+    end_date = dt.date(2026, 9, 1)
+    with db.imedic_cursor() as cur:
+        cur.execute(
+            """
+            SELECT ptid, rireki_id, syurui_cd, date_e, time_e, del_flg, next_kbn
+            FROM ktbl_riyorireki
+            WHERE date_e >= %(start_date)s AND date_e < %(end_date)s
+            """,
+            {"start_date": start_date, "end_date": end_date},
+        )
+        august_rows = [dict(row) for row in cur.fetchall()]
+        ptids = list({row["ptid"] for row in august_rows})
+        cur.execute(
+            "SELECT ptid, pt_name FROM tbl_ptinf WHERE ptid = ANY(%(ptids)s)",
+            {"ptids": ptids},
+        )
+        names_by_ptid = {row["ptid"]: (row["pt_name"] or "").strip() for row in cur.fetchall()}
+        cur.execute(
+            """
+            SELECT COUNT(*) AS cnt
+            FROM ktbl_riyorireki
+            WHERE syurui_cd = '52' AND del_flg = 0 AND date_e = DATE '3000-01-01'
+            """
+        )
+        in_stay_cnt = cur.fetchone()["cnt"]
+
+    long_term_active = [r for r in august_rows if r["syurui_cd"] == "52" and r["del_flg"] == 0]
+    long_term_deleted = [r for r in august_rows if r["syurui_cd"] == "52" and r["del_flg"] == 1]
+    death_rows = [r for r in long_term_active if r["next_kbn"] == 4]
+    active_ptids = {r["ptid"] for r in long_term_active}
+    deleted_only_names = {
+        names_by_ptid[r["ptid"]]
+        for r in long_term_deleted
+        if r["ptid"] not in active_ptids and names_by_ptid.get(r["ptid"])
+    }
+    ss_only_names = {
+        names_by_ptid[r["ptid"]]
+        for r in august_rows
+        if r["syurui_cd"] in ("22", "25") and r["del_flg"] == 0
+        and r["ptid"] not in active_ptids and names_by_ptid.get(r["ptid"])
+    }
+
+    assert long_term_active
+    assert death_rows
+    assert long_term_deleted
+    assert ss_only_names
+    assert in_stay_cnt > 0
+
+    response = client.get("/calendars/discharges/month?month=2026-08")
+    assert response.status_code == 200
+    rendered = _calendar_grid(response.text)
+
+    expected_counts_by_day: dict[str, int] = {}
+    for row in long_term_active:
+        day_label = row["date_e"].strftime("%Y年%m月%d日")
+        expected_counts_by_day[day_label] = expected_counts_by_day.get(day_label, 0) + 1
+    actual_counts_by_day = {day: len(entries) for day, entries in rendered.entries.items() if entries}
+    assert actual_counts_by_day == expected_counts_by_day
+
+    all_entries_text = "\n".join(entry for entries in rendered.entries.values() for entry in entries)
+    for ss_name in ss_only_names:
+        assert ss_name not in all_entries_text
+    for deleted_name in deleted_only_names:
+        assert deleted_name not in all_entries_text
+
+    for row in long_term_active:
+        day_entries = rendered.entries[row["date_e"].strftime("%Y年%m月%d日")]
+        name = names_by_ptid[row["ptid"]]
+        assert any(_entry_matches_resident_and_time(entry, name, row["time_e"]) for entry in day_entries)
+
+    soup = _soup(response.text)
+    assert soup.select("li[data-calendar-deleted]") == []
+    assert rendered.hidden_entries == []
+    assert soup.select("[data-calendar-edit]") == []
+
+    # 番兵値 3000-01-01 の在所中行が 3000年1月 のカレンダーに出ないことを確認する。
+    sentinel_month = _calendar_grid(client.get("/calendars/discharges/month?month=3000-01").text)
+    assert all(not entries for entries in sentinel_month.entries.values())
+
+
+def test_discharge_calendar_reflects_updated_date_and_removal_on_reload(client, monkeypatch):
+    current_rows = [
+        {
+            "ptid": 421,
+            "rireki_id": 88001,
+            "calendar_date": dt.date(2026, 12, 5),
+            "discharge_time": dt.time(9, 5),
+            "resident_name": "架空退所者",
+        }
+    ]
+    real_imedic_query = db.imedic_query
+
+    def fake_imedic_query(sql_file: str, **params):
+        if sql_file == "calendar_discharges.sql":
+            return [dict(row) for row in current_rows]
+        return real_imedic_query(sql_file, **params)
+
+    monkeypatch.setattr(db, "imedic_query", fake_imedic_query)
+
+    first = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
+    assert len(first.entries["2026年12月05日"]) == 1
+    assert _entry_matches_resident_and_time(first.entries["2026年12月05日"][0], "架空退所者", dt.time(9, 5))
+
+    current_rows[0] = {
+        **current_rows[0],
+        "calendar_date": dt.date(2026, 12, 12),
+    }
+    moved = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
+    assert moved.entries["2026年12月05日"] == []
+    assert len(moved.entries["2026年12月12日"]) == 1
+    assert _entry_matches_resident_and_time(moved.entries["2026年12月12日"][0], "架空退所者", dt.time(9, 5))
+
+    current_rows.clear()
+    removed = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
+    assert removed.entries["2026年12月12日"] == []
+
+
 def test_summary_basic_uses_care_certification_effective_on_admission_date():
     with db.imedic_cursor() as cur:
         cur.execute("""

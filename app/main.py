@@ -958,13 +958,25 @@ def _calendar_data(
             ]
             row["calendar_edit_url"] = summary_url(definition.form_key, row["ptid"], row["id"])
     else:
-        rows = importer.fetch_admission_calendar(month_start, next_month)
+        if definition.key == "admissions":
+            rows = importer.fetch_admission_calendar(month_start, next_month)
+            for row in rows:
+                row["calendar_parts"] = [
+                    f"[{row['admission_category']}]",
+                    *([row["room_name"]] if row.get("room_name") else []),
+                    *([row["resident_name"]] if row.get("resident_name") else []),
+                ]
+        elif definition.key == "discharges":
+            rows = importer.fetch_discharge_calendar(month_start, next_month)
+            for row in rows:
+                discharge_time = format_short_time(row.get("discharge_time"))
+                row["calendar_parts"] = [
+                    *([row["resident_name"]] if row.get("resident_name") else []),
+                    *([discharge_time] if discharge_time else []),
+                ]
+        else:
+            raise HTTPException(500, "カレンダーの取得先が未定義です。")
         for row in rows:
-            row["calendar_parts"] = [
-                f"[{row['admission_category']}]",
-                *([row["room_name"]] if row.get("room_name") else []),
-                *([row["resident_name"]] if row.get("resident_name") else []),
-            ]
             row["calendar_edit_url"] = calendar_record_url(
                 definition.key, int(row["ptid"]), row[definition.record_id_field],
             ) if definition.form_key else None
