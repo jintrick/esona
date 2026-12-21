@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import datetime as dt
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,86 @@ VALID_FACILITY_SETTINGS = (
 def _write_valid_settings(path: Path, text: str = VALID_FACILITY_SETTINGS) -> Path:
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def test_dated_bundle_uses_configured_parent_and_preserves_previous_bundle(tmp_path, monkeypatch):
+    settings = _write_valid_settings(
+        tmp_path / "facility.env",
+        VALID_FACILITY_SETTINGS + f"BUNDLE_OUTPUT_PARENT='{tmp_path / 'USB 出力'}'\n",
+    )
+    parent = tmp_path / "USB 出力"
+    parent.mkdir()
+    monkeypatch.setattr(build_bundle, "_find_facility_settings", lambda *_args, **_kwargs: settings)
+
+    def assemble(output, **_kwargs):
+        (output / "payload.txt").write_text(f"bundle {output.name}", encoding="utf-8")
+        return output
+
+    monkeypatch.setattr(build_bundle, "build_bundle", assemble)
+    first = build_bundle.build_dated_bundle(
+        repo_root=tmp_path, main_workspace=tmp_path / "workspace",
+        open_output=False, now=dt.datetime(2026, 12, 21, 10, 0, 0),
+    )
+    first_data = (first / "payload.txt").read_text(encoding="utf-8")
+    second = build_bundle.build_dated_bundle(
+        repo_root=tmp_path, main_workspace=tmp_path / "workspace",
+        open_output=False, now=dt.datetime(2026, 12, 21, 10, 0, 1),
+    )
+
+    assert first.parent == second.parent == parent
+    assert second != first
+    assert (first / "payload.txt").read_text(encoding="utf-8") == first_data
+    assert re.fullmatch(r"esona_\d{8}-\d{6}", second.name)
+
+
+def test_dated_bundle_without_parent_setting_uses_shared_workspace_sibling(tmp_path, monkeypatch):
+    settings = _write_valid_settings(tmp_path / "facility.env")
+    monkeypatch.setattr(build_bundle, "_find_facility_settings", lambda *_args, **_kwargs: settings)
+    main_workspace = tmp_path / "shared" / "esona"
+
+    output = build_bundle.build_dated_bundle(
+        repo_root=build_bundle.REPO_ROOT,
+        main_workspace=main_workspace,
+        open_output=False,
+        now=dt.datetime(2026, 12, 21, 10, 0, 0),
+    )
+
+    assert output.parent == main_workspace.parent / "esona_bundle"
+    assert re.fullmatch(r"esona_\d{8}-\d{6}", output.name)
+    assert (output / "README.md").is_file()
+    assert (output / "system" / "facility.env").read_bytes() == settings.read_bytes()
+
+
+def test_dated_bundle_stops_on_missing_parent_or_existing_name_without_touching_output(
+    tmp_path, monkeypatch,
+):
+    parent = tmp_path / "missing USB"
+    settings = _write_valid_settings(
+        tmp_path / "facility.env", VALID_FACILITY_SETTINGS + f"BUNDLE_OUTPUT_PARENT='{parent}'\n",
+    )
+    monkeypatch.setattr(build_bundle, "_find_facility_settings", lambda *_args, **_kwargs: settings)
+    now = dt.datetime(2026, 12, 21, 10, 0, 0)
+    with pytest.raises(build_bundle.FacilitySettingsError) as error:
+        build_bundle.build_dated_bundle(
+            repo_root=tmp_path, main_workspace=tmp_path / "workspace", open_output=False, now=now,
+        )
+    assert str(parent) in str(error.value)
+    assert not parent.exists()
+
+    parent.mkdir()
+    settings.write_text(
+        VALID_FACILITY_SETTINGS + f"BUNDLE_OUTPUT_PARENT='{parent}'\n", encoding="utf-8",
+    )
+    existing = parent / "esona_20261221-100000"
+    existing.mkdir()
+    marker = existing / "keep.txt"
+    marker.write_text("keep", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        build_bundle.build_dated_bundle(
+            repo_root=tmp_path, main_workspace=tmp_path / "workspace", open_output=False, now=now,
+        )
+    assert marker.read_text(encoding="utf-8") == "keep"
+    assert sorted(path.name for path in parent.iterdir()) == [existing.name]
 
 
 def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_files(tmp_path):
@@ -224,9 +305,12 @@ def test_make_bundle_bat_from_worktree_outputs_beside_main_repo(tmp_path):
 
     recorded_file = tmp_path / "recorded_output.txt"
     (worktree / "scripts" / "build_bundle.py").write_text(
-        "import sys\n"
+        "import datetime, sys\n"
         "from pathlib import Path\n"
-        f"Path(r'{recorded_file}').write_text(sys.argv[sys.argv.index('--output') + 1], encoding='utf-8')\n",
+        "if '--dated' not in sys.argv: raise SystemExit('missing --dated')\n"
+        "workspace = Path(sys.argv[sys.argv.index('--main-workspace') + 1])\n"
+        "output = workspace.parent / 'esona_bundle' / ('esona_' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))\n"
+        f"Path(r'{recorded_file}').write_text(str(output), encoding='utf-8')\n",
         encoding="utf-8",
     )
 
@@ -306,9 +390,12 @@ def _setup_dummy_make_bundle(repo_or_worktree: Path, recorded_file: Path) -> Pat
     dst_bat = scripts_dir / "make_bundle.bat"
     shutil.copy2(src_bat, dst_bat)
     (scripts_dir / "build_bundle.py").write_text(
-        "import sys\n"
+        "import datetime, sys\n"
         "from pathlib import Path\n"
-        f"Path(r'{recorded_file}').write_text(sys.argv[sys.argv.index('--output') + 1], encoding='utf-8')\n",
+        "if '--dated' not in sys.argv: raise SystemExit('missing --dated')\n"
+        "workspace = Path(sys.argv[sys.argv.index('--main-workspace') + 1])\n"
+        "output = workspace.parent / 'esona_bundle' / ('esona_' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))\n"
+        f"Path(r'{recorded_file}').write_text(str(output), encoding='utf-8')\n",
         encoding="utf-8",
     )
     return dst_bat

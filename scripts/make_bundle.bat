@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-rem 配布バンドルを ..\esona_bundle\esona_日付-時刻 に作る（前の版は残る）。
+rem site\facility.env の出力先（未指定時は ..\esona_bundle）へ日付付きで作る。
 setlocal
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
@@ -25,12 +25,10 @@ if not exist "%PYTHON%" (
   exit /b 1
 )
 
-for /f "usebackq delims=" %%T in (`call "%PYTHON%" -c "import time; print(time.strftime('%%Y%%m%%d-%%H%%M%%S'))"`) do (
-  for %%I in ("%MAIN_WORKSPACE%\..\esona_bundle\esona_%%T") do set "OUTPUT_DIR=%%~fI"
-)
-
-echo 配布バンドルを作成しています: %OUTPUT_DIR%
-"%PYTHON%" "%REPO_ROOT%\scripts\build_bundle.py" --output "%OUTPUT_DIR%" --clean
+set "OPEN_OPTION="
+if /i "%~1"=="--no-open" set "OPEN_OPTION=--no-open"
+echo 配布バンドルを作成しています。
+"%PYTHON%" "%REPO_ROOT%\scripts\build_bundle.py" --dated --main-workspace "%MAIN_WORKSPACE%" %OPEN_OPTION%
 if errorlevel 1 (
   echo.
   echo [エラー] 配布バンドルを作成できませんでした。
@@ -38,7 +36,4 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if /i "%~1"=="--no-open" goto :skip_open
-start "" explorer.exe "%OUTPUT_DIR%"
-:skip_open
 exit /b 0
