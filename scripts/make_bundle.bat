@@ -25,12 +25,8 @@ if not exist "%PYTHON%" (
   exit /b 1
 )
 
-if defined ESONA_BUNDLE_OUTPUT (
-  for %%I in ("%ESONA_BUNDLE_OUTPUT%") do set "OUTPUT_DIR=%%~fI"
-) else (
-  for /f "usebackq delims=" %%T in (`call "%PYTHON%" -c "import time; print(time.strftime('%%Y%%m%%d-%%H%%M%%S'))"`) do (
-    for %%I in ("%MAIN_WORKSPACE%\..\esona_bundle\esona_%%T") do set "OUTPUT_DIR=%%~fI"
-  )
+for /f "usebackq delims=" %%T in (`call "%PYTHON%" -c "import time; print(time.strftime('%%Y%%m%%d-%%H%%M%%S'))"`) do (
+  for %%I in ("%MAIN_WORKSPACE%\..\esona_bundle\esona_%%T") do set "OUTPUT_DIR=%%~fI"
 )
 
 echo 配布バンドルを作成しています: %OUTPUT_DIR%
