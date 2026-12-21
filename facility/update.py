@@ -20,9 +20,11 @@ if str(HERE) not in sys.path:
 
 from app.batch_log import BatchLogger, app_version  # noqa: E402
 from app.bundle_manifest import (  # noqa: E402
+    BUNDLE_TOP_FILES,
+    ENTRY_BATCH,
+    INSTALL_TOP_FILES,
     SYSTEM_MANAGED_DIRS,
     SYSTEM_MANAGED_FILES,
-    TOP_MANAGED_FILES,
 )
 from app.facility_settings import FACILITY_INSTALL_DIR_KEY  # noqa: E402
 
@@ -139,9 +141,13 @@ def _check_replace_locks(paths: list[Path]) -> None:
             ) from error
 
 
+class AlreadyInstalled(UpdateStopped):
+    """インストール先に既に esona が導入されているため、インストールを止めた。"""
+
+
 def _validate_source(source_top: Path, source_system: Path) -> None:
     missing: list[str] = []
-    for name in TOP_MANAGED_FILES:
+    for name in BUNDLE_TOP_FILES:
         if not (source_top / name).is_file():
             missing.append(name)
     for dir_name in SYSTEM_MANAGED_DIRS:
@@ -206,8 +212,8 @@ def _prepare_staging(
     staging_system = staging_top / "system"
     staging_system.mkdir(parents=True, exist_ok=True)
 
-    for name in TOP_MANAGED_FILES:
-        shutil.copy2(source_top / name, staging_top / name)
+    for name, src_file in ((ENTRY_BATCH, source_system / ENTRY_BATCH), ("README.md", source_top / "README.md")):
+        shutil.copy2(src_file, staging_top / name)
 
     for dir_name in SYSTEM_MANAGED_DIRS:
         shutil.copytree(source_system / dir_name, staging_system / dir_name)
@@ -250,7 +256,7 @@ def _archive_unknown_entries(target_top: Path, target_system: Path, logger: Batc
         | set(trial_setup.LEGACY_DIRS)
         | set(trial_setup.LEGACY_FILES)
     )
-    allowed_top = set(TOP_MANAGED_FILES) | TOP_KEEP_NAMES | legacy_top_names | {STAGING_DIR_NAME}
+    allowed_top = set(INSTALL_TOP_FILES) | TOP_KEEP_NAMES | legacy_top_names | {STAGING_DIR_NAME}
     allowed_system = set(SYSTEM_MANAGED_DIRS) | set(SYSTEM_MANAGED_FILES) | SYSTEM_KEEP_NAMES
 
     unknown_top = [p for p in sorted(target_top.iterdir()) if p.name not in allowed_top]
@@ -277,14 +283,13 @@ def _archive_unknown_entries(target_top: Path, target_system: Path, logger: Batc
         logger.record(f"構成外の項目を退避しました: {item} -> {dest}")
 
 
-def _apply_staged_update(
+def _apply_staged_files(
     target_top: Path,
     target_system: Path,
     staging_top: Path,
-    *,
-    logger: BatchLogger,
 ) -> None:
     staging_system = staging_top / "system"
+    target_system.mkdir(parents=True, exist_ok=True)
 
     for dir_name in SYSTEM_MANAGED_DIRS:
         _replace_dir(staging_system / dir_name, target_system / dir_name)
@@ -292,12 +297,21 @@ def _apply_staged_update(
     _replace_dir(staging_system / "lib", target_system / "lib")
     _replace_dir(staging_system / "runtime" / "access32", target_system / "runtime" / "access32")
 
-    for name in TOP_MANAGED_FILES:
+    for name in INSTALL_TOP_FILES:
         os.replace(staging_top / name, target_top / name)
 
     for file_name in SYSTEM_MANAGED_FILES:
         os.replace(staging_system / file_name, target_system / file_name)
 
+
+def _apply_staged_update(
+    target_top: Path,
+    target_system: Path,
+    staging_top: Path,
+    *,
+    logger: BatchLogger,
+) -> None:
+    _apply_staged_files(target_top, target_system, staging_top)
     _archive_unknown_entries(target_top, target_system, logger)
 
 
@@ -338,7 +352,7 @@ def run_update(
             return 0
 
     lock_targets = [
-        *(target_top / name for name in TOP_MANAGED_FILES),
+        *(target_top / name for name in INSTALL_TOP_FILES),
         *(target_system / name for name in SYSTEM_MANAGED_DIRS),
         *(target_system / name for name in SYSTEM_MANAGED_FILES),
         target_system / "lib",
@@ -402,11 +416,122 @@ def run_update(
             return 1
 
 
+def _validate_install_target(source_top: Path, target_top: Path) -> None:
+    if source_top.resolve() == target_top.resolve():
+        raise UpdateStopped(
+            "インストール元とインストール先のフォルダが同じです。",
+            action_hint="FACILITY_INSTALL_DIR に別のフォルダを設定してバンドルを再作成してください。",
+        )
+    if target_top.exists() and not target_top.is_dir():
+        raise UpdateStopped(
+            f"インストール先に同名のファイルが存在するためインストールできません: {target_top}",
+            action_hint="FACILITY_INSTALL_DIR の設定を確認してください。",
+        )
+    if target_top.is_dir():
+        target_system = target_top / "system"
+        if (target_system / "version.txt").is_file() or (target_top / ENTRY_BATCH).is_file():
+            raise AlreadyInstalled(
+                "すでに esona がインストールされています。",
+                action_hint="更新は update.bat を開いてください。",
+            )
+        unexpected = [p for p in target_top.iterdir() if p.name not in {"esona.log", STAGING_DIR_NAME}]
+        if unexpected:
+            raise UpdateStopped(
+                f"インストール先フォルダが空ではありません: {target_top}",
+                action_hint="空のフォルダを指定するか、不要なファイルを移動してからもう一度実行してください。",
+            )
+
+
+def run_install(
+    *,
+    source_top: Path = SOURCE_TOP,
+    source_system: Path = HERE,
+    target_override: Path | None = None,
+    assume_yes: bool = False,
+) -> int:
+    try:
+        _validate_source(source_top, source_system)
+        target_top = _resolve_target_dir(source_system, target_override)
+        _validate_install_target(source_top, target_top)
+    except AlreadyInstalled as stopped:
+        target_top = _resolve_target_dir(source_system, target_override)
+        target_system = target_top / "system"
+        log_path = target_top / "esona.log"
+        with BatchLogger("esona のインストール", log_path, app_root=target_system if target_system.is_dir() else source_system) as logger:
+            logger.record(f"インストール元: {source_top}")
+            logger.record(f"インストール先: {target_top}")
+            logger.record(f"結果: 停止（{stopped}）")
+            logger.say(f"[停止] {stopped}")
+            logger.say(f"次にすること: {stopped.action_hint}")
+        return 1
+    except UpdateStopped as stopped:
+        print(f"[停止] {stopped}")
+        print(f"次にすること: {stopped.action_hint}")
+        return 1
+
+    source_ver_label, _, _ = _parse_version_info(source_system)
+    print("esona をインストールします。")
+    print(f"  インストール先: {target_top}")
+    print(f"  バージョン    : {source_ver_label}")
+
+    if not assume_yes:
+        try:
+            answer = input("インストールを実行しますか？ [y/N]: ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            print("インストールを中止しました。何も変更していません。")
+            return 0
+
+    target_top.mkdir(parents=True, exist_ok=True)
+    target_system = target_top / "system"
+    staging_top = target_top / STAGING_DIR_NAME
+    log_path = target_top / "esona.log"
+
+    with BatchLogger("esona のインストール", log_path, app_root=source_system) as logger:
+        logger.record(f"インストール元: {source_top}")
+        logger.record(f"インストール先: {target_top}")
+        logger.record(f"バージョン: {source_ver_label}")
+        try:
+            logger.set_stage("インストールファイルの準備", display_stage="ファイルを準備しています")
+            _prepare_staging(
+                source_top,
+                source_system,
+                staging_top,
+                logger=logger,
+            )
+            logger.finish_stage("ファイルを準備しました")
+
+            logger.set_stage("ファイルの配置", display_stage="プログラムを配置しています")
+            _apply_staged_files(target_top, target_system, staging_top)
+            if staging_top.exists():
+                shutil.rmtree(staging_top, ignore_errors=True)
+            logger.finish_stage("プログラムを配置しました")
+
+            logger.record(f"結果: 成功（{source_ver_label}）")
+            logger.say(f"インストールしました。{target_top / ENTRY_BATCH} を開いて「trial を起動」を実行してください。")
+            return 0
+        except KeyboardInterrupt:
+            shutil.rmtree(staging_top, ignore_errors=True)
+            logger.record("結果: 中断（KeyboardInterrupt）")
+            logger.say("インストールを中断しました。install.bat をもう一度実行してください。")
+            return 130
+        except Exception as error:  # noqa: BLE001
+            shutil.rmtree(staging_top, ignore_errors=True)
+            logger.record(f"結果: 失敗（{type(error).__name__}）")
+            logger.record_failure(error)
+            logger.say("インストールを完了できませんでした。install.bat をもう一度実行してください。")
+            return 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="施設の esona をバンドルで更新します")
+    parser = argparse.ArgumentParser(description="施設の esona をバンドルで更新・インストールします")
+    parser.add_argument("--install", action="store_true", help="新規インストールを実行する")
     parser.add_argument("--target", type=Path, help="インストール先フォルダ（省略時は facility.env の FACILITY_INSTALL_DIR）")
-    parser.add_argument("--yes", action="store_true", help="確認を省略して更新を実行する")
+    parser.add_argument("--yes", action="store_true", help="確認を省略して実行する")
     args = parser.parse_args(argv)
+    if args.install:
+        return run_install(target_override=args.target, assume_yes=args.yes)
     return run_update(target_override=args.target, assume_yes=args.yes)
 
 

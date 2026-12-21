@@ -17,6 +17,7 @@ from app.bundle_manifest import (
     ENTRY_BATCH,
     FACILITY_BATCHES,
     FACILITY_SYSTEM_FILES,
+    INSTALL_BATCH,
     SYSTEM_DIRS,
     SYSTEM_FILES,
     UPDATE_BATCH,
@@ -143,7 +144,7 @@ def build_bundle(
     clean: bool = False,
     settings_file: Path | None = None,
 ) -> Path:
-    """Create the facility bundle with only the menu batch and README at top level."""
+    """Create the facility bundle with install/update batches and README at top level."""
     settings_src = _find_facility_settings(settings_file, repo_root=repo_root)
     problems = _facility_settings_problems(settings_src)
     if problems:
@@ -164,15 +165,21 @@ def build_bundle(
         shutil.rmtree(output_dir)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    retired_batch = output_dir / "admission_import.bat"
-    if retired_batch.exists():
-        retired_batch.unlink()
+    for retired_name in ("admission_import.bat", ENTRY_BATCH):
+        retired_batch = output_dir / retired_name
+        if retired_batch.exists():
+            retired_batch.unlink()
     system_dir = output_dir / SYSTEM_DIR_NAME
     system_dir.mkdir(parents=True, exist_ok=True)
 
     batch_dir = system_dir / BATCH_DIR_NAME
     batch_dir.mkdir(exist_ok=True)
-    for batch_name, destination in [(ENTRY_BATCH, output_dir), (UPDATE_BATCH, output_dir), *((name, batch_dir) for name in FACILITY_BATCHES)]:
+    for batch_name, destination in [
+        (INSTALL_BATCH, output_dir),
+        (UPDATE_BATCH, output_dir),
+        (ENTRY_BATCH, system_dir),
+        *((name, batch_dir) for name in FACILITY_BATCHES),
+    ]:
         src = facility_dir / batch_name
         if not src.is_file():
             raise FileNotFoundError(f"施設用バッチが見つかりません: {src}")

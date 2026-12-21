@@ -35,19 +35,22 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     output = tmp_path / "bundle_out"
     output.mkdir()
     (output / "admission_import.bat").write_text("old batch", encoding="ascii")
+    (output / "esona.bat").write_text("old entry", encoding="ascii")
     settings = _write_valid_settings(tmp_path / "facility.env")
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
-    for required_top in ("esona.bat", "update.bat", "README.md", "system"):
+    for required_top in ("install.bat", "update.bat", "README.md", "system"):
         assert (output / required_top).exists()
     assert not (output / "admission_import.bat").exists()
+    assert not (output / "esona.bat").exists()
     for bat_name in (*build_bundle.FACILITY_BATCHES,):
         raw = (output / "system" / "batch" / bat_name).read_bytes()
         assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
-    update_raw = (output / "update.bat").read_bytes()
-    assert update_raw.isascii()
-    assert b"\r\n" in update_raw and b"\n" not in update_raw.replace(b"\r\n", b"")
+    for bat_path in (output / "install.bat", output / "update.bat", output / "system" / "esona.bat"):
+        bat_raw = bat_path.read_bytes()
+        assert bat_raw.isascii()
+        assert b"\r\n" in bat_raw and b"\n" not in bat_raw.replace(b"\r\n", b"")
 
     system = output / "system"
     system_entries = {p.name for p in system.iterdir()}
@@ -57,6 +60,7 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
         "wheels",
         "batch",
         "launcher",
+        "esona.bat",
         *build_bundle.FACILITY_SYSTEM_FILES,
         "requirements.txt",
         ".env.example",
@@ -81,10 +85,12 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
 def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly(tmp_path):
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
-    output = tmp_path / "bundle_out"
+    installed = tmp_path / "installed_esona"
     build_bundle.build_bundle(
-        output, wheels_dir=wheels, settings_file=_write_valid_settings(tmp_path / "facility.env"),
+        installed, wheels_dir=wheels, settings_file=_write_valid_settings(tmp_path / "facility.env"),
     )
+    # インストール先ではルートに esona.bat がある。
+    (installed / "system" / "esona.bat").replace(installed / "esona.bat")
 
     fake_bin = tmp_path / "fake_bin"
     fake_bin.mkdir()
@@ -98,8 +104,8 @@ def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly
 
     for bat_name in ("trial_start.bat", "access_import.bat", "access_probe.bat"):
         result = subprocess.run(
-            ["cmd.exe", "/c", str(output / "system" / "batch" / bat_name)],
-            cwd=output,
+            ["cmd.exe", "/c", str(installed / "system" / "batch" / bat_name)],
+            cwd=installed,
             input="\n",
             capture_output=True,
             text=True,
@@ -112,13 +118,52 @@ def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly
         assert result.returncode == 1
         assert "esona.log" in result.stdout
         if bat_name == "trial_start.bat":
-            assert str(output / "esona.log") not in result.stdout
+            assert str(installed / "esona.log") not in result.stdout
         else:
-            assert str(output / "esona.log") in result.stdout
+            assert str(installed / "esona.log") in result.stdout
 
-    log_text = (output / "esona.log").read_text(encoding="utf-8")
+    log_text = (installed / "esona.log").read_text(encoding="utf-8")
     assert len(re.findall(r"=== \S+ \d{2}:\d{2}:\d{2} ", log_text)) == 3
     assert log_text.count("PythonNotFound") == 3
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_bundled_system_esona_bat_does_not_open_menu(tmp_path):
+    wheels = tmp_path / "wheels_src"
+    wheels.mkdir()
+    bundle = tmp_path / "bundle_out"
+    build_bundle.build_bundle(
+        bundle, wheels_dir=wheels, settings_file=_write_valid_settings(tmp_path / "facility.env"),
+    )
+
+    called_args = tmp_path / "called_args.txt"
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    (fake_bin / "py.cmd").write_text(
+        f'@echo off\r\n> "{called_args}" echo %*\r\nexit /b 1\r\n',
+        encoding="ascii",
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(bundle / "system" / "esona.bat")],
+        cwd=bundle / "system",
+        input="\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    arg_text = called_args.read_text(encoding="utf-8").strip()
+    assert str(bundle / "system" / "launcher" / "launcher.py") not in arg_text
 
 
 def test_resolve_wheels_dir_uses_repo_or_shared_worktree_without_bundle_fallback(monkeypatch, tmp_path):
