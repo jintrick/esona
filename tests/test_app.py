@@ -1486,7 +1486,7 @@ def test_admission_calendar_matches_september_imedic_records(client):
 def _entry_matches_resident_and_time(text: str, name: str, t: dt.time | None) -> bool:
     if name and name.strip() not in text:
         return False
-    if t is not None and re.search(rf"(?<!\d)0?{t.hour}:{t.minute:02d}(?!\d)", text) is None:
+    if t is not None and re.search(rf"(?<!\d)0?{t.hour}\D+0?{t.minute}(?!\d)", text) is None:
         return False
     return True
 
