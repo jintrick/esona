@@ -121,7 +121,7 @@ def test_resolve_wheels_dir_uses_repo_or_shared_worktree_without_bundle_fallback
     worktree_root = repository_root / ".gh-maestro" / "worktrees" / "issue-32"
     worktree_root.mkdir(parents=True)
     (tmp_path / "esona_bundle" / "wheels").mkdir(parents=True)
-    monkeypatch.delenv("ESONA_WHEELS_DIR", raising=False)
+    monkeypatch.setenv("ESONA_WHEELS_DIR", str(tmp_path / "esona_bundle" / "wheels"))
     monkeypatch.setattr(build_bundle, "shared_repository_root", lambda _root: repository_root)
 
     with pytest.raises(FileNotFoundError):
@@ -136,6 +136,16 @@ def test_resolve_wheels_dir_uses_repo_or_shared_worktree_without_bundle_fallback
     assert build_bundle._resolve_wheels_dir(None, repo_root=worktree_root) == local_wheels
 
 
+def test_facility_settings_discovery_ignores_environment_variable(monkeypatch, tmp_path):
+    repo_root = tmp_path / "repo"
+    local_settings = repo_root / "site" / "facility.env"
+    local_settings.parent.mkdir(parents=True)
+    local_settings.touch()
+    monkeypatch.setenv("ESONA_FACILITY_SETTINGS", str(tmp_path / "other.env"))
+
+    assert build_bundle._find_facility_settings(None, repo_root=repo_root) == local_settings
+
+
 def test_build_bundle_cli_rebuilds_cleanly_without_leaving_old_files(tmp_path):
     wheels = tmp_path / "wheels_src"
     wheels.mkdir()
@@ -146,13 +156,15 @@ def test_build_bundle_cli_rebuilds_cleanly_without_leaving_old_files(tmp_path):
     (output / "stale.txt").write_text("old", encoding="utf-8")
 
     build_script = Path(__file__).resolve().parent.parent / "scripts" / "build_bundle.py"
+    settings = _write_valid_settings(tmp_path / "facility.env")
     env = {
         **os.environ,
-        "ESONA_WHEELS_DIR": str(wheels),
-        "ESONA_FACILITY_SETTINGS": str(_write_valid_settings(tmp_path / "facility.env")),
+        "ESONA_WHEELS_DIR": str(tmp_path / "ignored-wheels"),
+        "ESONA_FACILITY_SETTINGS": str(tmp_path / "ignored-settings"),
     }
     result = subprocess.run(
-        [sys.executable, str(build_script), "--output", str(output), "--clean"],
+        [sys.executable, str(build_script), "--output", str(output), "--wheels", str(wheels),
+         "--settings-file", str(settings), "--clean"],
         cwd=build_script.parent.parent,
         capture_output=True,
         text=True,
@@ -218,13 +230,15 @@ def test_make_bundle_bat_from_worktree_outputs_beside_main_repo(tmp_path):
         encoding="utf-8",
     )
 
-    env = {**os.environ, "ESONA_BUNDLE_OUTPUT": str(tmp_path / "must-not-be-used")}
-    env["ESONA_BUNDLE_NO_OPEN"] = "1"
+    env = dict(os.environ)
+    for name in ("ESONA_FACILITY_SETTINGS", "ESONA_WHEELS_DIR", "ESONA_BUNDLE_NO_OPEN"):
+        env.pop(name, None)
+    env["ESONA_BUNDLE_OUTPUT"] = str(tmp_path / "must-not-be-used")
     ignored_output = Path(env["ESONA_BUNDLE_OUTPUT"])
     ignored_output.mkdir()
     (ignored_output / "keep.txt").write_text("keep", encoding="utf-8")
     result = subprocess.run(
-        ["cmd.exe", "/c", str(worktree / "scripts" / "make_bundle.bat")],
+        ["cmd.exe", "/c", str(worktree / "scripts" / "make_bundle.bat"), "--no-open"],
         cwd=worktree,
         capture_output=True,
         text=True,
@@ -244,33 +258,31 @@ def test_make_bundle_bat_from_worktree_outputs_beside_main_repo(tmp_path):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
 def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
-    missing_wheels = tmp_path / "missing_wheels"
+    main_repo = tmp_path / "repo"
+    main_repo.mkdir()
+    _link_test_venv(main_repo / ".venv")
+    bat_path = _setup_dummy_make_bundle(main_repo, tmp_path / "unused-output.txt")
+    (main_repo / "scripts" / "build_bundle.py").write_text(
+        "print('BUILD_FAILURE_MARKER')\nraise SystemExit(7)\n", encoding="utf-8",
+    )
 
-    bat_path = Path(__file__).resolve().parent.parent / "scripts" / "make_bundle.bat"
-    env = {
-        **os.environ,
-        "ESONA_WHEELS_DIR": str(missing_wheels),
-        "ESONA_FACILITY_SETTINGS": str(_write_valid_settings(tmp_path / "facility.env")),
-        "ESONA_BUNDLE_NO_OPEN": "1",
-    }
     proc = subprocess.Popen(
-        ["cmd.exe", "/c", str(bat_path)],
-        cwd=bat_path.parent.parent,
+        ["cmd.exe", "/c", str(bat_path), "--no-open"],
+        cwd=main_repo,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=env,
+        env=_bundle_entry_environment(),
     )
     with pytest.raises(subprocess.TimeoutExpired):
         proc.wait(timeout=1.5)
 
     stdout, stderr = proc.communicate(input="\n", timeout=10)
     assert proc.returncode == 1
-    assert str(missing_wheels) in stderr or str(missing_wheels) in stdout
-    assert "wheels" in stderr or "wheels" in stdout
+    assert "BUILD_FAILURE_MARKER" in stdout
 
 
 def _link_test_venv(target_venv_dir: Path) -> None:
@@ -302,6 +314,13 @@ def _setup_dummy_make_bundle(repo_or_worktree: Path, recorded_file: Path) -> Pat
     return dst_bat
 
 
+def _bundle_entry_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    for name in ("ESONA_FACILITY_SETTINGS", "ESONA_WHEELS_DIR", "ESONA_BUNDLE_NO_OPEN"):
+        env.pop(name, None)
+    return env
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
 def test_make_bundle_bat_double_click_without_git_in_path_uses_repo_venv(tmp_path):
     main_repo = tmp_path / "parent" / "work" / "esona"
@@ -312,12 +331,11 @@ def test_make_bundle_bat_double_click_without_git_in_path_uses_repo_venv(tmp_pat
     bat_path = _setup_dummy_make_bundle(main_repo, recorded_file)
 
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
-    env = dict(os.environ)
+    env = _bundle_entry_environment()
     env["PATH"] = f"{system_root}\\System32;{system_root}"
-    env["ESONA_BUNDLE_NO_OPEN"] = "1"
 
     result = subprocess.run(
-        ["cmd.exe", "/c", str(bat_path)],
+        ["cmd.exe", "/c", str(bat_path), "--no-open"],
         cwd=bat_path.parent,
         input="\n",
         capture_output=True,
@@ -346,12 +364,11 @@ def test_make_bundle_bat_from_worktree_without_git_in_path_outputs_beside_main_r
     bat_path = _setup_dummy_make_bundle(worktree, recorded_file)
 
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
-    env = dict(os.environ)
+    env = _bundle_entry_environment()
     env["PATH"] = f"{system_root}\\System32;{system_root}"
-    env["ESONA_BUNDLE_NO_OPEN"] = "1"
 
     result = subprocess.run(
-        ["cmd.exe", "/c", str(bat_path)],
+        ["cmd.exe", "/c", str(bat_path), "--no-open"],
         cwd=bat_path.parent,
         input="\n",
         capture_output=True,
@@ -424,13 +441,14 @@ def test_build_bundle_stops_before_touching_output_when_facility_settings_are_br
     wheels.mkdir()
     (wheels / "pip-24.0-py3-none-any.whl").write_bytes(b"wheel")
     settings = _broken_settings(tmp_path, case)
-    monkeypatch.setenv("ESONA_FACILITY_SETTINGS", str(settings))
 
     output = tmp_path / "bundle_out"
     output.mkdir()
     (output / "previous.txt").write_text("keep", encoding="utf-8")
 
-    code = build_bundle.main(["--output", str(output), "--wheels", str(wheels), "--clean"])
+    code = build_bundle.main([
+        "--output", str(output), "--wheels", str(wheels), "--settings-file", str(settings), "--clean",
+    ])
 
     assert code == 1
     assert (output / "previous.txt").read_text(encoding="utf-8") == "keep"

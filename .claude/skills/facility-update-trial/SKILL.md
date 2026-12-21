@@ -20,7 +20,7 @@ description: 施設の esona の更新バッチを、実物のパッケージを
 - 報告にファイルの中の値を書かない。コードは直さない。
 
 ## 手順
-1. インストール済みバージョン（`origin/dev`。PR のマージ後なら施設にあるバージョンのコミット）と、新しいバージョン（PR の HEAD）から、それぞれ `scripts/build_bundle.py --output <一時フォルダ内の出力先> --clean` を Python で直接実行してバンドルを作る。各バージョンに別の一時出力先を使う。
+1. インストール済みバージョン（`origin/dev`。PR のマージ後なら施設にあるバージョンのコミット）と、新しいバージョン（PR の HEAD）から、それぞれ `scripts/build_bundle.py --output <一時フォルダ内の出力先> --wheels <wheels フォルダ> --clean` を Python で直接実行してバンドルを作る。新しいバージョンでは `--settings-file <facility.env>` も指定し、旧バージョンではリポジトリの `site/facility.env` または共有リポジトリの同じ場所を使う。wheels の既定探索先は実行中のリポジトリの `wheels`、共有リポジトリの `wheels` の順。各バージョンに別の一時出力先を使う。
 2. インストール済みバージョンのバンドルをインストール先へ複写し、`system` で `trial_setup.prepare_python_packages()` と `trial_setup.prepare_access_runtime()` を実行する。
 3. インストール先に残すはずのファイルを架空の内容で置き、SHA-256 を控える: `system\.env`・`system\.env.production`・その `.bak`・`system\backup.json`・`system\old_layout\` 内の1ファイル・`esona.log`。
 4. 新しいバージョンのバンドルの `update.bat --target <インストール先>` を、何も差し替えずに実行する。

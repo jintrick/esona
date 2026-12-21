@@ -38,7 +38,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not "%ESONA_BUNDLE_NO_OPEN%"=="1" (
-  start "" explorer.exe "%OUTPUT_DIR%"
-)
+if /i "%~1"=="--no-open" goto :skip_open
+start "" explorer.exe "%OUTPUT_DIR%"
+:skip_open
 exit /b 0
