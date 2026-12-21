@@ -90,6 +90,46 @@ def test_batches_stay_while_esona_is_running(layout):
     assert (layout.top / "trial_start.bat").is_file()
 
 
+def test_installed_bundle_opened_from_another_folder_stops_before_menu(layout, tmp_path, monkeypatch, capsys):
+    install = tmp_path / "installed esona"
+    (install / "system").mkdir(parents=True)
+    (install / "system" / "version.txt").write_text("installed", encoding="utf-8")
+    (layout.settings / "facility.env").write_text(f"FACILITY_INSTALL_DIR={install}\n", encoding="utf-8")
+    (layout.top / "trial_start.bat").write_text("must stay", encoding="ascii")
+    monkeypatch.setattr(launcher, "HERE", layout.top / "system" / "launcher")
+    monkeypatch.setattr(launcher, "find_chrome", lambda: pytest.fail("menu startup must not be reached"))
+
+    assert launcher.main() == 1
+
+    expected_path = str(install / "esona.bat")
+    assert expected_path in capsys.readouterr().out
+    assert expected_path in (layout.top / "esona.log").read_text(encoding="utf-8")
+    assert (layout.top / "trial_start.bat").read_text(encoding="ascii") == "must stay"
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_install_folder_and_first_run_bundle_reach_menu(layout, tmp_path, monkeypatch, installed):
+    install = layout.top if installed else tmp_path / "not-installed-yet"
+    install.mkdir(exist_ok=True)
+    (layout.settings / "facility.env").write_text(f"FACILITY_INSTALL_DIR={install}\n", encoding="utf-8")
+    if installed:
+        (install / "system" / "version.txt").write_text("installed", encoding="utf-8")
+    monkeypatch.setattr(launcher, "HERE", layout.top / "system" / "launcher")
+    monkeypatch.setattr(launcher, "find_chrome", lambda: tmp_path / "chrome.exe")
+    monkeypatch.setattr(launcher, "move_former_batches", lambda *_: None)
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *_args, **_kwargs: None)
+
+    class Server:
+        server_port = 1234
+
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(launcher, "make_server", lambda *_: Server())
+
+    assert launcher.main() == 0
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
 @pytest.mark.parametrize("folder", ["a&b", "esona(2)", "a & b"])
 def test_batch_starts_from_a_folder_name_cmd_would_interpret(tmp_path, monkeypatch, folder):

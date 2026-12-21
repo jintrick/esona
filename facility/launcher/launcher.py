@@ -1,7 +1,7 @@
 """施設のバッチを選んで起動するメニュー。esona.bat から実行する。
 
 この機械からだけ開けるページを出し、ページのボタンで、決まったバッチを新しいターミナルで起動する。
-標準ライブラリだけを使う。
+施設バンドル同梱の Python パッケージを使う。
 """
 from __future__ import annotations
 
@@ -127,6 +127,29 @@ def record(layout: Layout, text: str) -> None:
         log.write(f"\n=== {stamp} esona のメニュー ===\n{text}\n")
 
 
+def _facility_install_dir(layout: Layout) -> Path | None:
+    settings_file = layout.settings / "facility.env"
+    if not settings_file.is_file():
+        return None
+    for wheel in sorted((layout.settings / "wheels").glob("python_dotenv-*.whl"), reverse=True):
+        wheel_str = str(wheel)
+        if wheel_str not in sys.path:
+            sys.path.insert(0, wheel_str)
+    from dotenv import dotenv_values
+
+    raw = dotenv_values(settings_file, encoding="utf-8-sig", interpolate=False).get("FACILITY_INSTALL_DIR")
+    return Path(raw.strip()) if raw and raw.strip() else None
+
+
+def _wrong_folder_message(layout: Layout) -> str | None:
+    install_dir = _facility_install_dir(layout)
+    if install_dir is None or not (install_dir / "system" / "version.txt").is_file():
+        return None
+    if os.path.normcase(str(layout.top.resolve())) == os.path.normcase(str(install_dir.resolve())):
+        return None
+    return f"ここは更新用のフォルダです。{install_dir / 'esona.bat'} を開いてください。"
+
+
 def make_server(layout: Layout, token: str, run: Callable[[Layout, str], None]) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args) -> None:
@@ -181,6 +204,11 @@ def make_server(layout: Layout, token: str, run: Callable[[Layout, str], None]) 
 
 def main() -> int:
     layout = Layout(HERE)
+    message = _wrong_folder_message(layout)
+    if message is not None:
+        print(message, flush=True)
+        record(layout, message)
+        return 1
     browser = find_chrome()
     if browser is None:
         message = "Google Chrome が見つかりません。Chrome をインストールしてから、もう一度 esona.bat を実行してください。"
