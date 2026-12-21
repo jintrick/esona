@@ -1387,9 +1387,6 @@ def run(
 
 
 def _wheels_directory(app_root: Path) -> Path:
-    configured = os.environ.get("ESONA_WHEELS_DIR", "").strip()
-    if configured:
-        return Path(configured)
     local = app_root / "wheels"
     if local.is_dir():
         return local

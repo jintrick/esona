@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import os
 import shutil
 import subprocess
 import sys
@@ -33,7 +32,6 @@ FACILITY_DIR_NAME = "facility"
 README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
 SITE_DIR_NAME = "site"
 FACILITY_SETTINGS_NAME = "facility.env"
-FACILITY_SETTINGS_ENV = "ESONA_FACILITY_SETTINGS"
 
 
 def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
@@ -47,9 +45,6 @@ def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
 def _resolve_wheels_dir(wheels_dir: Path | None, *, repo_root: Path = REPO_ROOT) -> Path:
     if wheels_dir is not None:
         return wheels_dir
-    env_dir = os.environ.get("ESONA_WHEELS_DIR", "").strip()
-    if env_dir:
-        return Path(env_dir)
     local_wheels = repo_root / "wheels"
     if local_wheels.is_dir():
         return local_wheels
@@ -59,7 +54,7 @@ def _resolve_wheels_dir(wheels_dir: Path | None, *, repo_root: Path = REPO_ROOT)
         if shared_wheels.is_dir():
             return shared_wheels
     raise FileNotFoundError(
-        "wheels フォルダが見つかりません。--wheels または環境変数 ESONA_WHEELS_DIR で指定してください。"
+        "wheels フォルダが見つかりません。--wheels または wheels/ を用意してください。"
     )
 
 
@@ -86,12 +81,9 @@ class FacilitySettingsError(ValueError):
 
 
 def _find_facility_settings(settings_file: Path | None, *, repo_root: Path) -> Path:
-    """施設固有の設定ファイルの場所。引数か環境変数で指定されたら、それだけを見る。"""
+    """施設固有の設定ファイルの場所。引数があれば、その場所だけを見る。"""
     if settings_file is not None:
         return settings_file
-    configured = os.environ.get(FACILITY_SETTINGS_ENV, "").strip()
-    if configured:
-        return Path(configured)
     candidates = [repo_root / SITE_DIR_NAME / FACILITY_SETTINGS_NAME]
     shared_root = shared_repository_root(repo_root)
     if shared_root is not None:
@@ -233,11 +225,17 @@ def build_bundle(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="施設へ配布するバンドルを作成します")
     parser.add_argument("--output", type=Path, required=True, help="バンドルを出力するフォルダ")
-    parser.add_argument("--wheels", type=Path, help="取り込む wheels フォルダ（省略時は ESONA_WHEELS_DIR または wheels/）")
+    parser.add_argument("--wheels", type=Path, help="取り込む wheels フォルダ（省略時は wheels/）")
+    parser.add_argument(
+        "--settings-file", type=Path,
+        help="施設固有の設定ファイル（省略時は site/facility.env、次に共有リポジトリ）",
+    )
     parser.add_argument("--clean", action="store_true", help="出力先をいったん空にしてから作成する")
     args = parser.parse_args(argv)
     try:
-        built = build_bundle(args.output, wheels_dir=args.wheels, clean=args.clean)
+        built = build_bundle(
+            args.output, wheels_dir=args.wheels, settings_file=args.settings_file, clean=args.clean,
+        )
     except (FileNotFoundError, OSError, FacilitySettingsError) as error:
         print(f"[エラー] {error}", file=sys.stderr)
         return 1

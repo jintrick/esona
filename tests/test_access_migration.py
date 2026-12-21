@@ -760,7 +760,7 @@ def test_access_runtime_uses_repository_wheels_next_to_the_shared_worktree(monke
     app_root = repository_root / ".gh-maestro" / "worktrees" / "issue-27"
     bundle_wheels = tmp_path / "esona_bundle" / "wheels"
     bundle_wheels.mkdir(parents=True)
-    monkeypatch.delenv("ESONA_WHEELS_DIR", raising=False)
+    monkeypatch.setenv("ESONA_WHEELS_DIR", str(bundle_wheels))
     monkeypatch.setattr(access_reader, "HERE", app_root)
     monkeypatch.setattr(trial_setup, "access_runtime_ready", lambda _runtime: False)
     monkeypatch.setattr(
