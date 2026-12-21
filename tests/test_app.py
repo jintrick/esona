@@ -1504,7 +1504,7 @@ def test_discharge_calendar_entry_points_and_page_icon(client):
     page = client.get("/calendars/discharges")
     assert page.status_code == 200
     soup = _soup(page.text)
-    assert soup.select_one("[data-calendar-show-deleted]") is not None
+    assert soup.select_one("[data-calendar-show-deleted]") is None
     assert soup.select_one("[data-calendar-create]") is None
     assert client.get("/calendars/discharges/new").status_code == 404
 
@@ -1538,16 +1538,20 @@ def test_discharge_calendar_matches_august_imedic_records(client):
         )
         in_stay_cnt = cur.fetchone()["cnt"]
 
-    long_term_rows = [r for r in august_rows if r["syurui_cd"] == "52" and r["del_flg"] in (0, 1)]
-    long_term_active = [r for r in long_term_rows if r["del_flg"] == 0]
-    long_term_deleted = [r for r in long_term_rows if r["del_flg"] == 1]
+    long_term_active = [r for r in august_rows if r["syurui_cd"] == "52" and r["del_flg"] == 0]
+    long_term_deleted = [r for r in august_rows if r["syurui_cd"] == "52" and r["del_flg"] == 1]
     death_rows = [r for r in long_term_active if r["next_kbn"] == 4]
-    long_term_ptids = {r["ptid"] for r in long_term_rows}
+    active_ptids = {r["ptid"] for r in long_term_active}
+    deleted_only_names = {
+        names_by_ptid[r["ptid"]]
+        for r in long_term_deleted
+        if r["ptid"] not in active_ptids and names_by_ptid.get(r["ptid"])
+    }
     ss_only_names = {
         names_by_ptid[r["ptid"]]
         for r in august_rows
         if r["syurui_cd"] in ("22", "25") and r["del_flg"] == 0
-        and r["ptid"] not in long_term_ptids and names_by_ptid.get(r["ptid"])
+        and r["ptid"] not in active_ptids and names_by_ptid.get(r["ptid"])
     }
 
     assert long_term_active
@@ -1561,7 +1565,7 @@ def test_discharge_calendar_matches_august_imedic_records(client):
     rendered = _calendar_grid(response.text)
 
     expected_counts_by_day: dict[str, int] = {}
-    for row in long_term_rows:
+    for row in long_term_active:
         day_label = row["date_e"].strftime("%Y年%m月%d日")
         expected_counts_by_day[day_label] = expected_counts_by_day.get(day_label, 0) + 1
     actual_counts_by_day = {day: len(entries) for day, entries in rendered.entries.items() if entries}
@@ -1570,19 +1574,17 @@ def test_discharge_calendar_matches_august_imedic_records(client):
     all_entries_text = "\n".join(entry for entries in rendered.entries.values() for entry in entries)
     for ss_name in ss_only_names:
         assert ss_name not in all_entries_text
+    for deleted_name in deleted_only_names:
+        assert deleted_name not in all_entries_text
 
-    for row in long_term_rows:
+    for row in long_term_active:
         day_entries = rendered.entries[row["date_e"].strftime("%Y年%m月%d日")]
         name = names_by_ptid[row["ptid"]]
         assert any(_entry_matches_resident_and_time(entry, name, row["time_e"]) for entry in day_entries)
 
     soup = _soup(response.text)
-    deleted_items = soup.select("li[data-calendar-deleted]")
-    assert len(deleted_items) == len(long_term_deleted)
-    assert all(item.has_attr("hidden") and "no-print" in item.get("class", []) for item in deleted_items)
-    for row in long_term_deleted:
-        name = names_by_ptid[row["ptid"]]
-        assert any(_entry_matches_resident_and_time(entry, name, row["time_e"]) for entry in rendered.hidden_entries)
+    assert soup.select("li[data-calendar-deleted]") == []
+    assert rendered.hidden_entries == []
     assert soup.select("[data-calendar-edit]") == []
 
     # 番兵値 3000-01-01 の在所中行が 3000年1月 のカレンダーに出ないことを確認する。
@@ -1590,14 +1592,13 @@ def test_discharge_calendar_matches_august_imedic_records(client):
     assert all(not entries for entries in sentinel_month.entries.values())
 
 
-def test_discharge_calendar_reflects_updated_date_and_cancellation_on_reload(client, monkeypatch):
+def test_discharge_calendar_reflects_updated_date_and_removal_on_reload(client, monkeypatch):
     current_rows = [
         {
             "ptid": 421,
             "rireki_id": 88001,
             "calendar_date": dt.date(2026, 12, 5),
             "discharge_time": dt.time(9, 5),
-            "is_cancelled": False,
             "resident_name": "架空退所者",
         }
     ]
@@ -1613,22 +1614,19 @@ def test_discharge_calendar_reflects_updated_date_and_cancellation_on_reload(cli
     first = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
     assert len(first.entries["2026年12月05日"]) == 1
     assert _entry_matches_resident_and_time(first.entries["2026年12月05日"][0], "架空退所者", dt.time(9, 5))
-    assert first.hidden_entries == []
 
     current_rows[0] = {
         **current_rows[0],
         "calendar_date": dt.date(2026, 12, 12),
-        "is_cancelled": True,
     }
-    second_res = client.get("/calendars/discharges/month?month=2026-12")
-    second = _calendar_grid(second_res.text)
-    assert second.entries["2026年12月05日"] == []
-    assert len(second.entries["2026年12月12日"]) == 1
-    assert _entry_matches_resident_and_time(second.entries["2026年12月12日"][0], "架空退所者", dt.time(9, 5))
-    assert len(second.hidden_entries) == 1
-    assert _entry_matches_resident_and_time(second.hidden_entries[0], "架空退所者", dt.time(9, 5))
-    deleted_items = _soup(second_res.text).select("li[data-calendar-deleted]")
-    assert len(deleted_items) == 1 and deleted_items[0].has_attr("hidden")
+    moved = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
+    assert moved.entries["2026年12月05日"] == []
+    assert len(moved.entries["2026年12月12日"]) == 1
+    assert _entry_matches_resident_and_time(moved.entries["2026年12月12日"][0], "架空退所者", dt.time(9, 5))
+
+    current_rows.clear()
+    removed = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
+    assert removed.entries["2026年12月12日"] == []
 
 
 def test_summary_basic_uses_care_certification_effective_on_admission_date():

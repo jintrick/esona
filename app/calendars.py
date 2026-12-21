@@ -42,6 +42,7 @@ class ImedicCalendarDefinition:
     form_key: str = ""
     record_id_field: str = ""
     waiting_list_form_key: str = ""
+    has_deleted_switch: bool = False
 
     @property
     def has_documents(self) -> bool:
@@ -55,10 +56,6 @@ class ImedicCalendarDefinition:
     def can_add(self) -> bool:
         return self.has_waiting_list
 
-    @property
-    def has_deleted_switch(self) -> bool:
-        return True
-
 
 CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
     "visits": CalendarDefinition(
@@ -69,7 +66,7 @@ CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
     ),
     "admissions": ImedicCalendarDefinition(
         key="admissions", title="入所SSカレンダー", form_key="admission", record_id_field="rireki_id",
-        waiting_list_form_key="waiting_list",
+        waiting_list_form_key="waiting_list", has_deleted_switch=True,
     ),
     "discharges": ImedicCalendarDefinition(
         key="discharges", title="退所カレンダー", record_id_field="rireki_id",
