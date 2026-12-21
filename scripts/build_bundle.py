@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,7 @@ FACILITY_DIR_NAME = "facility"
 README_SOURCE = REPO_ROOT / FACILITY_DIR_NAME / "bundle_readme.md"
 SITE_DIR_NAME = "site"
 FACILITY_SETTINGS_NAME = "facility.env"
+BUNDLE_OUTPUT_PARENT_KEY = "BUNDLE_OUTPUT_PARENT"
 
 
 def _ignore_dev_artifacts(directory: str, names: list[str]) -> set[str]:
@@ -222,9 +224,48 @@ def build_bundle(
     return output_dir
 
 
+def _bundle_output_parent(settings_file: Path, main_workspace: Path) -> tuple[Path, bool]:
+    from dotenv import dotenv_values
+
+    values = dotenv_values(settings_file, encoding="utf-8-sig", interpolate=False)
+    configured = values.get(BUNDLE_OUTPUT_PARENT_KEY)
+    if configured is None or not configured.strip():
+        return main_workspace.parent / "esona_bundle", True
+    parent = Path(configured.strip())
+    if not parent.is_absolute():
+        raise FacilitySettingsError(
+            f"{BUNDLE_OUTPUT_PARENT_KEY} は絶対パスで指定してください: {configured}"
+        )
+    if not parent.is_dir():
+        raise FacilitySettingsError(
+            f"{BUNDLE_OUTPUT_PARENT_KEY} のフォルダがありません: {parent}"
+        )
+    return parent, False
+
+
+def build_dated_bundle(
+    *, repo_root: Path = REPO_ROOT, main_workspace: Path | None = None,
+    open_output: bool = True, now: dt.datetime | None = None,
+) -> Path:
+    settings_file = _find_facility_settings(None, repo_root=repo_root)
+    workspace = main_workspace or repo_root
+    parent, is_default = _bundle_output_parent(settings_file, workspace)
+    if is_default:
+        parent.mkdir(parents=True, exist_ok=True)
+    output = parent / f"esona_{(now or dt.datetime.now()).strftime('%Y%m%d-%H%M%S')}"
+    output.mkdir()
+    built = build_bundle(output, settings_file=settings_file)
+    if open_output:
+        os.startfile(built)  # type: ignore[attr-defined]
+    return built
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="施設へ配布するバンドルを作成します")
-    parser.add_argument("--output", type=Path, required=True, help="バンドルを出力するフォルダ")
+    parser.add_argument("--output", type=Path, help="バンドルを出力するフォルダ")
+    parser.add_argument("--dated", action="store_true", help="facility.env の親フォルダへ日付付きで作成する")
+    parser.add_argument("--main-workspace", type=Path, help="既定の出力先を決める共有作業領域")
+    parser.add_argument("--no-open", action="store_true", help="作成後に出力先を開かない")
     parser.add_argument("--wheels", type=Path, help="取り込む wheels フォルダ（省略時は wheels/）")
     parser.add_argument(
         "--settings-file", type=Path,
@@ -233,9 +274,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clean", action="store_true", help="出力先をいったん空にしてから作成する")
     args = parser.parse_args(argv)
     try:
-        built = build_bundle(
-            args.output, wheels_dir=args.wheels, settings_file=args.settings_file, clean=args.clean,
-        )
+        if args.dated:
+            built = build_dated_bundle(
+                main_workspace=args.main_workspace, open_output=not args.no_open,
+            )
+        else:
+            if args.output is None:
+                parser.error("--output または --dated が必要です")
+            built = build_bundle(
+                args.output, wheels_dir=args.wheels, settings_file=args.settings_file, clean=args.clean,
+            )
     except (FileNotFoundError, OSError, FacilitySettingsError) as error:
         print(f"[エラー] {error}", file=sys.stderr)
         return 1
