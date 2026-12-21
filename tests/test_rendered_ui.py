@@ -488,6 +488,10 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     assert invalid_update.status_code == 422
     pages.append(wrap_dialog("admission-unsaved-error-dialog", invalid_update.text))
 
+    settings_icons = client.get("/settings/icons")
+    assert settings_icons.status_code == 200
+    pages.append({"name": "settings-icons", "html": settings_icons.text})
+
     _validate_rendered_pages(pages)
 
 
