@@ -1483,6 +1483,123 @@ def test_admission_calendar_matches_september_imedic_records(client):
     assert client.post("/calendars/admissions/documents/1/delete").status_code == 403
 
 
+def _discharge_display(row: dict) -> str:
+    parts = []
+    if row["pt_name"]:
+        parts.append(row["pt_name"].strip())
+    if row["time_e"] is not None:
+        parts.append(f"{row['time_e'].hour}:{row['time_e'].minute:02d}")
+    return " ".join(parts)
+
+
+def test_discharge_calendar_entry_points_and_page_icon(client):
+    dashboard = _soup(client.get("/").text)
+    assert dashboard.select_one('a[href="/calendars/discharges"]') is not None
+
+    index = _soup(client.get("/calendars/").text)
+    assert index.select_one('a[href="/calendars/discharges"]') is not None
+
+    icons = _soup(client.get("/settings/icons").text)
+    assert icons.select_one("tr#item-calendar_discharges") is not None
+
+    page = client.get("/calendars/discharges")
+    assert page.status_code == 200
+    soup = _soup(page.text)
+    assert soup.select_one("[data-calendar-show-deleted]") is not None
+    assert soup.select_one("[data-calendar-create]") is None
+    assert client.get("/calendars/discharges/new").status_code == 404
+
+
+def test_discharge_calendar_matches_august_imedic_records(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+    start_date = dt.date(2026, 8, 1)
+    end_date = dt.date(2026, 9, 1)
+    with db.imedic_cursor() as cur:
+        cur.execute(
+            """
+            SELECT r.date_e, r.time_e, r.ptid, r.rireki_id, r.next_kbn,
+                   (r.del_flg = 1) AS is_cancelled,
+                   COALESCE(NULLIF(BTRIM(p.pt_name), ''), '') AS pt_name
+            FROM ktbl_riyorireki r
+            JOIN tbl_ptinf p ON p.ptid = r.ptid
+            WHERE r.syurui_cd = '52'
+              AND r.del_flg IN (0, 1)
+              AND r.date_e < DATE '3000-01-01'
+              AND r.date_e >= %(start_date)s
+              AND r.date_e < %(end_date)s
+            ORDER BY r.date_e, r.time_e ASC NULLS LAST, r.ptid, r.rireki_id
+            """,
+            {"start_date": start_date, "end_date": end_date},
+        )
+        expected_rows = [dict(row) for row in cur.fetchall()]
+        cur.execute(
+            """
+            SELECT COUNT(*) FILTER (WHERE syurui_cd IN ('22', '25') AND del_flg = 0
+                                      AND date_e >= %(start_date)s AND date_e < %(end_date)s) AS ss_cnt,
+                   COUNT(*) FILTER (WHERE syurui_cd = '52' AND del_flg = 0
+                                      AND date_e = DATE '3000-01-01') AS in_stay_cnt
+            FROM ktbl_riyorireki
+            """,
+            {"start_date": start_date, "end_date": end_date},
+        )
+        counts = cur.fetchone()
+
+    assert expected_rows
+    assert any(not row["is_cancelled"] and row["next_kbn"] == 4 for row in expected_rows)
+    assert any(row["is_cancelled"] for row in expected_rows)
+    assert counts["ss_cnt"] > 0
+    assert counts["in_stay_cnt"] > 0
+
+    response = client.get("/calendars/discharges/month?month=2026-08")
+    assert response.status_code == 200
+    rendered = _calendar_grid(response.text)
+
+    expected_by_day: dict[str, list[str]] = {}
+    for row in expected_rows:
+        expected_by_day.setdefault(row["date_e"].strftime("%Y年%m月%d日"), []).append(_discharge_display(row))
+
+    actual_by_day = {date: values for date, values in rendered.entries.items() if values}
+    assert actual_by_day == expected_by_day
+
+    expected_canceled_list = [_discharge_display(row) for row in expected_rows if row["is_cancelled"]]
+    expected_canceled = set(expected_canceled_list)
+    assert set(rendered.no_print_entries) == expected_canceled
+    assert set(rendered.hidden_entries) == expected_canceled
+    soup = _soup(response.text)
+    deleted_items = soup.select("li[data-calendar-deleted]")
+    assert len(deleted_items) == len(expected_canceled_list)
+    assert all(item.has_attr("hidden") for item in deleted_items)
+    assert soup.select("[data-calendar-edit]") == []
+
+
+def test_discharge_calendar_reflects_updated_date_and_cancellation_on_reload(client, monkeypatch):
+    current_rows = [
+        {
+            "ptid": 421,
+            "rireki_id": 88001,
+            "calendar_date": dt.date(2026, 12, 5),
+            "discharge_time": dt.time(9, 5),
+            "is_cancelled": False,
+            "resident_name": "架空退所者",
+        }
+    ]
+    monkeypatch.setattr(importer, "fetch_discharge_calendar", lambda *_: list(current_rows))
+
+    first = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
+    assert first.entries["2026年12月05日"] == ["架空退所者 9:05"]
+    assert first.hidden_entries == []
+
+    current_rows[0] = {
+        **current_rows[0],
+        "calendar_date": dt.date(2026, 12, 12),
+        "is_cancelled": True,
+    }
+    second = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
+    assert second.entries["2026年12月05日"] == []
+    assert second.entries["2026年12月12日"] == ["架空退所者 9:05"]
+    assert second.hidden_entries == ["架空退所者 9:05"]
+
+
 def test_summary_basic_uses_care_certification_effective_on_admission_date():
     with db.imedic_cursor() as cur:
         cur.execute("""

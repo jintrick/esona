@@ -662,6 +662,13 @@ def fetch_admission_calendar(start_date: dt.date, end_date: dt.date) -> list[dic
     )
 
 
+def fetch_discharge_calendar(start_date: dt.date, end_date: dt.date) -> list[dict[str, Any]]:
+    """表示月の長期入所退所予定を i-MEDIC から都度読む。"""
+    return db.imedic_query(
+        "calendar_discharges.sql", start_date=start_date, end_date=end_date,
+    )
+
+
 def fetch_admission_import_candidates(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Match Access admission keys to exact i-MEDIC history records in one query."""
     if not records:
