@@ -48,6 +48,7 @@ SYSTEM_KEEP_NAMES = frozenset({
 })
 
 STAGING_DIR_NAME = ".esona-update-staging"
+INSTALL_MARKER_NAME = ".esona-install-in-progress"
 
 
 class UpdateStopped(RuntimeError):
@@ -428,14 +429,15 @@ def _validate_install_target(source_top: Path, target_top: Path) -> None:
             action_hint="FACILITY_INSTALL_DIR の設定を確認してください。",
         )
     if target_top.is_dir():
+        if (target_top / INSTALL_MARKER_NAME).is_file():
+            return
         target_system = target_top / "system"
         if (target_system / "version.txt").is_file() or (target_top / ENTRY_BATCH).is_file():
             raise AlreadyInstalled(
                 "すでに esona がインストールされています。",
                 action_hint="更新は update.bat を開いてください。",
             )
-        unexpected = [p for p in target_top.iterdir() if p.name not in {"esona.log", STAGING_DIR_NAME}]
-        if unexpected:
+        if any(target_top.iterdir()):
             raise UpdateStopped(
                 f"インストール先フォルダが空ではありません: {target_top}",
                 action_hint="空のフォルダを指定するか、不要なファイルを移動してからもう一度実行してください。",
@@ -484,6 +486,8 @@ def run_install(
             return 0
 
     target_top.mkdir(parents=True, exist_ok=True)
+    marker_path = target_top / INSTALL_MARKER_NAME
+    marker_path.write_text("installing\n", encoding="utf-8")
     target_system = target_top / "system"
     staging_top = target_top / STAGING_DIR_NAME
     log_path = target_top / "esona.log"
@@ -506,6 +510,7 @@ def run_install(
             _apply_staged_files(target_top, target_system, staging_top)
             if staging_top.exists():
                 shutil.rmtree(staging_top, ignore_errors=True)
+            marker_path.unlink(missing_ok=True)
             logger.finish_stage("プログラムを配置しました")
 
             logger.record(f"結果: 成功（{source_ver_label}）")

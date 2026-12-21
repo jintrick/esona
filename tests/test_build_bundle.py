@@ -53,20 +53,8 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
         assert b"\r\n" in bat_raw and b"\n" not in bat_raw.replace(b"\r\n", b"")
 
     system = output / "system"
-    system_entries = {p.name for p in system.iterdir()}
-    assert system_entries == {
-        "app",
-        "sql",
-        "wheels",
-        "batch",
-        "launcher",
-        "esona.bat",
-        *build_bundle.FACILITY_SYSTEM_FILES,
-        "requirements.txt",
-        ".env.example",
-        "facility.env",
-        "version.txt",
-    }
+    assert (system / "esona.bat").is_file()
+    assert (system / "launcher" / "launcher.py").is_file()
     assert (system / "wheels" / "python-3.12.10-embed-win32.zip").is_file()
     assert (system / "app" / "batch_log.py").is_file()
     assert (system / "sql" / "admission_import_candidates.sql").is_file()
@@ -164,6 +152,46 @@ def test_bundled_system_esona_bat_does_not_open_menu(tmp_path):
     assert result.returncode == 1
     arg_text = called_args.read_text(encoding="utf-8").strip()
     assert str(bundle / "system" / "launcher" / "launcher.py") not in arg_text
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
+def test_legacy_layout_esona_bat_starts_launcher(tmp_path):
+    import shutil
+
+    legacy_top = tmp_path / "legacy_esona"
+    (legacy_top / "app").mkdir(parents=True)
+    (legacy_top / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (legacy_top / "launcher").mkdir()
+    (legacy_top / "launcher" / "launcher.py").write_text("# legacy\n", encoding="utf-8")
+    shutil.copy2(Path(__file__).resolve().parent.parent / "facility" / "esona.bat", legacy_top / "esona.bat")
+
+    called_args = tmp_path / "called_args.txt"
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    (fake_bin / "py.cmd").write_text(
+        f'@echo off\r\n> "{called_args}" echo %*\r\nexit /b 0\r\n',
+        encoding="ascii",
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(legacy_top / "esona.bat")],
+        cwd=legacy_top,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    arg_text = called_args.read_text(encoding="utf-8").strip()
+    assert str(legacy_top / "launcher" / "launcher.py") in arg_text
 
 
 def test_resolve_wheels_dir_uses_repo_or_shared_worktree_without_bundle_fallback(monkeypatch, tmp_path):

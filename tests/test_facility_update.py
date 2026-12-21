@@ -535,6 +535,7 @@ def test_install_creates_installation_and_logs_result(tmp_path, monkeypatch):
     assert (target_top / "README.md").is_file()
     assert not (target_top / "install.bat").exists()
     assert not (target_top / "update.bat").exists()
+    assert not (target_top / update.INSTALL_MARKER_NAME).exists()
 
     target_system = target_top / "system"
     assert (target_system / "app" / "marker.py").read_text(encoding="utf-8") == "installed-app"
@@ -615,6 +616,93 @@ def test_install_stops_without_modifying_when_target_is_file_or_non_empty_dir(tm
     assert (non_empty_dir / "other.txt").read_text(encoding="utf-8") == "keep-me"
     assert not (non_empty_dir / "esona.log").exists()
     assert not (non_empty_dir / "esona.bat").exists()
+
+    # 印ファイルが無い限り、esona.log や .esona-update-staging だけが入ったフォルダも拒否する。
+    for leftover_name in ("esona.log", update.STAGING_DIR_NAME):
+        leftover_dir = tmp_path / f"leftover_{leftover_name}"
+        leftover_dir.mkdir()
+        target_item = leftover_dir / leftover_name
+        if leftover_name == update.STAGING_DIR_NAME:
+            target_item.mkdir()
+        else:
+            target_item.write_text("existing-log\n", encoding="utf-8")
+        leftover_code = update.run_install(
+            source_top=source_top,
+            source_system=source_top / "system",
+            target_override=leftover_dir,
+            assume_yes=True,
+        )
+        assert leftover_code != 0
+        assert not (leftover_dir / "esona.bat").exists()
+        if leftover_name == "esona.log":
+            assert target_item.read_text(encoding="utf-8") == "existing-log\n"
+
+
+def test_install_resumes_after_midway_failure_and_removes_marker_on_success(tmp_path, monkeypatch):
+    target_top = tmp_path / "facility_esona"
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="inst456",
+        built_at="2026-12-20 10:00:00",
+        install_dir=target_top,
+        app_files={"marker.py": "complete-app"},
+    )
+    monkeypatch.setattr(trial_setup, "prepare_python_packages", _stub_prepare_python_packages("inst-lib"))
+    monkeypatch.setattr(trial_setup, "prepare_access_runtime", _stub_prepare_access_runtime("inst-access32"))
+
+    real_replace = os.replace
+    should_fail = True
+
+    def fail_on_version(src, dst, *args, **kwargs):
+        if should_fail and Path(dst) == target_top / "system" / "version.txt":
+            raise OSError("simulated midway failure")
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(update.os, "replace", fail_on_version)
+
+    first_code = update.run_install(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+    )
+    assert first_code != 0
+    assert (target_top / update.INSTALL_MARKER_NAME).is_file()
+    assert (target_top / "esona.bat").is_file()
+    assert (target_top / "system" / "app" / "marker.py").is_file()
+    assert not (target_top / "system" / "version.txt").exists()
+    assert "OSError" in (target_top / "esona.log").read_text(encoding="utf-8")
+
+    # 途中まで配置された状態で再実行すると、印を認識して最後まで導入を完了し印を消す。
+    should_fail = False
+    retry_code = update.run_install(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=True,
+    )
+    assert retry_code == 0
+    assert not (target_top / update.INSTALL_MARKER_NAME).exists()
+    assert "git:inst456" in (target_top / "system" / "version.txt").read_text(encoding="utf-8")
+    assert (target_top / "system" / "app" / "marker.py").read_text(encoding="utf-8") == "complete-app"
+
+
+def test_install_cancel_at_prompt_creates_nothing(tmp_path, monkeypatch):
+    target_top = tmp_path / "facility_esona"
+    source_top = _make_bundle(
+        tmp_path / "incoming_bundle",
+        git_rev="inst789",
+        built_at="2026-12-20 10:00:00",
+        install_dir=target_top,
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+
+    code = update.run_install(
+        source_top=source_top,
+        source_system=source_top / "system",
+        assume_yes=False,
+    )
+
+    assert code == 0
+    assert not target_top.exists()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
