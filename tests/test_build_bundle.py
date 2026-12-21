@@ -245,7 +245,6 @@ def test_make_bundle_bat_from_worktree_outputs_beside_main_repo(tmp_path):
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
 def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
     missing_wheels = tmp_path / "missing_wheels"
-    output = tmp_path / "bundle_out"
 
     bat_path = Path(__file__).resolve().parent.parent / "scripts" / "make_bundle.bat"
     env = {
@@ -272,7 +271,6 @@ def test_make_bundle_bat_pauses_with_reason_on_failure(tmp_path):
     assert proc.returncode == 1
     assert str(missing_wheels) in stderr or str(missing_wheels) in stdout
     assert "wheels" in stderr or "wheels" in stdout
-    assert not output.exists()
 
 
 def _link_test_venv(target_venv_dir: Path) -> None:
