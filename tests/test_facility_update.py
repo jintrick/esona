@@ -566,7 +566,7 @@ def test_install_rejects_non_empty_non_esona_directory(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch execution only")
-def test_install_batch_passes_install_flag_and_invokes_update_script(tmp_path):
+def test_install_batch_installs_bundle_into_target_directory(tmp_path):
     from scripts import build_bundle
     from tests.test_build_bundle import VALID_FACILITY_SETTINGS, _write_valid_settings
 
@@ -584,14 +584,36 @@ def test_install_batch_passes_install_flag_and_invokes_update_script(tmp_path):
         settings_file=_write_valid_settings(tmp_path / "facility.env", settings_text),
     )
 
-    recorded = tmp_path / "py_args.txt"
+    stub_runner = tmp_path / "stub_runner.py"
+    stub_runner.write_text(
+        "import runpy, sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "if args and args[0] == '-3.12':\n"
+        "    args = args[1:]\n"
+        "if args and args[0] == '-u':\n"
+        "    args = args[1:]\n"
+        "import trial_setup\n"
+        "def _stub_pkgs(*, lib_dir, wheels_dir, requirements_file, force=False):\n"
+        "    lib_dir.mkdir(parents=True, exist_ok=True)\n"
+        "    (lib_dir / 'pkg_marker.txt').write_text('stub-lib', encoding='utf-8')\n"
+        "def _stub_access(runtime_root=None, wheels_dir=None):\n"
+        "    runtime_root.mkdir(parents=True, exist_ok=True)\n"
+        "    (runtime_root / 'access_marker.txt').write_text('stub-access', encoding='utf-8')\n"
+        "trial_setup.prepare_python_packages = _stub_pkgs\n"
+        "trial_setup.prepare_access_runtime = _stub_access\n"
+        "sys.argv = args\n"
+        "runpy.run_path(args[0], run_name='__main__')\n",
+        encoding="utf-8",
+    )
+
     fake_bin = tmp_path / "fake_bin"
     fake_bin.mkdir()
     (fake_bin / "py.cmd").write_text(
         "@echo off\r\n"
-        "if \"%1\"==\"-3.12\" if \"%2\"==\"--version\" exit /b 0\r\n"
-        f"> \"{recorded}\" echo %*\r\n"
-        "exit /b 0\r\n",
+        "if \"%~1\"==\"-3.12\" if \"%~2\"==\"--version\" exit /b 0\r\n"
+        f"\"{sys.executable}\" \"{stub_runner}\" %*\r\n"
+        "exit /b %errorlevel%\r\n",
         encoding="ascii",
     )
 
@@ -608,12 +630,16 @@ def test_install_batch_passes_install_flag_and_invokes_update_script(tmp_path):
         encoding="utf-8",
         errors="replace",
         env=env,
-        timeout=10,
+        timeout=30,
         check=False,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    args_text = recorded.read_text(encoding="utf-8")
-    assert str(output / "system" / "update.py") in args_text
-    assert "--install" in args_text
-    assert "--yes" in args_text
+    assert (target_dir / "esona.bat").is_file()
+    assert (target_dir / "README.md").is_file()
+    assert (target_dir / "system" / "app" / "__init__.py").is_file()
+    assert (target_dir / "system" / "batch" / "trial_start.bat").is_file()
+    assert (target_dir / "system" / "version.txt").is_file()
+    assert (target_dir / "esona.log").is_file()
+    assert not (target_dir / "install.bat").exists()
+    assert not (target_dir / "update.bat").exists()

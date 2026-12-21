@@ -334,7 +334,6 @@ def run_update(
         return 1
 
     action_label = "インストール" if is_install else "更新"
-    batch_name = "install.bat" if is_install else "update.bat"
     target_system = target_top / "system"
     source_ver_label, source_dt, _ = _parse_version_info(source_system)
     if is_install:
@@ -420,12 +419,18 @@ def run_update(
             return 0
         except KeyboardInterrupt:
             logger.record("結果: 中断（KeyboardInterrupt）")
-            logger.say(f"{action_label}を中断しました。{batch_name} をもう一度実行してください。")
+            if is_install:
+                logger.say("インストールを中断しました。インストール先の中身を手で消してから、install.bat をもう一度開いてください。")
+            else:
+                logger.say("更新を中断しました。update.bat をもう一度実行してください。")
             return 130
         except Exception as error:  # noqa: BLE001
             logger.record(f"結果: 失敗（{type(error).__name__}）")
             logger.record_failure(error)
-            logger.say(f"{action_label}を完了できませんでした。{batch_name} をもう一度実行してください。")
+            if is_install:
+                logger.say("インストールを完了できませんでした。インストール先の中身を手で消してから、install.bat をもう一度開いてください。")
+            else:
+                logger.say("更新を完了できませんでした。update.bat をもう一度実行してください。")
             return 1
 
 
