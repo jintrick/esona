@@ -93,9 +93,24 @@ def test_upload_png_sets_favicon_and_manifest(client):
     icon_link = soup.select_one('head link[rel="icon"]')
     manifest_link = soup.select_one('head link[rel="manifest"]')
     assert icon_link is not None
-    assert icon_link["href"] == "/page-icons/calendar_admissions/icon-192.png?v=1"
     assert manifest_link is not None
-    assert manifest_link["href"] == "/page-icons/calendar_admissions/manifest.webmanifest?v=1"
+
+    linked_icon = client.get(icon_link["href"])
+    assert linked_icon.status_code == 200
+    assert linked_icon.headers["content-type"] == "image/png"
+    with Image.open(io.BytesIO(linked_icon.content)) as img:
+        assert img.convert("RGBA").getpixel((img.width // 2, img.height // 2)) == green
+
+    linked_manifest = client.get(manifest_link["href"])
+    assert linked_manifest.status_code == 200
+    assert linked_manifest.headers["content-type"].startswith("application/manifest+json")
+    manifest = linked_manifest.json()
+    assert manifest["start_url"] == "/calendars/admissions"
+    for entry in manifest["icons"]:
+        res_icon = client.get(entry["src"])
+        assert res_icon.status_code == 200
+        with Image.open(io.BytesIO(res_icon.content)) as img:
+            assert img.convert("RGBA").getpixel((img.width // 2, img.height // 2)) == green
 
 
 def test_upload_multisize_ico_uses_largest_image_and_upscales(client):
@@ -162,6 +177,8 @@ def test_replace_icon_advances_version_and_detects_concurrent_save(client):
         follow_redirects=False,
     )
     assert r1.status_code == 303
+    cal1 = client.get("/calendars/admissions")
+    href1 = BeautifulSoup(cal1.text, "html.parser").select_one('head link[rel="icon"]')["href"]
 
     r2 = client.post(
         "/settings/icons/calendar_admissions",
@@ -171,9 +188,13 @@ def test_replace_icon_advances_version_and_detects_concurrent_save(client):
     )
     assert r2.status_code == 303
 
-    cal = client.get("/calendars/admissions")
-    soup = BeautifulSoup(cal.text, "html.parser")
-    assert soup.select_one('head link[rel="icon"]')["href"] == "/page-icons/calendar_admissions/icon-192.png?v=2"
+    cal2 = client.get("/calendars/admissions")
+    href2 = BeautifulSoup(cal2.text, "html.parser").select_one('head link[rel="icon"]')["href"]
+    assert href2 != href1
+    linked_icon = client.get(href2)
+    assert linked_icon.status_code == 200
+    with Image.open(io.BytesIO(linked_icon.content)) as img:
+        assert img.convert("RGBA").getpixel((img.width // 2, img.height // 2)) == blue
 
     stale = client.post(
         "/settings/icons/calendar_admissions",
