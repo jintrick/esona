@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 ENTRY_BATCH = "esona.bat"
+INSTALL_BATCH = "install.bat"
 UPDATE_BATCH = "update.bat"
 FACILITY_BATCHES = (
     "production_start.bat",
@@ -26,6 +27,7 @@ FACILITY_SYSTEM_FILES = (
 SYSTEM_FILES = ("requirements.txt", ".env.example")
 SYSTEM_DIRS = ("app", "sql")
 
-TOP_MANAGED_FILES = (ENTRY_BATCH, UPDATE_BATCH, "README.md")
+BUNDLE_TOP_FILES = (INSTALL_BATCH, UPDATE_BATCH, "README.md")
+INSTALL_TOP_FILES = (ENTRY_BATCH, "README.md")
 SYSTEM_MANAGED_DIRS = (*SYSTEM_DIRS, "batch", "launcher", "wheels")
 SYSTEM_MANAGED_FILES = (*FACILITY_SYSTEM_FILES, *SYSTEM_FILES, "facility.env", "version.txt")

@@ -4,7 +4,7 @@
     [string]$Action,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db", "backup_setup", "restore", "update")]
+    [ValidateSet("production_start", "trial_start", "access_import", "access_probe", "imedic_check", "imedic_switch", "rename_app_db", "backup_setup", "restore", "update", "install")]
     [string]$Batch,
 
     [Parameter(Mandatory = $false)]
@@ -17,7 +17,7 @@
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = $utf8NoBom
 
-if ($Batch -eq "update") {
+if ($Batch -in @("update", "install")) {
     $facilityEnv = Join-Path (Split-Path -Parent $PSScriptRoot) "facility.env"
     $targetDir = ""
     if (Test-Path -LiteralPath $facilityEnv) {
@@ -46,6 +46,7 @@ $labels = @{
     "backup_setup"     = "バックアップの設定"
     "restore"          = "バックアップからの復元"
     "update"           = "esona の更新"
+    "install"          = "esona のインストール"
 }
 $failMessages = @{
     "production_start" = "起動を完了できませんでした。esona.log を確認してください。"
@@ -58,6 +59,7 @@ $failMessages = @{
     "restore"          = "復元を完了できませんでした。上のメッセージまたはログファイルを確認してください。"
     "rename_app_db"    = "DB名の変更を完了できませんでした。上のメッセージまたはログファイルを確認してください。"
     "update"           = "更新を完了できませんでした。ログファイルを確認してください。"
+    "install"          = "インストールを完了できませんでした。ログファイルを確認してください。"
 }
 
 if ($Action -eq "missing_python") {

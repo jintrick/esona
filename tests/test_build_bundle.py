@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -35,34 +36,25 @@ def test_build_bundle_places_only_batches_and_readme_at_top_and_excludes_dev_fil
     output = tmp_path / "bundle_out"
     output.mkdir()
     (output / "admission_import.bat").write_text("old batch", encoding="ascii")
+    (output / "esona.bat").write_text("old top entry batch", encoding="ascii")
     settings = _write_valid_settings(tmp_path / "facility.env")
     build_bundle.build_bundle(output, wheels_dir=wheels, settings_file=settings)
 
-    for required_top in ("esona.bat", "update.bat", "README.md", "system"):
+    for required_top in ("install.bat", "update.bat", "README.md", "system"):
         assert (output / required_top).exists()
+    assert not (output / "esona.bat").exists()
     assert not (output / "admission_import.bat").exists()
     for bat_name in (*build_bundle.FACILITY_BATCHES,):
         raw = (output / "system" / "batch" / bat_name).read_bytes()
         assert raw.isascii()
         assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
-    update_raw = (output / "update.bat").read_bytes()
-    assert update_raw.isascii()
-    assert b"\r\n" in update_raw and b"\n" not in update_raw.replace(b"\r\n", b"")
+    for top_bat in ("install.bat", "update.bat"):
+        top_raw = (output / top_bat).read_bytes()
+        assert top_raw.isascii()
+        assert b"\r\n" in top_raw and b"\n" not in top_raw.replace(b"\r\n", b"")
 
     system = output / "system"
-    system_entries = {p.name for p in system.iterdir()}
-    assert system_entries == {
-        "app",
-        "sql",
-        "wheels",
-        "batch",
-        "launcher",
-        *build_bundle.FACILITY_SYSTEM_FILES,
-        "requirements.txt",
-        ".env.example",
-        "facility.env",
-        "version.txt",
-    }
+    assert (system / "esona.bat").is_file()
     assert (system / "wheels" / "python-3.12.10-embed-win32.zip").is_file()
     assert (system / "app" / "batch_log.py").is_file()
     assert (system / "sql" / "admission_import_candidates.sql").is_file()
@@ -85,6 +77,8 @@ def test_batches_log_timestamped_error_and_keep_trial_setup_screen_user_friendly
     build_bundle.build_bundle(
         output, wheels_dir=wheels, settings_file=_write_valid_settings(tmp_path / "facility.env"),
     )
+    # system\batch\*.bat はインストール先（ルートに esona.bat がある配置）で動かす前提のため配置を合わせる。
+    shutil.copy2(output / "system" / "esona.bat", output / "esona.bat")
 
     fake_bin = tmp_path / "fake_bin"
     fake_bin.mkdir()

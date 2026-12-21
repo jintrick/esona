@@ -1,4 +1,4 @@
-"""施設の esona をバンドルで更新する。update.bat から実行する。"""
+"""施設の esona をバンドルで更新またはインストールする。update.bat / install.bat から実行する。"""
 from __future__ import annotations
 
 import argparse
@@ -20,9 +20,10 @@ if str(HERE) not in sys.path:
 
 from app.batch_log import BatchLogger, app_version  # noqa: E402
 from app.bundle_manifest import (  # noqa: E402
+    ENTRY_BATCH,
+    INSTALL_TOP_FILES,
     SYSTEM_MANAGED_DIRS,
     SYSTEM_MANAGED_FILES,
-    TOP_MANAGED_FILES,
 )
 from app.facility_settings import FACILITY_INSTALL_DIR_KEY  # noqa: E402
 
@@ -141,8 +142,11 @@ def _check_replace_locks(paths: list[Path]) -> None:
 
 def _validate_source(source_top: Path, source_system: Path) -> None:
     missing: list[str] = []
-    for name in TOP_MANAGED_FILES:
-        if not (source_top / name).is_file():
+    for name in INSTALL_TOP_FILES:
+        if name == ENTRY_BATCH:
+            if not (source_system / name).is_file():
+                missing.append(f"system/{name}")
+        elif not (source_top / name).is_file():
             missing.append(name)
     for dir_name in SYSTEM_MANAGED_DIRS:
         if not (source_system / dir_name).is_dir():
@@ -170,17 +174,26 @@ def _resolve_target_dir(source_system: Path, target_override: Path | None) -> Pa
     return Path(raw)
 
 
-def _validate_target(source_top: Path, target_top: Path) -> None:
-    if not target_top.is_dir():
-        raise UpdateStopped(
-            f"インストール先フォルダが見つかりません: {target_top}",
-            action_hint="初回インストールの場合は README.md の「インストール」手順を行ってください。",
-        )
+def _validate_target(source_top: Path, target_top: Path, *, allow_install: bool = False) -> bool:
     if source_top.resolve() == target_top.resolve():
         raise UpdateStopped(
             "更新元とインストール先のフォルダが同じです。",
             action_hint="インストール先ではなく、新しいバンドルの update.bat を実行してください。",
         )
+    if target_top.exists() and not target_top.is_dir():
+        raise UpdateStopped(
+            f"インストール先がフォルダではありません: {target_top}",
+            action_hint="FACILITY_INSTALL_DIR の設定を確認してください。",
+        )
+    is_missing_or_empty = not target_top.exists() or not any(target_top.iterdir())
+    if is_missing_or_empty:
+        if allow_install:
+            return True
+        if not target_top.exists():
+            raise UpdateStopped(
+                f"インストール先フォルダが見つかりません: {target_top}",
+                action_hint="初回インストールの場合は README.md の「インストール」手順を行ってください。",
+            )
     target_system = target_top / "system"
     if not (target_system / "version.txt").is_file() and not (target_top / "esona.bat").is_file():
         raise UpdateStopped(
@@ -192,6 +205,7 @@ def _validate_target(source_top: Path, target_top: Path) -> None:
             "esona が起動中です。",
             action_hint="esona のターミナルをすべて閉じてから、もう一度実行してください。",
         )
+    return False
 
 
 def _prepare_staging(
@@ -206,8 +220,9 @@ def _prepare_staging(
     staging_system = staging_top / "system"
     staging_system.mkdir(parents=True, exist_ok=True)
 
-    for name in TOP_MANAGED_FILES:
-        shutil.copy2(source_top / name, staging_top / name)
+    for name in INSTALL_TOP_FILES:
+        src_file = source_system / name if name == ENTRY_BATCH else source_top / name
+        shutil.copy2(src_file, staging_top / name)
 
     for dir_name in SYSTEM_MANAGED_DIRS:
         shutil.copytree(source_system / dir_name, staging_system / dir_name)
@@ -250,7 +265,7 @@ def _archive_unknown_entries(target_top: Path, target_system: Path, logger: Batc
         | set(trial_setup.LEGACY_DIRS)
         | set(trial_setup.LEGACY_FILES)
     )
-    allowed_top = set(TOP_MANAGED_FILES) | TOP_KEEP_NAMES | legacy_top_names | {STAGING_DIR_NAME}
+    allowed_top = set(INSTALL_TOP_FILES) | TOP_KEEP_NAMES | legacy_top_names | {STAGING_DIR_NAME}
     allowed_system = set(SYSTEM_MANAGED_DIRS) | set(SYSTEM_MANAGED_FILES) | SYSTEM_KEEP_NAMES
 
     unknown_top = [p for p in sorted(target_top.iterdir()) if p.name not in allowed_top]
@@ -292,7 +307,7 @@ def _apply_staged_update(
     _replace_dir(staging_system / "lib", target_system / "lib")
     _replace_dir(staging_system / "runtime" / "access32", target_system / "runtime" / "access32")
 
-    for name in TOP_MANAGED_FILES:
+    for name in INSTALL_TOP_FILES:
         os.replace(staging_top / name, target_top / name)
 
     for file_name in SYSTEM_MANAGED_FILES:
@@ -307,38 +322,47 @@ def run_update(
     source_system: Path = HERE,
     target_override: Path | None = None,
     assume_yes: bool = False,
+    allow_install: bool = False,
 ) -> int:
     try:
         _validate_source(source_top, source_system)
         target_top = _resolve_target_dir(source_system, target_override)
-        _validate_target(source_top, target_top)
+        is_install = _validate_target(source_top, target_top, allow_install=allow_install)
     except UpdateStopped as stopped:
         print(f"[停止] {stopped}")
         print(f"次にすること: {stopped.action_hint}")
         return 1
 
+    action_label = "インストール" if is_install else "更新"
     target_system = target_top / "system"
-    target_ver_label, target_dt, _ = _parse_version_info(target_system)
     source_ver_label, source_dt, _ = _parse_version_info(source_system)
+    if is_install:
+        target_ver_label, target_dt = "(未導入)", None
+    else:
+        target_ver_label, target_dt, _ = _parse_version_info(target_system)
 
-    print("esona を更新します。")
+    print(f"esona を{action_label}します。")
     print(f"  インストール先    : {target_top}")
-    print(f"  現在のバージョン  : {target_ver_label}")
+    if not is_install:
+        print(f"  現在のバージョン  : {target_ver_label}")
     print(f"  新しいバージョン  : {source_ver_label}")
-    if source_dt is not None and target_dt is not None and source_dt < target_dt:
+    if not is_install and source_dt is not None and target_dt is not None and source_dt < target_dt:
         print("[警告] 新しいバージョンの方が、現在のバージョンより古い日時です。")
 
     if not assume_yes:
         try:
-            answer = input("更新を実行しますか？ [y/N]: ").strip().lower()
+            answer = input(f"{action_label}を実行しますか？ [y/N]: ").strip().lower()
         except EOFError:
             answer = ""
         if answer not in ("y", "yes"):
-            print("更新を中止しました。何も変更していません。")
+            print(f"{action_label}を中止しました。何も変更していません。")
             return 0
 
+    if is_install:
+        target_top.mkdir(parents=True, exist_ok=True)
+
     lock_targets = [
-        *(target_top / name for name in TOP_MANAGED_FILES),
+        *(target_top / name for name in INSTALL_TOP_FILES),
         *(target_system / name for name in SYSTEM_MANAGED_DIRS),
         *(target_system / name for name in SYSTEM_MANAGED_FILES),
         target_system / "lib",
@@ -355,13 +379,14 @@ def run_update(
     staging_top = target_top / STAGING_DIR_NAME
     log_path = target_top / "esona.log"
 
-    with BatchLogger("esona の更新", log_path, app_root=target_system) as logger:
-        logger.record(f"更新元: {source_top}")
+    with BatchLogger(f"esona の{action_label}", log_path, app_root=target_system) as logger:
+        logger.record(f"配布元: {source_top}")
         logger.record(f"インストール先: {target_top}")
-        logger.record(f"更新前バージョン: {target_ver_label}")
-        logger.record(f"更新後バージョン: {source_ver_label}")
+        if not is_install:
+            logger.record(f"更新前バージョン: {target_ver_label}")
+        logger.record(f"バージョン: {source_ver_label}")
         try:
-            logger.set_stage("更新ファイルの準備", display_stage="新しいファイルを準備しています")
+            logger.set_stage(f"{action_label}ファイルの準備", display_stage="新しいファイルを準備しています")
             _prepare_staging(
                 source_top,
                 source_system,
@@ -377,7 +402,7 @@ def run_update(
                 logger.say("次にすること: esona のターミナルをすべて閉じてから、もう一度実行してください。")
                 return 1
 
-            logger.set_stage("ファイルの入れ替え", display_stage="プログラムを入れ替えています")
+            logger.set_stage("ファイルの入れ替え", display_stage="プログラムを配置しています")
             _apply_staged_update(
                 target_top,
                 target_system,
@@ -386,28 +411,36 @@ def run_update(
             )
             if staging_top.exists():
                 shutil.rmtree(staging_top, ignore_errors=True)
-            logger.finish_stage("プログラムを入れ替えました")
+            logger.finish_stage("プログラムを配置しました")
 
-            logger.record(f"結果: 成功（{target_ver_label} -> {source_ver_label}）")
-            logger.say("更新しました。esona.bat から起動してください。")
+            result_detail = source_ver_label if is_install else f"{target_ver_label} -> {source_ver_label}"
+            logger.record(f"結果: 成功（{result_detail}）")
+            logger.say(f"{action_label}しました。インストール先フォルダの esona.bat から起動してください。")
             return 0
         except KeyboardInterrupt:
             logger.record("結果: 中断（KeyboardInterrupt）")
-            logger.say("更新を中断しました。update.bat をもう一度実行してください。")
+            if is_install:
+                logger.say("インストールを中断しました。インストール先の中身を手で消してから、install.bat をもう一度開いてください。")
+            else:
+                logger.say("更新を中断しました。update.bat をもう一度実行してください。")
             return 130
         except Exception as error:  # noqa: BLE001
             logger.record(f"結果: 失敗（{type(error).__name__}）")
             logger.record_failure(error)
-            logger.say("更新を完了できませんでした。update.bat をもう一度実行してください。")
+            if is_install:
+                logger.say("インストールを完了できませんでした。インストール先の中身を手で消してから、install.bat をもう一度開いてください。")
+            else:
+                logger.say("更新を完了できませんでした。update.bat をもう一度実行してください。")
             return 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="施設の esona をバンドルで更新します")
+    parser = argparse.ArgumentParser(description="施設の esona をバンドルで更新またはインストールします")
     parser.add_argument("--target", type=Path, help="インストール先フォルダ（省略時は facility.env の FACILITY_INSTALL_DIR）")
-    parser.add_argument("--yes", action="store_true", help="確認を省略して更新を実行する")
+    parser.add_argument("--yes", action="store_true", help="確認を省略して実行する")
+    parser.add_argument("--install", action="store_true", help="インストール先が無い、または空のとき初回インストールとして実行する")
     args = parser.parse_args(argv)
-    return run_update(target_override=args.target, assume_yes=args.yes)
+    return run_update(target_override=args.target, assume_yes=args.yes, allow_install=args.install)
 
 
 if __name__ == "__main__":
