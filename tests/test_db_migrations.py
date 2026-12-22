@@ -68,7 +68,7 @@ def test_discharge_copy_migration_preserves_history_and_reports_unrecoverable_va
         with admin.cursor() as cur:
             cur.execute(psycopg2.sql.SQL("CREATE SCHEMA {}").format(psycopg2.sql.Identifier(schema_name)))
         monkeypatch.setenv("ESONA_LOG_DIR", str(tmp_path))
-        monkeypatch.setattr(db, "_connect", lambda settings, **kwargs: _connect(settings, search_path=schema_name))
+        monkeypatch.setattr(db, "_APP_OPTIONS", f"-c search_path={schema_name}")
         db.init_app_db()
         log_path = tmp_path / "esona.log"
         assert not log_path.exists()
@@ -348,10 +348,7 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
                 cur.execute("ROLLBACK TO SAVEPOINT unregistered_form")
         connection.close()
 
-        def connect_to_test_schema(settings, *, options=None, what="独自データ用DB"):
-            return _connect(settings, search_path=schema_name)
-
-        monkeypatch.setattr(db, "_connect", connect_to_test_schema)
+        monkeypatch.setattr(db, "_APP_OPTIONS", f"-c search_path={schema_name}")
         monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [
             {"ptid": 9001, "name": "見本 花子", "ward_name": "試験フロア", "room": "101", "in_residence": True},
         ])

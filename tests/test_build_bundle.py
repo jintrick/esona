@@ -13,6 +13,8 @@ import pytest
 
 from scripts import build_bundle
 
+pytestmark = pytest.mark.slow
+
 VALID_FACILITY_SETTINGS = (
     'DAILY_LOG_FLOORS=\'{"A": ["w1"]}\'\n'
     "FACILITY_NAME=架空施設\n"

@@ -30,32 +30,58 @@ def _raise_readable(e: BaseException, s: config.DbSettings, what: str) -> None:
     raise ConnectError(problem.message) from e
 
 
-def _connect(s: config.DbSettings, *, options: str | None = None, what: str = "独自データ用DB"):
-    try:
-        return psycopg2.connect(
-            host=s.host, port=s.port, user=s.user, password=s.password, dbname=s.name,
-            options=options, connect_timeout=10,
-        )
-    except (psycopg2.OperationalError, UnicodeDecodeError) as e:
-        _raise_readable(e, s, what)
-
-
 _IMEDIC_OPTIONS = "-c default_transaction_read_only=on -c statement_timeout=30000"
-_imedic_pool: psycopg2.pool.ThreadedConnectionPool | None = None
-_pool_lock = threading.Lock()
+_IMEDIC_MAX_CONNECTIONS = 4
+_APP_OPTIONS: str | None = None
+_APP_MAX_CONNECTIONS = 100
+_KEPT_CONNECTIONS = 4
 
 
-def _pool() -> psycopg2.pool.ThreadedConnectionPool:
-    """i-MEDIC 用の接続を使い回す（画面を開くたびに接続し直さない）。同時接続は最大4本に抑える。"""
-    global _imedic_pool
-    with _pool_lock:
-        if _imedic_pool is None:
-            s = config.imedic_db()
-            _imedic_pool = psycopg2.pool.ThreadedConnectionPool(
-                0, 4, host=s.host, port=s.port, user=s.user, password=s.password, dbname=s.name,
-                options=_IMEDIC_OPTIONS, connect_timeout=10,
-            )
-        return _imedic_pool
+class _ConnectionPool(psycopg2.pool.ThreadedConnectionPool):
+    """最初は接続せず、使い終わった接続を _KEPT_CONNECTIONS 本まで残して使い回す。"""
+
+    def __init__(self, s: config.DbSettings, options: str | None, maxconn: int) -> None:
+        # keepalives は、使っていない間に経路上の機器が黙って接続を切るのを防ぐ。
+        super().__init__(
+            0, maxconn, host=s.host, port=s.port, user=s.user, password=s.password, dbname=s.name,
+            options=options, connect_timeout=10, keepalives_idle=60, keepalives_interval=10,
+        )
+        # psycopg2 は、返された接続を minconn 本まで残し、それを超える分は切断する。
+        # 0 のままだと1本も残らない。最初から minconn 本を接続させないため、作ったあとで決める。
+        self.minconn = _KEPT_CONNECTIONS
+
+
+_pools: dict[tuple[config.DbSettings, str | None], _ConnectionPool] = {}
+_pools_lock = threading.Lock()
+
+
+def _pool(s: config.DbSettings, options: str | None, maxconn: int) -> _ConnectionPool:
+    with _pools_lock:
+        key = (s, options)
+        if key not in _pools:
+            _pools[key] = _ConnectionPool(s, options, maxconn)
+        return _pools[key]
+
+
+def _borrow(pool: _ConnectionPool, *, readonly: bool, autocommit: bool) -> Any:
+    """使える接続を1本借りる。切れていた接続（DBの再起動後など）は捨てて、次を試す。"""
+    for remaining in range(_KEPT_CONNECTIONS, -1, -1):
+        conn = pool.getconn()
+        try:
+            # 確認の問い合わせで、呼び出し元のトランザクションを始めない。
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+            conn.set_session(readonly=readonly, autocommit=autocommit)
+            return conn
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            pool.putconn(conn, close=True)
+            if not remaining:
+                raise
+        except BaseException:
+            pool.putconn(conn, close=True)
+            raise
+    raise AssertionError("unreachable")
 
 
 @contextmanager
@@ -64,16 +90,14 @@ def imedic_cursor() -> Iterator[Any]:
 
     同じ with の中で複数のSQLを実行すれば、1本の接続で済む。
     """
-    pool = _pool()
+    s = config.imedic_db()
+    pool = _pool(s, _IMEDIC_OPTIONS, _IMEDIC_MAX_CONNECTIONS)
     try:
-        conn = pool.getconn()
+        conn = _borrow(pool, readonly=True, autocommit=True)
     except (psycopg2.OperationalError, UnicodeDecodeError) as e:
-        _raise_readable(e, config.imedic_db(), "i-MEDIC")
+        _raise_readable(e, s, "i-MEDIC")
     broken = False
     try:
-        if conn.closed:
-            raise psycopg2.InterfaceError("connection already closed")
-        conn.set_session(readonly=True, autocommit=True)
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             yield cur
     except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
@@ -90,12 +114,17 @@ def app_cursor(cursor: Any | None = None) -> Iterator[Any]:
     if cursor is not None:
         yield cursor
         return
-    conn = _connect(config.app_db())
+    s = config.app_db()
+    pool = _pool(s, _APP_OPTIONS, _APP_MAX_CONNECTIONS)
+    try:
+        conn = _borrow(pool, readonly=False, autocommit=False)
+    except (psycopg2.OperationalError, UnicodeDecodeError) as e:
+        _raise_readable(e, s, "独自データ用DB")
     try:
         with conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             yield cur
     finally:
-        conn.close()
+        pool.putconn(conn, close=bool(conn.closed))
 
 
 @lru_cache(maxsize=None)

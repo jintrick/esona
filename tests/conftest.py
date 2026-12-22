@@ -17,6 +17,12 @@ TEST_APP_DB_NAME = f"{TEST_APP_DB_PREFIX}_{os.getpid()}_{uuid.uuid4().hex[:8]}"
 os.environ["APP_DB_NAME"] = TEST_APP_DB_NAME
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "slow: 外部プロセスの起動や DB の作り直しで本質的に遅いテスト。ふだんの全件から外す。",
+    )
+
+
 def _connect_admin(settings: config.DbSettings):
     conn = psycopg2.connect(
         host=settings.host,

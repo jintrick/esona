@@ -1,4 +1,4 @@
-"""Run both repository test suites in the declared full test layer."""
+"""Run both repository test suites, except tests marked slow (the separate slow layer)."""
 
 import os
 import subprocess
@@ -14,7 +14,7 @@ def main() -> int:
 
     print("Running Python integration tests", flush=True)
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "tests", "-q"],
+        [sys.executable, "-m", "pytest", "tests", "-q", "-m", "not slow"],
         check=False,
     ).returncode
 

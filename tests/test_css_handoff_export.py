@@ -8,11 +8,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from app.doctype import FORM_DEFINITIONS
 from app.main import app
+
+pytestmark = pytest.mark.slow
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT_TOOL = ROOT / ".claude" / "skills" / "css-handoff" / "export_print_html.py"
