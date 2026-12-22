@@ -413,7 +413,7 @@
    target : 行を切り替える一覧表のCSSセレクタ（例: "#roster"）。行には data-filter-value="..." を付ける。
             value が空の選択肢は「すべて」。
    floor_memory: true なら、選んだフロアをブラウザーの Cookie に覚える（フロアの切り替えだけに付ける。docs/ui-guidelines.md 6）。
-   floor_wards : 選択肢の値 → その選択肢が表す病棟名の並び（日誌のように複数の病棟をまとめるフロア）。覚える病棟を決めるのに使う。
+   floor_wards : 選択肢の値 → その選択肢が表す病棟名の並び（日誌・看護処置状況のように、1つのフロアが複数の病棟をまとめるとき）。覚える病棟を決めるのに使う。
    floor_url   : 選んだ値を URL のこのパラメータへ反映する（例: "ward"）。省略するとURLを変えない（ポップアップ）。
    動きは static/js/switcher.js（表の切り替え）と static/js/floor-memory.js（Cookie と URL）。base.html が全ページで読み込む。 #}
 {% macro switcher(name, options, selected="", target="", label="", floor_memory=false, floor_wards=none, floor_url="") -%}

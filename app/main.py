@@ -1184,37 +1184,43 @@ def _picker_values(
     return wards, floor_choice.initial_floor(request, url_ward, choices, fallback)
 
 
-def _nursing_care_residents(people: list[dict[str, Any]], ward: str) -> list[dict[str, Any]]:
-    return nursing_care_schedule.residents_on_ward(people, ward)
+def _nursing_care_floor_options(people: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, tuple[str, ...]]]:
+    """看護処置状況の「フロア」の選択肢と人数。フロアは施設業務日誌と同じ設定（DAILY_LOG_FLOORS）から読む。"""
+    floors = config.daily_log_floors()
+    options = [
+        {"value": name, "label": name, "count": len(nursing_care_schedule.residents_on_floor(people, wards))}
+        for name, wards in floors.items()
+    ]
+    return options, floors
 
 
 @app.get("/nursing-care-schedule/", response_class=HTMLResponse)
-def edit_nursing_care_schedule(request: Request, weekday: int | None = None, ward: str | None = None):
+def edit_nursing_care_schedule(request: Request, weekday: int | None = None, floor: str | None = None):
     if weekday is None:
         weekday = dt.date.today().isoweekday()
     if weekday not in nursing_care_schedule.WEEKDAYS:
         raise HTTPException(422, "曜日を選び直してください。")
 
     people = importer.fetch_resident_directory()
-    # 看護処置状況には「すべて」が無い。URL の ward・覚えたフロア・職員の初期表示フロアの順で、病棟を選ぶ。
-    wards = _picker_values(request, people)[0]
-    names = [ward_entry["name"] for ward_entry in wards]
-    fallback = _operator_ward_match(request, names) or ""
-    ward = floor_choice.initial_floor(request, ward, {name: (name,) for name in names}, fallback)
-    residents = _nursing_care_residents(people, ward) if ward else []
-    version, assignments = nursing_care_schedule.read_assignments(weekday, ward or "", {r["ptid"] for r in residents})
-    return _render_nursing_care_schedule(request, weekday, ward, wards, residents, assignments, version)
+    options, floors = _nursing_care_floor_options(people)
+    # 看護処置状況には「すべて」が無い。URL の floor・覚えたフロア・職員の初期表示フロアの順で、フロアを選ぶ。
+    operator_ward = _operator_ward_match(request, [ward for wards in floors.values() for ward in wards])
+    fallback = next((name for name, wards in floors.items() if operator_ward in wards), "")
+    floor = floor_choice.initial_floor(request, floor, floors, fallback)
+    residents = nursing_care_schedule.residents_on_floor(people, floors[floor]) if floor else []
+    version, assignments = nursing_care_schedule.read_assignments(weekday, floor, {r["ptid"] for r in residents})
+    return _render_nursing_care_schedule(request, weekday, floor, options, floors, residents, assignments, version)
 
 
-def _nursing_care_url(request: Request, weekday: int, ward: str) -> str:
+def _nursing_care_url(request: Request, weekday: int, floor: str) -> str:
     url = request.url_for("edit_nursing_care_schedule").path
-    return f"{url}?{urlencode({'weekday': weekday, 'ward': ward})}"
+    return f"{url}?{urlencode({'weekday': weekday, 'floor': floor})}"
 
 
 def _render_nursing_care_schedule(
-    request: Request, weekday: int, ward: str | None, wards: list[dict[str, Any]],
-    residents: list[dict[str, Any]], assignments: nursing_care_schedule.Assignments,
-    version: int | None, *, save_conflict: bool = False,
+    request: Request, weekday: int, floor: str | None, options: list[dict[str, Any]],
+    floors: dict[str, tuple[str, ...]], residents: list[dict[str, Any]],
+    assignments: nursing_care_schedule.Assignments, version: int | None, *, save_conflict: bool = False,
 ):
     return templates.TemplateResponse(request, "nursing_care_schedule.html", {
         "weekday": weekday,
@@ -1222,14 +1228,15 @@ def _render_nursing_care_schedule(
         "weekday_options": [
             {"value": day, "label": label} for day, label in nursing_care_schedule.WEEKDAYS.items()
         ],
-        "ward": ward,
-        "ward_options": [{"value": w["name"], "label": w["name"], "count": w["count"]} for w in wards],
+        "floor": floor,
+        "floor_options": options,
+        "floor_wards": {name: list(wards) for name, wards in floors.items()},
         "residents": residents,
         "procedures": nursing_care_schedule.PROCEDURES,
         "assignments": assignments,
         "counts": Counter(procedure for _, procedure in assignments),
         "save_version": version,
-        "save_conflict_url": _nursing_care_url(request, weekday, ward or "") if save_conflict else "",
+        "save_conflict_url": _nursing_care_url(request, weekday, floor or "") if save_conflict else "",
         "save_version_missing": version is None,
     }, status_code=409 if save_conflict else 200, headers=_SAVE_CONFLICT_HEADER if save_conflict else None)
 
@@ -1251,34 +1258,34 @@ def _parse_nursing_care_assignments(values: list[str] | None) -> nursing_care_sc
 def save_nursing_care_schedule(
     request: Request,
     weekday: int = Form(),
-    ward: str = Form(),
+    floor: str = Form(),
     resident: list[int] = Form(),
     selected: list[str] | None = Form(None),
     save_version: str | None = Form(None, alias="_save_version"),
 ):
-    if weekday not in nursing_care_schedule.WEEKDAYS or not ward.strip():
+    people = importer.fetch_resident_directory()
+    options, floors = _nursing_care_floor_options(people)
+    if weekday not in nursing_care_schedule.WEEKDAYS or floor not in floors:
         raise HTTPException(422, "曜日とフロアを選んでください。")
     selected_assignments = _parse_nursing_care_assignments(selected)
-    people = importer.fetch_resident_directory()
-    current_residents = {r["ptid"] for r in _nursing_care_residents(people, ward)}
+    current_residents = {r["ptid"] for r in nursing_care_schedule.residents_on_floor(people, floors[floor])}
     target_residents = current_residents.intersection(resident)
     target_selection = {pair for pair in selected_assignments if pair[0] in target_residents}
     expected_version = _parse_save_version(save_version)
     try:
         nursing_care_schedule.save_assignments(
-            weekday, ward, target_residents, target_selection, expected_version=expected_version,
+            weekday, floor, target_residents, target_selection, expected_version=expected_version,
         )
     except SaveConflict:
-        wards, _ = _picker_values(request, people)
         by_id = {person["ptid"]: person for person in people}
         displayed = [by_id.get(ptid, {"ptid": ptid, "name": "", "room": ""}) for ptid in dict.fromkeys(resident)]
         displayed_ids = set(resident)
         return _render_nursing_care_schedule(
-            request, weekday, ward, wards, displayed,
+            request, weekday, floor, options, floors, displayed,
             {pair for pair in selected_assignments if pair[0] in displayed_ids},
             expected_version, save_conflict=True,
         )
-    return RedirectResponse(_nursing_care_url(request, weekday, ward) + "#saved", status_code=303)
+    return RedirectResponse(_nursing_care_url(request, weekday, floor) + "#saved", status_code=303)
 
 
 @app.get("/calendars/{calendar_key}/new", response_class=HTMLResponse)

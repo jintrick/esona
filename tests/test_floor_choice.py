@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
-from app import importer, nursing_care_schedule
+from app import config, importer, nursing_care_schedule
 from app.main import app
 
 OPERATOR_FLOOR = "３Fフロア"
@@ -94,21 +95,40 @@ def test_popup_pickers_use_the_remembered_floor_and_ignore_the_url(client):
         assert _checked(response.text, "ward") == SHINKAN_2F, path
 
 
-# --- 看護処置状況（「すべて」は無い） -----------------------------------------------------
+# --- 看護処置状況（フロアは日誌と同じ。「すべて」は無い） ----------------------------------
 
-@pytest.mark.parametrize("cookie, url_ward, expected", [
+@pytest.mark.parametrize("cookie, url_floor, expected", [
     (None, None, OPERATOR_FLOOR),
-    (SHINKAN_2F, None, SHINKAN_2F),
+    (SHINKAN_2F, None, "新館フロア"),                  # 覚えた病棟を含むフロア
+    ("新館１Fフロア", None, "新館フロア"),
     ("", None, OPERATOR_FLOOR),                       # 「すべて」は看護処置状況に無いので、初期値から始まる
-    (SHINKAN_2F, "２Fフロア", "２Fフロア"),
-    (SHINKAN_2F, "", SHINKAN_2F),                     # 「すべて」の URL は選択肢に無いので、覚えたフロアへ
+    ("どこにも無い病棟", None, OPERATOR_FLOOR),
+    (SHINKAN_2F, "２Fフロア", "２Fフロア"),            # URL の指定が覚えたフロアより優先
+    (SHINKAN_2F, "どこにも無い", "新館フロア"),        # URL の指定が選択肢に無い → 覚えたフロアへ
+    (SHINKAN_2F, "", "新館フロア"),                    # 「すべて」の URL は選択肢に無いので、覚えたフロアへ
 ])
-def test_nursing_care_starts_on_url_then_remembered_then_operator_floor(client, cookie, url_ward, expected):
-    params = {"weekday": 1} | ({} if url_ward is None else {"ward": url_ward})
+def test_nursing_care_starts_on_url_then_remembered_then_operator_floor(client, cookie, url_floor, expected):
+    params = {"weekday": 1} | ({} if url_floor is None else {"floor": url_floor})
     headers = _cookie(cookie)
     response = client.get("/nursing-care-schedule/", params=params, headers=headers)
     assert response.status_code == 200
-    assert _checked(response.text, "ward") == expected
+    assert _checked(response.text, "floor") == expected
+
+
+def test_nursing_care_falls_back_to_the_floor_that_contains_the_operator_ward(client, monkeypatch):
+    monkeypatch.setattr(importer, "current_operator", lambda *_: {
+        "display_name": "見本 職員", "terminal_name": "端末", "occurred_at": None, "default_ward": SHINKAN_2F,
+    })
+    response = client.get("/nursing-care-schedule/", params={"weekday": 1})
+    assert _checked(response.text, "floor") == "新館フロア"
+
+
+def test_nursing_care_switcher_remembers_the_ward_of_the_chosen_floor(client):
+    html = client.get("/nursing-care-schedule/", params={"weekday": 1}).text
+    switcher = BeautifulSoup(html, "html.parser").select_one('[data-floor-memory][data-floor-wards]')
+    assert json.loads(switcher["data-floor-wards"]) == {
+        name: list(wards) for name, wards in config.daily_log_floors().items()
+    }
 
 
 # --- 施設業務日誌の記録一覧（フロアは病棟をまとめることがある） ----------------------------------

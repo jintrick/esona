@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS nursing_care_schedule_save (
 
 CREATE TABLE IF NOT EXISTS nursing_care_schedule_version (
     weekday smallint NOT NULL CHECK (weekday BETWEEN 1 AND 7),
-    ward    text     NOT NULL,
+    ward    text     NOT NULL,                         -- 看護処置状況のフロア名（DAILY_LOG_FLOORS のフロア名。病棟名ではない）
     version bigint   NOT NULL DEFAULT 0,
     PRIMARY KEY (weekday, ward)
 );

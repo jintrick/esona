@@ -116,7 +116,8 @@ def test_admission_calendar_deleted_switch_works_on_the_rendered_page(client, mo
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
-def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
+def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monkeypatch):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"２Fフロア": ["２Fフロア"], "３Fフロア": ["３Fフロア"]}')
     pages: list[dict[str, str]] = []
 
     def get_page(name: str, path: str, status_code: int = 200):
