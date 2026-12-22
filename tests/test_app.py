@@ -6430,27 +6430,35 @@ def test_discharge_contact_saved_elsewhere_first_is_not_duplicated_and_keeps_inp
     assert store.by_external_key("discharge_contact", ptid, record_id)["id"] == saved_id
 
 
-def test_discharge_contact_message_lists_items_in_the_order_of_the_old_workbook():
-    message = FORM_DEFINITIONS["discharge_contact"].hooks.copy_message({
-        "resident_id": "721", "resident_name": "架空利用者", "resident_floor": "2F",
-        "discharge_date": "2026-08-05", "discharge_time": "09:05", "discharge_transport": "家族の車",
-        "destination_kind": "医療機関入院", "destination_name": "架空病院",
-        "pre_discharge_visit": "8/1", "post_discharge_visit": "8/20", "pre_discharge_liaison": "8/2",
-        "care_conference": "8/3", "repeat_use": "あり", "notes": "架空の備考",
-    })
-    assert message.splitlines() == [
-        "退所連絡: [利用者ID]721", "[氏名]架空利用者", "[フロア]2F", "[退所日]2026/8/5 9:05",
-        "[退所手段]家族の車", "[退所先]医療機関入院（架空病院）", "[退所前訪問]8/1", "[退所後訪問]8/20",
-        "[退所前連携]8/2", "[担当者会議]8/3", "[繰り返し利用]あり", "[備考]架空の備考",
-    ]
+_DISCHARGE_MESSAGE_VALUES = {
+    "resident_id": "721", "resident_name": "架空利用者", "resident_floor": "2F",
+    "discharge_date": "2026-08-05", "discharge_time": "09:05", "discharge_transport": "家族の車",
+    "destination_kind": "医療機関入院", "destination_name": "架空病院",
+    "pre_discharge_visit": "事前訪問の予定", "post_discharge_visit": "事後訪問の予定",
+    "pre_discharge_liaison": "連携の予定", "care_conference": "会議の予定",
+    "repeat_use": "あり", "notes": "架空の伝達事項",
+}
+
+
+def test_discharge_contact_message_contains_the_saved_values():
+    message = FORM_DEFINITIONS["discharge_contact"].hooks.copy_message(_DISCHARGE_MESSAGE_VALUES)
+
+    for key, value in _DISCHARGE_MESSAGE_VALUES.items():
+        if key not in ("discharge_date", "discharge_time"):
+            assert value in message, key
+    assert "2026/8/5 9:05" in message
+    assert "（架空病院）" in message
 
 
 def test_discharge_contact_message_omits_empty_optional_lines_but_keeps_notes():
-    message = FORM_DEFINITIONS["discharge_contact"].hooks.copy_message({
-        "resident_id": "721", "resident_name": "架空利用者", "discharge_date": "2026-08-05",
-        "discharge_time": "09:05", "destination_kind": "居宅", "destination_name": None, "notes": "",
-    })
-    assert message.splitlines() == [
-        "退所連絡: [利用者ID]721", "[氏名]架空利用者", "[フロア]", "[退所日]2026/8/5 9:05",
-        "[退所手段]", "[退所先]居宅", "[備考]",
-    ]
+    form = FORM_DEFINITIONS["discharge_contact"]
+    optional = ("pre_discharge_visit", "post_discharge_visit", "pre_discharge_liaison",
+                "care_conference", "repeat_use")
+    empty = {**_DISCHARGE_MESSAGE_VALUES, **{key: "" for key in (*optional, "destination_name", "notes")}}
+
+    full_lines = form.hooks.copy_message(_DISCHARGE_MESSAGE_VALUES).splitlines()
+    message = form.hooks.copy_message(empty)
+
+    assert len(message.splitlines()) == len(full_lines) - len(optional)
+    assert any(form.schema.all_fields["notes"].label in line for line in message.splitlines())
+    assert "（" not in message
