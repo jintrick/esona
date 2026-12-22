@@ -1,0 +1,665 @@
+/* 退所連絡票固有の印刷スタイル。 */
+
+[data-print-id="discharge-contact-document"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--print-ink);
+  font-family: var(--font-family);
+}
+
+/* --- A4 用紙共通 --- */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-sheet"],
+[data-print-id="discharge-contact-document"] [data-print-id="transport-sheet"] {
+  width: var(--print-page-width);
+  height: var(--page-height-a4);
+  background: var(--color-surface);
+  color: var(--print-ink);
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   1枚目: 退所連絡票（上下2面）
+   ========================================================================== */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-sheet"] {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--space-4);
+  padding: var(--space-print-discharge-page-y) var(--space-print-discharge-page-x);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-upper"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-lower"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* --- タイトル --- */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-title"] {
+  text-align: center;
+  margin-bottom: var(--space-1);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-heading"] .print-label {
+  font-size: var(--font-print-heading);
+  font-weight: 700;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  line-height: 1.2;
+}
+
+/* --- 利用者行（ID / フロア / 氏名・様） --- */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-resident"] {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: stretch;
+  margin-bottom: var(--space-1-5);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-resident-id"] {
+  grid-column: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  margin-right: var(--space-6);
+  padding-bottom: var(--space-0-5);
+  line-height: 1.1;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-resident-id"] .print-label {
+  font-size: var(--font-print-discharge-9-5);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-resident-id"] .print-value {
+  font-size: var(--font-print-label);
+  font-weight: 600;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-floor"] {
+  grid-column: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 var(--space-3) var(--space-0-5) var(--space-2);
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+  line-height: 1.1;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-floor"] .print-value {
+  font-size: var(--font-print-label);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-name"] {
+  grid-column: 4;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 11em;
+  padding: 0 var(--space-2) var(--space-0-5) var(--space-2);
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+  line-height: 1.1;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-name"] .print-value {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-name"] .print-label {
+  font-size: var(--font-print-discharge-9-5);
+  white-space: nowrap;
+}
+
+/* --- 上段ボックス（日時・退所先・退所手段） --- */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-datetime"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-0-75) var(--space-3);
+  border: var(--border-width-thin) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) dotted var(--print-muted);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-time"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date"] [data-print-role="text"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date"] [data-print-role="unit"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date-era"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date-weekday"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-time"] [data-print-role="text"] {
+  font-size: var(--font-print-discharge-9-5);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date-year"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date-month"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date-day"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-time-meridiem"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-time-clock"] .print-value {
+  font-size: var(--font-md);
+  font-weight: 700;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date-weekday"] .print-value:not(:empty)::before {
+  content: "（";
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-date-weekday"] .print-value:not(:empty)::after {
+  content: "）";
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-leaving"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  border: var(--border-width-thin) solid var(--print-ink);
+  border-top: 0;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-destination"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-transport"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  padding: var(--space-0-75) var(--space-2);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-destination"] {
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-destination"] > .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-transport"] > .print-label {
+  font-size: var(--font-print-discharge-9-5);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-destination-kind"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-destination-name"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-transport-method"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-transport-note"] .print-value {
+  font-size: var(--font-print-sm);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-destination-name"] .print-value:not(:empty)::before,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-transport-note"] .print-value:not(:empty)::before {
+  content: "（";
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-destination-name"] .print-value:not(:empty)::after,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-transport-note"] .print-value:not(:empty)::after {
+  content: "）";
+}
+
+/* --- 中段ボックス（訪問・連携） --- */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-visits"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  margin-top: var(--space-1-5);
+  border: var(--border-width-thin) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) dotted var(--print-muted);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-liaisons"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  border: var(--border-width-thin) solid var(--print-ink);
+  border-top: 0;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-pre-visit"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-post-visit"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-liaison"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-conference"] {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  align-items: stretch;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-pre-visit"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-liaison"] {
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-pre-visit"] .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-post-visit"] .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-liaison"] .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-conference"] .print-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-0-75) var(--space-1);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-discharge-9);
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-pre-visit"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-post-visit"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-liaison"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-conference"] .print-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-0-75) var(--space-1-5);
+  font-size: var(--font-print-sm);
+}
+
+/* --- 下段ボックス（必要準備書類等・備考） --- */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] {
+  margin-top: var(--space-1-5);
+  border: var(--border-width-thin) solid var(--print-ink);
+  border-bottom: 0;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents-heading"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] > [data-print-id$="-row"] {
+  display: grid;
+  grid-template-columns: 3.6em 3.6em 11.5em 1fr;
+  align-items: stretch;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents-heading"] {
+  border-bottom: var(--border-width-thin) solid var(--print-ink);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] > [data-print-id$="-row"] {
+  border-bottom: var(--border-width-thin) dotted var(--print-muted);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-preparer-heading"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-final-heading"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-name-heading"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--space-0-5) var(--space-1);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-discharge-8-5);
+  line-height: 1.2;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-name-heading"] {
+  grid-column: 3 / 5;
+  border-right: 0;
+  font-size: var(--font-print-discharge-9-5);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] [data-print-id$="-preparer"],
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] [data-print-id$="-final"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-0-5) var(--space-0-5);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-discharge-10);
+  line-height: 1.2;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] [data-print-id$="-name"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--space-0-5) var(--space-1);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-discharge-9-5);
+  line-height: 1.25;
+}
+
+/* 手書き用の空の行も、書類の行と同じ高さにする（幅の無い文字で1行分の高さを出す）。 */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] [data-print-id$="-name"] .print-value:empty::before {
+  content: "\200b";
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-documents"] [data-print-id$="-note"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: var(--space-0-5) var(--space-1-5);
+  font-size: var(--font-print-discharge-8-5);
+  line-height: 1.25;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-notes-row"] {
+  margin-top: calc(-1 * var(--border-width-thin));
+  border: var(--border-width-thin) solid var(--print-ink);
+  min-height: 2.4em;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-notes"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1-5);
+  padding: var(--space-0-75) var(--space-1-5);
+  font-size: var(--font-print-discharge-9);
+  line-height: 1.3;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-notes"] .print-label {
+  white-space: nowrap;
+  flex: none;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-notes"] .print-label::after {
+  content: "：";
+}
+
+/* --- 繰り返し利用 --- */
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-repeat-row"] {
+  margin-top: var(--space-0-5);
+  padding-left: var(--space-1);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-repeat"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-0-5);
+  font-size: var(--font-print-discharge-9);
+}
+
+/* ==========================================================================
+   2枚目: 送迎票（退所）
+   ========================================================================== */
+[data-print-id="discharge-contact-document"] [data-print-id="transport-sheet"] {
+  padding: var(--space-print-page-inset);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-date-row"] {
+  display: none;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket"] > .print-label {
+  margin-bottom: var(--space-1);
+  padding-left: var(--space-2);
+  font-size: var(--font-lg);
+  font-weight: 400;
+  letter-spacing: 0.4em;
+}
+
+/* 送迎票メイン枠の各行 */
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-resident"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-wheelchair-row"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-destination-row"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-companions-row"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-driver-row"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-notes-row"] {
+  border-left: var(--border-width-medium) solid var(--print-ink);
+  border-right: var(--border-width-medium) solid var(--print-ink);
+  border-bottom: var(--border-width-thin) dotted var(--print-muted);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure"] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: stretch;
+  border-top: var(--border-width-medium) solid var(--print-ink);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-date"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-right: var(--space-3);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-date"] [data-print-role="text"] {
+  width: 25mm;
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-right: var(--space-1);
+  padding: var(--space-2) var(--space-1);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-sm);
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-date"] [data-print-role="value"] {
+  font-size: var(--font-lg);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-date"] [data-print-role="unit"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-date-weekday"] .print-value {
+  font-size: var(--font-print-sm);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-date-weekday"] .print-value:not(:empty)::before {
+  content: "（";
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-date-weekday"] .print-value:not(:empty)::after {
+  content: "）";
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-departure-time"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 8em;
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--font-print-heading);
+}
+
+/* 利用者氏名行 */
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-resident"] {
+  display: grid;
+  grid-template-columns: 1fr auto 5em 10em;
+  align-items: stretch;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-resident-name"] {
+  display: grid;
+  grid-template-columns: 25mm 1fr;
+  align-items: stretch;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-resident-name"] .print-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-1);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-sm);
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-resident-name"] .print-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1-5) var(--space-2);
+  font-size: var(--font-lg);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-honorific"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1-5) var(--space-3);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-sm);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-floor"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-1-5) var(--space-2);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-md);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-floor"] [data-print-role="unit"] {
+  font-size: var(--font-md);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-resident-id"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-2);
+  font-size: var(--font-print);
+}
+
+/* 車椅子行 */
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-wheelchair"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-wheelchair"] .print-label {
+  width: 25mm;
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-1);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-sm);
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-wheelchair"] .print-option {
+  margin-left: var(--space-3);
+  font-size: var(--font-print-sm);
+}
+
+/* 行き先・同乗者・運転者・備考行 */
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-destination"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-companions"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-driver"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-notes"] {
+  display: grid;
+  grid-template-columns: 25mm 1fr;
+  align-items: stretch;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-destination"] .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-companions"] .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-driver"] .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-notes"] .print-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-1);
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-sm);
+  white-space: nowrap;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-destination"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-companions"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-driver"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-notes"] .print-value {
+  display: flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-2);
+  font-size: var(--font-print);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-notes-row"] {
+  border-bottom: var(--border-width-medium) solid var(--print-ink);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-notes"] {
+  min-height: 6em;
+}
+
+/* 右下（日付・受取者・記入者） */
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-record"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: stretch;
+  width: 42%;
+  margin-left: auto;
+  border: var(--border-width-thin) solid var(--print-ink);
+  border-top: 0;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-record-date"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-recipient"] {
+  border-right: var(--border-width-thin) dotted var(--print-muted);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-record-date"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  align-content: flex-start;
+  font-size: var(--font-print-sm);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-record-date"] [data-print-role="text"] {
+  flex-basis: 100%;
+  text-align: center;
+  padding: var(--space-0-5) var(--space-1);
+  border-bottom: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-discharge-9-5);
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-record-date"] [data-print-role="value"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-record-date"] [data-print-role="unit"] {
+  padding: var(--space-2) 0;
+  font-size: var(--font-print-sm);
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-recipient"],
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-writer"] {
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-recipient"] .print-label,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-writer"] .print-label {
+  text-align: center;
+  padding: var(--space-0-5) var(--space-1);
+  border-bottom: var(--border-width-thin) dotted var(--print-muted);
+  font-size: var(--font-print-discharge-9-5);
+  letter-spacing: 0.25em;
+  text-indent: 0.25em;
+}
+
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-recipient"] .print-value,
+[data-print-id="discharge-contact-document"] [data-print-id="dropoff-ticket-writer"] .print-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-1);
+  font-size: var(--font-print-sm);
+}
+
+@media print {
+  [data-print-id="discharge-contact-document"] {
+    gap: 0;
+  }
+
+  [data-print-id="discharge-contact-document"] [data-print-id="discharge-contact-sheet"],
+  [data-print-id="discharge-contact-document"] [data-print-id="transport-sheet"] {
+    box-shadow: none;
+  }
+}
