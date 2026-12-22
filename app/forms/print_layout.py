@@ -165,14 +165,34 @@ def date_print_nodes(
     label: str = "",
     *,
     include_year: bool = True,
+    include_era: bool = False,
+    named_parts: tuple[str, ...] = (),
+    identifier_base: str = "",
     when: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> tuple[PrintNode, ...]:
-    """Build the shared semantic date parts used by printed forms."""
+    """Build the shared semantic date parts used by printed forms.
+
+    include_era は、元号名（`<prefix>_era_name`）を年の前に出し、年は元号の年（`<prefix>_era_year_number`）にする。
+    named_parts に挙げた部分（era・year・month・day・weekday）の値は、`<identifier_base>-<部分>` の名前を持つ。
+    名前を持つ値は CSS が並びの位置によらず指せる。単位と文字は名前を持たない。
+    """
+    if include_era and not include_year:
+        raise ValueError("元号を出すには年も出す必要があります")
+    if named_parts and not identifier_base:
+        raise ValueError("名前を付けるには識別子の基になる名前が必要です")
+
+    def value(part: str, key: str) -> PrintNode:
+        identifier = f"{identifier_base}-{part}" if part in named_parts else ""
+        return PrintNode("value", identifier=identifier, value_key=key, when=when)
+
     nodes = [PrintNode("text", text=label)] if label else []
+    if include_era:
+        nodes.append(value("era", f"{value_prefix}_era_name"))
     parts = ("year", "month", "day") if include_year else ("month", "day")
     units = {"year": "年", "month": "月", "day": "日"}
     for part in parts:
-        nodes.append(PrintNode("value", value_key=f"{value_prefix}_{part}", when=when))
+        key = f"{value_prefix}_era_year_number" if include_era and part == "year" else f"{value_prefix}_{part}"
+        nodes.append(value(part, key))
         nodes.append(PrintNode("unit", text=units[part], when=when))
     return tuple(nodes)
 
@@ -184,16 +204,27 @@ def date_print_cell(
     label: str,
     *,
     include_year: bool = True,
+    include_era: bool = False,
     include_weekday: bool = False,
+    named_parts: tuple[str, ...] = (),
     shown_when: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> PrintNode:
-    """日付の欄。source_key に値があり shown_when を満たすときだけ、年月日と単位を出す。"""
+    """日付の欄。source_key に値があり shown_when を満たすときだけ、年月日と単位を出す。
+
+    named_parts の部分の値は、`<identifier>-<部分>` の名前を持つ（weekday を含められる）。
+    """
     def has_value(values: Mapping[str, Any]) -> bool:
         return bool(values.get(source_key)) and (shown_when is None or shown_when(values))
 
-    children = list(date_print_nodes(value_prefix, label, include_year=include_year, when=has_value))
+    children = list(date_print_nodes(
+        value_prefix, label, include_year=include_year, include_era=include_era,
+        named_parts=named_parts, identifier_base=identifier, when=has_value,
+    ))
     if include_weekday:
-        children.append(PrintNode("value", value_key=f"{value_prefix}_weekday", when=has_value))
+        weekday = f"{identifier}-weekday" if "weekday" in named_parts else ""
+        children.append(PrintNode(
+            "value", identifier=weekday, value_key=f"{value_prefix}_weekday", when=has_value,
+        ))
     return PrintNode("cell", identifier=identifier, children=tuple(children))
 
 

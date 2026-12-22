@@ -162,18 +162,25 @@ def format_transport(method: Any, note: Any) -> str:
     return method
 
 
+def _clock_of(value: Any) -> tuple[int, int] | None:
+    """時刻文字列（h:mm か h:mm:ss）を（時, 分）にする。形か範囲が合わなければ None。"""
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", str(value).strip())
+    if not match:
+        return None
+    hour, minute = int(match[1]), int(match[2])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return hour, minute
+
+
 def format_short_time(value: Any) -> str:
     """時刻文字列を先頭ゼロなしの h:mm 形式にする。解析できない場合はそのまま返す。"""
     if value in (None, "", [], False):
         return ""
-    text = str(value).strip()
-    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", text)
-    if not match:
-        return text
-    hour, minute = int(match.group(1)), int(match.group(2))
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        return text
-    return f"{hour}:{minute:02d}"
+    clock = _clock_of(value)
+    if clock is None:
+        return str(value).strip()
+    return f"{clock[0]}:{clock[1]:02d}"
 
 
 def _choices(value: Any) -> tuple[str, ...]:
@@ -511,6 +518,20 @@ def format_print_time_parts(value: Any) -> tuple[str, str]:
     return (str(int(match[1])), str(int(match[2]))) if match else ("", "")
 
 
+def format_12h_time(value: Any) -> tuple[str, str]:
+    """時刻を、旧 Excel と同じく「AM/PM」と「h:mm」（先頭ゼロなし・12時間制）の2つに分ける。
+
+    読めない時刻は、AM/PM を空にして元の文字を返す。空なら両方とも空。
+    """
+    if value in (None, "", [], False):
+        return ("", "")
+    clock = _clock_of(value)
+    if clock is None:
+        return ("", str(value).strip())
+    hour, minute = clock
+    return ("AM" if hour < 12 else "PM", f"{hour % 12 or 12}:{minute:02d}")
+
+
 def format_print_floor(value: Any) -> str:
     """A floor value in the legacy report wording, independent of its layout."""
     match = re.match(r"^(\d+)F$", str(value or ""))
@@ -530,6 +551,8 @@ def format_print_date(value: Any, part: str = "ymd") -> str:
         "weekday": f"({_WEEKDAYS[parsed.weekday()]})",
         "weekday_name": _WEEKDAYS[parsed.weekday()],
         "era_year": f"{era[0]}{era[1]}年" if era else f"{parsed.year}年",
+        "era_name": era[0] if era else "",
+        "era_year_number": str(era[1]) if era else str(parsed.year),
         "md": f"{parsed.month}/{parsed.day}",
         "ymd": f"{parsed.year}年{parsed.month}月{parsed.day}日",
     }[part]
