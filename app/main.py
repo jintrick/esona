@@ -2326,9 +2326,10 @@ def daily_log_new(request: Request, floor: str | None = None, date: str | None =
     record = store.by_floor_day(form.key, floor, day)
     if record:
         return RedirectResponse(daily_log_url(record["id"]), status_code=303)
-    (imp, defaults), failure = _fetch_daily_log_import(form, floor, wards, day)
+    imported, failure = _fetch_daily_log_import(form, floor, wards, day)
     if failure:
         return failure
+    imp, defaults = imported
     values, origin, offers, provenance = population.initial_values(form, imp, None)
     values.update(defaults)
     values.update({"floor": floor, "log_date": day.isoformat()})

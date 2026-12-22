@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 
+import psycopg2
 import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
@@ -424,3 +425,13 @@ def test_saved_procedure_counts_are_kept_as_entered_and_not_counted_again(client
     _save_schedule(TUESDAY, ANNEX_WARD_1, {9101, 9103}, set())
     page = client.get(f"/daily_log/{summary_id}")
     assert _input_value(page.text, "procedure_10") == "5"
+
+
+def test_new_record_shows_a_retry_message_when_imedic_cannot_be_read(client, nursing_roster, monkeypatch):
+    def unavailable(*_):
+        raise psycopg2.OperationalError("接続できません")
+
+    monkeypatch.setattr(importer, "fetch_daily_log_counts", unavailable)
+    response = client.get("/daily_log/new", params={"floor": NEW_ANNEX, "date": DAY.isoformat()})
+    assert response.status_code == 503
+    assert "もう一度開いてください" in response.text
