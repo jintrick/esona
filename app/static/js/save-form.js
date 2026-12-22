@@ -1,6 +1,6 @@
 (() => {
   const forms = new WeakMap();
-  const ignored = new Set(["_save_version", "_provenance_state", "_wizard_id", "_external_summary_id", "weekday", "ward", "resident", "version"]);
+  const ignored = new Set(["_save_version", "_provenance_state", "_wizard_id", "_external_summary_id", "weekday", "floor", "resident", "version"]);
 
   function snapshot(form, defaults) {
     const values = [];

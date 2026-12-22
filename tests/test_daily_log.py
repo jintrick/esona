@@ -369,11 +369,11 @@ ANNEX_WARD_1, ANNEX_WARD_2, FLOOR_2 = "新館１Fフロア", "新館２Fフロ�
 TUESDAY, WEDNESDAY = 2, 3  # 2026-09-01 は火曜、2026-09-02 は水曜
 
 
-def _save_schedule(weekday, ward, residents, selected):
-    """看護処置状況の保存と同じく、読んだ版番号を付けて保存する。"""
+def _save_schedule(weekday, floor, residents, selected):
+    """看護処置状況の保存と同じく、読んだ版番号を付けて、フロア（DAILY_LOG_FLOORS の名前）単位で保存する。"""
     from app import nursing_care_schedule
-    version, _ = nursing_care_schedule.read_assignments(weekday, ward, residents)
-    nursing_care_schedule.save_assignments(weekday, ward, residents, selected, expected_version=version)
+    version, _ = nursing_care_schedule.read_assignments(weekday, floor, residents)
+    nursing_care_schedule.save_assignments(weekday, floor, residents, selected, expected_version=version)
 
 
 @pytest.fixture
@@ -387,16 +387,15 @@ def nursing_roster(monkeypatch):
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
     ptids = [person["ptid"] for person in people]
     # 退所済みの 9103 にも割り当てを置き、在所者だけが数えられることを確かめる。
-    _save_schedule(TUESDAY, ANNEX_WARD_1, {9101, 9103}, {(9101, 1), (9101, 10), (9103, 10)})
-    _save_schedule(TUESDAY, ANNEX_WARD_2, {9102}, {(9102, 10)})
+    _save_schedule(TUESDAY, NEW_ANNEX, {9101, 9103}, {(9101, 1), (9101, 10), (9103, 10)})
+    _save_schedule(TUESDAY, NEW_ANNEX, {9102}, {(9102, 10)})
     _save_schedule(TUESDAY, FLOOR_2, {9104}, {(9104, 10)})
-    _save_schedule(WEDNESDAY, ANNEX_WARD_1, {9101}, {(9101, 2)})
+    _save_schedule(WEDNESDAY, NEW_ANNEX, {9101}, {(9101, 2)})
     yield
     with db.app_cursor() as cur:
         cur.execute("DELETE FROM nursing_care_assignment WHERE ptid = ANY(%s)", (ptids,))
         cur.execute("DELETE FROM nursing_care_schedule_save WHERE weekday IN (2, 3)")
-        cur.execute("DELETE FROM nursing_care_schedule_version WHERE ward IN (%s, %s, %s)",
-                    (ANNEX_WARD_1, ANNEX_WARD_2, FLOOR_2))
+        cur.execute("DELETE FROM nursing_care_schedule_version WHERE ward IN (%s, %s)", (NEW_ANNEX, FLOOR_2))
 
 
 def test_new_record_starts_with_the_nursing_care_counts_of_its_weekday_and_floor(client, nursing_roster):

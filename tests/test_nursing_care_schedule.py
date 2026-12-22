@@ -5,7 +5,7 @@ import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
-from app import db, importer
+from app import db, importer, nursing_care_schedule
 from app.main import app
 from tests.html_query import field_values
 
@@ -60,6 +60,7 @@ class SchedulePage:
 
 @pytest.fixture
 def roster(monkeypatch):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"A階": ["A階"], "B階": ["B階"]}')
     people = [
         {"ptid": 901, "name": "見本 一", "ward_name": "A階", "room": "101", "in_residence": True},
         {"ptid": 902, "name": "見本 二", "ward_name": "A階", "room": "102", "in_residence": True},
@@ -79,8 +80,8 @@ def client():
     return TestClient(app)
 
 
-def _page(client, weekday=1, ward="A階"):
-    return SchedulePage(client.get("/nursing-care-schedule/", params={"weekday": weekday, "ward": ward}))
+def _page(client, weekday=1, floor="A階"):
+    return SchedulePage(client.get("/nursing-care-schedule/", params={"weekday": weekday, "floor": floor}))
 
 
 def _assignment_saved_at(weekday, ptid, procedure):
@@ -114,11 +115,11 @@ def _set_previous_save(weekday):
 def test_dashboard_schedule_saves_and_counts_only_the_selected_weekday_and_floor(client, roster):
     dashboard = SchedulePage(client.get("/"))
     [entry] = [href for href in dashboard.links if href.endswith("/nursing-care-schedule/")]
-    monday = SchedulePage(client.get(entry, params={"weekday": 1, "ward": "A階"}))
+    monday = SchedulePage(client.get(entry, params={"weekday": 1, "floor": "A階"}))
     tuesday = _page(client, weekday=2).save(client, "902:10")
-    assert dict(tuesday.url.params) == {"weekday": "2", "ward": "A階"}
-    ward_b = _page(client, ward="B階").save(client, "903:10")
-    assert dict(ward_b.url.params) == {"weekday": "1", "ward": "B階"}
+    assert dict(tuesday.url.params) == {"weekday": "2", "floor": "A階"}
+    ward_b = _page(client, floor="B階").save(client, "903:10")
+    assert dict(ward_b.url.params) == {"weekday": "1", "floor": "B階"}
 
     saved = monday.save(client, "901:10", "902:10", "901:1")
     assert saved.checked == {"901:10", "902:10", "901:1"}
@@ -157,7 +158,7 @@ def test_schedule_preserves_assignments_through_discharge_readmission_and_transf
     roster[0]["ward_name"] = "B階"
     assert _page(client).resident_ids == {902}
     assert _page(client).counts[10] == 0
-    moved = _page(client, ward="B階")
+    moved = _page(client, floor="B階")
     assert moved.checked == {"901:10"}
     assert moved.counts[10] == 1
 
@@ -167,12 +168,12 @@ def test_schedule_save_after_a_transfer_updates_only_current_residents(client, r
     roster[0]["ward_name"] = "B階"
     saved = before_move.save(client, "901:1", "902:1")
     assert saved.checked == {"902:1"}
-    assert _page(client, ward="B階").checked == {"901:10"}
+    assert _page(client, floor="B階").checked == {"901:10"}
 
 
 @pytest.mark.parametrize("discharged", [False, True], ids=["transfer", "readmission"])
 def test_schedule_save_preserves_assignments_for_residents_added_after_opening(client, roster, discharged):
-    _page(client, ward="B階").save(client, "903:10")
+    _page(client, floor="B階").save(client, "903:10")
     saved_at = _assignment_saved_at(1, 903, 10)
     assert saved_at is not None
     roster[2]["in_residence"] = not discharged
@@ -235,3 +236,43 @@ def test_schedule_rejects_unknown_procedure_without_saving_other_changes(client,
     saved.save(client, "902:1", "901:999", status=422)
     assert _page(client).checked == {"901:10"}
     assert _weekday_saved_at(1) == previous
+
+
+def test_floor_of_several_wards_is_one_table_and_one_save_for_both_wards(client, roster, monkeypatch):
+    # 病棟ごと（A階・B階）に保存された割り当ては、同じ名前のフロアが無くても、まとめたフロアの表に出る。
+    _page(client, floor="A階").save(client, "901:10")
+    _page(client, floor="B階").save(client, "903:10")
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"AB館": ["A階", "B階"], "C階": ["C階"]}')
+
+    opened = _page(client, floor="AB館")
+    assert opened.resident_ids == {901, 902, 903}
+    assert opened.checked == {"901:10", "903:10"}
+    assert opened.counts[10] == 2
+    assert _page(client, floor="C階").resident_ids == set()
+
+    saved = opened.save(client, "901:10", "902:1", "903:1")
+    assert saved.checked == {"901:10", "902:1", "903:1"}
+    # 日誌の初期値と同じ数え方（フロアの病棟の在所者）と、画面の合計が一致する。
+    assert saved.counts == nursing_care_schedule.count_floor_procedures(1, roster, ("A階", "B階"))
+
+
+def test_stale_screen_of_a_floor_of_several_wards_is_refused_and_keeps_its_input(client, roster, monkeypatch):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"AB館": ["A階", "B階"]}')
+    first = _page(client, floor="AB館")
+    stale = _page(client, floor="AB館")
+    first.save(client)
+
+    rejected = stale.save(client, "902:5", status=409)
+    assert rejected.checked == {"902:5"}
+    assert _page(client, floor="AB館").checked == set()
+
+
+def test_saving_a_floor_that_is_not_in_the_setting_is_refused_without_changes(client, roster, monkeypatch):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"AB館": ["A階", "B階"]}')
+    version = _page(client, floor="AB館").controls["_save_version"][0]
+    response = client.post(
+        "/nursing-care-schedule/",
+        data={"weekday": 1, "floor": "A階", "resident": [901], "selected": ["901:10"], "_save_version": version},
+    )
+    assert response.status_code == 422
+    assert _page(client, floor="AB館").checked == set()

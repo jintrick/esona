@@ -353,6 +353,7 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
             {"ptid": 9001, "name": "見本 花子", "ward_name": "試験フロア", "room": "101", "in_residence": True},
         ])
         monkeypatch.setattr(importer, "current_operator", lambda *_: None)
+        monkeypatch.setenv("DAILY_LOG_FLOORS", '{"試験フロア": ["試験フロア"]}')
         with TestClient(app) as client:
             legacy_edit = client.get("/ns_summary/9002/2")
             assert legacy_edit.status_code == 200
@@ -383,7 +384,7 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
             )
             assert saved.status_code == 303
             schedule_url = "/nursing-care-schedule/"
-            scope = {"weekday": 1, "ward": "試験フロア"}
+            scope = {"weekday": 1, "floor": "試験フロア"}
             schedule = client.get(schedule_url, params=scope)
             assert re.search(r'value="9001:5"[^>]*\bchecked\b', schedule.text)
             schedule_version = re.search(r'name="_save_version" value="(\d+)"', schedule.text).group(1)

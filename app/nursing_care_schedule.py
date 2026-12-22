@@ -37,7 +37,7 @@ def _read(cur, weekday: int, residents: set[int]) -> Assignments:
     return {(row["ptid"], row["procedure_id"]) for row in cur.fetchall()}
 
 
-def read_assignments(weekday: int, ward: str, residents: set[int]) -> tuple[int, Assignments]:
+def read_assignments(weekday: int, floor: str, residents: set[int]) -> tuple[int, Assignments]:
     with db.app_cursor() as cur:
         cur.execute(
             """
@@ -47,7 +47,7 @@ def read_assignments(weekday: int, ward: str, residents: set[int]) -> tuple[int,
             LEFT JOIN nursing_care_assignment a
                 ON a.weekday = scope.weekday AND a.ptid = ANY(%s)
             """,
-            (weekday, ward, list(residents)),
+            (weekday, floor, list(residents)),
         )
         rows = cur.fetchall()
         return rows[0]["version"], {
@@ -56,16 +56,16 @@ def read_assignments(weekday: int, ward: str, residents: set[int]) -> tuple[int,
 
 
 def save_assignments(
-    weekday: int, ward: str, residents: set[int], selected: Assignments, *,
+    weekday: int, floor: str, residents: set[int], selected: Assignments, *,
     expected_version: int | None,
 ) -> None:
     with db.app_cursor() as cur:
         cur.execute(
             "INSERT INTO nursing_care_schedule_version (weekday, ward) VALUES (%s, %s) "
             "ON CONFLICT (weekday, ward) DO NOTHING",
-            (weekday, ward),
+            (weekday, floor),
         )
-        advance_version(cur, "nursing_care_schedule_version", {"weekday": weekday, "ward": ward}, expected_version)
+        advance_version(cur, "nursing_care_schedule_version", {"weekday": weekday, "ward": floor}, expected_version)
         # 曜日の記録を先に更新し、先行する保存の完了後に割り当ての差分を読む。
         cur.execute(
             """
@@ -92,17 +92,16 @@ def save_assignments(
         )
 
 
-def residents_on_ward(people: list[dict], ward: str) -> list[dict]:
-    """病棟の在所者。看護処置状況の画面と、施設業務日誌の初期値が同じ数え方を使う。"""
-    return [person for person in people if person["in_residence"] and person["ward_name"] == ward]
+def residents_on_floor(people: list[dict], wards: tuple[str, ...]) -> list[dict]:
+    """フロア（病棟の集まり）の在所者。看護処置状況の画面と、施設業務日誌の初期値が同じ数え方を使う。"""
+    return [person for person in people if person["in_residence"] and person["ward_name"] in wards]
 
 
 def count_floor_procedures(weekday: int, people: list[dict], wards: tuple[str, ...]) -> dict[int, int]:
     """フロア（病棟の集まり）の、曜日ごとの処置の人数。割り当てが無い処置は 0。
 
-    在所者は1つの病棟にだけ属するので、病棟ごとの数の合計がそのままフロアの人数になる。
     """
-    ptids = {person["ptid"] for ward in wards for person in residents_on_ward(people, ward)}
+    ptids = {person["ptid"] for person in residents_on_floor(people, wards)}
     with db.app_cursor() as cur:
         assignments = _read(cur, weekday, ptids)
     counts = Counter(procedure for _, procedure in assignments)

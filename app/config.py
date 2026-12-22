@@ -106,7 +106,7 @@ def access_anonymization_rules_path() -> Path | None:
 
 
 def daily_log_floors() -> dict[str, tuple[str, ...]]:
-    """施設業務日誌のフロア（フロア名 → そのフロアとして数える i-MEDIC の病棟名）。並びは設定の順。
+    """施設業務日誌と看護処置状況のフロア（フロア名 → そのフロアとして数える i-MEDIC の病棟名）。並びは設定の順。
 
     環境変数 DAILY_LOG_FLOORS に JSON で書く。未設定なら空。書き方が正しくなければ起動時でなく使うときに止める。
     """
