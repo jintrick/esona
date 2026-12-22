@@ -11,7 +11,7 @@ from app.forms.access_migration import (
 )
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
 from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
-from app.forms.printing import display, format_print_date, format_print_time_parts, format_short_time
+from app.forms.printing import display, format_print_date, format_print_time_parts, format_short_time, format_transport
 from app.importer import (
     AdmissionImportKey, fetch_admission_external_state, fetch_admission_import, fetch_admission_imports,
 )
@@ -84,16 +84,6 @@ def _bbs_datetime(date_value: object, time_value: object) -> str:
     return f"{date_part} {time_part}" if time_part else date_part
 
 
-def _bbs_transport_text(values: Mapping[str, Any], method_key: str, note_key: str) -> str:
-    method = str(values.get(method_key) or "").strip()
-    note = str(values.get(note_key) or "").strip()
-    if method == "その他":
-        return note or "その他"
-    if method and note:
-        return f"{method}({note})"
-    return method
-
-
 def build_bbs_message(values: dict[str, Any]) -> str:
     """保存済みの入所連絡票の値から、旧カレンダーと同じ形の掲示板連絡文を作る。"""
     category = str(values.get("admission_category") or "")
@@ -113,8 +103,8 @@ def build_bbs_message(values: dict[str, Any]) -> str:
     if is_ss:
         lines.append(f"[入所] {admission_dt}（到着:{arrival}）")
         lines.append(f"[退所] {_bbs_datetime(values.get('discharge_date'), values.get('discharge_time'))}")
-        in_transport = _bbs_transport_text(values, "admission_transport", "admission_transport_note")
-        out_transport = _bbs_transport_text(values, "discharge_transport", "discharge_transport_note")
+        in_transport = format_transport(values.get("admission_transport"), values.get("admission_transport_note"))
+        out_transport = format_transport(values.get("discharge_transport"), values.get("discharge_transport_note"))
         if in_transport == out_transport:
             lines.append(f"[送迎] {in_transport}（入退所時）")
         else:
@@ -130,7 +120,8 @@ def build_bbs_message(values: dict[str, Any]) -> str:
         antigen = format_short_time(values.get("antigen_test_time"))
         detail = f"(抗原検査:{antigen})" if antigen else f"(到着:{arrival})"
         lines.append(f"[入所] {admission_dt}{detail}")
-        lines.append(f"[送迎] {_bbs_transport_text(values, 'admission_transport', 'admission_transport_note')}")
+        transport = format_transport(values.get("admission_transport"), values.get("admission_transport_note"))
+        lines.append(f"[送迎] {transport}")
         lines.append(f"[持参薬]{values.get('medication') or ''}")
         lines.append(f"[現状況] {values.get('before_status') or ''}")
 

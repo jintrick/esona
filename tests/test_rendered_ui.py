@@ -201,6 +201,28 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     get_page("nurse_info-edit", summary_url("nurse_info", ptid, nurse_info_id))
     get_page("nurse_info-print", summary_url("nurse_info", ptid, nurse_info_id, "print"))
 
+    # 退所連絡票は、imedic_dev の実際の退所の予定から開く。
+    month = client.get("/calendars/discharges/month?month=2026-08").text
+    discharge_path = BeautifulSoup(month, "html.parser").select_one("[data-calendar-edit]")["href"]
+    discharge_calendar = get_page("calendars-discharges", "/calendars/discharges")
+
+    def add_dialog(name: str) -> None:
+        response = client.get(f"{discharge_path}?calendar_dialog=1")
+        assert response.status_code == 200, response.text
+        pages.append({
+            "name": name,
+            "html": _insert_into_empty_element(discharge_calendar, "calendar-dialog-content", response.text),
+        })
+
+    add_dialog("discharge_contact-new-dialog")
+    created = client.post(f"{discharge_path}?calendar_dialog=1", data={"_external_summary_id": ""})
+    assert created.status_code == 200, created.text
+    discharge_id = created.json()["summary_id"]
+    cleanup.append(discharge_id)
+    add_dialog("discharge_contact-saved-dialog")
+    discharge_ptid = int(discharge_path.split("/")[-2])
+    get_page("discharge_contact-edit", summary_url("discharge_contact", discharge_ptid, discharge_id))
+
     invalid = client.post(
         summary_url("kango", ptid),
         data={"keika": "あ" * 1301},

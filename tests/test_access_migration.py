@@ -30,6 +30,7 @@ ACCESS_FORM_INVENTORY = {
     "discharge_guidance": ("退所時指導書",),
     "nurse_info": ("看護師情報提供書",),
     "daily_log": ("日次レポート",),
+    "discharge_contact": None,
 }
 
 # Access tables known to contain records whose esona forms have not been added.
