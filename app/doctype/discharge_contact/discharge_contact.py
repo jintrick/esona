@@ -36,6 +36,8 @@ REQUEST_DOCUMENTS = (
     RequestDocument("request_diet_order", "食事箋"),
     RequestDocument("request_science_based_care", "科学的介護の更新"),
 )
+# 印刷の書類の表に常に出す行数。印刷した紙に手書きで書類を足せるよう、余った行は空のまま出す。
+DOCUMENT_ROW_COUNT = 9
 
 FIELDS = (
     FieldDefinition("resident_id", "利用者ID", "calculated"),
@@ -175,10 +177,6 @@ def _cell(identifier: str, label: str = "", value_key: str = "") -> PrintNode:
     return PrintNode("cell", identifier=identifier, label=label, value_key=value_key)
 
 
-def _has_requested_document(values: Mapping[str, Any]) -> bool:
-    return any(values.get(item.key) for item in REQUEST_DOCUMENTS)
-
-
 def _document_row(key: str, name: str) -> PrintNode:
     """依頼した書類の行。欄は準備者チェック・最終チェック・書類名・付記の順で、「□」は印刷した紙にペンで付ける。"""
     return PrintNode("row", identifier=f"{key}-row", when=lambda values: bool(values.get(key)), children=(
@@ -186,6 +184,18 @@ def _document_row(key: str, name: str) -> PrintNode:
         PrintNode("cell", identifier=f"{key}-final", text="□"),
         PrintNode("cell", identifier=f"{key}-name", text=name),
         _cell(f"{key}-note", value_key=f"{key}_note"),
+    ))
+
+
+def _blank_document_row(number: int) -> PrintNode:
+    """手書き用の空の行。依頼した書類の行と合わせて DOCUMENT_ROW_COUNT 行になる分だけ出す。"""
+    key = f"request_blank_{number}"
+
+    def when(values: Mapping[str, Any]) -> bool:
+        return sum(bool(values.get(item.key)) for item in REQUEST_DOCUMENTS) + number <= DOCUMENT_ROW_COUNT
+
+    return PrintNode("row", identifier=f"{key}-row", when=when, children=tuple(
+        _cell(f"{key}-{part}") for part in ("preparer", "final", "name", "note")
     ))
 
 
@@ -234,7 +244,7 @@ _CONTACT_SHEET = (
         _cell("discharge-contact-liaison", "退所前連携：", "pre_discharge_liaison"),
         _cell("discharge-contact-conference", "担当者会議：", "care_conference"),
     ),
-    PrintNode("group", identifier="discharge-contact-documents", when=_has_requested_document, children=(
+    PrintNode("group", identifier="discharge-contact-documents", children=(
         _row(
             "discharge-contact-documents-heading",
             _cell("discharge-contact-preparer-heading", "準備者\nチェック"),
@@ -242,6 +252,7 @@ _CONTACT_SHEET = (
             _cell("discharge-contact-name-heading", "必要準備書類等"),
         ),
         *(_document_row(item.key, item.name) for item in REQUEST_DOCUMENTS),
+        *(_blank_document_row(number) for number in range(1, DOCUMENT_ROW_COUNT + 1)),
     )),
     _row("discharge-contact-notes-row", _cell("discharge-contact-notes", "備考", "notes")),
     _row("discharge-contact-repeat-row", _cell("discharge-contact-repeat", "繰り返し利用：", "repeat_use")),

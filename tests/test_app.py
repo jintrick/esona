@@ -6473,6 +6473,12 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
         assert value in copied
 
 
+def _print_document_rows(copy) -> list[list[str]]:
+    """書類の表の、見出しを除く行ごとの欄の文字。"""
+    rows = copy.select('[data-print-id="discharge-contact-documents"] > [data-print-role="row"]')[1:]
+    return [[cell.get_text(strip=True) for cell in row.select('[data-print-role="cell"]')] for row in rows]
+
+
 def test_discharge_contact_prints_only_the_requested_documents(client, monkeypatch, cleanup):
     ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
     summary_id = _create_discharge_contact(client, cleanup, ptid, record_id, {
@@ -6480,7 +6486,9 @@ def test_discharge_contact_prints_only_the_requested_documents(client, monkeypat
         "documents": {"request_medicine": "1", "request_care_summary": "1"},
     })
     requested = {"request_medicine", "request_care_summary"}
-    documents = [f.key for f in FORM_DEFINITIONS["discharge_contact"].schema.fields if f.kind == "check"]
+    fields = FORM_DEFINITIONS["discharge_contact"].schema.fields
+    documents = [f.key for f in fields if f.kind == "check"]
+    names = [f.label for f in fields if f.key in requested]
 
     path = _discharge_path(ptid, record_id)
     reopened = client.get(path)
@@ -6491,11 +6499,16 @@ def test_discharge_contact_prints_only_the_requested_documents(client, monkeypat
     assert {key for key in documents if field_value(soup, key)} == requested
 
     printed = _discharge_print(client, ptid, summary_id)
-    assert {key for key in documents if printed.select_one(f'[data-print-id="{key}-row"]')} == requested
+    for copy in printed.select('[data-print-role="copy"]'):
+        rows = _print_document_rows(copy)
+        # 依頼した書類を上から詰め、手書きで足せるよう残りの行は空で出す。
+        assert [row[2] for row in rows[:2]] == names
+        assert all(row[0] and row[1] for row in rows[:2])
+        assert rows[2:] and not any(text for row in rows[2:] for text in row)
     assert printed.select_one('[data-print-id="transport-sheet"]') is None
 
 
-def test_discharge_contact_prints_no_document_table_without_requests(client, monkeypatch, cleanup):
+def test_discharge_contact_prints_blank_document_rows_without_requests(client, monkeypatch, cleanup):
     ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
     path = _discharge_path(ptid, record_id)
     url, _, wizard_id, page_keys = _calendar_wizard_trace(client, path, client.get(path), {
@@ -6507,7 +6520,9 @@ def test_discharge_contact_prints_no_document_table_without_requests(client, mon
 
     printed = _discharge_print(client, ptid, summary_id)
 
-    assert printed.select_one('[data-print-id="discharge-contact-documents"]') is None
+    for copy in printed.select('[data-print-role="copy"]'):
+        rows = _print_document_rows(copy)
+        assert rows and not any(text for row in rows for text in row)
     review = _soup(client.get(path).text)
     assert review.select_one('[data-print-id="review-document-notes"]') is None
     assert printed.select_one('[data-print-id="discharge-contact-notes"]') is not None
@@ -6544,8 +6559,7 @@ def test_discharge_contact_asks_notes_only_for_requested_documents_and_prints_th
     copies = printed.select('[data-print-id="discharge-contact-sheet"] > [data-print-role="copy"]')
     assert len(copies) == 2
     for copy in copies:
-        assert _print_values(copy, "request_medicine-note") == ["架空の7日分"]
-        assert _print_values(copy, "request_care_summary-note") == [""]
+        assert [row[3] for row in _print_document_rows(copy)[:2]] == ["架空の7日分", ""]
     assert "架空の7日分" not in _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
 
     # 選択を外すと印刷に出ず、付記の値は残る。選び直すと、残っていた付記が入ったページを尋ねる。
@@ -6555,7 +6569,7 @@ def test_discharge_contact_asks_notes_only_for_requested_documents_and_prints_th
     )
     assert "data-wizard-review" in page.text
     _calendar_wizard_confirm(client, url, wizard_id, summary_id=summary_id)
-    assert _discharge_print(client, ptid, summary_id).select_one('[data-print-id="request_medicine-row"]') is None
+    assert "架空の7日分" not in _discharge_print(client, ptid, summary_id).get_text()
     assert store.get(summary_id)["field_values"]["request_medicine_note"] == "架空の7日分"
 
     url, page, wizard_id = _change_discharge_page(client, path, summary_id, "documents")
