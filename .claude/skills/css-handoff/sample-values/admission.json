@@ -7,6 +7,7 @@
   "imedic": {
     "basic": {
       "ptid": 6080,
+      "resident_number": "6080",
       "pt_name": "三郷 一郎",
       "pt_kana": "ﾐｻﾄ ｲﾁﾛｳ",
       "pt_birthday": "1939-08-15",

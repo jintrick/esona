@@ -195,8 +195,8 @@ def _wizard_id_of(html: str) -> str | None:
 def _export_wizard_record(
     client: TestClient, out_dir: Path, key: str, form: FormDefinition, ptid: int, record_id: str,
     payload: dict[str, Any],
-):
-    """ウィザードで入力する予定の帳票を、画面と同じ順に1ページずつ答えて保存し、印刷画面を返す。失敗なら None。"""
+) -> str | None:
+    """ウィザードで入力する予定の帳票を、画面と同じ順に1ページずつ答えて保存し、印刷画面の URL を返す。失敗なら None。"""
     calendar_key = next(
         calendar.key for calendar in CALENDARS.values()
         if isinstance(calendar, ImedicCalendarDefinition) and calendar.form_key == key
@@ -225,7 +225,24 @@ def _export_wizard_record(
             fail(response)
             return None
         if action == "confirm":
-            return client.get(response.json()["print_url"] or summary_url(key, ptid, response.json()["summary_id"], "print"))
+            return response.json()["print_url"] or summary_url(key, ptid, response.json()["summary_id"], "print")
+
+
+def _write_print_page(client: TestClient, out_dir: Path, key: str, url: str) -> str | None:
+    """印刷画面を取得して書き出す。200 以外（一覧へのリダイレクトを含む）は失敗として扱い None。"""
+    page = client.get(url, follow_redirects=False)
+    if page.status_code != 200:
+        (out_dir / f"error-{key}.html").write_text(page.text, encoding="utf-8")
+        print(f"[{key}] status {page.status_code}", file=sys.stderr)
+        return None
+    path = out_dir / f"print-{key}.html"
+    path.write_text(standalone(page.text), encoding="utf-8")
+    return path.name
+
+
+def _print_url_after_save(location: str) -> str:
+    """保存後のリダイレクト先（入力画面の URL と #saved）から、印刷画面の URL を作る。"""
+    return location.split("#", 1)[0] + "/print"
 
 
 def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefinition, sample: dict[str, Any]) -> str | None:
@@ -245,9 +262,7 @@ def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefiniti
             (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")
             print(f"[{key}] status {response.status_code}", file=sys.stderr)
             return None
-        path = out_dir / f"print-{key}.html"
-        path.write_text(standalone(client.get(response.headers["location"]).text), encoding="utf-8")
-        return path.name
+        return _write_print_page(client, out_dir, key, _print_url_after_save(response.headers["location"]))
 
     ptid = int(sample["imedic"]["basic"]["ptid"])
 
@@ -256,8 +271,8 @@ def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefiniti
         record_id = record.get("rireki_id")
         if not record_id:
             raise ValueError(f"[{key}] imedic.record.rireki_id がありません")
-        page = _export_wizard_record(client, out_dir, key, form, ptid, str(record_id), payload)
-        if page is None:
+        print_url = _export_wizard_record(client, out_dir, key, form, ptid, str(record_id), payload)
+        if print_url is None:
             return None
     else:
         response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
@@ -265,11 +280,9 @@ def _export_form(client: TestClient, out_dir: Path, key: str, form: FormDefiniti
             (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")
             print(f"[{key}] status {response.status_code}", file=sys.stderr)
             return None
-        page = client.get(response.headers["location"])
+        print_url = _print_url_after_save(response.headers["location"])
 
-    path = out_dir / f"print-{key}.html"
-    path.write_text(standalone(page.text), encoding="utf-8")
-    return path.name
+    return _write_print_page(client, out_dir, key, print_url)
 
 
 def main() -> int:
