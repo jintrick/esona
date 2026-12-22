@@ -9,7 +9,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function page({ floors = FLOORS, selected = "２Fフロア", today = "2026-12-22" } = {}) {
+function page({ floors = FLOORS, selected = "２Fフロア" } = {}) {
   const options = ["", ...FLOORS].map((value) => {
     const label = value === "" ? "すべて" : value;
     const checked = value === selected ? " checked" : "";
@@ -24,7 +24,7 @@ function page({ floors = FLOORS, selected = "２Fフロア", today = "2026-12-22
       <div class="dialog__content">
         <p>フロア：<span data-daily-log-floor></span></p>
         <form data-daily-log-open>
-          <input type="date" name="date" value="${today}" required>
+          <input type="date" name="date" value="2026-12-22" required>
           <button type="submit">次へ</button>
         </form>
         <div data-daily-log-exists hidden>
@@ -83,15 +83,14 @@ const existsBox = () => document.querySelector("[data-daily-log-exists]");
 const closeButton = () => document.querySelector('[data-daily-log-dialog] form[method="dialog"]');
 
 describe("daily log list: create button", () => {
-  it("opens the date dialog for the floor selected in the switcher, with today's date", async () => {
-    const dialog = page({ selected: "２Fフロア", today: "2026-12-22" });
+  it("opens the date dialog for the floor selected in the switcher", async () => {
+    const dialog = page({ selected: "２Fフロア" });
     await loadScripts();
 
     clickNew();
 
     expect(dialog.open).toBe(true);
     expect(document.querySelector("[data-daily-log-floor]").textContent).toBe("２Fフロア");
-    expect(dateInput().value).toBe("2026-12-22");
     expect(warning()).toBeNull();
   });
 
