@@ -6,13 +6,9 @@
 //   - 進むのは、行を押したときだけ。
 // 打ちながら絞り込む欄の動き（半角カタカナにそろえる、IDかフリガナかの見分け、Enter無効、Escで空にする）は
 // 共通の部品 incremental.js が受け持つ。ここに書くのは、利用者選択だけの決まり（フロアとの組み合わせ）。
-// フロアの選択は、タブを閉じるまで覚えておく（利用者一覧と同じ名前で覚えるので、どの入口でも同じフロアから始まる）。
+// フロアの選択は Cookie に覚える（floor-memory.js）。ここでは表の絞り込みだけを扱う。
 (function () {
   'use strict';
-
-  function storage() {
-    try { return window.sessionStorage; } catch (e) { return null; }
-  }
 
   function setUp(picker) {
     const table = picker.querySelector('table');
@@ -21,8 +17,6 @@
     const note = picker.querySelector('[data-picker-note]');
     const group = picker.querySelector('[role=radiogroup]');
     const radios = group ? Array.from(group.querySelectorAll('input[type=radio]')) : [];
-    const key = group && group.dataset.remember ? 'switcher.' + group.dataset.remember : null;
-    const store = key ? storage() : null;
 
     const people = Array.from(table.tBodies[0].rows).map((row) => ({
       row,
@@ -56,19 +50,10 @@
       }
     }
 
-    if (store) {
-      const saved = store.getItem(key);
-      const match = saved === null ? null : radios.find((r) => r.value === saved);
-      if (match) match.checked = true;
-    }
     const field = window.Incremental.attach(input, apply);
-    if (group) {
-      group.addEventListener('change', () => {
-        const checked = radios.find((r) => r.checked);
-        if (store && checked) store.setItem(key, checked.value);
-        field.refresh();
-      });
-    }
+    if (group) group.addEventListener('change', () => field.refresh());
+    // 「戻る」で戻ったときは、今チェックされているフロアと打った文字で絞り直す。
+    window.addEventListener('pageshow', () => field.refresh());
     table.tBodies[0].addEventListener('click', (e) => {
       if (e.target.closest('a')) return;                 // 氏名のリンクは、そのままリンクとして働く
       const row = e.target.closest('tr');

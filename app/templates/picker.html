@@ -5,5 +5,5 @@
 {% block crumbs %}{{ ui.crumbs([(crumb, none, "person")]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title(title, lead) }}
-{{ ui.resident_picker(people, wards, default_ward, href_base) }}
+{{ ui.resident_picker(people, wards, default_ward, href_base, url_param="ward") }}
 {% endblock %}

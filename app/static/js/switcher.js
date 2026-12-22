@@ -3,53 +3,48 @@
 // 規則（docs/ui-guidelines.md）: 一覧の表示対象を絞るときは、文字での絞り込みではなく、切り替えを使う。
 //   - 切り替えには data-switch-rows="一覧表のセレクタ" を付け、行には data-filter-value="値" を付ける。
 //   - 値が空の選択肢は「すべて」。
-//   - data-remember="名前" があれば、選んだ値をタブを閉じるまで覚えておき、同じ画面に戻ったときに復元する。
-//     覚えた値が無いときは、サーバーが選んだ初期値（checked）のまま。
+//   - 選んだフロアを覚える・URL へ反映する動きは floor-memory.js が受け持つ（ここでは表の絞り込みだけ）。
 //   - 件数を出したい場所には data-switch-count="一覧表のセレクタ" を付ける。
 //   - 選択をURLに反映する場合は、GETフォームに data-switch-submit を付ける。
+//   - 「戻る」で戻ったときは、選ばれている値に表を合わせ直す。GETフォームの選択は、表示と食い違わないよう元へ戻す。
 (function () {
   'use strict';
 
-  function storage() {
-    try { return window.sessionStorage; } catch (e) { return null; }
+  function filterTable(group, table) {
+    const checked = group.querySelector('input[type=radio]:checked');
+    const value = checked ? checked.value : '';
+    let shown = 0;
+    for (const row of table.tBodies[0].rows) {
+      const hide = value !== '' && row.dataset.filterValue !== value;
+      row.hidden = hide;
+      if (!hide) shown += 1;
+    }
+    for (const el of document.querySelectorAll('[data-switch-count="' + group.dataset.switchRows + '"]')) el.textContent = String(shown);
   }
 
   function setUp(group, root) {
     const table = root.querySelector(group.dataset.switchRows);
     if (!table || table.tBodies.length === 0) return;
-    const radios = Array.from(group.querySelectorAll('input[type=radio]'));
-    const key = group.dataset.remember ? 'switcher.' + group.dataset.remember : null;
-    const store = key ? storage() : null;
-
-    function apply() {
-      const checked = radios.find((r) => r.checked);
-      const value = checked ? checked.value : '';
-      let shown = 0;
-      for (const row of table.tBodies[0].rows) {
-        const hide = value !== '' && row.dataset.filterValue !== value;
-        row.hidden = hide;
-        if (!hide) shown += 1;
-      }
-      for (const el of document.querySelectorAll('[data-switch-count="' + group.dataset.switchRows + '"]')) el.textContent = String(shown);
-    }
-
-    if (store) {
-      const saved = store.getItem(key);
-      const match = saved === null ? null : radios.find((r) => r.value === saved);
-      if (match) match.checked = true;
-    }
-    group.addEventListener('change', () => {
-      const checked = radios.find((r) => r.checked);
-      if (store && checked) store.setItem(key, checked.value);
-      apply();
-    });
-    apply();
+    group.addEventListener('change', () => filterTable(group, table));
+    filterTable(group, table);
   }
 
   function initialize(root = document) {
     const groups = [...(root.matches?.('[data-switch-rows]') ? [root] : []), ...root.querySelectorAll('[data-switch-rows]')];
     for (const group of groups) setUp(group, root);
   }
+
+  // 「戻る」などで表示したときは、表と選択を今の状態で合わせ直す。
+  // 選択は autocomplete="off" で、ブラウザーが前の選択を復元しないので、サーバーが描いた URL どおりになる。
+  // 戻る前の画面で押された選択（GETで送る切り替え）は、送る前の表示へ戻す。
+  window.addEventListener('pageshow', () => {
+    for (const form of document.querySelectorAll('form[data-switch-submit]')) form.reset();
+    for (const group of document.querySelectorAll('[data-switch-rows]')) {
+      const table = document.querySelector(group.dataset.switchRows);
+      if (table && table.tBodies.length > 0) filterTable(group, table);
+    }
+  });
+
   window.Switcher = { initialize };
   document.addEventListener('change', (event) => {
     const input = event.target;

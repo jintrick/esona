@@ -412,13 +412,16 @@
    options: [{"value": "...", "label": "...", "count": 12}, ...]（count は省略可）
    target : 行を切り替える一覧表のCSSセレクタ（例: "#roster"）。行には data-filter-value="..." を付ける。
             value が空の選択肢は「すべて」。
-   remember: 選んだ値を、このブラウザのタブを閉じるまで覚えておくための名前（省略すると覚えない）。
-   動きは static/js/switcher.js（base.html が全ページで読み込む）。 #}
-{% macro switcher(name, options, selected="", target="", remember="", label="") -%}
+   floor_memory: true なら、選んだフロアをブラウザーの Cookie に覚える（フロアの切り替えだけに付ける。docs/ui-guidelines.md 6）。
+   floor_wards : 選択肢の値 → その選択肢が表す病棟名の並び（日誌のように複数の病棟をまとめるフロア）。覚える病棟を決めるのに使う。
+   floor_url   : 選んだ値を URL のこのパラメータへ反映する（例: "ward"）。省略するとURLを変えない（ポップアップ）。
+   動きは static/js/switcher.js（表の切り替え）と static/js/floor-memory.js（Cookie と URL）。base.html が全ページで読み込む。 #}
+{% macro switcher(name, options, selected="", target="", label="", floor_memory=false, floor_wards=none, floor_url="") -%}
 <span class="choices" role="radiogroup" data-ui="switcher"{% if label %} aria-label="{{ label }}"{% endif %}
-      {%- if target %} data-switch-rows="{{ target }}"{% endif %}{% if remember %} data-remember="{{ remember }}"{% endif %}>
+      {%- if target %} data-switch-rows="{{ target }}"{% endif %}{% if floor_memory %} data-floor-memory{% endif %}
+      {%- if floor_wards is not none %} data-floor-wards="{{ floor_wards|tojson|forceescape }}"{% endif %}{% if floor_url %} data-floor-url="{{ floor_url }}"{% endif %}>
   {% for o in options %}
-  <label class="pill"><input type="radio" name="{{ name }}" value="{{ o.value }}"{% if o.value == selected %} checked{% endif %}><span>{{ o.label }}{% if o.count is defined and o.count is not none %} <small class="pill__count">{{ o.count }}</small>{% endif %}</span></label>
+  <label class="pill"><input type="radio" name="{{ name }}" value="{{ o.value }}" autocomplete="off"{% if o.value == selected %} checked{% endif %}><span>{{ o.label }}{% if o.count is defined and o.count is not none %} <small class="pill__count">{{ o.count }}</small>{% endif %}</span></label>
   {% endfor %}
 </span>
 {%- endmacro %}
@@ -447,15 +450,17 @@
    href_base   : 選んだ後の行き先の前半（例: "/residents/"）
    href_suffix : 選んだ後の行き先の、ptid より後ろ（例: "/ns_summary" → /residents/{ptid}/ns_summary）。省略可
    extra_label / extra: 入口ごとに足す列の見出しと、ptid → 値（例: 前回の記載日）。省略可
+   url_param   : フロアを選んだとき URL のこのパラメータを書き換える（利用者選択のページだけ "ward"。ポップアップは省略）。
+   floor_memory: フロアを Cookie に覚えるか（既定は覚える。見本ページだけ覚えない）。
    動きは static/js/resident-picker.js。表は1つで、打てば全フロアと退所済みの方から探す。 #}
-{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="") -%}
+{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="", url_param="", floor_memory=true) -%}
 {%- set in_count = people|selectattr("in_residence")|list|length -%}
 {%- set options = [{"value": "", "label": "すべて", "count": in_count}] -%}
 {%- for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor -%}
 <div class="picker" data-picker data-ui="resident_picker">
   <div class="toolbar no-print">
     {{ incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
-    {{ switcher("ward", options, selected=default_ward, remember="residents.ward", label="フロア") }}
+    {{ switcher("ward", options, selected=default_ward, label="フロア", floor_memory=floor_memory, floor_url=url_param) }}
     <span class="text-note">表示 <span data-picker-count>{{ in_count }}</span>名</span>
   </div>
   <p class="text-note" data-picker-note hidden></p>

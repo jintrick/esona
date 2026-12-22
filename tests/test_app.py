@@ -127,6 +127,12 @@ def _calendar_wizard_confirm(client, url, wizard_id, *, summary_id=None):
     return response.json()
 
 
+def _checked_floor(html_text: str) -> str | None:
+    """利用者選択のフロアの切り替えで、チェックされている値（「すべて」は空文字）。"""
+    radio = _soup(html_text).select_one('input[type="radio"][name="ward"]:checked')
+    return None if radio is None else radio["value"]
+
+
 def _soup(html_text: str) -> BeautifulSoup:
     return BeautifulSoup(html_text, "html.parser")
 
@@ -3869,7 +3875,7 @@ def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
     """利用者を選ぶ画面の初期選択は、その端末で最後に操作した職員の初期表示フロア。分からなければ「すべて」。"""
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → 「すべて」
     page = client.get("/residents/").text
-    assert re.search(r'name="ward" value="" checked', page)
+    assert _checked_floor(page) == ""
 
     with db.imedic_cursor() as cur:   # 初期表示フロアが登録されている職員の、最新の操作行
         cur.execute("""
@@ -3882,7 +3888,7 @@ def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
     monkeypatch.setenv("DEV_CLIENT_IP", row["ip_addr"])
     monkeypatch.setenv("OPERATOR_MAX_AGE_HOURS", str(24 * 365 * 5))
     page = client.get("/residents/").text
-    assert f'name="ward" value="{row["sub_str6"]}" checked' in page
+    assert _checked_floor(page) == row["sub_str6"]
 
 
 # ---------------------------------------------------------------------------
@@ -3900,7 +3906,7 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     page = client.get(path)
     assert page.status_code == 200
     html = page.text
-    assert "data-picker-query" in html and 'name="ward" value="" checked' in html
+    assert "data-picker-query" in html and _checked_floor(html) == ""
     rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d*)"[^>]*data-in="([01])"( hidden)?>', html)
     directory = db.imedic_query("resident_directory.sql")
     assert len(rows) == len(directory)                              # 台帳の全員が入っている

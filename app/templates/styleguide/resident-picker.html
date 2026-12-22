@@ -8,7 +8,7 @@
     {"ptid": 6112, "resident_number": "456", "name": "見本 花子", "kana": "ミホン ハナコ", "age": 91, "sex": "女", "in_residence": true, "ward_name": "３Fフロア", "room": "305", "bed": "2", "admission_date": "2025-11-05", "discharge_date": none},
     {"ptid": 5021, "resident_number": none, "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05"},
   ] %}
-  {{ ui.resident_picker(sg_people, [{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}], "", "#", extra_label="前回の記載日", extra={6080: "2026-10-03"}) }}
+  {{ ui.resident_picker(sg_people, [{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}], "", "#", extra_label="前回の記載日", extra={6080: "2026-10-03"}, floor_memory=false) }}
   <pre class="sg-code">{% raw %}{{ ui.resident_picker(people, wards, default_ward, "/residents/", extra_label="前回の記載日", extra=last_written, href_suffix="/ns_summary") }}{% endraw %}</pre>
 {% endcall %}
 {% endblock %}
