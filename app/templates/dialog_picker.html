@@ -1,5 +1,9 @@
 {% import "_ui.html" as ui %}
 <div class="calendar-dialog__picker" data-calendar-new="{{ calendar.key }}" data-calendar-date="{{ on }}">
   <h2 class="dialog__title">利用者を選ぶ</h2>
+  {% if waiting %}
+  {{ ui.resident_picker(people, wards, default_ward, "#", dialog_mode=true, listed="not_in_residence", columns=["registration", "id", "age", "sex"], page_size=10) }}
+  {% else %}
   {{ ui.resident_picker(people, wards, default_ward, "#", dialog_mode=true) }}
+  {% endif %}
 </div>

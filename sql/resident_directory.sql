@@ -33,6 +33,7 @@ SELECT
     resident_number.resident_number,
     p.pt_name,
     p.pt_kana,
+    p.creymd AS registration_date,
     date_part('year', age(CURRENT_DATE, p.pt_birthday))::int AS age,
     p.pt_sex AS sex_code,
     (bed.ptid IS NOT NULL)                    AS in_residence,

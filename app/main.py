@@ -1347,11 +1347,31 @@ def calendar_new_picker(request: Request, calendar_key: str, on: str | None = No
         except ValueError as error:
             raise HTTPException(400, "日付の形式が正しくありません。") from error
     people = importer.fetch_resident_directory()
+    if isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:
+        # 待機者は、これから入所する方。在所中でない方を、i-MEDIC に登録された順（登録日の新しい順）に並べ、
+        # 在所中の方は後ろに置く（並ぶのは打って探したときだけ。画面の既定では隠す）。
+        waiting = _waiting_list_order(people)
+        return templates.TemplateResponse(request, "dialog_picker.html", {
+            "calendar": definition, "people": waiting, "wards": [],
+            "default_ward": "", "on": "", "waiting": True,
+        })
     wards, default_ward = _picker_values(request, people)
     return templates.TemplateResponse(request, "dialog_picker.html", {
         "calendar": definition, "people": people, "wards": wards,
-        "default_ward": default_ward, "on": on or "",
+        "default_ward": default_ward, "on": on or "", "waiting": False,
     })
+
+
+def _waiting_list_order(people: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """在所中でない方が先（登録日の新しい順 → 利用者ID の大きい順。登録日が空の方は最後で、その中も利用者ID の大きい順）。
+    在所中の方は最後に、同じ順で並べる。安定な並べ替えを順に行い、同じ登録日は ID の順を保つ。"""
+    def number(person: dict[str, Any]) -> int:
+        text = person.get("resident_number") or ""
+        return int(text) if text.isdigit() else -1
+
+    ordered = sorted(people, key=number, reverse=True)
+    ordered = sorted(ordered, key=lambda person: person.get("registration_date") or "", reverse=True)
+    return sorted(ordered, key=lambda person: bool(person["in_residence"]))
 
 
 @app.get("/calendars/{calendar_key}/new/{ptid}", response_class=HTMLResponse)

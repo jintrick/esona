@@ -21,6 +21,7 @@
 詳細は `docs/final_investigation_summary.md`
 
 - 利用者基本情報: `tbl_ptinf`
+- 利用者の登録日は `tbl_ptinf.creymd`（date 型）。`imedic_dev` の集計で、`creymd` の順は利用者ID（`tbl_ptcnv.pt_num`）の順とほぼ完全に一致する（順位相関 0.99998、1,415人。Issue #288 の既決事項による集計）。在所中でない 2,078 人のうち 526 人は `creymd` が空で、空の方は利用者IDの小さい側（登録日のある方でいえば 2022 年 4 月ごろより前）に固まっている。内部キー `ptid` の順は登録の順と一致しない（`imedic_dev` の `ptid` は匿名化で置き換えてある）。待機者の登録の一覧（issue #288）は登録日の順に使う。空の登録日は推測で埋めない。
 - 身長・体重: `etbl3_eiyo_ass_d`（栄養アセスメント）とバイタル入力。`mtbl_ptinf_sub` は全件0で使えない。
 - 家族・キーパーソン: `ktbl_ptprofile` と続柄マスタ `ktbl_zokugara_m`
 - 要介護認定: `ktbl_pthkninf` の `st_date`・`end_date` が有効期間、`sakjokbn='1'` が取消。開発用 `imedic_dev` の `public.ktbl_pthkninf` 列定義で確認した（2026-12-03）。

@@ -9,6 +9,13 @@
     {"ptid": 5021, "resident_number": none, "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05"},
   ] %}
   {{ ui.resident_picker(sg_people, [{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}], "", "#", extra_label="前回の記載日", extra={6080: "2026-10-03"}, floor_memory=false) }}
+  <p>待機者の登録（在所中でない方を、i-MEDIC に登録された順に10名ずつ出す）は、並べる人・列・1ページの人数だけを変える。フロアの切り替えは出さない。</p>
+  {% set sg_waiting = [
+    {"ptid": 5021, "resident_number": "789", "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05", "registration_date": "2026-10-01"},
+    {"ptid": 5022, "resident_number": "790", "name": "例示 二子", "kana": "レイジ フタコ", "age": 79, "sex": "女", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": none, "registration_date": "2026-09-12"},
+    {"ptid": 5023, "resident_number": "701", "name": "例示 三郎", "kana": "レイジ サブロウ", "age": 90, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": none, "registration_date": none},
+  ] %}
+  {{ ui.resident_picker(sg_waiting, [], "", "#", dialog_mode=true, listed="not_in_residence", columns=["registration", "id", "age", "sex"], page_size=2) }}
   <pre class="sg-code">{% raw %}{{ ui.resident_picker(people, wards, default_ward, "/residents/", extra_label="前回の記載日", extra=last_written, href_suffix="/ns_summary") }}{% endraw %}</pre>
 {% endcall %}
 {% endblock %}

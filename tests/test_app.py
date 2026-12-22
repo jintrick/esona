@@ -1121,7 +1121,7 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
         "ptid": ptid, "name": basic["name"], "kana": basic["kana"],
         "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
-        "in_residence": True, "admission_date": None, "discharge_date": None,
+        "in_residence": False, "admission_date": None, "discharge_date": None, "registration_date": None,
     }])
 
     def imedic_query(sql_file, **params):
@@ -3936,6 +3936,50 @@ def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
     assert "2026/10/3" not in row(client.get("/cw_summary/pick").text, "cw_summary")
     assert "2026/10/4" in row(client.get("/specified_disease/pick").text, "specified_disease")
     assert "2026/10/4" not in row(client.get("/ns_summary/pick").text, "ns_summary")
+
+
+def _waiting_directory_row(ptid, number, registration_date, *, in_residence=False):
+    return {
+        "ptid": ptid, "resident_number": number, "name": f"架空{ptid}", "kana": "カクウ", "age": 80, "sex": "男",
+        "in_residence": in_residence, "ward_name": "２Fフロア" if in_residence else None,
+        "room": "201" if in_residence else None, "bed": "1" if in_residence else None,
+        "admission_date": "2026-02-23" if in_residence else None, "discharge_date": None,
+        "registration_date": registration_date,
+    }
+
+
+def test_waiting_picker_lists_only_people_not_in_residence_by_registration(client, monkeypatch):
+    """待機者の登録の利用者選択は、在所中でない方だけを、登録日の新しい順・同じ登録日は利用者IDの大きい順、登録日が空の方は最後に並べる。"""
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [
+        _waiting_directory_row(901, "50", "2026-05-01", in_residence=True),
+        _waiting_directory_row(902, "9", "2026-01-10"),
+        _waiting_directory_row(903, "100", "2026-01-10"),
+        _waiting_directory_row(904, "7", None),
+        _waiting_directory_row(905, "30", None),
+    ])
+    page = client.get("/calendars/admissions/new").text
+    rows = _soup(page).select("tr[data-pick-ptid]")
+    shown = [row["data-pick-ptid"] for row in rows if not row.has_attr("hidden")]
+    assert shown == ["903", "902", "905", "904"]
+    in_residence_row = next(row for row in rows if row["data-pick-ptid"] == "901")
+    assert in_residence_row.has_attr("hidden")                         # 在所中の方は、打って探すまで並ばない
+    assert 'name="ward"' not in page                                  # フロアの切り替えは出さない
+    row_903 = next(row for row in rows if row["data-pick-ptid"] == "903")
+    cells = row_903.select("td")
+    assert cells[0]["data-sort-value"] == "2026-01-10"                # 登録日（並べ替えの値。表示の書式は比べない）
+    assert cells[1].get_text(strip=True) == "100"                     # 利用者ID
+    assert len(cells) == 6                                            # 列は登録日・ID・氏名・フリガナ・年齢・性別（Issue の受け入れ条件）
+
+
+def test_resident_directory_carries_creymd_as_registration_date(client):
+    with db.imedic_cursor() as cur:
+        cur.execute("SELECT ptid, creymd FROM tbl_ptinf")
+        registered = {row["ptid"]: row["creymd"] for row in cur.fetchall()}
+    directory = importer.fetch_resident_directory()
+    assert len(directory) == len(registered)
+    for row in directory:
+        creymd = registered[row["ptid"]]
+        assert row["registration_date"] == (creymd.isoformat() if creymd else None)
 
 
 def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, ptid, cleanup):

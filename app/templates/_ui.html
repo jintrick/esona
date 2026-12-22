@@ -452,42 +452,72 @@
    extra_label / extra: 入口ごとに足す列の見出しと、ptid → 値（例: 前回の記載日）。省略可
    url_param   : フロアを選んだとき URL のこのパラメータを書き換える（利用者選択のページだけ "ward"。ポップアップは省略）。
    floor_memory: フロアを Cookie に覚えるか（既定は覚える。見本ページだけ覚えない）。
-   動きは static/js/resident-picker.js。表は1つで、打てば全フロアと退所済みの方から探す。 #}
-{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="", url_param="", floor_memory=true) -%}
-{%- set in_count = people|selectattr("in_residence")|list|length -%}
-{%- set options = [{"value": "", "label": "すべて", "count": in_count}] -%}
+   listed      : 何も打っていないときに並べる人。"in_residence"（既定。選んだフロアの在所中の方）か
+                 "not_in_residence"（在所中でない方の全員。フロアの切り替えは出さない。待機者の登録）。
+   columns     : 出す列のキーの並び（省略時は下の既定）。ward・room・registration・id・age・sex・admission。
+                 氏名とフリガナは常に出す。registration は登録日（data-sort-value に ISO 日付）。
+   page_size   : 0 より大きければ、このページの人数で区切り、表の下に前へ・次へを出す（ui.pagination）。
+   動きは static/js/resident-picker.js。表は1つで、打てば全員（在所中・退所済み）から探す。 #}
+{% macro pagination(page_size) -%}
+<nav class="pagination no-print" data-ui="pagination" data-pagination data-page-size="{{ page_size }}" aria-label="ページの切り替え">
+  {{ button("前のページ", kind="secondary", attrs="data-page-prev") }}
+  <span class="pagination__status" data-page-status aria-live="polite"></span>
+  {{ button("次のページ", kind="secondary", attrs="data-page-next") }}
+</nav>
+{%- endmacro %}
+
+{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="", url_param="", floor_memory=true, listed="in_residence", columns=none, page_size=0) -%}
+{%- set cols = columns or ["ward", "room", "id", "age", "sex", "admission"] -%}
+{%- set waiting = listed == "not_in_residence" -%}
+{%- set listed_count = (people|rejectattr("in_residence")|list|length) if waiting else (people|selectattr("in_residence")|list|length) -%}
+{%- set options = [{"value": "", "label": "すべて", "count": listed_count}] -%}
 {%- for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor -%}
-<div class="picker" data-picker data-ui="resident_picker">
+<div class="picker" data-picker data-ui="resident_picker"{% if waiting %} data-picker-listed="not_in_residence"{% endif %}>
   <div class="toolbar no-print">
     {{ incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
-    {{ switcher("ward", options, selected=default_ward, label="フロア", floor_memory=floor_memory, floor_url=url_param) }}
-    <span class="text-note">表示 <span data-picker-count>{{ in_count }}</span>名</span>
+    {% if not waiting %}{{ switcher("ward", options, selected=default_ward, label="フロア", floor_memory=floor_memory, floor_url=url_param) }}{% endif %}
+    <span class="text-note">表示 <span data-picker-count>{{ listed_count }}</span>名</span>
   </div>
   <p class="text-note" data-picker-note hidden></p>
   <table class="data-table">
-    <thead><tr><th>病棟</th><th>居室</th><th class="num">ID</th><th>氏名</th><th>フリガナ</th><th class="num">年齢</th><th>性別</th><th>入所日</th>{% if extra_label %}<th>{{ extra_label }}</th>{% endif %}</tr></thead>
+    <thead><tr>
+      {% if "ward" in cols %}<th>病棟</th>{% endif %}
+      {% if "room" in cols %}<th>居室</th>{% endif %}
+      {% if "registration" in cols %}<th>登録日</th>{% endif %}
+      {% if "id" in cols %}<th class="num">ID</th>{% endif %}
+      <th>氏名</th><th>フリガナ</th>
+      {% if "age" in cols %}<th class="num">年齢</th>{% endif %}
+      {% if "sex" in cols %}<th>性別</th>{% endif %}
+      {% if "admission" in cols %}<th>入所日</th>{% endif %}
+      {% if extra_label %}<th>{{ extra_label }}</th>{% endif %}
+    </tr></thead>
     <tbody>
     {% for p in people %}
       {%- set ward = p.ward_name or "" -%}
-      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
-          {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
-        <td>{{ ward }}</td>
+      {%- if waiting -%}{%- set shown = not p.in_residence -%}{%- else -%}{%- set shown = p.in_residence and (not default_ward or ward == default_ward) -%}{%- endif -%}
+      <tr class="{% if not p.in_residence and not waiting %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+          {%- if not shown %} hidden{% endif %}>
+        {% if "ward" in cols %}<td>{{ ward }}</td>{% endif %}
+        {% if "room" in cols %}
         {% if p.in_residence -%}
         <td>{{ p.room or "" }}{% if p.bed %}-{{ p.bed }}{% endif %}</td>
         {%- else -%}
         <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
         {%- endif %}
-        <td class="num">{{ p.resident_number or "" }}</td>
+        {% endif %}
+        {% if "registration" in cols %}<td data-sort-value="{{ p.registration_date or '' }}">{{ p.registration_date|ymd }}</td>{% endif %}
+        {% if "id" in cols %}<td class="num">{{ p.resident_number or "" }}</td>{% endif %}
         <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}">{{ p.name }}</a>{% endif %}</td>
         <td>{{ p.kana or "" }}</td>
-        <td class="num">{{ p.age if p.age is not none else "" }}</td>
-        <td>{{ p.sex }}</td>
-        <td data-sort-value="{{ p.admission_date or '' }}">{{ p.admission_date|ymd }}</td>
+        {% if "age" in cols %}<td class="num">{{ p.age if p.age is not none else "" }}</td>{% endif %}
+        {% if "sex" in cols %}<td>{{ p.sex }}</td>{% endif %}
+        {% if "admission" in cols %}<td data-sort-value="{{ p.admission_date or '' }}">{{ p.admission_date|ymd }}</td>{% endif %}
         {% if extra_label %}{% set x = extra.get(p.ptid|int) %}<td data-sort-value="{{ x or '' }}">{{ x|ymd }}</td>{% endif %}
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  {% if page_size %}{{ pagination(page_size) }}{% endif %}
 </div>
 {%- endmacro %}
 

@@ -76,6 +76,8 @@
         th.setAttribute('aria-sort', i === index ? direction : 'none');
       });
       current = { index, direction };
+      // 並べ替えたことを知らせる（利用者選択のページ区切りが、1ページ目から出し直すために使う）
+      table.dispatchEvent(new CustomEvent("data-table:sort", { bubbles: true }));
     }
 
     headers.forEach((th, index) => {

@@ -126,6 +126,14 @@
 /* --- 利用者選択（ui.resident_picker） --- */
 .picker { margin: var(--space-3) 0; }
 .picker--searching .choices { opacity: .4; pointer-events: none; }   /* 打って探している間、フロアの切り替えは効かない */
+/* 利用者を選ぶポップアップ（.picker を含む .dialog）。約190行の一覧を中でスクロールできるよう、画面の大半を占める大きさにする。
+   枠・題と「閉じる」の行・中身のスクロールは .dialog の規則を使う。待機者の登録・ホームの帳票・予定の登録で同じ大きさになる。 */
+.dialog:has(.picker) { width: calc(100% - var(--space-6)); max-width: none; height: calc(100% - var(--space-6)); max-height: none; }
+.dialog:has(.picker)[open] { display: flex; flex-direction: column; }
+.dialog:has(.picker) .dialog__content { flex: 1; min-height: 0; max-height: none; }
+/* ページの切り替え（ui.pagination）。前へ・次へと、今のページを真ん中に出す。 */
+.pagination { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin: var(--space-2) 0; }
+.pagination__status { font-size: var(--font-sm); color: var(--color-muted); }
 
 /* --- 見出しと値の表（基本情報など） --- */
 .kv-table { width: 100%; border-collapse: collapse; }
