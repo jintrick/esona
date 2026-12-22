@@ -46,6 +46,29 @@ function loadSummaryFormStyles() {
 }
 
 describe("form entry interactions", () => {
+  it("warns while a text field with an empty warning is blank", async () => {
+    await import("../../app/static/js/form-messages.js");
+    document.body.innerHTML = `
+      <div class="field-group"><div class="field-group__fields">
+        <div class="form-field" data-key="note" data-empty-warning="empty"><input type="text"></div>
+        <div class="form-field" data-key="filled" data-empty-warning="empty"><input type="text" value="x"></div>
+      </div></div>`;
+    await loadFormScript();
+    const warned = (key) => document.querySelector(`[data-msg-key="${key}"]`) !== null;
+    const input = document.querySelector('[data-key="note"] input');
+    const type = (value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+    };
+
+    expect(warned("note")).toBe(true);
+    expect(warned("filled")).toBe(false);
+    type("7");
+    expect(warned("note")).toBe(false);
+    type("  ");
+    expect(warned("note")).toBe(true);
+  });
+
   it("enables a checked time and clears it when unchecked", async () => {
     await loadFormScript();
     document.body.innerHTML = `
@@ -522,6 +545,7 @@ describe("form entry interactions", () => {
   });
 
   it("fills the target fields from the saved record picked with a radio, and empties them for none", async () => {
+    vi.stubGlobal("confirm", vi.fn(() => false));
     await loadFormScript();
     document.body.innerHTML = `
       <form>
@@ -539,5 +563,65 @@ describe("form entry interactions", () => {
     expect([form.elements.visit_date.value, form.elements.hospital.value]).toEqual(["2026-12-15", "架空病院"]);
     none.click();
     expect([form.elements.visit_date.value, form.elements.hospital.value]).toEqual(["", ""]);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  async function copyButton(current, address) {
+    await loadFormScript();
+    document.body.innerHTML = `
+      <form>
+        <input type="text" name="destination">
+        <button type="button" data-copy-values='${JSON.stringify({ destination: address })}'
+          data-replace-confirm='{"destination":"destination"}'>copy</button>
+      </form>`;
+    const input = document.querySelector("input");
+    input.value = current;
+    window.SummaryForm.initialize();
+    document.querySelector("button").click();
+    return input;
+  }
+
+  it.each([[false, "old place"], [true, "new address"]])(
+    "asks with both values before a button replaces an entered value (answer %s)", async (answer, result) => {
+      vi.stubGlobal("confirm", vi.fn(() => answer));
+      const input = await copyButton("old place", "new address");
+
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirm.mock.calls[0][0]).toContain("old place");
+      expect(confirm.mock.calls[0][0]).toContain("new address");
+      expect(input.value).toBe(result);
+    },
+  );
+
+  it.each([["", "new address", "new address"], ["same", "same", "same"], ["old place", "", "old place"]])(
+    "does not ask when nothing entered would change (%j, %j)", async (current, address, result) => {
+      vi.stubGlobal("confirm", vi.fn(() => false));
+      window.Toast = { show: vi.fn() };
+      const input = await copyButton(current, address);
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(input.value).toBe(result);
+      expect(window.Toast.show).toHaveBeenCalledTimes(address ? 0 : 1);
+      delete window.Toast;
+    },
+  );
+
+  it("keeps every field when a multi-field copy is rejected", async () => {
+    vi.stubGlobal("confirm", vi.fn(() => false));
+    await loadFormScript();
+    document.body.innerHTML = `
+      <form>
+        <input type="text" name="from_note" value="from"><input type="text" name="to_note">
+        <input type="radio" name="from_chair" value="a" checked>
+        <input type="radio" name="to_chair" value="a"><input type="radio" name="to_chair" value="b" checked>
+        <button type="button" data-copy-fields='[["to_note","from_note"],["to_chair","from_chair"]]'
+          data-replace-confirm='{"to_note":"note","to_chair":"chair"}'>copy</button>
+      </form>`;
+    window.SummaryForm.initialize();
+    const form = document.querySelector("form");
+    document.querySelector("button").click();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect([form.elements.to_note.value, form.elements.to_chair.value]).toEqual(["", "b"]);
   });
 });

@@ -166,25 +166,46 @@
       update();
     }
 
+    // Buttons with data-replace-confirm ask before they change a value that is already entered,
+    // and leave everything as it is when there is nothing to copy. Returns whether to copy.
+    const mayReplace = (form, labels, copies) => {
+      const text = (value) => String(value ?? "").replace(/\r\n/g, "\n").trim();
+      if (copies.every(([, value]) => !text(value))) {
+        window.Toast?.show({ kind: "warning", text: "写す値がありません。", id: "nothing-to-copy" });
+        return false;
+      }
+      const changes = copies
+        .map(([name, value]) => ({ name, now: text(form.elements.namedItem(name)?.value), next: text(value) }))
+        .filter(({ now, next }) => now && now !== next);
+      if (changes.length === 0) return true;
+      const shown = (value) => value || "（空）";
+      if (changes.length === 1) {
+        const [{ now, next }] = changes;
+        return window.confirm(`${now}を${shown(next)}に置き換えますがよろしいですか？`);
+      }
+      const lines = changes.map(({ name, now, next }) => `${labels[name]}: ${now} → ${shown(next)}`);
+      return window.confirm(`${lines.join("\n")}\n置き換えますがよろしいですか？`);
+    };
+
     for (const button of root.querySelectorAll("[data-copy-fields], [data-copy-values]")) {
       button.addEventListener("click", () => {
         const form = button.closest("form");
         if (!form) return;
         const fields = JSON.parse(button.dataset.copyFields || "[]");
         const values = JSON.parse(button.dataset.copyValues || "{}");
-        for (const [targetName, sourceName] of fields) {
-          const source = form.elements.namedItem(sourceName);
-          const target = form.elements.namedItem(targetName);
-          if (source && target && "value" in source && "value" in target) target.value = source.value;
-        }
-        for (const [targetName, value] of Object.entries(values)) {
-          const target = form.elements.namedItem(targetName);
-          if (target && "value" in target) target.value = value;
-        }
-        const targets = [...fields.map(([targetName]) => targetName), ...Object.keys(values)];
-        for (const targetName of targets) {
-          const target = form.elements.namedItem(targetName);
-          if (!target || !("value" in target)) continue;
+        const writable = (name) => {
+          const element = form.elements.namedItem(name);
+          return element && "value" in element ? element : null;
+        };
+        const copies = [
+          ...fields.map(([targetName, sourceName]) => [targetName, writable(sourceName)?.value]),
+          ...Object.entries(values),
+        ].filter(([targetName, value]) => value !== undefined && writable(targetName));
+        if (button.dataset.replaceConfirm
+          && !mayReplace(form, JSON.parse(button.dataset.replaceConfirm), copies)) return;
+        for (const [targetName, value] of copies) writable(targetName).value = value;
+        for (const [targetName] of copies) {
+          const target = writable(targetName);
           // A radio field resolves to a RadioNodeList; send events through its selected input.
           const controls = typeof target.dispatchEvent === "function"
             ? [target]
@@ -216,6 +237,21 @@
       const names = block.dataset.gatedBy.split(" ");
       const update = () => block.toggleAttribute("inert", !names.every((name) => valueOf(name) !== ""));
       for (const name of names) watch(name, update);
+      update();
+    }
+
+    // A text field with data-empty-warning shows that warning while it is blank. It never blocks saving.
+    for (const item of root.querySelectorAll(".form-field[data-empty-warning]")) {
+      const input = item.querySelector("input, textarea");
+      if (!input || !window.FormMessages) continue;
+      const update = () => {
+        if (input.value.trim() === "") {
+          window.FormMessages.set(item.dataset.key, { kind: "warning", text: item.dataset.emptyWarning, id: "empty" });
+        } else {
+          window.FormMessages.clear(item.dataset.key, "empty");
+        }
+      };
+      input.addEventListener("input", update);
       update();
     }
 

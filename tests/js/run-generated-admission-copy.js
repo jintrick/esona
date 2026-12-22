@@ -35,6 +35,16 @@ for (const [name, expected] of Object.entries(copiedValues)) {
   assert.equal(group.hidden, false, `${name} が入力対象ページに表示される`);
   assert.notEqual(valueFor(name), expected, `${name} は複写前には迎えの値と異なる`);
 }
+// 入力済みの別の値があるときは確認し、やめると残る。進めると写る。
+const [name] = Object.keys(copiedValues);
+controlsFor(name)[0].value = "入力済みの別の値";
+let answer = false;
+let asked = 0;
+dom.window.confirm = () => { asked += 1; return answer; };
+action.click();
+assert.equal(asked, 1, "確認が出る");
+assert.equal(valueFor(name), "入力済みの別の値", "やめると値が残る");
+answer = true;
 action.click();
 for (const [name, expected] of Object.entries(copiedValues)) {
   assert.equal(valueFor(name), expected, `${name} に迎えの回答が一度の操作で写る`);

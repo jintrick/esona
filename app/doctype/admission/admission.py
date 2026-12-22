@@ -10,8 +10,11 @@ from app.forms.access_migration import (
     AccessColumn, AccessDuplicateRule, AccessExclusion, AccessJoin, AccessLookup, AccessMigration, AccessTable,
 )
 from app.forms.input_layout import Control, FormAction, Group, Section, ValueCondition
-from app.forms.print_layout import PrintChoice, PrintNode, date_print_nodes
+from app.forms.print_layout import PrintNode, date_print_cell, time_print_cell
 from app.forms.printing import display, format_print_date, format_print_time_parts, format_short_time, format_transport
+from app.forms.transport_ticket import (
+    PUBLIC_CAR, WHEELCHAIR_CHOICES, ticket_controls, ticket_print_group, ticket_print_values, validate_departure,
+)
 from app.importer import (
     AdmissionImportKey, fetch_admission_external_state, fetch_admission_import, fetch_admission_imports,
 )
@@ -65,7 +68,7 @@ def _is_short_stay(values: dict[str, object]) -> bool:
 
 
 def _has_public_car(values: dict[str, object]) -> bool:
-    return any(values.get(key) == "公用車" for key in ("admission_transport", "discharge_transport"))
+    return any(values.get(key) == PUBLIC_CAR for key in ("admission_transport", "discharge_transport"))
 
 
 def _dialog_title(values: dict[str, object]) -> str:
@@ -133,61 +136,9 @@ def build_bbs_message(values: dict[str, Any]) -> str:
     return message
 
 
-def _date_print_node(
-    identifier: str,
-    prefix: str,
-    source_key: str,
-    label: str,
-    *,
-    include_year: bool = True,
-    include_weekday: bool = False,
-    transport_key: str = "",
-) -> PrintNode:
-    def has_value(values: Mapping[str, Any]) -> bool:
-        return bool(values.get(source_key)) and (
-            not transport_key or values.get(transport_key) == "公用車"
-        )
-
-    children = list(date_print_nodes(
-        prefix, label, include_year=include_year, when=has_value,
-    ))
-    if include_weekday:
-        children.append(PrintNode("value", value_key=f"{prefix}_weekday", when=has_value))
-    return PrintNode("cell", identifier=identifier, children=tuple(children))
-
-
-def _time_print_node(
-    identifier: str,
-    prefix: str,
-    source_key: str,
-    label: str = "",
-    transport_key: str = "",
-    *,
-    wrap_parens: bool = False,
-) -> PrintNode:
-    def has_value(values: Mapping[str, Any]) -> bool:
-        return bool(values.get(source_key)) and (
-            not transport_key or values.get(transport_key) == "公用車"
-        )
-
-    children = []
-    if wrap_parens:
-        children.append(PrintNode("text", text="("))
-    if label:
-        children.append(PrintNode("text", text=label))
-    children.extend((
-        PrintNode("value", value_key=f"{prefix}_hour", when=has_value),
-        PrintNode("unit", text="時", when=has_value),
-        PrintNode("value", value_key=f"{prefix}_minute", when=has_value),
-        PrintNode("unit", text="分", when=has_value),
-    ))
-    if wrap_parens:
-        children.append(PrintNode("text", text="）"))
-    return PrintNode("cell", identifier=identifier, children=tuple(children))
-
-
 TRANSPORT_CHOICES = ("公用車", "家族", "タクシー", "その他")
-WHEELCHAIR_CHOICES = ("普通", "リクライニング", "なし", "ストレッチャー")
+
+
 def _prepare_input(values: dict[str, object]) -> dict[str, object]:
     for method_key, date_key, time_key in (
         ("admission_transport", "pickup_departure_date", "pickup_departure_time"),
@@ -262,12 +213,8 @@ def _validate_input(values: dict[str, object]) -> FormErrors:
     for key in HEAVY_CARE_FIELDS:
         if values.get(key) and key in inactive_fields:
             errors.add_error(key, "SSで入所日に有効な要介護4以上の認定がある場合だけ入力できます。")
-    for date_key, time_key in (
-        ("pickup_departure_date", "pickup_departure_time"),
-        ("dropoff_departure_date", "dropoff_departure_time"),
-    ):
-        if values.get(time_key) and not values.get(date_key):
-            errors.add_error(date_key, "出発時刻を選んだ場合は出発日も入力してください。")
+    for prefix in ("pickup", "dropoff"):
+        validate_departure(values, prefix, errors)
     return errors
 
 
@@ -364,76 +311,8 @@ def _print_extras(values: dict[str, object]) -> dict[str, Any]:
         ("admission_transport", "pickup"),
         ("discharge_transport", "dropoff"),
     ):
-        departure_date = values.get(f"{prefix}_departure_date")
-        departure_time = values.get(f"{prefix}_departure_time")
-        if values.get(transport_key) != "公用車":
-            for suffix in ("departure_date", "departure_time", "destination", "wheelchair", "companions", "notes"):
-                extras[f"{prefix}_{suffix}"] = None
-            departure_date = None
-            departure_time = None
-        for part in ("year", "month", "day"):
-            extras[f"{prefix}_departure_date_{part}"] = format_print_date(departure_date, part)
-        hour, minute = format_print_time_parts(departure_time)
-        extras[f"{prefix}_departure_time_hour"] = hour
-        extras[f"{prefix}_departure_time_minute"] = minute
+        extras.update(ticket_print_values(values, prefix, transport_key, floor_key="room_name"))
     return extras
-
-
-def _transport_ticket(direction: str, prefix: str) -> PrintNode:
-    transport_key = "admission_transport" if prefix == "pickup" else "discharge_transport"
-    return PrintNode("group", identifier=f"{prefix}-ticket", label=f"送迎票（{direction}）", children=(
-        PrintNode("row", identifier=f"{prefix}-ticket-date-row", children=(
-            _date_print_node(
-                f"{prefix}-ticket-date", "written_on", "written_on", "日付：", include_year=False,
-            ),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-departure", children=(
-            _date_print_node(
-                f"{prefix}-ticket-departure-date", f"{prefix}_departure_date", f"{prefix}_departure_date",
-                "出発日時：", transport_key=transport_key,
-            ),
-            _time_print_node(
-                f"{prefix}-ticket-departure-time", f"{prefix}_departure_time", f"{prefix}_departure_time",
-                transport_key=transport_key,
-            ),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-resident", children=(
-            PrintNode("cell", identifier=f"{prefix}-ticket-resident-name", label="利用者氏名：", value_key="resident_name"),
-            PrintNode("cell", identifier=f"{prefix}-ticket-honorific", text="様"),
-            PrintNode("cell", identifier=f"{prefix}-ticket-floor", children=(
-                PrintNode("value", value_key="resident_floor_number"),
-                PrintNode("unit", text="F", when=_has_room_name),
-            )),
-            PrintNode("cell", identifier=f"{prefix}-ticket-resident-id", label="ID：", value_key="resident_id"),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-wheelchair-row", children=(
-            PrintNode("cell", identifier=f"{prefix}-ticket-wheelchair", label="車椅子：", value_key=f"{prefix}_wheelchair", choices=(
-                PrintChoice("普通", "普通"),
-                PrintChoice("リクライニング", "リクライニング"),
-                PrintChoice("ストレッチャー", "ストレッチャー"),
-                PrintChoice("なし", "なし"),
-            )),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-destination-row", children=(
-            PrintNode("cell", identifier=f"{prefix}-ticket-destination", label="行き先：", value_key=f"{prefix}_destination"),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-companions-row", children=(
-            PrintNode("cell", identifier=f"{prefix}-ticket-companions", label="同乗者：", value_key=f"{prefix}_companions"),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-driver-row", children=(
-            PrintNode("cell", identifier=f"{prefix}-ticket-driver", label="運転者："),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-notes-row", children=(
-            PrintNode("cell", identifier=f"{prefix}-ticket-notes", label="備考：", value_key=f"{prefix}_notes"),
-        )),
-        PrintNode("row", identifier=f"{prefix}-ticket-record", children=(
-            _date_print_node(
-                f"{prefix}-ticket-record-date", "written_on", "written_on", "日付", include_year=False,
-            ),
-            PrintNode("cell", identifier=f"{prefix}-ticket-recipient", label="受取者"),
-            PrintNode("cell", identifier=f"{prefix}-ticket-writer", label="記入者", value_key="writer"),
-        )),
-    ))
 
 
 _ADMISSION_SLIP = (
@@ -465,20 +344,20 @@ _ADMISSION_SLIP = (
     )),
     PrintNode("group", identifier="admission-schedule", children=(
         PrintNode("row", identifier="admission-datetime", children=(
-            _date_print_node(
+            date_print_cell(
                 "admission-date", "admission_date", "admission_date", "入所日時：", include_weekday=True,
             ),
-            _time_print_node("admission-time", "admission_time", "admission_time"),
-            _time_print_node(
+            time_print_cell("admission-time", "admission_time", "admission_time"),
+            time_print_cell(
                 "arrival-time", "arrival_time", "arrival_time", "到着時刻：", wrap_parens=True,
             ),
             PrintNode("cell", identifier="admission-transport", value_key="admission_transport"),
         )),
         PrintNode("row", identifier="discharge-datetime", children=(
-            _date_print_node(
+            date_print_cell(
                 "discharge-date", "discharge_date", "discharge_date", "退所日時：", include_weekday=True,
             ),
-            _time_print_node("discharge-time", "discharge_time", "discharge_time"),
+            time_print_cell("discharge-time", "discharge_time", "discharge_time"),
             PrintNode("cell", identifier="discharge-transport", value_key="discharge_transport"),
         )),
     )),
@@ -519,8 +398,8 @@ PRINT_STRUCTURE = (PrintNode("document", identifier="admission-document", childr
         PrintNode("copy", identifier="admission-lower", children=_ADMISSION_SLIP),
     )),
     PrintNode("section", identifier="transport-sheet", when=_has_public_car, children=(
-        _transport_ticket("入所", "pickup"),
-        _transport_ticket("退所", "dropoff"),
+        ticket_print_group("入所", "pickup", "admission_transport", floor_key="room_name"),
+        ticket_print_group("退所", "dropoff", "discharge_transport", floor_key="room_name"),
     )),
 )),)
 
@@ -543,21 +422,15 @@ INPUT_SECTIONS = (
             Control("antigen_test_time", time_suggestion=lambda _: "10:00"),
         ), key="transport", context_fields=("admission_time", "discharge_date", "discharge_time")),
         Group("迎え", (
-            Control("pickup_departure_date", value_suggestion=_pickup_departure_date),
-            Control("pickup_departure_time", time_suggestion=_pickup_departure_time),
-            Control("pickup_destination", actions=(
-                FormAction("台帳の住所から取り込む", copy_values=(("pickup_destination", "resident_address"),)),
-            )),
-            Control("pickup_wheelchair"), Control("pickup_companions"), Control("pickup_notes"),
+            *ticket_controls(
+                "pickup", date_suggestion=_pickup_departure_date, time_suggestion=_pickup_departure_time,
+            ),
         ), visible_when=ValueCondition((("admission_transport", ("公用車",)),)), key="pickup",
            context_fields=("admission_time", "before_status", "before_facility")),
         Group("送り", (
-            Control("dropoff_departure_date", value_suggestion=_dropoff_departure_date),
-            Control("dropoff_departure_time", time_suggestion=_dropoff_departure_time),
-            Control("dropoff_destination", actions=(
-                FormAction("台帳の住所から取り込む", copy_values=(("dropoff_destination", "resident_address"),)),
-            )),
-            Control("dropoff_wheelchair"), Control("dropoff_companions"), Control("dropoff_notes"),
+            *ticket_controls(
+                "dropoff", date_suggestion=_dropoff_departure_date, time_suggestion=_dropoff_departure_time,
+            ),
         ), visible_when=ValueCondition((("discharge_transport", ("公用車",)),)), actions=(
             FormAction(
                 "この内容を送りに複写",

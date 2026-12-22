@@ -177,6 +177,55 @@ def date_print_nodes(
     return tuple(nodes)
 
 
+def date_print_cell(
+    identifier: str,
+    value_prefix: str,
+    source_key: str,
+    label: str,
+    *,
+    include_year: bool = True,
+    include_weekday: bool = False,
+    shown_when: Callable[[Mapping[str, Any]], bool] | None = None,
+) -> PrintNode:
+    """日付の欄。source_key に値があり shown_when を満たすときだけ、年月日と単位を出す。"""
+    def has_value(values: Mapping[str, Any]) -> bool:
+        return bool(values.get(source_key)) and (shown_when is None or shown_when(values))
+
+    children = list(date_print_nodes(value_prefix, label, include_year=include_year, when=has_value))
+    if include_weekday:
+        children.append(PrintNode("value", value_key=f"{value_prefix}_weekday", when=has_value))
+    return PrintNode("cell", identifier=identifier, children=tuple(children))
+
+
+def time_print_cell(
+    identifier: str,
+    value_prefix: str,
+    source_key: str,
+    label: str = "",
+    *,
+    shown_when: Callable[[Mapping[str, Any]], bool] | None = None,
+    wrap_parens: bool = False,
+) -> PrintNode:
+    """「時」「分」の欄。source_key に値があり shown_when を満たすときだけ、時刻を出す。"""
+    def has_value(values: Mapping[str, Any]) -> bool:
+        return bool(values.get(source_key)) and (shown_when is None or shown_when(values))
+
+    children = []
+    if wrap_parens:
+        children.append(PrintNode("text", text="("))
+    if label:
+        children.append(PrintNode("text", text=label))
+    children.extend((
+        PrintNode("value", value_key=f"{value_prefix}_hour", when=has_value),
+        PrintNode("unit", text="時", when=has_value),
+        PrintNode("value", value_key=f"{value_prefix}_minute", when=has_value),
+        PrintNode("unit", text="分", when=has_value),
+    ))
+    if wrap_parens:
+        children.append(PrintNode("text", text="）"))
+    return PrintNode("cell", identifier=identifier, children=tuple(children))
+
+
 @dataclass(frozen=True)
 class PrintNoteList:
     items: tuple[str, ...]

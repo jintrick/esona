@@ -27,6 +27,19 @@
 &lt;/div&gt;{% endraw %}</pre>
 {% endcall %}
 
+{% call ui.panel("空のときの警告") %}
+  <p class="text-note">入力欄の配置（<code>Control</code>）の <code>empty_warning</code> を指定した文字の入力欄は、空のあいだ警告を出します。保存は止めません。</p>
+  <div class="field-group" data-print-id="sg-group-empty">
+    <div class="field-label">付記</div>
+    <div class="field-group__fields">
+      <div class="form-field" data-key="sg_empty" data-print-id="sg_empty" data-empty-warning="付記が空です。">
+        <label class="field-label" for="sg_empty_input">薬の付記</label>
+        <span class="with-unit"><input type="text" class="input input--long" id="sg_empty_input"></span>
+      </div>
+    </div>
+  </div>
+{% endcall %}
+
 {% call ui.panel("FormMessages（ブラウザ側から出す・消す）") %}
   <p class="text-note">入力中に判定して出すメッセージの動きを試せます。同じ見た目で、行の下に出ます。同じ id のメッセージは置き換わり、枠の色は残っているメッセージで決まります。</p>
   <div class="field-group" data-print-id="sg-group-live">

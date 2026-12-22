@@ -70,6 +70,8 @@ def active_pages(
                 for field in visible_group_fields
                 if field.kind != "calculated" and field.input_visible
             )
+            if not visible_input_keys:   # 尋ねる欄が無いページは通らない
+                continue
             page = Page(
                 key=page.key,
                 group=page.group,

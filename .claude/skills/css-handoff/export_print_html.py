@@ -32,6 +32,7 @@ import psycopg2.sql  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import config, db, wizard_store  # noqa: E402
+from app.calendars import CALENDARS, ImedicCalendarDefinition  # noqa: E402
 from app.doctype import FORM_DEFINITIONS  # noqa: E402
 from app.forms.definition import FormDefinition  # noqa: E402
 from app.main import app, summary_url  # noqa: E402
@@ -67,6 +68,13 @@ def fake_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
         pairs = zip(params.get("ptids") or (), params.get("record_ids") or ())
         if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
             return [{**record, "record_id": str(record["rireki_id"])}]
+        return []
+    if sql_file == "discharge_record.sql":
+        record = _CURRENT_IMEDIC.get("record")
+        if record and (str(record.get("ptid")), str(record.get("rireki_id"))) == (
+            str(params.get("ptid")), str(params.get("record_id")),
+        ):
+            return [dict(record)]
         return []
     if sql_file == "summary_basic_batch.sql":
         # 利用者IDと基準日の組ごとに1行。見本の利用者の組だけ、基本情報の行に組の印を付けて返す。
@@ -189,7 +197,11 @@ def _export_wizard_record(
     payload: dict[str, Any],
 ):
     """ウィザードで入力する予定の帳票を、画面と同じ順に1ページずつ答えて保存し、印刷画面を返す。失敗なら None。"""
-    base = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
+    calendar_key = next(
+        calendar.key for calendar in CALENDARS.values()
+        if isinstance(calendar, ImedicCalendarDefinition) and calendar.form_key == key
+    )
+    base = f"/calendars/{calendar_key}/records/{ptid}/{record_id}?calendar_dialog=1"
 
     def fail(response) -> None:
         (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")

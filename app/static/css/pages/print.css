@@ -199,6 +199,9 @@
 
 [data-print-role="unit"] { font-size: var(--font-print-sm); }
 
+/* 送迎票は、どの帳票でも帳票とは別の紙に出す。 */
+.print-document [data-print-id="transport-sheet"] { break-before: page; }
+
 /* margin: 0 でブラウザ既定のURL等ヘッダ・フッタを消し、余白は .print-frame と .report-sheet で確保する。
    画面用と印刷用の違いは背景・影（枠線）・外側の余白だけに留め、画面で見た形そのままに印刷されるようにする。 */
 @page { size: A4; margin: 0; }

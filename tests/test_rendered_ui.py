@@ -215,13 +215,33 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         })
 
     add_dialog("discharge_contact-new-dialog")
-    created = client.post(f"{discharge_path}?calendar_dialog=1", data={"_external_summary_id": ""})
+    record_url = f"{discharge_path}?calendar_dialog=1"
+    opened = client.get(record_url).text
+    wizard_id = BeautifulSoup(opened, "html.parser").select_one('[name="_wizard_id"]')["value"]
+    answers = {"_wizard_id": wizard_id, "_external_summary_id": "", "discharge_transport": "公用車"}
+    answers["request_medicine"] = "1"   # 付記のページと、空の付記の警告を出す
+    step = opened
+    while "data-wizard-review" not in step:
+        if 'data-wizard-page="document-notes"' in step:
+            pages.append({
+                "name": "discharge_contact-notes-page",
+                "html": _insert_into_empty_element(discharge_calendar, "calendar-dialog-content", step),
+            })
+        moved = client.post(record_url, data={**answers, "_wizard_action": "next"})
+        assert moved.status_code == 200, moved.text
+        step = client.get(moved.json()["next_url"]).text
+    pages.append({
+        "name": "discharge_contact-review",
+        "html": _insert_into_empty_element(discharge_calendar, "calendar-dialog-content", step),
+    })
+    created = client.post(record_url, data={**answers, "_wizard_action": "confirm"})
     assert created.status_code == 200, created.text
     discharge_id = created.json()["summary_id"]
     cleanup.append(discharge_id)
     add_dialog("discharge_contact-saved-dialog")
     discharge_ptid = int(discharge_path.split("/")[-2])
     get_page("discharge_contact-edit", summary_url("discharge_contact", discharge_ptid, discharge_id))
+    get_page("discharge_contact-print", summary_url("discharge_contact", discharge_ptid, discharge_id, "print"))
 
     invalid = client.post(
         summary_url("kango", ptid),

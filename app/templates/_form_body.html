@@ -9,6 +9,10 @@
   {% else %}{% set _ = copied_values.data.update({target: values.get(source) or ''}) %}{% endif %}
 {% endfor %}
 {% set action_data = namespace(values={"copy-fields": copied_fields.data, "copy-values": copied_values.data}) %}
+{#- 入力済みの値が変わる前に確認する。値は写し先の項目キーと項目名（form.js）。 #}
+{% set replace_labels = namespace(data={}) %}
+{% for target, source in action.copy_values + action.copy_fields %}{% set _ = replace_labels.data.update({target: form.schema.all_fields[target].label}) %}{% endfor %}
+{% set _ = action_data.values.update({"replace-confirm": replace_labels.data}) %}
 {% if action.visibility_values %}{% set _ = action_data.values.update({"visible-when": action.visibility_values}) %}{% endif %}
 {% set visibility = namespace(missing=false) %}
 {% for key in action.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
@@ -17,7 +21,8 @@
 {{ ui.button(action.label, kind="small", attrs=action_attrs.value, data_attrs=action_data.values) }}
 {%- endmacro %}
 {% macro render_group(g, fields) -%}
-  {% set single = fields|length == 1 %}
+  {#- 定義に項目が2つ以上あるまとまりは、1つだけ見えるときも項目名を出す。 #}
+  {% set single = fields|length == 1 and g.fields|length == 1 %}
   {% set visibility = namespace(missing=false) %}
   {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
   <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}{% if g.header %} field-group--header{% endif %}"{% if g.print_id %} data-print-id="{{ g.print_id }}"{% endif %}{% if g.header %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if not wizard_enabled and g.gated_by %} data-gated-by="{{ g.gated_by|join(' ') }}"{% endif %}{% if not wizard_enabled and g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if not wizard_enabled and g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
@@ -28,7 +33,7 @@
       {% set src = origin.get(f.key) %}
       {% set field_visibility = namespace(missing=false) %}
       {% for key in f.visibility_values %}{% if key not in rendered_field_keys %}{% set field_visibility.missing = true %}{% endif %}{% endfor %}
-      <div class="form-field kind-{{ f.kind }}{% if f.key in errors_by_field %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" data-print-id="{{ 'header-' ~ f.key if g.header else f.key }}" id="item-{{ f.key }}"{% if wizard_enabled and f.visible_when and f.visibility_values %} data-visible-when="{{ f.visibility_values|tojson|forceescape }}"{% if field_visibility.missing %} data-server-visible{% endif %}{% if not f.visible_when(values) %} hidden{% endif %}{% endif %}>
+      <div class="form-field kind-{{ f.kind }}{% if f.key in errors_by_field %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" data-print-id="{{ 'header-' ~ f.key if g.header else f.key }}" id="item-{{ f.key }}"{% if f.empty_warning %} data-empty-warning="{{ f.empty_warning }}"{% endif %}{% if wizard_enabled and f.visible_when and f.visibility_values %} data-visible-when="{{ f.visibility_values|tojson|forceescape }}"{% if field_visibility.missing %} data-server-visible{% endif %}{% if not f.visible_when(values) %} hidden{% endif %}{% endif %}>
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
@@ -139,6 +144,11 @@
       </div>
       {% endfor %}
     </div>
+    {% if group.warnings %}
+    <div class="field-group__messages">
+      {% for label, text in group.warnings %}{{ ui.message("warning", text, label=label) }}{% endfor %}
+    </div>
+    {% endif %}
     <div class="field-group__action">
       {% if group.changeable %}{{ ui.button("変更", kind="secondary", type="submit", attrs='name="_wizard_action" value="change:' ~ group.key ~ '"') }}{% endif %}
     </div>
