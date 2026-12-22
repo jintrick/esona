@@ -1,7 +1,7 @@
 """施設業務日誌（1フロア・1日分）。記録は利用者ではなく「フロアと日付」ごとに1件（ADR 0022）。
 
-i-MEDIC から数えられる人数は取り込み値として入り、職員が直せる。受診状況・外出外泊・転入転出の明細と
-看護処置等の人数は、1回目では職員が入力する（2回目で取り込む）。
+i-MEDIC から数えられる人数は取り込み値として入り、職員が直せる。看護処置等の人数は、看護処置状況の
+割り当てから新規作成のときに入る（ADR 0020）。受診状況・外出外泊・転入転出の明細は、職員が入力する（#68 で取り込む）。
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import datetime as dt
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from app import config, importer
+from app import config, importer, nursing_care_schedule
 from app.forms.definition import FormDefinition, FormHooks
 from app.doctype.daily_log.access_mapping import ACCESS_MIGRATION
 from app.forms.errors import FormErrors
@@ -181,6 +181,12 @@ def print_extras(values: dict[str, Any]) -> dict[str, str]:
 
 def fetch_import(floor: str, wards: tuple[str, ...], day: dt.date) -> importer.Imported:
     return importer.fetch_daily_log_counts(floor, wards, day)
+
+
+def fetch_procedure_defaults(wards: tuple[str, ...], day: dt.date) -> dict[str, int]:
+    """看護処置等の初期値。その日付の曜日の割り当てを、フロアの病棟の現在の在所者について数える。"""
+    counts = nursing_care_schedule.count_floor_procedures(day.isoweekday(), importer.fetch_resident_directory(), wards)
+    return {PROCEDURE_KEYS[number]: count for number, count in counts.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -440,5 +446,6 @@ FORM = FormDefinition(
     ),
     input_scripts=("js/daily-log.js",),
     fetch_floor_day_import=fetch_import,
+    fetch_floor_day_defaults=fetch_procedure_defaults,
     access_migration=ACCESS_MIGRATION,
 )

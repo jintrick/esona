@@ -112,6 +112,8 @@ class FormDefinition:
     subject: Literal["resident", "floor_day"] = "resident"
     # フロアと日付の帳票の取り込み。引数は フロア名・そのフロアとして数える病棟名・日付。
     fetch_floor_day_import: Callable[[str, tuple[str, ...], dt.date], Any] | None = None
+    # フロアと日付の帳票の新規作成だけに入る初期値（i-MEDIC の取り込み値ではない。保存されるが出どころは記録しない）。
+    fetch_floor_day_defaults: Callable[[tuple[str, ...], dt.date], dict[str, Any]] | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.schema, name)

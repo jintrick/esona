@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 
+import psycopg2
 import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
@@ -359,3 +360,78 @@ def test_saved_record_on_a_floor_outside_the_setting_is_not_changed_from_the_scr
     monkeypatch.setenv("DAILY_LOG_FLOORS", '{"３Fフロア": ["３Fフロア"]}')
     client.post(f"/daily_log/{summary_id}", data={"manager_care": "変更後"}, follow_redirects=False)
     assert store.get(summary_id)["field_values"]["manager_care"] == "変更前"
+
+
+# --- 看護処置等の初期値（看護処置状況の割り当てから数える。ADR 0020） ------------
+
+NEW_ANNEX = "新館フロア"
+ANNEX_WARD_1, ANNEX_WARD_2, FLOOR_2 = "新館１Fフロア", "新館２Fフロア", "２Fフロア"
+TUESDAY, WEDNESDAY = 2, 3  # 2026-09-01 は火曜、2026-09-02 は水曜
+
+
+def _save_schedule(weekday, ward, residents, selected):
+    """看護処置状況の保存と同じく、読んだ版番号を付けて保存する。"""
+    from app import nursing_care_schedule
+    version, _ = nursing_care_schedule.read_assignments(weekday, ward, residents)
+    nursing_care_schedule.save_assignments(weekday, ward, residents, selected, expected_version=version)
+
+
+@pytest.fixture
+def nursing_roster(monkeypatch):
+    people = [
+        {"ptid": 9101, "name": "架空 一", "ward_name": ANNEX_WARD_1, "in_residence": True},
+        {"ptid": 9102, "name": "架空 二", "ward_name": ANNEX_WARD_2, "in_residence": True},
+        {"ptid": 9103, "name": "架空 三", "ward_name": ANNEX_WARD_1, "in_residence": False},  # 退所済み
+        {"ptid": 9104, "name": "架空 四", "ward_name": FLOOR_2, "in_residence": True},
+    ]
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
+    ptids = [person["ptid"] for person in people]
+    # 退所済みの 9103 にも割り当てを置き、在所者だけが数えられることを確かめる。
+    _save_schedule(TUESDAY, ANNEX_WARD_1, {9101, 9103}, {(9101, 1), (9101, 10), (9103, 10)})
+    _save_schedule(TUESDAY, ANNEX_WARD_2, {9102}, {(9102, 10)})
+    _save_schedule(TUESDAY, FLOOR_2, {9104}, {(9104, 10)})
+    _save_schedule(WEDNESDAY, ANNEX_WARD_1, {9101}, {(9101, 2)})
+    yield
+    with db.app_cursor() as cur:
+        cur.execute("DELETE FROM nursing_care_assignment WHERE ptid = ANY(%s)", (ptids,))
+        cur.execute("DELETE FROM nursing_care_schedule_save WHERE weekday IN (2, 3)")
+        cur.execute("DELETE FROM nursing_care_schedule_version WHERE ward IN (%s, %s, %s)",
+                    (ANNEX_WARD_1, ANNEX_WARD_2, FLOOR_2))
+
+
+def test_new_record_starts_with_the_nursing_care_counts_of_its_weekday_and_floor(client, nursing_roster):
+    page = client.get("/daily_log/new", params={"floor": NEW_ANNEX, "date": DAY.isoformat()})
+    assert page.status_code == 200
+    assert _input_value(page.text, "procedure_1") == "1"
+    assert _input_value(page.text, "procedure_10") == "2"   # 9101 と 9102。退所済みの 9103 は数えない
+    assert _input_value(page.text, "procedure_2") == "0"
+
+
+def test_new_record_counts_the_weekday_of_the_date_asked_for(client, nursing_roster):
+    page = client.get("/daily_log/new", params={"floor": NEW_ANNEX, "date": "2026-09-02"})
+    assert _input_value(page.text, "procedure_2") == "1"
+    assert _input_value(page.text, "procedure_10") == "0"
+
+
+def test_new_record_counts_only_the_floor_it_is_made_for(client, nursing_roster):
+    page = client.get("/daily_log/new", params={"floor": FLOOR_2, "date": DAY.isoformat()})
+    assert _input_value(page.text, "procedure_10") == "1"
+    assert _input_value(page.text, "procedure_1") == "0"
+
+
+def test_saved_procedure_counts_are_kept_as_entered_and_not_counted_again(client, nursing_roster, monkeypatch):
+    summary_id = _create(client, floor=NEW_ANNEX, data={"procedure_10": "5"})
+    assert store.get(summary_id)["field_values"]["procedure_10"] == 5
+    _save_schedule(TUESDAY, ANNEX_WARD_1, {9101, 9103}, set())
+    page = client.get(f"/daily_log/{summary_id}")
+    assert _input_value(page.text, "procedure_10") == "5"
+
+
+def test_new_record_shows_a_retry_message_when_imedic_cannot_be_read(client, nursing_roster, monkeypatch):
+    def unavailable(*_):
+        raise psycopg2.OperationalError("接続できません")
+
+    monkeypatch.setattr(importer, "fetch_daily_log_counts", unavailable)
+    response = client.get("/daily_log/new", params={"floor": NEW_ANNEX, "date": DAY.isoformat()})
+    assert response.status_code == 503
+    assert "もう一度開いてください" in response.text

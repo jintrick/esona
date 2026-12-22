@@ -1,5 +1,7 @@
 """曜日ごとの看護処置の割り当てを独自DBに保存する。"""
 
+from collections import Counter
+
 from app import db
 from app.db.optimistic_lock import advance_version
 
@@ -88,3 +90,20 @@ def save_assignments(
             """,
             [(weekday, ptid, procedure) for ptid, procedure in selected - stored],
         )
+
+
+def residents_on_ward(people: list[dict], ward: str) -> list[dict]:
+    """病棟の在所者。看護処置状況の画面と、施設業務日誌の初期値が同じ数え方を使う。"""
+    return [person for person in people if person["in_residence"] and person["ward_name"] == ward]
+
+
+def count_floor_procedures(weekday: int, people: list[dict], wards: tuple[str, ...]) -> dict[int, int]:
+    """フロア（病棟の集まり）の、曜日ごとの処置の人数。割り当てが無い処置は 0。
+
+    在所者は1つの病棟にだけ属するので、病棟ごとの数の合計がそのままフロアの人数になる。
+    """
+    ptids = {person["ptid"] for ward in wards for person in residents_on_ward(people, ward)}
+    with db.app_cursor() as cur:
+        assignments = _read(cur, weekday, ptids)
+    counts = Counter(procedure for _, procedure in assignments)
+    return {procedure: counts.get(procedure, 0) for procedure in PROCEDURES}
