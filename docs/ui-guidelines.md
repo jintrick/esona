@@ -210,6 +210,7 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 | `/daily_log/open?floor=&date=` | そのフロア・日付の日誌の有無と行き先を返す（JSON。ページではない）。ポップアップが次へ進む前に使う |
 | `/daily_log/new?floor=&date=` | 新規作成（その日のその階の在所の人数を取り込む） |
 | `/daily_log/{サマリーID}` と `/daily_log/{サマリーID}/print` | 修正と表示・印刷（フロアと日付の帳票。利用者の帳票の URL は使わない） |
+| `/nursing-care-schedule/?weekday=&floor=&dialog=1` | 施設業務日誌の「看護処置状況を開く」が読む断片（ページではない）。保存すると、そのフロアの処置ごとの人数（JSON）を返す |
 
 - 帳票を足すときは、項目・配置・取り込み元・引き継ぎ方針を `app/doctype/<帳票キー>/<帳票キー>.py` に定義し、`app/doctype/__init__.py` に登録する。URLは `summary_url()`（入力・印刷）と `form_records_url()`（利用者ごとの帳票の一覧）で作り、テンプレートに直接書かない。
 - 施設業務日誌のように利用者に結びつかない帳票（`FormDefinition.subject = "floor_day"`）は、`/{slug}/{利用者ID}/…` の URL を作らず、上の表の専用の URL に置く。保存・履歴・同時保存の検査・印刷の仕組みは利用者の帳票と共通（docs/adr/0022）。
@@ -260,7 +261,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 別の項目に値があるあいだ入力できない欄は、項目定義の `inactive_when`（相手の項目のキー）で宣言する。動きは `app/static/js/form.js` が共通で行い、帳票ごとにスクリプトを書かない。入力できない欄は薄い灰色で表示される（`/styleguide/form-controls` に見本）。
 - 特定の値のときだけ入力できなくする欄は、`inactive_values` を足す（例: 緊急の受診は予約時間を入力できない）。
 - 別の項目（選択肢）を選ぶまで、以降のまとまりを入力できなくするときは、入力配置の `Group` の `gates`（選ぶ項目のキー）で宣言する。薄く表示され、値は消えず、そのまま送られる。
-- HTML 断片を読み込むポップアップは、`<dialog class="dialog">` に `.dialog__bar`（見出しと「閉じる」）と `.dialog__content`（中身。スクロールする）を置き、`app/static/js/dialog-content.js`（`window.DialogContent`）で読み込んで開く。見た目は `components.css`。カレンダーとホームがこの形。
+- HTML 断片を読み込むポップアップは、`<dialog class="dialog">` に `.dialog__bar`（見出しと「閉じる」）と `.dialog__content`（中身。スクロールする）を置き、`app/static/js/dialog-content.js`（`window.DialogContent`）で読み込んで開く。見た目は `components.css`。カレンダーとホームがこの形。施設業務日誌の「看護処置状況を開く」も同じ形で、日誌のページを離れず、保存すると日誌の人数欄だけを写す（`app/static/js/daily-log-nursing-care.js`）。
 - ポップアップの見出しは、「閉じる」と同じ行に出す（`DialogContent.show` が移す）。
 - 帳票の見出しの帯（帳票名、`header=True` のまとまり、帳票の操作ボタン `data-dialog-action`）は、`_form_body.html` の `data-form-header` に置く。ポップアップでは `DialogContent.show` が「閉じる」のある行へ移し（ボタンは `data-dialog-actions` へ）、全画面ではそのまま帯になる。全画面とポップアップの違いは「閉じる」の有無だけにする。
 - 入力を保存せずに閉じる・抜ける操作を「キャンセル」と呼ばない。ポップアップを閉じるのは上の帯の「閉じる」だけで、下のボタン列には閉じるボタンを置かない。「キャンセル」は業務の言葉（「申込キャンセル」など）にだけ使う。

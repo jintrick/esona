@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}看護処置状況{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/nursing-care-schedule.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/nursing-care-schedule.css') }}"><link rel="stylesheet" href="{{ static('css/pages/nursing-care-table.css') }}">{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("看護処置状況", none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title("看護処置状況") }}
@@ -14,47 +14,7 @@
 </form>
 {% if floor %}
   {% call ui.panel(weekday_name ~ "曜日・" ~ floor) %}
-    <form method="post" action="{{ url_for('save_nursing_care_schedule') }}" data-save-form{% if save_conflict_url %} data-save-error{% endif %}>
-      <input type="hidden" name="weekday" value="{{ weekday }}">
-      <input type="hidden" name="floor" value="{{ floor }}">
-      <input type="hidden" name="_save_version" value="{{ save_version if save_version is not none else '' }}">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">居室</th>
-            <th scope="col">利用者</th>
-            {% for label in procedures.values() %}<th scope="col" data-sort="off">{{ label }}</th>{% endfor %}
-          </tr>
-        </thead>
-        <tbody>
-          {% for person in residents %}
-            <tr>
-              <td>{{ person.room or "" }}</td>
-              <th scope="row">
-                {{ ui.resident_label(person.resident_number, person.name) }}
-                <input type="hidden" name="resident" value="{{ person.ptid }}">
-              </th>
-              {% for procedure, label in procedures.items() %}
-                <td><input type="checkbox" name="selected" value="{{ person.ptid }}:{{ procedure }}"
-                           aria-label="{{ person.resident_number or '' }} {{ person.name }}様の{{ label }}"
-                           {% if (person.ptid, procedure) in assignments %}checked{% endif %}></td>
-              {% endfor %}
-            </tr>
-          {% endfor %}
-        </tbody>
-        <tfoot>
-          <tr>
-            <th scope="row" colspan="2">{{ "入力した人数" if save_conflict_url else "保存済み人数" }}</th>
-            {% for procedure in procedures %}<td class="num">{{ counts[procedure] }}人</td>{% endfor %}
-          </tr>
-        </tfoot>
-      </table>
-      {% if residents %}
-        {{ ui.save_button() }}
-      {% else %}
-        {% call ui.notice() %}このフロアに在所している利用者はいません。{% endcall %}
-      {% endif %}
-    </form>
+    {% include "_nursing_care_form.html" %}
   {% endcall %}
 {% elif floor_options %}
   {% call ui.notice() %}曜日とフロアを選んでください。{% endcall %}

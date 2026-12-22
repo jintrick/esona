@@ -434,3 +434,90 @@ def test_new_record_shows_a_retry_message_when_imedic_cannot_be_read(client, nur
     response = client.get("/daily_log/new", params={"floor": NEW_ANNEX, "date": DAY.isoformat()})
     assert response.status_code == 503
     assert "もう一度開いてください" in response.text
+
+
+# --- 「看護処置状況を開く」（ポップアップ。日誌と同じ曜日・フロアの看護処置状況の断片） ----------
+
+def _nursing_care_url(page: str) -> str:
+    [button] = BeautifulSoup(page, "html.parser").select("[data-nursing-care-url]")
+    return json.loads(button["data-nursing-care-url"])
+
+
+def _nursing_care_popup(client, floor=NEW_ANNEX):
+    """新規作成の画面が出すボタンの URL で、断片を取る。ボタンの URL は JSON の文字列。"""
+    page = client.get("/daily_log/new", params={"floor": floor, "date": DAY.isoformat()}).text
+    url = _nursing_care_url(page)
+    response = client.get(url)
+    assert response.status_code == 200, response.text
+    return url, response.text
+
+
+def _fragment_save_version(fragment: str) -> str:
+    return BeautifulSoup(fragment, "html.parser").select_one('input[name="_save_version"]')["value"]
+
+
+def test_daily_log_opens_the_nursing_care_schedule_of_its_weekday_and_floor(client, nursing_roster):
+    url, fragment = _nursing_care_popup(client)
+    assert "weekday=2" in url                                # 2026-09-01 は火曜
+    assert "<html" not in fragment
+    form = BeautifulSoup(fragment, "html.parser").select_one("form[data-nursing-care-form]")
+    assert form is not None
+    # 新館フロアの在所者だけ。退所済みの 9103 と、ほかのフロアの 9104 は無い
+    assert {box["value"] for box in form.select('input[name="resident"]')} == {"9101", "9102"}
+    created = _create(client, floor=NEW_ANNEX)
+    assert _nursing_care_url(client.get(f"/daily_log/{created}").text) == url   # 修正の画面も同じ行き先
+
+
+def test_saving_from_the_popup_returns_the_counts_of_the_whole_floor(client, nursing_roster):
+    from app import nursing_care_schedule
+    url, fragment = _nursing_care_popup(client)
+    created = _create(client, floor=NEW_ANNEX)
+    before = store.get(created)["field_values"]["procedure_10"]
+    response = client.post(
+        url.split("?")[0] + "?dialog=1",
+        data={"weekday": "2", "floor": NEW_ANNEX, "_save_version": _fragment_save_version(fragment),
+              "resident": ["9101"], "selected": ["9101:1"]},
+        follow_redirects=False,
+    )
+    assert response.status_code == 200, response.text
+    counts = response.json()["counts"]
+    assert set(counts) == {str(number) for number in nursing_care_schedule.PROCEDURES}
+    assert counts["1"] == 1
+    assert counts["10"] == 1                                 # 送られなかった 9102 の割り当ては、保存せず数える
+    # 送られなかった在所者の割り当ては消えない。日誌の保存済みの人数も変わらない
+    _, assignments = nursing_care_schedule.read_assignments(TUESDAY, NEW_ANNEX, {9102})
+    assert (9102, 10) in assignments
+    assert store.get(created)["field_values"]["procedure_10"] == before
+
+
+def test_popup_save_after_another_save_is_refused_and_keeps_the_entered_checks(client, nursing_roster):
+    from app import nursing_care_schedule
+    url, fragment = _nursing_care_popup(client)
+    _save_schedule(TUESDAY, NEW_ANNEX, {9101}, {(9101, 2)})   # 別の職員が先に保存する
+    response = client.post(
+        url.split("?")[0] + "?dialog=1",
+        data={"weekday": "2", "floor": NEW_ANNEX, "_save_version": _fragment_save_version(fragment),
+              "resident": ["9101"], "selected": ["9101:1"]},
+        follow_redirects=False,
+    )
+    assert response.status_code == 409
+    assert response.headers.get("X-Save-Conflict") == "1"
+    checked = BeautifulSoup(response.text, "html.parser").select_one('input[value="9101:1"]')
+    assert checked.has_attr("checked")                       # 入力したチェックが残る
+    _, assignments = nursing_care_schedule.read_assignments(TUESDAY, NEW_ANNEX, {9101})
+    assert assignments == {(9101, 2)}                        # 先の保存のまま
+
+
+def test_popup_is_not_offered_for_a_floor_outside_the_setting(client, nursing_roster, monkeypatch):
+    url, _ = _nursing_care_popup(client)
+    created = _create(client, floor=NEW_ANNEX)
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"２Fフロア": ["２Fフロア"]}')
+    assert "data-nursing-care-url" not in client.get(f"/daily_log/{created}").text
+    assert client.get(url).status_code == 422
+
+
+def test_broken_floor_setting_does_not_stop_a_saved_record_from_opening(client, nursing_roster, monkeypatch):
+    created = _create(client, floor=NEW_ANNEX)
+    monkeypatch.setenv("DAILY_LOG_FLOORS", "{")
+    assert client.get(f"/daily_log/{created}").status_code == 200
+    assert client.get(f"/daily_log/{created}/print").status_code == 200

@@ -2,10 +2,17 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ form.title }}{% if floor_day %} {{ floor_day.date|ymd }} {{ floor_day.floor }}{% else %} {{ basic.name or "" }} 様{% endif %}{% endblock %}
 {% block page_class %} page--form-entry{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% if nursing_care_url %}<link rel="stylesheet" href="{{ static('css/pages/nursing-care-table.css') }}">{% endif %}{% endblock %}
 {% block crumbs %}{% if floor_day %}{{ ui.crumbs([("施設業務日誌", floor_day.list_url, "document"), (floor_day.date|ymd ~ " " ~ floor_day.floor, none)]) }}{% else %}{{ ui.crumbs([("利用者一覧", "/residents/", "person"), (ui.resident_label(basic.resident_number, basic.name or ""), "/residents/" ~ ptid), (form.title, form_records_url(form.key, ptid), "document"), ((summary.written_on or summary.created_at)|ymd if summary else "新規作成", none)]) }}{% endif %}{% endblock %}
 {% block main %}
 {% include "_form_body.html" %}
+{% if nursing_care_url %}
+{# 看護処置状況を開くポップアップ。日誌のフォームの外に置く（保存は断片のフォームが行い、日誌は人数を写すだけ）。 #}
+<dialog class="dialog" data-nursing-care-dialog aria-labelledby="nursing-care-dialog-title">
+  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="nursing-care-dialog-title" data-dialog-title></h2><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
+  <div class="dialog__content" id="nursing-care-content" data-nursing-care-content></div>
+</dialog>
+{% endif %}
 <script src="{{ static('js/form.js') }}" defer></script>
 <script src="{{ static('js/form-page.js') }}" defer></script>
 {% for script in form.scripts %}<script src="{{ static(script) }}" defer></script>{% endfor %}
