@@ -84,7 +84,7 @@ def ticket_print_group(direction: str, prefix: str, transport_key: str, *, floor
         PrintNode("row", identifier=f"{prefix}-ticket-departure", children=(
             date_print_cell(
                 f"{prefix}-ticket-departure-date", f"{prefix}_departure_date", f"{prefix}_departure_date",
-                "出発日時：", include_weekday=True, shown_when=is_public_car,
+                "出発日時：", include_weekday=True, named_parts=("weekday",), shown_when=is_public_car,
             ),
             PrintNode("cell", identifier=f"{prefix}-ticket-departure-time", value_key=f"{prefix}_departure_time_display"),
         )),

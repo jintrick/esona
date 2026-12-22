@@ -162,18 +162,25 @@ def format_transport(method: Any, note: Any) -> str:
     return method
 
 
+def _clock_of(value: Any) -> tuple[int, int] | None:
+    """時刻文字列（h:mm か h:mm:ss）を（時, 分）にする。形か範囲が合わなければ None。"""
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", str(value).strip())
+    if not match:
+        return None
+    hour, minute = int(match[1]), int(match[2])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return hour, minute
+
+
 def format_short_time(value: Any) -> str:
     """時刻文字列を先頭ゼロなしの h:mm 形式にする。解析できない場合はそのまま返す。"""
     if value in (None, "", [], False):
         return ""
-    text = str(value).strip()
-    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", text)
-    if not match:
-        return text
-    hour, minute = int(match.group(1)), int(match.group(2))
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        return text
-    return f"{hour}:{minute:02d}"
+    clock = _clock_of(value)
+    if clock is None:
+        return str(value).strip()
+    return f"{clock[0]}:{clock[1]:02d}"
 
 
 def _choices(value: Any) -> tuple[str, ...]:
@@ -518,13 +525,10 @@ def format_12h_time(value: Any) -> tuple[str, str]:
     """
     if value in (None, "", [], False):
         return ("", "")
-    text = str(value).strip()
-    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", text)
-    if not match:
-        return ("", text)
-    hour, minute = int(match[1]), int(match[2])
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        return ("", text)
+    clock = _clock_of(value)
+    if clock is None:
+        return ("", str(value).strip())
+    hour, minute = clock
     return ("AM" if hour < 12 else "PM", f"{hour % 12 or 12}:{minute:02d}")
 
 

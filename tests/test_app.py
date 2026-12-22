@@ -6540,9 +6540,12 @@ def test_discharge_contact_asks_notes_only_for_requested_documents_and_prints_th
     cleanup.append(summary_id)
 
     printed = _discharge_print(client, ptid, summary_id)
-    # 上下の2部のどちらにも、同じ付記が出る。
-    assert _print_values(printed, "request_medicine-note") == ["架空の7日分", "架空の7日分"]
-    assert _print_values(printed, "request_care_summary-note") == ["", ""]
+    # 2部は同じ紙の区分の中にあり、それぞれの部で付記を読む。
+    copies = printed.select('[data-print-id="discharge-contact-sheet"] > [data-print-role="copy"]')
+    assert len(copies) == 2
+    for copy in copies:
+        assert _print_values(copy, "request_medicine-note") == ["架空の7日分"]
+        assert _print_values(copy, "request_care_summary-note") == [""]
     assert "架空の7日分" not in _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
 
     # 選択を外すと印刷に出ず、付記の値は残る。選び直すと、残っていた付記が入ったページを尋ねる。

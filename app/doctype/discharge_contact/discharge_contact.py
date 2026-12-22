@@ -154,8 +154,8 @@ def _validate_input(values: dict[str, Any]) -> FormErrors:
 def _print_extras(values: dict[str, Any]) -> dict[str, Any]:
     extras = ticket_print_values(values, "dropoff", "discharge_transport", floor_key="resident_floor")
     date = values.get("discharge_date")
-    extras["discharge_date_era"] = format_print_date(date, "era_name")
-    extras["discharge_date_era_year"] = format_print_date(date, "era_year_number")
+    extras["discharge_date_era_name"] = format_print_date(date, "era_name")
+    extras["discharge_date_era_year_number"] = format_print_date(date, "era_year_number")
     extras["discharge_date_month"] = format_print_date(date, "month")
     extras["discharge_date_day"] = format_print_date(date, "day")
     extras["discharge_date_weekday"] = format_print_date(date, "weekday_name")
@@ -205,10 +205,11 @@ _CONTACT_SHEET = (
         date_print_cell(
             "discharge-contact-date", "discharge_date", "discharge_date", "日時：",
             include_era=True, include_weekday=True,
+            named_parts=("era", "year", "month", "day", "weekday"),
         ),
         PrintNode("cell", identifier="discharge-contact-time", children=(
-            PrintNode("value", value_key="discharge_time_ampm"),
-            PrintNode("value", value_key="discharge_time_display"),
+            PrintNode("value", identifier="discharge-contact-time-meridiem", value_key="discharge_time_ampm"),
+            PrintNode("value", identifier="discharge-contact-time-clock", value_key="discharge_time_display"),
             PrintNode("text", text="発"),
         )),
     ),
