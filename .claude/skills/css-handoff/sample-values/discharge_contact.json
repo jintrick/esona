@@ -1,0 +1,53 @@
+{
+  "facility": {
+    "name": "介護老人保健施設 あおばの郷",
+    "tel": "048-0000-0120",
+    "fax": "048-0000-0121"
+  },
+  "imedic": {
+    "basic": {
+      "ptid": 6080,
+      "resident_number": "6080",
+      "pt_name": "三郷 一郎",
+      "pt_kana": "ﾐｻﾄ ｲﾁﾛｳ",
+      "pt_birthday": "1939-08-15",
+      "age": 87,
+      "sex_code": "1",
+      "address": "埼玉県三郷市南蓮沼260-x"
+    },
+    "record": {
+      "rireki_id": 880002,
+      "ptid": 6080,
+      "discharge_date": "2026-12-25",
+      "discharge_time": "10:00",
+      "next_kbn": 3,
+      "next_facility": "みさと中央病院",
+      "byoutou_name": "３Fフロア"
+    }
+  },
+  "fields": {
+    "discharge_transport": "公用車",
+    "discharge_transport_note": "正面玄関から出発",
+    "dropoff_departure_date": "2026-12-25",
+    "dropoff_departure_time": "10:00",
+    "dropoff_destination": "みさと中央病院",
+    "dropoff_wheelchair": "普通",
+    "dropoff_companions": "介護職員1名",
+    "dropoff_notes": "家族は病院で合流",
+    "pre_discharge_visit": "12月18日に自宅を訪問",
+    "post_discharge_visit": "退所後2週間以内",
+    "pre_discharge_liaison": "12月20日に相談員と調整",
+    "care_conference": "12月21日 14時",
+    "request_referral": true,
+    "request_nursing_summary": true,
+    "request_medicine": true,
+    "request_nutrition_summary": true,
+    "request_care_summary": true,
+    "request_discharge_info": true,
+    "request_science_based_care": true,
+    "repeat_use": "あり",
+    "notes": "内服薬は朝・夕。食事は軟菜とする。",
+    "written_on": "2026-12-22",
+    "writer": "佐藤 美咲"
+  }
+}

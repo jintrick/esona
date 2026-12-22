@@ -146,6 +146,7 @@ class DischargeContactImportKey:
     DISCHARGE_TIME = "discharge_contact_discharge_time"
     DESTINATION_KIND = "discharge_contact_destination_kind"
     DESTINATION_NAME = "discharge_contact_destination_name"
+    ADDRESS = "discharge_contact_resident_address"
 
 
 class WaitingListImportKey:
@@ -900,6 +901,7 @@ def fetch_discharge_contact_import(ptid: int, record_id: str) -> Imported:
         DischargeContactImportKey.DESTINATION_KIND:
             _DISCHARGE_DESTINATION.get(code, f"未確認（コード {code}）") if code else None,
         DischargeContactImportKey.DESTINATION_NAME: row.get("next_facility"),
+        DischargeContactImportKey.ADDRESS: basic.get("address"),
     }
     items = {
         key: ImportedValue(

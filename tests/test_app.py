@@ -6350,7 +6350,7 @@ def test_discharge_contact_refuses_records_that_are_not_a_valid_discharge(condit
         importer.fetch_discharge_contact_import(int(row["ptid"]), row["record_id"])
 
 
-def _mock_discharge_queries(monkeypatch):
+def _mock_discharge_queries(monkeypatch, *, address=None):
     """退所の予定と利用者の基本情報を架空の値に差し替える。返す dict を書き換えると i-MEDIC の値が変わる。"""
     ptid, record_id = 80999992, "99101"
     record = {
@@ -6359,7 +6359,7 @@ def _mock_discharge_queries(monkeypatch):
     }
     basic = {
         "ptid": ptid, "resident_number": "722", "pt_name": "架空退所者", "pt_kana": "ｶｸｳ",
-        "pt_birthday": dt.date(1940, 1, 2), "age": 86, "sex_code": "1",
+        "pt_birthday": dt.date(1940, 1, 2), "age": 86, "sex_code": "1", "address": address,
     }
     real_query = db.imedic_query
 
@@ -6388,6 +6388,28 @@ def test_discharge_contact_destination_kind_without_a_known_name(monkeypatch, co
     assert actual.items[importer.DischargeContactImportKey.DESTINATION_KIND].value == expected
 
 
+def _discharge_path(ptid, record_id) -> str:
+    return f"/calendars/discharges/records/{ptid}/{record_id}?calendar_dialog=1"
+
+
+def _create_discharge_contact(client, cleanup, ptid, record_id, answers_by_page) -> int:
+    path = _discharge_path(ptid, record_id)
+    url, _, wizard_id = _calendar_wizard_review(client, path, client.get(path), answers_by_page)
+    summary_id = _calendar_wizard_confirm(client, url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
+    return summary_id
+
+
+def _discharge_print(client, ptid, summary_id) -> BeautifulSoup:
+    printed = client.get(summary_url("discharge_contact", ptid, summary_id, "print"))
+    assert printed.status_code == 200, printed.text
+    return _soup(printed.text)
+
+
+def _print_values(soup, print_id: str) -> list[str]:
+    return [value.get_text() for value in soup.select(f'[data-print-id="{print_id}"] .print-value')]
+
+
 def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_values(client, monkeypatch, cleanup):
     ptid, record_id, record = _mock_discharge_queries(monkeypatch)
     grid = _soup(client.get("/calendars/discharges/month?month=2026-08").text)
@@ -6395,70 +6417,162 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
 
     opened = client.get(path)
     assert opened.status_code == 200, opened.text
-    page = _soup(opened.text)
-    shown = {key: page.select_one(f'[data-calculated="{key}"]').get_text() for key in (
+    assert store.by_external_key("discharge_contact", ptid, record_id) is None
+
+    long_text = "長" * 1000
+    url, review, wizard_id = _calendar_wizard_review(client, path, opened, {
+        "discharge": {"discharge_transport": "家族", "discharge_transport_note": long_text,
+                      "destination_name": "改ざん", "discharge_time": "23:59"},
+        "repeat-notes": {"repeat_use": "あり", "notes": long_text},
+    })
+    shown = {key: _soup(review.text).select_one(f'[data-calculated="{key}"]').get_text() for key in (
         "resident_id", "resident_name", "resident_floor", "destination_kind", "destination_name")}
     assert shown == {"resident_id": "722", "resident_name": "架空退所者", "resident_floor": "2F",
                      "destination_kind": "医療機関入院", "destination_name": "架空病院"}
-    assert store.by_external_key("discharge_contact", ptid, record_id) is None
-    assert page.select_one('[name="discharge_transport_note"]') is not None
 
-    # 画面を開いた後に i-MEDIC が変わる。取り込む項目の送信値は使わない。
+    # 画面を開いた後に i-MEDIC が変わっても、開いた時点の値を保存する。
     record.update(discharge_time="14:30", next_kbn=1, next_facility=None)
-    long_text = "長" * 1000
-    created = client.post(path, data={
-        "_external_summary_id": "", "discharge_transport": "家族", "discharge_transport_note": long_text,
-        "notes": long_text,
-        "repeat_use": "あり", "destination_name": "改ざん", "discharge_time": "23:59",
-    })
-    assert created.status_code == 200, created.text
-    summary_id = created.json()["summary_id"]
+    summary_id = _calendar_wizard_confirm(client, url, wizard_id)["summary_id"]
     cleanup.append(summary_id)
     values = store.get(summary_id)["field_values"]
-    assert values["discharge_time"] == "14:30"
-    assert values["destination_kind"] == "居宅"
-    assert values["destination_name"] is None
-    assert values["discharge_transport"] == "家族"
+    assert values["discharge_time"] == "09:05"
+    assert values["destination_name"] == "架空病院"
     assert values["discharge_transport_note"] == long_text
     assert values["notes"] == long_text
 
-    record.update(discharge_time="16:00", next_kbn=4)
-    reopened = _soup(client.get(path).text)
-    assert reopened.select_one('[data-calculated="discharge_time"]').get_text() == "14:30"
-    assert reopened.select_one('[data-calculated="destination_kind"]').get_text() == "居宅"
+    reopened = client.get(path)
+    url, _ = _calendar_wizard_advance(
+        client, path, _wizard_session_id(reopened), summary_id=summary_id,
+        _wizard_action="change:repeat-notes",
+    )
+    wizard_id = _wizard_session_id(reopened)
+    url, _ = _calendar_wizard_advance(
+        client, url, wizard_id, summary_id=summary_id, repeat_use="あり", notes="直した備考",
+    )
+    _calendar_wizard_confirm(client, url, wizard_id, summary_id=summary_id)
 
-    edited = client.post(path, data={
-        "_external_summary_id": str(summary_id), "_save_version": field_value(reopened, "_save_version"),
-        "discharge_transport": "家族", "discharge_transport_note": "長男の車",
-        "repeat_use": "あり", "notes": "直した備考",
-    })
-    assert edited.status_code == 200, edited.text
     saved = store.by_external_key("discharge_contact", ptid, record_id)
     assert saved["id"] == summary_id
     assert saved["field_values"]["notes"] == "直した備考"
-    assert saved["field_values"]["discharge_time"] == "14:30"
+    assert saved["field_values"]["discharge_time"] == "09:05"
     with db.app_cursor() as cur:
         cur.execute("SELECT field_values FROM summary_revision WHERE summary_id = %s", (summary_id,))
         assert [row["field_values"]["notes"] for row in cur.fetchall()] == [long_text]
 
     copied = _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
-    for value in ("722", "14:30", "居宅", "家族(長男の車)", "直した備考"):
+    for value in ("722", "9:05", "医療機関入院", "架空病院", "直した備考"):
         assert value in copied
 
 
-def test_discharge_contact_saved_elsewhere_first_is_not_duplicated_and_keeps_input(client, monkeypatch, cleanup):
+def test_discharge_contact_prints_marks_only_on_the_requested_documents(client, monkeypatch, cleanup):
     ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
-    path = f"/calendars/discharges/records/{ptid}/{record_id}?calendar_dialog=1"
-    assert client.get(path).status_code == 200
-    saved_id = store.create("discharge_contact", ptid, {}, {}, external_record_id=record_id)
-    cleanup.append(saved_id)
+    summary_id = _create_discharge_contact(client, cleanup, ptid, record_id, {
+        "discharge": {"discharge_transport": "家族"},
+        "documents": {"request_medicine": "1", "request_care_summary": "1"},
+    })
+    requested = {"request_medicine", "request_care_summary"}
+    documents = [f.key for f in FORM_DEFINITIONS["discharge_contact"].schema.fields if f.kind == "check"]
 
-    conflict = client.post(path, data={"_external_summary_id": "", "notes": "後から入力した備考"})
+    path = _discharge_path(ptid, record_id)
+    reopened = client.get(path)
+    url, page = _calendar_wizard_advance(
+        client, path, _wizard_session_id(reopened), summary_id=summary_id, _wizard_action="change:documents",
+    )
+    soup = _soup(page.text)
+    assert {key for key in documents if field_value(soup, key)} == requested
 
-    assert conflict.status_code == 409, conflict.text
-    assert _textarea_value(conflict.text, "notes") == "後から入力した備考"
-    assert _soup(conflict.text).select_one(f'a[href="{summary_url("discharge_contact", ptid, saved_id)}"]')
-    assert store.by_external_key("discharge_contact", ptid, record_id)["id"] == saved_id
+    printed = _discharge_print(client, ptid, summary_id)
+    for key in documents:
+        marks = [_print_values(printed, f"{key}-{column}") for column in ("preparer", "final", "request")]
+        assert marks == ([["□"], ["□"], ["○"]] if key in requested else [[""], [""], [""]]), key
+    for blank in ("discharge-contact-blank-1-row", "discharge-contact-blank-2-row"):
+        assert not any(_print_values(printed, blank))
+    assert printed.select_one('[data-print-id="transport-sheet"]') is None
+
+
+def test_discharge_contact_transport_ticket_starts_with_the_discharge_and_prints_on_its_own_sheet(
+    client, monkeypatch, cleanup,
+):
+    ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
+    path = _discharge_path(ptid, record_id)
+    answers = {"discharge": {"discharge_transport": "公用車"}}
+    url, page, wizard_id = _calendar_wizard_page(client, path, client.get(path), "dropoff", answers)
+    soup = _soup(page.text)
+    assert field_value(soup, "dropoff_departure_date") == "2026-08-05"
+    assert field_value(soup, "dropoff_departure_time") == "09:05"
+    assert field_value(soup, "dropoff_destination") == "架空病院"
+
+    ticket = {
+        "dropoff_departure_date": "2026-08-05", "dropoff_departure_time": "09:05",
+        "dropoff_destination": "架空病院", "dropoff_wheelchair": "普通",
+        "dropoff_companions": "架空同乗者", "dropoff_notes": "架空の送迎備考",
+    }
+    url, page = _calendar_wizard_advance(client, url, wizard_id, **ticket)
+    while "data-wizard-review" not in page.text:
+        url, page = _calendar_wizard_advance(client, url, wizard_id)
+    summary_id = _calendar_wizard_confirm(client, url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
+
+    printed = _discharge_print(client, ptid, summary_id)
+    sheet = printed.select_one('[data-print-id="transport-sheet"]')
+    assert sheet is not None
+    assert not sheet.find_parent(attrs={"data-print-id": "discharge-contact-sheet"})
+    assert _print_values(printed, "dropoff-ticket-departure-time") == ["9", "5"]
+    assert _print_values(printed, "dropoff-ticket-destination") == ["架空病院"]
+    assert _print_values(printed, "dropoff-ticket-companions") == ["架空同乗者"]
+    assert _print_values(printed, "dropoff-ticket-notes") == ["架空の送迎備考"]
+    assert _print_values(printed, "dropoff-ticket-resident-name") == ["架空退所者"]
+    assert _print_values(printed, "dropoff-ticket-floor") == ["2"]
+    assert _print_values(printed, "dropoff-ticket-resident-id") == ["722"]
+    assert not any(_print_values(printed, "dropoff-ticket-driver"))
+    assert not any(_print_values(printed, "dropoff-ticket-recipient"))
+
+
+def test_discharge_contact_destination_starts_empty_without_a_name_and_can_take_the_address(client, monkeypatch):
+    ptid, record_id, record = _mock_discharge_queries(monkeypatch, address="架空県架空市1-2")
+    record["next_facility"] = None
+    path = _discharge_path(ptid, record_id)
+
+    _, page, _ = _calendar_wizard_page(
+        client, path, client.get(path), "dropoff", {"discharge": {"discharge_transport": "公用車"}},
+    )
+
+    soup = _soup(page.text)
+    assert field_value(soup, "dropoff_destination") == ""
+    button = soup.select_one("button[data-copy-values]")
+    assert json.loads(button["data-copy-values"]) == {"dropoff_destination": "架空県架空市1-2"}
+
+
+def test_discharge_contact_ticket_is_edited_directly_and_hidden_for_other_transport(
+    client, monkeypatch, cleanup,
+):
+    ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
+    summary_id = _create_discharge_contact(client, cleanup, ptid, record_id, {
+        "discharge": {"discharge_transport": "公用車"},
+    })
+    path = _discharge_path(ptid, record_id)
+
+    def change(page_key, **answers):
+        reopened = client.get(path)
+        wizard_id = _wizard_session_id(reopened)
+        url, page = _calendar_wizard_advance(
+            client, path, wizard_id, summary_id=summary_id, _wizard_action=f"change:{page_key}",
+        )
+        assert f'data-wizard-page="{page_key}"' in page.text
+        url, page = _calendar_wizard_advance(client, url, wizard_id, summary_id=summary_id, **answers)
+        assert "data-wizard-review" in page.text
+        _calendar_wizard_confirm(client, url, wizard_id, summary_id=summary_id)
+        return page
+
+    change("dropoff", dropoff_departure_date="2026-08-05", dropoff_departure_time="09:05",
+           dropoff_destination="直した行き先")
+    assert store.get(summary_id)["field_values"]["dropoff_destination"] == "直した行き先"
+
+    review = change("discharge", discharge_transport="家族")
+
+    assert _soup(review.text).select_one('[data-print-id="review-dropoff"]') is None
+    assert _discharge_print(client, ptid, summary_id).select_one('[data-print-id="transport-sheet"]') is None
+    assert store.get(summary_id)["field_values"]["dropoff_destination"] == "直した行き先"
 
 
 _DISCHARGE_MESSAGE_VALUES = {

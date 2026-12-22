@@ -425,7 +425,6 @@
   display: grid;
   grid-template-rows: repeat(2, 1fr);
   gap: var(--space-6);
-  break-before: page;
 }
 
 [data-print-id="admission-document"] [data-print-id="pickup-ticket"],
