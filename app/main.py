@@ -1185,7 +1185,7 @@ def _picker_values(
 
 
 def _nursing_care_residents(people: list[dict[str, Any]], ward: str) -> list[dict[str, Any]]:
-    return [person for person in people if person["in_residence"] and person["ward_name"] == ward]
+    return nursing_care_schedule.residents_on_ward(people, ward)
 
 
 @app.get("/nursing-care-schedule/", response_class=HTMLResponse)
@@ -2308,8 +2308,10 @@ def daily_log_open(floor: str | None = None, date: str | None = None):
 
 
 def _fetch_daily_log_import(form: FormDefinition, floor: str, wards: tuple[str, ...], day: dt.date):
+    """新規作成の取り込み。i-MEDIC の人数と、看護処置等の初期値（看護処置状況から数える）を読む。"""
     try:
-        return form.fetch_floor_day_import(floor, wards, day), None
+        defaults = form.fetch_floor_day_defaults(wards, day) if form.fetch_floor_day_defaults else {}
+        return (form.fetch_floor_day_import(floor, wards, day), defaults), None
     except psycopg2.Error:
         return None, PlainTextResponse(
             "i-MEDIC から在所の人数を取得できませんでした。接続を確認して、もう一度開いてください。",
@@ -2324,10 +2326,11 @@ def daily_log_new(request: Request, floor: str | None = None, date: str | None =
     record = store.by_floor_day(form.key, floor, day)
     if record:
         return RedirectResponse(daily_log_url(record["id"]), status_code=303)
-    imp, failure = _fetch_daily_log_import(form, floor, wards, day)
+    (imp, defaults), failure = _fetch_daily_log_import(form, floor, wards, day)
     if failure:
         return failure
     values, origin, offers, provenance = population.initial_values(form, imp, None)
+    values.update(defaults)
     values.update({"floor": floor, "log_date": day.isoformat()})
     return _render_form(
         request, form, None, values, FormErrors(), imp=imp, origin=origin, offers=offers,
