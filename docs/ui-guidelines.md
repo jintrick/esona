@@ -200,8 +200,8 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 | `/ns_summary/{ptid}` | 新規作成（選んだら、すぐ入力画面） |
 | `/ns_summary/{ptid}/{summary_id}` | 修正（入所連絡票を含む全帳票） |
 | `/ns_summary/{ptid}/{summary_id}/print` | 表示・印刷 |
-| `/daily_log/?month=YYYY-MM` | 施設業務日誌の月ごとの一覧と、日誌を開く入口（フロアと日付を選ぶ） |
-| `/daily_log/open?floor=&date=` | 日誌があれば修正へ、無ければ新規作成へ移る |
+| `/daily_log/?month=YYYY-MM` | 施設業務日誌の月ごとの一覧。「新規作成」は、切り替えで選んでいるフロアの日付を選ぶポップアップ（`daily-log-records.js`）を開く |
+| `/daily_log/open?floor=&date=` | そのフロア・日付の日誌の有無と行き先を返す（JSON。ページではない）。ポップアップが次へ進む前に使う |
 | `/daily_log/new?floor=&date=` | 新規作成（その日のその階の在所の人数を取り込む） |
 | `/daily_log/{サマリーID}` と `/daily_log/{サマリーID}/print` | 修正と表示・印刷（フロアと日付の帳票。利用者の帳票の URL は使わない） |
 

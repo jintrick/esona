@@ -1,33 +1,22 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
-{# 施設業務日誌の一覧。フロアと日付ごとの記録を月ごとに並べ、日誌を開く・新しく作る入口になる（docs/adr/0022）。 #}
+{# 施設業務日誌の一覧。フロアと日付ごとの記録を月ごとに並べる。「新規作成」は、切り替えで選んでいるフロアの日付を選ぶポップアップを開く（docs/adr/0022）。 #}
 {% block title %}{{ form.title }}{% endblock %}
 {% block crumbs %}{{ ui.crumbs([(form.title, none, "document")]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title(form.title, month_label) }}
 {% if not floors %}
   {% call ui.notice("caution") %}フロアの設定（DAILY_LOG_FLOORS）がありません。{% endcall %}
-{% else %}
-{% call ui.panel("日誌を開く・作る") %}
-  <form method="get" action="/daily_log/open">
-    <label for="daily-log-floor">フロア</label>
-    <select class="input" id="daily-log-floor" name="floor">
-      {% for name in floors %}<option value="{{ name }}"{% if name == open_floor %} selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select>
-    <label for="daily-log-date">日付</label>
-    <input type="date" class="input" id="daily-log-date" name="date" value="{{ today.isoformat() }}" required>
-    {{ ui.button("開く", type="submit") }}
-  </form>
-  <p class="text-note">その日のその階の日誌がまだ無ければ、在所の人数を i-MEDIC から取り込んで新しく作ります。</p>
-{% endcall %}
 {% endif %}
 <nav class="toolbar no-print" aria-label="月の切り替え">
   <a href="/daily_log/?month={{ previous_month }}">前の月</a>
   <a href="/daily_log/?month={{ next_month }}">次の月</a>
 </nav>
+{% call ui.toolbar(print=false) %}
+  {{ ui.button("新規作成", attrs="data-daily-log-create", data_attrs={"floors": floors}) }}
+{% endcall %}
 {{ ui.switcher("floor", floor_options, selected=default_floor, target="#daily-log-rows", remember="daily_log.floor", label="フロア") }}
-{% if records %}
-<table class="data-table" id="daily-log-rows">
+<table class="data-table" id="daily-log-rows"{% if not records %} hidden{% endif %}>
   <thead><tr><th>日付</th><th>フロア</th><th>最終更新</th><th data-sort="off">操作</th></tr></thead>
   <tbody>
   {% for r in records %}
@@ -40,7 +29,23 @@
   {% endfor %}
   </tbody>
 </table>
-{% else %}
+{% if not records %}
 <p class="text-note">この月の日誌はまだありません。</p>
 {% endif %}
+<dialog class="dialog" data-daily-log-dialog aria-labelledby="daily-log-dialog-title">
+  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="daily-log-dialog-title">日誌の日付を選ぶ</h2>{{ ui.button("閉じる", kind="secondary", type="submit", attrs='aria-label="閉じる"') }}</form>
+  <div class="dialog__content">
+    <p class="text-note">フロア：<span data-daily-log-floor></span></p>
+    <form data-daily-log-open>
+      <label for="daily-log-date">日付</label>
+      <input type="date" class="input" id="daily-log-date" name="date" value="{{ today.isoformat() }}" required>
+      {{ ui.button("次へ", type="submit") }}
+    </form>
+    <div data-daily-log-exists hidden>
+      {% call ui.notice("caution") %}この日の日誌はすでにあります。{% endcall %}
+      {{ ui.button("日誌を修正する", href="/daily_log/", kind="secondary", attrs="data-daily-log-edit") }}
+    </div>
+  </div>
+</dialog>
+<script src="{{ static('js/daily-log-records.js') }}" defer></script>
 {% endblock %}
