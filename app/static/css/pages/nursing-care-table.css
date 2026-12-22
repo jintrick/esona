@@ -1,0 +1,164 @@
+/* 看護処置の表と保存フォーム（看護処置状況の画面と、施設業務日誌の「看護処置状況を開く」のポップアップで読み込む）。 */
+
+/* --- 保存フォーム（表と保存ボタンを縦に並べる） --- */
+form.nursing-care-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* --- 看護処置マトリクス表 --- */
+.nursing-care-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: var(--border-width-thin) solid var(--color-line);
+}
+
+.nursing-care-table th,
+.nursing-care-table td {
+  border: var(--border-width-thin) solid var(--color-line-soft);
+  padding: var(--space-1) var(--space-1-5);
+  vertical-align: middle;
+}
+
+/* ヘッダー行：居室・利用者は横書き、13種類の処置名は縦書きにして1画面に収める */
+.nursing-care-table thead th {
+  background: var(--color-surface-alt);
+  color: var(--color-ink);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  border-bottom: var(--border-width-medium) solid var(--color-line);
+  vertical-align: bottom;
+}
+
+.nursing-care-table thead th:nth-child(1),
+.nursing-care-table thead th:nth-child(2) {
+  text-align: left;
+  padding: var(--space-2);
+}
+
+.nursing-care-table thead th:nth-child(n + 3) {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  text-align: left;
+  padding: var(--space-2) var(--space-1-5);
+  line-height: 1.2;
+}
+
+/* 居室・利用者列 */
+.nursing-care-table tbody td:nth-child(1) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+  padding: var(--space-1) var(--space-2);
+}
+
+.nursing-care-table tbody th[scope="row"] {
+  background: transparent;
+  position: static;
+  font-weight: 600;
+  color: var(--color-ink);
+  font-size: var(--font-sm);
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border-right: var(--border-width-medium) solid var(--color-line);
+}
+
+.nursing-care-table thead th:nth-child(2) {
+  border-right: var(--border-width-medium) solid var(--color-line);
+}
+
+/* ゼブラストライプで行の視線を誘導 */
+.nursing-care-table tbody tr:nth-child(even) {
+  background: var(--color-surface-subtle);
+}
+
+/* チェックボックスセル */
+.nursing-care-table tbody td:nth-child(n + 3) {
+  text-align: center;
+  padding: var(--space-1);
+}
+
+.nursing-care-table tbody td input[type="checkbox"] {
+  width: var(--space-4-5);
+  height: var(--space-4-5);
+  margin: 0;
+  vertical-align: middle;
+  cursor: pointer;
+  accent-color: var(--color-accent);
+}
+
+/* チェック済みのセルを淡く強調 */
+.nursing-care-table tbody td:has(input[type="checkbox"]:checked) {
+  background: var(--color-accent-bg);
+}
+
+/* 行ホバー */
+.nursing-care-table tbody tr:hover {
+  background: var(--color-caution-bg);
+}
+
+.nursing-care-table tbody tr:hover td:has(input[type="checkbox"]:checked) {
+  background: var(--color-accent-line);
+}
+
+/* 列ホバー（13種類の処置列：thead/tbodyは3〜15列目、tfootはcolspan=2のため2〜14番目の子要素） */
+.nursing-care-table:has(tbody td:nth-child(3):hover) :is(thead th, tbody td):nth-child(3),
+.nursing-care-table:has(tbody td:nth-child(3):hover) tfoot td:nth-child(2),
+.nursing-care-table:has(tbody td:nth-child(4):hover) :is(thead th, tbody td):nth-child(4),
+.nursing-care-table:has(tbody td:nth-child(4):hover) tfoot td:nth-child(3),
+.nursing-care-table:has(tbody td:nth-child(5):hover) :is(thead th, tbody td):nth-child(5),
+.nursing-care-table:has(tbody td:nth-child(5):hover) tfoot td:nth-child(4),
+.nursing-care-table:has(tbody td:nth-child(6):hover) :is(thead th, tbody td):nth-child(6),
+.nursing-care-table:has(tbody td:nth-child(6):hover) tfoot td:nth-child(5),
+.nursing-care-table:has(tbody td:nth-child(7):hover) :is(thead th, tbody td):nth-child(7),
+.nursing-care-table:has(tbody td:nth-child(7):hover) tfoot td:nth-child(6),
+.nursing-care-table:has(tbody td:nth-child(8):hover) :is(thead th, tbody td):nth-child(8),
+.nursing-care-table:has(tbody td:nth-child(8):hover) tfoot td:nth-child(7),
+.nursing-care-table:has(tbody td:nth-child(9):hover) :is(thead th, tbody td):nth-child(9),
+.nursing-care-table:has(tbody td:nth-child(9):hover) tfoot td:nth-child(8),
+.nursing-care-table:has(tbody td:nth-child(10):hover) :is(thead th, tbody td):nth-child(10),
+.nursing-care-table:has(tbody td:nth-child(10):hover) tfoot td:nth-child(9),
+.nursing-care-table:has(tbody td:nth-child(11):hover) :is(thead th, tbody td):nth-child(11),
+.nursing-care-table:has(tbody td:nth-child(11):hover) tfoot td:nth-child(10),
+.nursing-care-table:has(tbody td:nth-child(12):hover) :is(thead th, tbody td):nth-child(12),
+.nursing-care-table:has(tbody td:nth-child(12):hover) tfoot td:nth-child(11),
+.nursing-care-table:has(tbody td:nth-child(13):hover) :is(thead th, tbody td):nth-child(13),
+.nursing-care-table:has(tbody td:nth-child(13):hover) tfoot td:nth-child(12),
+.nursing-care-table:has(tbody td:nth-child(14):hover) :is(thead th, tbody td):nth-child(14),
+.nursing-care-table:has(tbody td:nth-child(14):hover) tfoot td:nth-child(13),
+.nursing-care-table:has(tbody td:nth-child(15):hover) :is(thead th, tbody td):nth-child(15),
+.nursing-care-table:has(tbody td:nth-child(15):hover) tfoot td:nth-child(14) {
+  background: var(--color-caution-bg);
+}
+
+/* 交差しているホバー中セルを明確に強調 */
+.nursing-care-table tbody td:nth-child(n + 3):hover {
+  background: var(--color-caution-line);
+  outline: var(--border-width-medium) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-medium));
+}
+
+/* フッター（保存済み人数） */
+.nursing-care-table tfoot th,
+.nursing-care-table tfoot td {
+  background: var(--color-surface-alt);
+  border-top: var(--border-width-medium) solid var(--color-line);
+  font-size: var(--font-sm);
+  font-weight: 700;
+  color: var(--color-ink);
+  padding: var(--space-1-5) var(--space-1);
+}
+
+.nursing-care-table tfoot th {
+  position: static;
+  text-align: right;
+  padding-right: var(--space-2);
+  border-right: var(--border-width-medium) solid var(--color-line);
+}
+
+.nursing-care-table tfoot td.num {
+  text-align: center;
+}
+

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import secrets
 import unicodedata
 from collections import Counter
@@ -453,6 +454,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "form_action": form_action,
         "save_version": submitted_version if submitted_version is not None else summary["version"] if summary else None,
         "floor_day": floor_day,
+        "nursing_care_url": _nursing_care_schedule_url(floor_day),
         "save_conflict_url": _save_conflict_url(form, ptid, floor_day, conflict_record_id, summary) if save_conflict else "",
         "save_version_missing": summary is not None and _parse_save_version(submitted_version) is None,
         "wizard_page_title": wizard_page_title,
@@ -1195,7 +1197,10 @@ def _nursing_care_floor_options(people: list[dict[str, Any]]) -> tuple[list[dict
 
 
 @app.get("/nursing-care-schedule/", response_class=HTMLResponse)
-def edit_nursing_care_schedule(request: Request, weekday: int | None = None, floor: str | None = None):
+def edit_nursing_care_schedule(request: Request, weekday: int | None = None, floor: str | None = None,
+                               dialog: str | None = None):
+    if dialog == "1":
+        return _edit_nursing_care_dialog(request, weekday, floor)
     if weekday is None:
         weekday = dt.date.today().isoweekday()
     if weekday not in nursing_care_schedule.WEEKDAYS:
@@ -1212,6 +1217,19 @@ def edit_nursing_care_schedule(request: Request, weekday: int | None = None, flo
     return _render_nursing_care_schedule(request, weekday, floor, options, floors, residents, assignments, version)
 
 
+def _edit_nursing_care_dialog(request: Request, weekday: int | None, floor: str | None):
+    """施設業務日誌の「看護処置状況を開く」が読み込む断片。曜日とフロアは日誌のものを使い、選び直させない。"""
+    floors = config.daily_log_floors()
+    if weekday not in nursing_care_schedule.WEEKDAYS or floor not in floors:
+        raise HTTPException(422, "曜日とフロアを選んでください。")
+    people = importer.fetch_resident_directory()
+    residents = nursing_care_schedule.residents_on_floor(people, floors[floor])
+    version, assignments = nursing_care_schedule.read_assignments(weekday, floor, {r["ptid"] for r in residents})
+    return _render_nursing_care_schedule(
+        request, weekday, floor, [], floors, residents, assignments, version, dialog=True,
+    )
+
+
 def _nursing_care_url(request: Request, weekday: int, floor: str) -> str:
     url = request.url_for("edit_nursing_care_schedule").path
     return f"{url}?{urlencode({'weekday': weekday, 'floor': floor})}"
@@ -1221,8 +1239,9 @@ def _render_nursing_care_schedule(
     request: Request, weekday: int, floor: str | None, options: list[dict[str, Any]],
     floors: dict[str, tuple[str, ...]], residents: list[dict[str, Any]],
     assignments: nursing_care_schedule.Assignments, version: int | None, *, save_conflict: bool = False,
+    dialog: bool = False,
 ):
-    return templates.TemplateResponse(request, "nursing_care_schedule.html", {
+    return templates.TemplateResponse(request, "nursing_care_schedule_fragment.html" if dialog else "nursing_care_schedule.html", {
         "weekday": weekday,
         "weekday_name": nursing_care_schedule.WEEKDAYS[weekday],
         "weekday_options": [
@@ -1238,6 +1257,7 @@ def _render_nursing_care_schedule(
         "save_version": version,
         "save_conflict_url": _nursing_care_url(request, weekday, floor or "") if save_conflict else "",
         "save_version_missing": version is None,
+        "dialog": dialog,
     }, status_code=409 if save_conflict else 200, headers=_SAVE_CONFLICT_HEADER if save_conflict else None)
 
 
@@ -1254,6 +1274,10 @@ def _parse_nursing_care_assignments(values: list[str] | None) -> nursing_care_sc
     return assignments
 
 
+# 保存していないと分かる失敗（保存の前に読めなかった）。ポップアップはこのヘッダーのときだけ、文言を表示する。
+_NOT_SAVED_HEADER = {"X-Save-Result": "not-saved"}
+
+
 @app.post("/nursing-care-schedule/")
 def save_nursing_care_schedule(
     request: Request,
@@ -1262,15 +1286,32 @@ def save_nursing_care_schedule(
     resident: list[int] = Form(),
     selected: list[str] | None = Form(None),
     save_version: str | None = Form(None, alias="_save_version"),
+    dialog: str | None = None,
 ):
-    people = importer.fetch_resident_directory()
-    options, floors = _nursing_care_floor_options(people)
-    if weekday not in nursing_care_schedule.WEEKDAYS or floor not in floors:
-        raise HTTPException(422, "曜日とフロアを選んでください。")
-    selected_assignments = _parse_nursing_care_assignments(selected)
-    current_residents = {r["ptid"] for r in nursing_care_schedule.residents_on_floor(people, floors[floor])}
-    target_residents = current_residents.intersection(resident)
-    target_selection = {pair for pair in selected_assignments if pair[0] in target_residents}
+    """保存する。dialog=1 は施設業務日誌のポップアップからの保存で、保存の後のフロアの人数（JSON）を返す。"""
+    dialog_view = dialog == "1"
+    try:
+        people = importer.fetch_resident_directory()
+        options, floors = _nursing_care_floor_options(people)
+        if weekday not in nursing_care_schedule.WEEKDAYS or floor not in floors:
+            raise HTTPException(422, "曜日とフロアを選んでください。")
+        selected_assignments = _parse_nursing_care_assignments(selected)
+        current_residents = {r["ptid"] for r in nursing_care_schedule.residents_on_floor(people, floors[floor])}
+        target_residents = current_residents.intersection(resident)
+        target_selection = {pair for pair in selected_assignments if pair[0] in target_residents}
+        # ポップアップの人数は、送られなかった在所者の割り当てを保存の前に読んで合わせる。
+        # 保存の後に読むと、読めなかったときに「保存できたか分からない」状態を作ってしまうため。
+        others_assignments = (
+            nursing_care_schedule.read_assignments(weekday, floor, current_residents - target_residents)[1]
+            if dialog_view else set()
+        )
+    except psycopg2.Error:
+        if not dialog_view:
+            raise
+        return PlainTextResponse(
+            "看護処置状況を読めませんでした。保存していません。接続を確認して、もう一度保存してください。",
+            status_code=503, headers=_NOT_SAVED_HEADER,
+        )
     expected_version = _parse_save_version(save_version)
     try:
         nursing_care_schedule.save_assignments(
@@ -1283,8 +1324,11 @@ def save_nursing_care_schedule(
         return _render_nursing_care_schedule(
             request, weekday, floor, options, floors, displayed,
             {pair for pair in selected_assignments if pair[0] in displayed_ids},
-            expected_version, save_conflict=True,
+            expected_version, save_conflict=True, dialog=dialog_view,
         )
+    if dialog_view:
+        counts = Counter(procedure for _, procedure in target_selection | others_assignments)
+        return JSONResponse({"counts": {str(number): counts.get(number, 0) for number in nursing_care_schedule.PROCEDURES}})
     return RedirectResponse(_nursing_care_url(request, weekday, floor) + "#saved", status_code=303)
 
 
@@ -1470,6 +1514,27 @@ def daily_log_url(summary_id: int | None = None, action: str = "") -> str:
 def _floor_day_frame(record: dict[str, Any]) -> dict[str, Any]:
     """フロアと日付の帳票の画面の枠（パンくず・戻る先に使う）。"""
     return _floor_day_frame_for(record["subject_floor"], record["subject_date"])
+
+
+logger = logging.getLogger(__name__)
+
+
+def _nursing_care_schedule_url(floor_day: dict[str, Any] | None) -> str:
+    """施設業務日誌の「看護処置状況を開く」が読む断片の URL（日誌と同じ曜日・フロア）。空なら、ボタンを出さない。
+
+    入力画面を出すときだけ使う。保存済みの日誌の表示や印刷は、設定の書き方が誤りでも今のまま開けるようにする。
+    """
+    if not floor_day:
+        return ""
+    try:
+        floors = config.daily_log_floors()
+    except RuntimeError:
+        logger.warning("看護処置状況を開くボタンを出せません。DAILY_LOG_FLOORS の書き方が正しくありません。")
+        return ""
+    if floor_day["floor"] not in floors:
+        return ""
+    query = urlencode({"weekday": floor_day["date"].isoweekday(), "floor": floor_day["floor"], "dialog": 1})
+    return f"/nursing-care-schedule/?{query}"
 
 
 def _floor_day_frame_for(floor: str, day: dt.date) -> dict[str, Any]:

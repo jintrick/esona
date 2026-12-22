@@ -385,6 +385,14 @@ def test_rendered_daily_log_pages_follow_ui_rules(client, monkeypatch, cleanup):
     get_page("daily-log-records", "/daily_log/", month="2026-09")
     get_page("daily-log-edit", f"/daily_log/{summary_id}")
     edit = BeautifulSoup(pages[-1]["html"], "html.parser")
+    # 「看護処置状況を開く」のポップアップに入る断片も検査する
+    nursing_url = json.loads(edit.select_one("[data-nursing-care-url]")["data-nursing-care-url"])
+    nursing = client.get(nursing_url)
+    assert nursing.status_code == 200, "看護処置状況の断片を開けません"
+    pages.append({
+        "name": "daily-log-nursing-care-dialog",
+        "html": _insert_into_empty_element(pages[-1]["html"], "nursing-care-content", nursing.text),
+    })
     print_url = edit.select_one("[data-calendar-print]")["data-calendar-print"]
     printed = client.get(print_url)
     assert printed.status_code == 200

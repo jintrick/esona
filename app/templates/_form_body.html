@@ -163,6 +163,9 @@
 {% if (not wizard_enabled and section.groups|rejectattr("header")|list) or (wizard_enabled and wizard_current_page and wizard_current_page.group in section.groups) %}
 <section class="form-section" id="sec{{ loop.index }}"{% if section.key %} data-print-id="{{ section.key }}"{% endif %}>
   {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
+  {% if nursing_care_url and section.key == "procedures" %}
+  <div class="section-actions">{{ ui.button("看護処置状況を開く", kind="secondary", data_attrs={"nursing-care-url": nursing_care_url}) }}</div>
+  {% endif %}
 {% for g in section.groups %}
   {% set include_group = not g.header and (not wizard_enabled or (wizard_current_page and g == wizard_current_page.group)) %}
   {% if include_group %}

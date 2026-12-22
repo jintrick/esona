@@ -85,3 +85,6 @@
 
 /* Form layout rules set display explicitly, so restore the HTML hidden behavior afterward. */
 [hidden] { display: none !important; }
+
+/* 区分の見出しの下に置く操作（施設業務日誌の「看護処置状況を開く」） */
+.section-actions { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-3-5) 0; }

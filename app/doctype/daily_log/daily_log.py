@@ -444,7 +444,7 @@ FORM = FormDefinition(
         prepare_values=with_calculated,
         print_extras=print_extras,
     ),
-    input_scripts=("js/daily-log.js",),
+    input_scripts=("js/daily-log.js", "js/daily-log-nursing-care.js"),
     fetch_floor_day_import=fetch_import,
     fetch_floor_day_defaults=fetch_procedure_defaults,
     access_migration=ACCESS_MIGRATION,
