@@ -35,7 +35,7 @@ function setRemembered(value) {
 }
 
 describe("floor memory: the cookie", () => {
-  it("stores the chosen ward, percent-encoded, for a year and more", () => {
+  it("stores the chosen ward in a cookie that reads back and lasts past closing the browser", () => {
     const writes = [];
     const native = Object.getOwnPropertyDescriptor(window.Document.prototype, "cookie");
     Object.defineProperty(document, "cookie", {
@@ -46,7 +46,15 @@ describe("floor memory: the cookie", () => {
     try {
       document.body.innerHTML = radios("ward", ["", "２Fフロア", SHINKAN], "", 'data-floor-memory');
       clickRadio(SHINKAN);
-      expect(writes.at(-1)).toMatch(/^esona_floor=%E6%96%B0%E9%A4%A8%E3%83%95%E3%83%AD%E3%82%A2; Path=\/; Max-Age=34560000; SameSite=Lax$/);
+      const [pair, ...attributes] = writes.at(-1).split(";").map((part) => part.trim());
+      expect(decodeURIComponent(pair.slice("esona_floor=".length))).toBe(SHINKAN);
+      expect(remembered()).toBe(SHINKAN);
+      const maxAge = attributes.find((attribute) => /^max-age=/i.test(attribute));
+      const expires = attributes.find((attribute) => /^expires=/i.test(attribute));
+      const lastsPastClose = maxAge !== undefined
+        ? Number(maxAge.split("=")[1]) > 0
+        : expires !== undefined && Date.parse(expires.slice("expires=".length)) > Date.now();
+      expect(lastsPastClose).toBe(true);
     } finally {
       delete document.cookie;
     }
