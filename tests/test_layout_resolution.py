@@ -490,6 +490,21 @@ def test_registering_wizard_rejects_callable_page_conditions():
         register_form_definitions((form,))
 
 
+def test_wizard_rejects_field_conditions_that_depend_on_later_pages():
+    schema = FormSchema(
+        key="wizard_field_condition",
+        title="項目の表示条件の確認",
+        revised="2026年12月",
+        fields=(FieldDefinition("first", "先行"), FieldDefinition("later", "後続")),
+    )
+    sections = (Section("", (
+        Group("先行", (Control("first", visible_when=ValueCondition((("later", ("値",)),))),), key="first"),
+        Group("後続", (Control("later"),), key="later"),
+    )),)
+    with pytest.raises(ValueError):
+        main.input_layout.resolve(schema, sections, wizard=True)
+
+
 def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
     schema = FormSchema(
         key="wizard_gate",

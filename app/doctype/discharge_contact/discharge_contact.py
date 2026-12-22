@@ -1,6 +1,6 @@
 """退所連絡票の項目、配置、i-MEDIC からの取り込み元、連絡文と印刷の構造。"""
 
-from typing import Any, Mapping
+from typing import Any, Mapping, NamedTuple
 
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
@@ -17,18 +17,24 @@ from app.importer import DischargeContactImportKey, fetch_discharge_contact_impo
 # 入所連絡票の送迎方法とは使う職種が違い、選択肢も違う。
 TRANSPORT_CHOICES = (PUBLIC_CAR, "家族", "タクシー", "介護タクシー", "救急車", "その他")
 
-# 施設に依頼する必要準備書類。項目のキーと書類名で、並びは入力・印刷に出る順。
-# 書類はここに1行足せば、入力・見直し・印刷に反映される（css-handoff の見本値にも1行要る）。
+class RequestDocument(NamedTuple):
+    key: str
+    name: str
+    empty_note_warning: str = ""   # 依頼して付記が空のときに知らせる文。空なら知らせない。
+
+
+# 施設に依頼する必要準備書類等。並びは入力・印刷に出る順。
+# 書類はここに1行足せば、選択・付記・見直し・印刷に反映される（css-handoff の見本値にも2行要る）。
 # 今ある書類のキーは消さず、別の書類に使い回さない。保存済みの記録がキーで値を持つため。
 REQUEST_DOCUMENTS = (
-    ("request_referral", "診療情報提供書"),
-    ("request_nursing_summary", "看護サマリー"),
-    ("request_medicine", "薬"),
-    ("request_nutrition_summary", "栄養サマリー"),
-    ("request_care_summary", "介護サマリー"),
-    ("request_discharge_info", "退所時情報提供書"),
-    ("request_diet_order", "食事箋"),
-    ("request_science_based_care", "科学的介護の更新"),
+    RequestDocument("request_referral", "診療情報提供書"),
+    RequestDocument("request_nursing_summary", "看護サマリー"),
+    RequestDocument("request_medicine", "薬", "付記が空です。日数などを確認してください。"),
+    RequestDocument("request_nutrition_summary", "栄養サマリー"),
+    RequestDocument("request_care_summary", "介護サマリー"),
+    RequestDocument("request_discharge_info", "退所時情報提供書"),
+    RequestDocument("request_diet_order", "食事箋"),
+    RequestDocument("request_science_based_care", "科学的介護の更新"),
 )
 
 FIELDS = (
@@ -52,7 +58,8 @@ FIELDS = (
     FieldDefinition("post_discharge_visit", "退所後訪問"),
     FieldDefinition("pre_discharge_liaison", "退所前連携"),
     FieldDefinition("care_conference", "担当者会議"),
-    *(FieldDefinition(key, name, "check") for key, name in REQUEST_DOCUMENTS),
+    *(FieldDefinition(item.key, item.name, "check") for item in REQUEST_DOCUMENTS),
+    *(FieldDefinition(f"{item.key}_note", f"{item.name}の付記") for item in REQUEST_DOCUMENTS),
     FieldDefinition("repeat_use", "繰り返し利用", "choice", ("なし", "あり")),
     FieldDefinition("notes", "備考", "textarea", rows=1),
     FieldDefinition("written_on", "記載日", "date"),
@@ -80,7 +87,14 @@ INPUT_SECTIONS = (
             Control("pre_discharge_visit"), Control("post_discharge_visit"),
             Control("pre_discharge_liaison"), Control("care_conference"),
         ), key="coordination"),
-        Group("必要準備書類の依頼", tuple(Control(key) for key, _ in REQUEST_DOCUMENTS), key="documents"),
+        Group("必要準備書類等", tuple(Control(item.key) for item in REQUEST_DOCUMENTS), key="documents"),
+        Group("必要準備書類等の付記", tuple(
+            Control(
+                f"{item.key}_note", visible_when=ValueCondition(((item.key, (True,)),)),
+                empty_warning=item.empty_note_warning,
+            )
+            for item in REQUEST_DOCUMENTS
+        ), key="document-notes"),
         Group("繰り返し利用・備考", (Control("repeat_use"), Control("notes")), key="repeat-notes"),
         Group("記載", (Control("written_on"), Control("writer")), key="written"),
     ), key="fields"),
@@ -158,15 +172,16 @@ def _cell(identifier: str, label: str = "", value_key: str = "") -> PrintNode:
 
 
 def _has_requested_document(values: Mapping[str, Any]) -> bool:
-    return any(values.get(key) for key, _ in REQUEST_DOCUMENTS)
+    return any(values.get(item.key) for item in REQUEST_DOCUMENTS)
 
 
 def _document_row(key: str, name: str) -> PrintNode:
-    """依頼した書類の行。欄は準備者チェック・最終チェック・書類名の順で、「□」は印刷した紙にペンで付ける。"""
+    """依頼した書類の行。欄は準備者チェック・最終チェック・書類名・付記の順で、「□」は印刷した紙にペンで付ける。"""
     return PrintNode("row", identifier=f"{key}-row", when=lambda values: bool(values.get(key)), children=(
         PrintNode("cell", identifier=f"{key}-preparer", text="□"),
         PrintNode("cell", identifier=f"{key}-final", text="□"),
         PrintNode("cell", identifier=f"{key}-name", text=name),
+        _cell(f"{key}-note", value_key=f"{key}_note"),
     ))
 
 
@@ -215,9 +230,9 @@ _CONTACT_SHEET = (
             "discharge-contact-documents-heading",
             _cell("discharge-contact-preparer-heading", "準備者\nチェック"),
             _cell("discharge-contact-final-heading", "最終\nチェック"),
-            _cell("discharge-contact-name-heading", "必要準備書類"),
+            _cell("discharge-contact-name-heading", "必要準備書類等"),
         ),
-        *(_document_row(key, name) for key, name in REQUEST_DOCUMENTS),
+        *(_document_row(item.key, item.name) for item in REQUEST_DOCUMENTS),
     )),
     _row("discharge-contact-notes-row", _cell("discharge-contact-notes", "備考", "notes")),
     _row("discharge-contact-repeat-row", _cell("discharge-contact-repeat", "繰り返し利用：", "repeat_use")),

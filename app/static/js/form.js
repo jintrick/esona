@@ -219,6 +219,21 @@
       update();
     }
 
+    // A text field with data-empty-warning shows that warning while it is blank. It never blocks saving.
+    for (const item of root.querySelectorAll(".form-field[data-empty-warning]")) {
+      const input = item.querySelector("input, textarea");
+      if (!input || !window.FormMessages) continue;
+      const update = () => {
+        if (input.value.trim() === "") {
+          window.FormMessages.set(item.dataset.key, { kind: "warning", text: item.dataset.emptyWarning, id: "empty" });
+        } else {
+          window.FormMessages.clear(item.dataset.key, "empty");
+        }
+      };
+      input.addEventListener("input", update);
+      update();
+    }
+
   // Prevent accidental submission when pressing Enter in single-line inputs or selection controls.
     for (const form of root.querySelectorAll("form")) {
       form.addEventListener("keydown", (e) => {

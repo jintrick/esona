@@ -46,6 +46,29 @@ function loadSummaryFormStyles() {
 }
 
 describe("form entry interactions", () => {
+  it("warns while a text field with an empty warning is blank", async () => {
+    await import("../../app/static/js/form-messages.js");
+    document.body.innerHTML = `
+      <div class="field-group"><div class="field-group__fields">
+        <div class="form-field" data-key="note" data-empty-warning="empty"><input type="text"></div>
+        <div class="form-field" data-key="filled" data-empty-warning="empty"><input type="text" value="x"></div>
+      </div></div>`;
+    await loadFormScript();
+    const warned = (key) => document.querySelector(`[data-msg-key="${key}"]`) !== null;
+    const input = document.querySelector('[data-key="note"] input');
+    const type = (value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+    };
+
+    expect(warned("note")).toBe(true);
+    expect(warned("filled")).toBe(false);
+    type("7");
+    expect(warned("note")).toBe(false);
+    type("  ");
+    expect(warned("note")).toBe(true);
+  });
+
   it("enables a checked time and clears it when unchecked", async () => {
     await loadFormScript();
     document.body.innerHTML = `

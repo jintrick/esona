@@ -49,6 +49,8 @@ class Control:
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     value_suggestion: Callable[[dict[str, Any]], str | None] | None = None
     actions: tuple[FormAction, ...] = ()
+    # 文字の入力欄が空のときに出す警告。保存は止めない。空なら出さない。
+    empty_warning: str = ""
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,7 @@ class InputField:
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     value_suggestion: Callable[[dict[str, Any]], str | None] | None = None
     actions: tuple[FormAction, ...] = ()
+    empty_warning: str = ""
 
     @property
     def visibility_values(self) -> dict[str, tuple[Any, ...]]:
@@ -205,6 +208,8 @@ def resolve(
                     )
                 used.add(control.key)
                 definition = schema.all_fields[control.key]
+                if control.empty_warning and definition.kind not in ("text", "textarea"):
+                    raise ValueError(f"空のときの警告は文字の入力欄にだけ付けられます: {schema.key}.{control.key}")
                 option_groups = tuple(
                     (title, tuple(definition.options[i] for i in indices))
                     for title, indices in control.option_groups
@@ -214,7 +219,7 @@ def resolve(
                         definition, control.short, control.size, option_groups,
                         compact_choice=control.compact_choice, time_suggestion=control.time_suggestion,
                         visible_when=control.visible_when, value_suggestion=control.value_suggestion,
-                        actions=control.actions,
+                        actions=control.actions, empty_warning=control.empty_warning,
                     )
                 )
                 resolved_fields[control.key] = fields[-1]
@@ -352,8 +357,9 @@ def resolve(
                 for source_key in source_keys:
                     if source_key not in known_fields and source_key not in external_fields:
                         raise ValueError(f"項目表示条件が存在しない項目を参照しています: {schema.key}.{source_key}")
-                    if field_page.get(source_key) != page_key and source_key not in allowed_condition_fields:
-                        raise ValueError(f"項目表示条件は同じページの項目だけを参照できます: {schema.key}.{source_key}")
+                    if (field_page.get(source_key) != page_key and source_key not in preceding_fields
+                            and source_key not in allowed_condition_fields):
+                        raise ValueError(f"項目表示条件は同じページか前のページの項目だけを参照できます: {schema.key}.{source_key}")
             group_field_keys = page_fields[page_key]
             for source_key in group.gates:
                 if source_key not in known_fields and source_key not in external_fields:

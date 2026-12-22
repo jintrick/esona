@@ -694,22 +694,28 @@ def _set_wizard_browser_cookie(response: Response, browser_id: str) -> Response:
 
 def _next_new_page(
     active: tuple[form_wizard.Page, ...],
-    original_keys: list[str],
-    asked_keys: list[str],
+    asked_fields: set[str],
     current_key: str,
 ) -> tuple[form_wizard.Page | None, set[str]]:
-    """変更から開いたページの次に尋ねるページ（元の通過ページに無く、まだ尋ねていないもの）と、尋ねたページの集合。
+    """変更から開いたページの次に尋ねるページと、尋ね終えた入力欄の集合。
 
+    次に尋ねるのは、まだ尋ねていない入力欄が見えているページ。
     「次へ」を押したあとの行き先と、ボタンの言葉（次があれば「次へ」、無ければ「完了」）が
     同じ規則を使うよう、1か所にまとめている。
     """
-    asked = set(asked_keys)
-    if current_key not in original_keys:
-        asked.add(current_key)
-    next_page = next(
-        (item for item in active if item.key not in original_keys and item.key not in asked), None,
-    )
+    asked = set(asked_fields)
+    for page in active:
+        if page.key == current_key:
+            asked.update(page.field_keys)
+    next_page = next((page for page in active if page.field_keys - asked), None)
     return next_page, asked
+
+
+def _asked_fields(payload: dict[str, Any], active: tuple[form_wizard.Page, ...]) -> set[str]:
+    """尋ね終えた入力欄。記録の無いセッションは、見えている欄をすべて尋ね終えたものとする。"""
+    if "asked_fields" in payload:
+        return set(payload["asked_fields"])
+    return {key for page in active for key in page.field_keys}
 
 
 def _render_wizard(
@@ -748,6 +754,11 @@ def _render_wizard(
             ]
             review_groups.append({
                 "key": page.key, "label": page.group.label, "fields": group_fields,
+                "warnings": [
+                    (field.label, field.empty_warning) for field in page.group.fields
+                    if field.key in page.field_keys and field.empty_warning
+                    and not visible_form_values.get(field.key)
+                ],
                 "changeable": True,
             })
         display_fields = form_wizard.review_fields(layout, visible_form_values, external_state)
@@ -781,9 +792,7 @@ def _render_wizard(
     back_available = current_page is not None and current_page.key != active[0].key
     if current_page is not None and payload.get("flow") == "change":
         # 「変更」から開いたページ。戻る先は見直すページ（または直前に通ったページ）なので、最初のページでも出す。
-        next_new, _ = _next_new_page(
-            active, payload.get("original_active", []), payload.get("asked_new", []), current_page.key,
-        )
+        next_new, _ = _next_new_page(active, _asked_fields(payload, active), current_page.key)
         next_label = "次へ" if next_new is not None else "完了"
         back_available = True
     render_state = {
@@ -849,8 +858,6 @@ def _start_wizard(
         "version": summary["version"] if summary else None,
         "current_page": None if saved else active[0].key,
         "flow": "normal",
-        "original_active": [page.key for page in active],
-        "asked_new": [],
         "values": values,
         "baseline_values": values,
         "provenance_state": _provenance_state(form, values, provenance, values),
@@ -1586,8 +1593,7 @@ def _wizard_post(
                 payload["stage"] = "page"
                 payload["current_page"] = page.key
                 payload["flow"] = "change"
-                payload["original_active"] = [item.key for item in active]
-                payload["asked_new"] = []
+                payload["asked_fields"] = sorted({key for item in active for key in item.field_keys})
                 payload["change_trail"] = [page.key]
                 payload["invalid_values"] = {}
                 save_session(cur, payload)
@@ -1667,10 +1673,9 @@ def _wizard_post(
                     payload["invalid_values"] = {}
                     if payload.get("flow") == "change":
                         next_page, asked = _next_new_page(
-                            active_after, payload.get("original_active", []),
-                            payload.get("asked_new", []), page.key,
+                            active_after, _asked_fields(payload, active), page.key,
                         )
-                        payload["asked_new"] = list(asked)
+                        payload["asked_fields"] = sorted(asked)
                         trail = [key for key in payload.get("change_trail", []) if key != page.key]
                         payload["change_trail"] = trail + [page.key]
                         if next_page is None:

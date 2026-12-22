@@ -6495,7 +6495,79 @@ def test_discharge_contact_prints_no_document_table_without_requests(client, mon
     printed = _discharge_print(client, ptid, summary_id)
 
     assert printed.select_one('[data-print-id="discharge-contact-documents"]') is None
+    path = _discharge_path(ptid, record_id)
+    review = _soup(client.get(path).text)
+    assert review.select_one('[data-print-id="review-document-notes"]') is None
     assert printed.select_one('[data-print-id="discharge-contact-notes"]') is not None
+
+
+def _change_discharge_page(client, path, summary_id, page_key):
+    """保存済みの記録の見直しから page_key のページを開き、URL・ページ・ウィザードIDを返す。"""
+    wizard_id = _wizard_session_id(client.get(path))
+    url, page = _calendar_wizard_advance(
+        client, path, wizard_id, summary_id=summary_id, _wizard_action=f"change:{page_key}",
+    )
+    return url, page, wizard_id
+
+
+def _note_inputs(page) -> set[str]:
+    return {node["name"] for node in _soup(page.text).select('[name$="_note"][name^="request_"]')}
+
+
+def test_discharge_contact_asks_notes_only_for_requested_documents_and_prints_them(client, monkeypatch, cleanup):
+    ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
+    path = _discharge_path(ptid, record_id)
+    url, page, wizard_id = _calendar_wizard_page(client, path, client.get(path), "document-notes", {
+        "documents": {"request_medicine": "1", "request_care_summary": "1"},
+    })
+    assert _note_inputs(page) == {"request_medicine_note", "request_care_summary_note"}
+    url, page = _calendar_wizard_advance(client, url, wizard_id, request_medicine_note="架空の7日分")
+    while "data-wizard-review" not in page.text:
+        url, page = _calendar_wizard_advance(client, url, wizard_id)
+    summary_id = _calendar_wizard_confirm(client, url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
+
+    printed = _discharge_print(client, ptid, summary_id)
+    assert _print_values(printed, "request_medicine-note") == ["架空の7日分"]
+    assert _print_values(printed, "request_care_summary-note") == [""]
+    assert "架空の7日分" not in _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
+
+    # 選択を外すと印刷に出ず、付記の値は残る。選び直すと、残っていた付記が入ったページを尋ねる。
+    url, page, wizard_id = _change_discharge_page(client, path, summary_id, "documents")
+    url, page = _calendar_wizard_advance(
+        client, url, wizard_id, summary_id=summary_id, request_care_summary="1",
+    )
+    assert "data-wizard-review" in page.text
+    _calendar_wizard_confirm(client, url, wizard_id, summary_id=summary_id)
+    assert _discharge_print(client, ptid, summary_id).select_one('[data-print-id="request_medicine-row"]') is None
+    assert store.get(summary_id)["field_values"]["request_medicine_note"] == "架空の7日分"
+
+    url, page, wizard_id = _change_discharge_page(client, path, summary_id, "documents")
+    url, page = _calendar_wizard_advance(
+        client, url, wizard_id, summary_id=summary_id, request_care_summary="1", request_medicine="1",
+    )
+    assert 'data-wizard-page="document-notes"' in page.text
+    assert field_value(_soup(page.text), "request_medicine_note") == "架空の7日分"
+
+
+@pytest.mark.parametrize(("answers", "warned"), [
+    ({"documents": {"request_medicine": "1"}}, True),
+    ({"documents": {"request_medicine": "1"}, "document-notes": {"request_medicine_note": "架空の付記"}}, False),
+    ({"documents": {"request_care_summary": "1"}}, False),
+])
+def test_discharge_contact_review_warns_of_an_empty_note_without_blocking_the_save(
+    client, monkeypatch, cleanup, answers, warned,
+):
+    ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
+    path = _discharge_path(ptid, record_id)
+    url, review, wizard_id = _calendar_wizard_review(client, path, client.get(path), answers)
+
+    group = _soup(review.text).select_one('[data-print-id="review-document-notes"]')
+    assert bool(group.select(".msg--warning")) == warned
+
+    summary_id = _calendar_wizard_confirm(client, url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
+    assert store.get(summary_id) is not None
 
 
 def test_discharge_contact_transport_ticket_starts_with_the_discharge_and_prints_on_its_own_sheet(
