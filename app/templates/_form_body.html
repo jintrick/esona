@@ -9,6 +9,10 @@
   {% else %}{% set _ = copied_values.data.update({target: values.get(source) or ''}) %}{% endif %}
 {% endfor %}
 {% set action_data = namespace(values={"copy-fields": copied_fields.data, "copy-values": copied_values.data}) %}
+{#- 入力済みの値が変わる前に確認する。値は写し先の項目キーと項目名（form.js）。 #}
+{% set replace_labels = namespace(data={}) %}
+{% for target, source in action.copy_values + action.copy_fields %}{% set _ = replace_labels.data.update({target: form.schema.all_fields[target].label}) %}{% endfor %}
+{% set _ = action_data.values.update({"replace-confirm": replace_labels.data}) %}
 {% if action.visibility_values %}{% set _ = action_data.values.update({"visible-when": action.visibility_values}) %}{% endif %}
 {% set visibility = namespace(missing=false) %}
 {% for key in action.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}

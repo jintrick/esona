@@ -6488,14 +6488,17 @@ def test_discharge_contact_prints_only_the_requested_documents(client, monkeypat
 
 def test_discharge_contact_prints_no_document_table_without_requests(client, monkeypatch, cleanup):
     ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
-    summary_id = _create_discharge_contact(client, cleanup, ptid, record_id, {
+    path = _discharge_path(ptid, record_id)
+    url, _, wizard_id, page_keys = _calendar_wizard_trace(client, path, client.get(path), {
         "discharge": {"discharge_transport": "家族"},
     })
+    assert "document-notes" not in page_keys
+    summary_id = _calendar_wizard_confirm(client, url, wizard_id)["summary_id"]
+    cleanup.append(summary_id)
 
     printed = _discharge_print(client, ptid, summary_id)
 
     assert printed.select_one('[data-print-id="discharge-contact-documents"]') is None
-    path = _discharge_path(ptid, record_id)
     review = _soup(client.get(path).text)
     assert review.select_one('[data-print-id="review-document-notes"]') is None
     assert printed.select_one('[data-print-id="discharge-contact-notes"]') is not None
