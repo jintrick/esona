@@ -154,6 +154,7 @@ npm test                                             # JavaScript の DOM テス
 
 - **画面の規約は `docs/ui-guidelines.md` にある。必ず読んでから着手する。**
 理由と経緯: docs/adr/0023-no-cancel-label-for-closing.md
+理由と経緯: docs/adr/0030-save-button-shows-saved-state.md
 
 ---
 
