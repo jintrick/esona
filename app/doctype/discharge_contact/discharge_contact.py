@@ -189,13 +189,13 @@ _CONTACT_SHEET = (
     ),
     _row(
         "discharge-contact-leaving",
-        PrintNode("cell", identifier="discharge-contact-destination", label="退所先：", children=(
-            PrintNode("value", value_key="destination_kind"),
-            PrintNode("value", value_key="destination_name"),
+        PrintNode("group", identifier="discharge-contact-destination", label="退所先：", children=(
+            _cell("discharge-contact-destination-kind", value_key="destination_kind"),
+            _cell("discharge-contact-destination-name", value_key="destination_name"),
         )),
-        PrintNode("cell", identifier="discharge-contact-transport", label="退所手段：", children=(
-            PrintNode("value", value_key="transport_method"),
-            PrintNode("value", value_key="discharge_transport_note"),
+        PrintNode("group", identifier="discharge-contact-transport", label="退所手段：", children=(
+            _cell("discharge-contact-transport-method", value_key="transport_method"),
+            _cell("discharge-contact-transport-note", value_key="discharge_transport_note"),
         )),
     ),
     _row(

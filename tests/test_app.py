@@ -6503,8 +6503,8 @@ def test_discharge_contact_transport_ticket_starts_with_the_discharge_and_prints
     assert field_value(soup, "dropoff_destination") == "架空病院"
 
     ticket = {
-        "dropoff_departure_date": "2026-08-05", "dropoff_departure_time": "09:05",
-        "dropoff_destination": "架空病院", "dropoff_wheelchair": "普通",
+        "dropoff_departure_date": "2026-08-06", "dropoff_departure_time": "09:05",
+        "dropoff_destination": "架空病院", "dropoff_wheelchair": "リクライニング",
         "dropoff_companions": "架空同乗者", "dropoff_notes": "架空の送迎備考",
     }
     url, page = _calendar_wizard_advance(client, url, wizard_id, **ticket)
@@ -6517,7 +6517,14 @@ def test_discharge_contact_transport_ticket_starts_with_the_discharge_and_prints
     sheet = printed.select_one('[data-print-id="transport-sheet"]')
     assert sheet is not None
     assert not sheet.find_parent(attrs={"data-print-id": "discharge-contact-sheet"})
+    assert _print_values(printed, "dropoff-ticket-departure-date") == ["2026", "8", "6"]
     assert _print_values(printed, "dropoff-ticket-departure-time") == ["9", "5"]
+    marks = {
+        option.select_one(".print-choice-label").get_text(): option.select_one(".print-choice-mark").get_text()
+        for option in printed.select('[data-print-id="dropoff-ticket-wheelchair"] .print-option')
+    }
+    # 選んだ車椅子の印だけが、ほかの選択肢の印と違う。
+    assert [label for label, mark in marks.items() if list(marks.values()).count(mark) == 1] == ["リクライニング"]
     assert _print_values(printed, "dropoff-ticket-destination") == ["架空病院"]
     assert _print_values(printed, "dropoff-ticket-companions") == ["架空同乗者"]
     assert _print_values(printed, "dropoff-ticket-notes") == ["架空の送迎備考"]
