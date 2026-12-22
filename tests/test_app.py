@@ -6301,6 +6301,33 @@ def test_discharge_contact_imports_the_selected_discharge_and_the_ward_of_that_d
     assert values[keys.DESTINATION_NAME] == expected["facility"]
 
 
+def test_discharge_contact_floor_is_empty_without_a_bed_on_the_discharge_day():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        # 退所日を含む病床が無く、直前に終わった病床の病棟がフロアに変換できる退所。その病床を読むとフロアが出る。
+        cur.execute(f"""
+            SELECT r.ptid, r.rireki_id::text AS record_id
+            FROM ktbl_riyorireki r
+            JOIN LATERAL (SELECT b.byoutou_id FROM tbl_bedj b
+                          WHERE b.ptid = r.ptid AND b.rec_sts = '0' AND b.byoutou_id > 0 AND b.ent_date <= r.date_e
+                          ORDER BY b.ent_date DESC, b.bed_ymd DESC, b.ioid DESC, b.io_seq DESC
+                          LIMIT 1) previous ON TRUE
+            JOIN tbl_byoutou_m m ON m.byoutou_id = previous.byoutou_id
+            WHERE {_DISCHARGE_WHERE}
+              AND m.byoutou_name IN ('新館１Fフロア', '２Fフロア', '３Fフロア', '４Fフロア')
+              AND NOT EXISTS (SELECT 1 FROM tbl_bedj c WHERE c.ptid = r.ptid AND c.rec_sts = '0'
+                              AND c.byoutou_id > 0 AND r.date_e BETWEEN c.ent_date AND c.out_date)
+            ORDER BY r.date_e DESC, r.ptid
+            LIMIT 1
+        """)
+        row = cur.fetchone()
+    assert row is not None, "条件に合う退所が imedic_dev に必要です"
+
+    actual = importer.fetch_discharge_contact_import(int(row["ptid"]), row["record_id"])
+
+    assert actual.items[importer.DischargeContactImportKey.FLOOR].value is None
+
+
 @pytest.mark.parametrize("condition", [
     "r.syurui_cd = '52' AND r.del_flg = 1 AND r.date_e < DATE '3000-01-01'",
     "r.syurui_cd IN ('22', '25') AND r.del_flg = 0 AND r.date_e < DATE '3000-01-01'",
