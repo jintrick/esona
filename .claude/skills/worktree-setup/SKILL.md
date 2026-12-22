@@ -38,9 +38,10 @@ npm run lint
 
 ## 片付ける
 
-PR がマージされたら、元のフォルダで実行する。コミットしていない変更があると `git worktree remove` は止まる。そのときは `--force` を付けず、中身を確かめる。
+PR がマージされたら、元のフォルダで実行する。GitHub でのマージは手元の `dev` に入らないので、先に pull する。pull が止まったら、マージやリベースをせず、`dev` の状態を伝える。コミットしていない変更があると `git worktree remove` は止まる。そのときは `--force` を付けず、中身を確かめる。
 
 ```
+git pull --ff-only origin dev
 git worktree remove .claude\worktrees\<ブランチ名>
 git branch -d <ブランチ名>
 ```
