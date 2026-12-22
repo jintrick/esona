@@ -33,7 +33,7 @@
 <p class="text-note">この月の日誌はまだありません。</p>
 {% endif %}
 <dialog class="dialog" data-daily-log-dialog aria-labelledby="daily-log-dialog-title">
-  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="daily-log-dialog-title">日誌の日付を選ぶ</h2><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
+  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="daily-log-dialog-title">日誌の日付を選ぶ</h2>{{ ui.button("閉じる", kind="secondary", type="submit", attrs='aria-label="閉じる"') }}</form>
   <div class="dialog__content">
     <p class="text-note">フロア：<span data-daily-log-floor></span></p>
     <form data-daily-log-open>

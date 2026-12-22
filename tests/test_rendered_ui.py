@@ -14,6 +14,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app import config, db, importer
+from app.calendars import japan_today
 from app.doctype import FORM_DEFINITIONS
 from app.main import STYLEGUIDE_PAGES, _render_print, app, summary_url
 from tests.admission_mock import mock_admission_import_queries
@@ -61,6 +62,21 @@ def test_styleguide_toast_examples_work_on_the_rendered_page(client):
     result = subprocess.run(
         ["node", "tests/js/run-styleguide-toast.js"],
         cwd=ROOT, input=response.text, text=True, encoding="utf-8",
+        capture_output=True, check=False, timeout=20,
+    )
+
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
+def test_daily_log_list_create_dialog_works_on_the_rendered_page(client, monkeypatch):
+    monkeypatch.setenv("DAILY_LOG_FLOORS", '{"２Fフロア": ["２Fフロア"], "３Fフロア": ["３Fフロア"]}')
+    response = client.get("/daily_log/", params={"month": "2026-09"})
+    assert response.status_code == 200
+    payload = json.dumps({"page": response.text, "floor": "２Fフロア", "today": japan_today().isoformat()})
+
+    result = subprocess.run(
+        ["node", "tests/js/run-daily-log-records.js"],
+        cwd=ROOT, input=payload, text=True, encoding="utf-8",
         capture_output=True, check=False, timeout=20,
     )
 

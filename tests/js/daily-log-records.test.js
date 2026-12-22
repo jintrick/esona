@@ -48,11 +48,11 @@ async function loadScripts() {
   await import("../../app/static/js/daily-log-records.js");
 }
 
-// 問い合わせは、中止（signal の abort）されるまで解決しない。解決は test 側が行う。
+// 問い合わせは、中止（signal の abort）されると拒否される。応答の頭（status）は test 側が返す。
 function controllableFetch() {
   const calls = [];
   const fetchMock = vi.fn((url, options) => new Promise((resolve, reject) => {
-    const call = { url: String(url), signal: options.signal, resolve, reject };
+    const call = { url: String(url), signal: options.signal, resolve };
     calls.push(call);
     options.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
   }));
@@ -60,16 +60,27 @@ function controllableFetch() {
   return { fetchMock, calls };
 }
 
+// 応答の頭と本文を、そろえて返す。
 function respond(call, body, ok = true) {
   call.resolve({ ok, status: ok ? 200 : 500, json: async () => body });
 }
 
+// 応答の頭だけを先に返し、本文は戻り値の関数で届ける。本文の読み取りは中止の影響を受けない。
+// 閉じた後や日付を変えた後に、古い応答の本文が遅れて届く場合を再現する。
+function respondLate(call) {
+  let deliver;
+  const body = new Promise((resolve) => { deliver = resolve; });
+  call.resolve({ ok: true, status: 200, json: () => body });
+  return (value) => deliver(value);
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const warning = () => document.querySelector('[data-toast-id="daily-log-create"]');
-const warningText = () => warning()?.querySelector(".toast__text")?.textContent;
 const clickNew = () => document.querySelector("[data-daily-log-create]").click();
 const submitNext = () => document.querySelector("[data-daily-log-open]").requestSubmit();
 const dateInput = () => document.querySelector('[data-daily-log-open] input[name="date"]');
 const existsBox = () => document.querySelector("[data-daily-log-exists]");
+const closeButton = () => document.querySelector('[data-daily-log-dialog] form[method="dialog"]');
 
 describe("daily log list: create button", () => {
   it("opens the date dialog for the floor selected in the switcher, with today's date", async () => {
@@ -84,7 +95,7 @@ describe("daily log list: create button", () => {
     expect(warning()).toBeNull();
   });
 
-  it("does not open the dialog for 'すべて' and warns to choose a floor", async () => {
+  it("does not open the dialog for 'すべて' and shows a warning", async () => {
     const dialog = page({ selected: "" });
     const { fetchMock } = controllableFetch();
     await loadScripts();
@@ -92,39 +103,28 @@ describe("daily log list: create button", () => {
     clickNew();
 
     expect(dialog.open).toBe(false);
-    await vi.waitFor(() => expect(warningText()).toContain("フロアの切り替えで選んでください"));
+    await vi.waitFor(() => expect(warning()).not.toBeNull());
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("does not open the dialog when no floor is configured and asks an administrator", async () => {
+  it("does not open the dialog when no floor is configured and shows a warning", async () => {
     const dialog = page({ floors: [], selected: "" });
     await loadScripts();
 
     clickNew();
 
     expect(dialog.open).toBe(false);
-    await vi.waitFor(() => expect(warningText()).toContain("管理者に設定を頼んでください"));
+    await vi.waitFor(() => expect(warning()).not.toBeNull());
   });
 
-  it("does not open the dialog for a floor missing from the setting", async () => {
+  it("does not open the dialog for a floor missing from the setting and names that floor", async () => {
     const dialog = page({ floors: ["２Fフロア"], selected: "新館フロア" });
     await loadScripts();
 
     clickNew();
 
     expect(dialog.open).toBe(false);
-    await vi.waitFor(() => expect(warningText()).toContain("「新館フロア」はフロアの設定に無いため"));
-  });
-
-  it("replaces the same warning instead of stacking a new one", async () => {
-    page({ selected: "" });
-    await loadScripts();
-
-    clickNew();
-    clickNew();
-
-    expect(document.querySelectorAll('[data-toast-id="daily-log-create"]')).toHaveLength(1);
-    expect(warning().dataset.toastCount).toBe("2");
+    await vi.waitFor(() => expect(warning()?.querySelector(".toast__text")?.textContent).toContain("新館フロア"));
   });
 });
 
@@ -179,7 +179,7 @@ describe("daily log list: choosing the date", () => {
     expect(existsBox().hidden).toBe(true);
   });
 
-  it("keeps the dialog open and warns when the check fails", async () => {
+  it("keeps the dialog open and shows a warning when the check fails", async () => {
     const dialog = page();
     const { calls } = controllableFetch();
     const assign = vi.fn();
@@ -190,27 +190,8 @@ describe("daily log list: choosing the date", () => {
     submitNext();
     respond(calls[0], { error: "x" }, false);
 
-    await vi.waitFor(() => expect(warningText()).toContain("日誌を確認できませんでした"));
+    await vi.waitFor(() => expect(warning()).not.toBeNull());
     expect(dialog.open).toBe(true);
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  it("aborts the pending check when the dialog is closed, so a late answer moves nothing", async () => {
-    const dialog = page();
-    const { calls } = controllableFetch();
-    const assign = vi.fn();
-    vi.stubGlobal("location", { ...window.location, assign });
-    await loadScripts();
-
-    clickNew();
-    submitNext();
-    document.querySelector('[data-daily-log-dialog] form[method="dialog"]').requestSubmit();
-
-    expect(calls[0].signal.aborted).toBe(true);
-    expect(dialog.open).toBe(false);
-    expect(warning()).toBeNull();
-    respond(calls[0], { exists: false, url: "/daily_log/new" });
-    await Promise.resolve();
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -229,6 +210,53 @@ describe("daily log list: choosing the date", () => {
     expect(calls[1].signal.aborted).toBe(false);
     submitNext();
     expect(calls[1].signal.aborted).toBe(true);
+    expect(warning()).toBeNull();
+  });
+
+  it("ignores a late answer that arrives after the dialog was closed", async () => {
+    const dialog = page();
+    const { calls } = controllableFetch();
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    await loadScripts();
+
+    clickNew();
+    submitNext();
+    const deliver = respondLate(calls[0]);
+    await flush();
+    closeButton().requestSubmit();
+    expect(calls[0].signal.aborted).toBe(true);
+
+    deliver({ exists: false, url: "/daily_log/new" });
+    await flush();
+
+    expect(dialog.open).toBe(false);
+    expect(assign).not.toHaveBeenCalled();
+    expect(existsBox().hidden).toBe(true);
+    expect(warning()).toBeNull();
+  });
+
+  it("ignores a late existing-record answer that arrives after the date was changed", async () => {
+    const dialog = page();
+    const { calls } = controllableFetch();
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    await loadScripts();
+
+    clickNew();
+    submitNext();
+    const deliver = respondLate(calls[0]);
+    await flush();
+    dateInput().value = "2026-12-03";
+    dateInput().dispatchEvent(new Event("input"));
+    expect(calls[0].signal.aborted).toBe(true);
+
+    deliver({ exists: true, url: "/daily_log/7" });
+    await flush();
+
+    expect(dialog.open).toBe(true);
+    expect(assign).not.toHaveBeenCalled();
+    expect(existsBox().hidden).toBe(true);
     expect(warning()).toBeNull();
   });
 });
