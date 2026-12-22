@@ -17,13 +17,16 @@ from app.importer import DischargeContactImportKey, fetch_discharge_contact_impo
 # 入所連絡票の送迎方法とは使う職種が違い、選択肢も違う。
 TRANSPORT_CHOICES = (PUBLIC_CAR, "家族", "タクシー", "介護タクシー", "救急車", "その他")
 
-# 施設に依頼する必要準備書類。項目のキーと書類名で、並びは旧ブックの表の行の順。
+# 施設に依頼する必要準備書類。項目のキーと書類名で、並びは入力・印刷に出る順。
+# 書類はここに1行足せば、入力・見直し・印刷に反映される（css-handoff の見本値にも1行要る）。
+# 今ある書類のキーは消さず、別の書類に使い回さない。保存済みの記録がキーで値を持つため。
 REQUEST_DOCUMENTS = (
     ("request_referral", "診療情報提供書"),
     ("request_nursing_summary", "看護サマリー"),
     ("request_medicine", "薬"),
     ("request_nutrition_summary", "栄養サマリー"),
     ("request_care_summary", "介護サマリー"),
+    ("request_discharge_info", "退所時情報提供書"),
     ("request_diet_order", "食事箋"),
     ("request_science_based_care", "科学的介護の更新"),
 )
@@ -143,9 +146,6 @@ def _print_extras(values: dict[str, Any]) -> dict[str, Any]:
     method = values.get("discharge_transport")
     note = values.get("discharge_transport_note")
     extras["transport_method"] = "" if method == "その他" and note else method
-    for key, _ in REQUEST_DOCUMENTS:
-        extras[f"{key}_box"] = "□" if values.get(key) else ""
-        extras[f"{key}_circle"] = "○" if values.get(key) else ""
     return extras
 
 
@@ -157,15 +157,17 @@ def _cell(identifier: str, label: str = "", value_key: str = "") -> PrintNode:
     return PrintNode("cell", identifier=identifier, label=label, value_key=value_key)
 
 
-def _document_row(identifier: str, box_key: str = "", circle_key: str = "", name: str = "") -> PrintNode:
-    """必要準備書類の表の1行。欄は準備者チェック・最終チェック・依頼・書類名の順。"""
-    return _row(
-        f"{identifier}-row",
-        _cell(f"{identifier}-preparer", value_key=box_key),
-        _cell(f"{identifier}-final", value_key=box_key),
-        _cell(f"{identifier}-request", value_key=circle_key),
-        PrintNode("cell", identifier=f"{identifier}-name", text=name),
-    )
+def _has_requested_document(values: Mapping[str, Any]) -> bool:
+    return any(values.get(key) for key, _ in REQUEST_DOCUMENTS)
+
+
+def _document_row(key: str, name: str) -> PrintNode:
+    """依頼した書類の行。欄は準備者チェック・最終チェック・書類名の順で、「□」は印刷した紙にペンで付ける。"""
+    return PrintNode("row", identifier=f"{key}-row", when=lambda values: bool(values.get(key)), children=(
+        PrintNode("cell", identifier=f"{key}-preparer", text="□"),
+        PrintNode("cell", identifier=f"{key}-final", text="□"),
+        PrintNode("cell", identifier=f"{key}-name", text=name),
+    ))
 
 
 _CONTACT_SHEET = (
@@ -208,17 +210,14 @@ _CONTACT_SHEET = (
         _cell("discharge-contact-liaison", "退所前連携：", "pre_discharge_liaison"),
         _cell("discharge-contact-conference", "担当者会議：", "care_conference"),
     ),
-    PrintNode("group", identifier="discharge-contact-documents", children=(
+    PrintNode("group", identifier="discharge-contact-documents", when=_has_requested_document, children=(
         _row(
             "discharge-contact-documents-heading",
             _cell("discharge-contact-preparer-heading", "準備者\nチェック"),
             _cell("discharge-contact-final-heading", "最終\nチェック"),
-            _cell("discharge-contact-request-heading", "依頼"),
             _cell("discharge-contact-name-heading", "必要準備書類"),
         ),
-        *(_document_row(key, f"{key}_box", f"{key}_circle", name) for key, name in REQUEST_DOCUMENTS),
-        _document_row("discharge-contact-blank-1"),
-        _document_row("discharge-contact-blank-2"),
+        *(_document_row(key, name) for key, name in REQUEST_DOCUMENTS),
     )),
     _row("discharge-contact-notes-row", _cell("discharge-contact-notes", "備考", "notes")),
     _row("discharge-contact-repeat-row", _cell("discharge-contact-repeat", "繰り返し利用：", "repeat_use")),

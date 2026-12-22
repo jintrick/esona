@@ -6464,7 +6464,7 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
         assert value in copied
 
 
-def test_discharge_contact_prints_marks_only_on_the_requested_documents(client, monkeypatch, cleanup):
+def test_discharge_contact_prints_only_the_requested_documents(client, monkeypatch, cleanup):
     ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
     summary_id = _create_discharge_contact(client, cleanup, ptid, record_id, {
         "discharge": {"discharge_transport": "家族"},
@@ -6482,12 +6482,20 @@ def test_discharge_contact_prints_marks_only_on_the_requested_documents(client, 
     assert {key for key in documents if field_value(soup, key)} == requested
 
     printed = _discharge_print(client, ptid, summary_id)
-    for key in documents:
-        marks = [_print_values(printed, f"{key}-{column}") for column in ("preparer", "final", "request")]
-        assert marks == ([["□"], ["□"], ["○"]] if key in requested else [[""], [""], [""]]), key
-    for blank in ("discharge-contact-blank-1-row", "discharge-contact-blank-2-row"):
-        assert not any(_print_values(printed, blank))
+    assert {key for key in documents if printed.select_one(f'[data-print-id="{key}-row"]')} == requested
     assert printed.select_one('[data-print-id="transport-sheet"]') is None
+
+
+def test_discharge_contact_prints_no_document_table_without_requests(client, monkeypatch, cleanup):
+    ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
+    summary_id = _create_discharge_contact(client, cleanup, ptid, record_id, {
+        "discharge": {"discharge_transport": "家族"},
+    })
+
+    printed = _discharge_print(client, ptid, summary_id)
+
+    assert printed.select_one('[data-print-id="discharge-contact-documents"]') is None
+    assert printed.select_one('[data-print-id="discharge-contact-notes"]') is not None
 
 
 def test_discharge_contact_transport_ticket_starts_with_the_discharge_and_prints_on_its_own_sheet(
