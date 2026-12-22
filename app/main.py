@@ -2275,7 +2275,6 @@ def daily_log_records(request: Request, month: str | None = None):
     return templates.TemplateResponse(request, "daily_log_records.html", {
         "form": form, "records": records, "floors": list(floors), "floor_options": options,
         "default_floor": default_floor if default_floor in counts or not records else "",
-        "open_floor": default_floor,
         "today": japan_today(),
         **month_navigation(month_start.year, month_start.month),
     })
@@ -2283,12 +2282,13 @@ def daily_log_records(request: Request, month: str | None = None):
 
 @app.get("/daily_log/open")
 def daily_log_open(floor: str | None = None, date: str | None = None):
+    """そのフロア・日付の日誌の有無と行き先を返す（JSON）。一覧のポップアップが、移る前に確かめるために使う。"""
     floor, _, day = _daily_log_target(floor, date)
     record = store.by_floor_day(_DAILY_LOG_KEY, floor, day)
-    query = urlencode({"floor": floor, "date": day.isoformat()})
     if record:
-        return RedirectResponse(daily_log_url(record["id"]), status_code=303)
-    return RedirectResponse(f"/daily_log/new?{query}", status_code=303)
+        return JSONResponse({"exists": True, "url": daily_log_url(record["id"])})
+    query = urlencode({"floor": floor, "date": day.isoformat()})
+    return JSONResponse({"exists": False, "url": f"/daily_log/new?{query}"})
 
 
 def _fetch_daily_log_import(form: FormDefinition, floor: str, wards: tuple[str, ...], day: dt.date):

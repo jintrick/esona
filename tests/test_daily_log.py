@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from pathlib import Path
 
@@ -113,10 +114,11 @@ def test_counts_follow_the_floor_setting():
 
 # --- 画面と保存 ---------------------------------------------------------------
 
-def test_open_creates_with_imported_counts_then_reopens_the_saved_record(client):
-    first = client.get("/daily_log/open", params={"floor": "２Fフロア", "date": DAY.isoformat()}, follow_redirects=False)
-    assert first.status_code == 303 and first.headers["location"].startswith("/daily_log/new")
-    page = client.get(first.headers["location"])
+def test_open_reports_whether_a_record_exists_and_where_to_go(client):
+    first = client.get("/daily_log/open", params={"floor": "２Fフロア", "date": DAY.isoformat()})
+    assert first.status_code == 200
+    assert first.json()["exists"] is False
+    page = client.get(first.json()["url"])
     assert _input_value(page.text, "total") == "47"
 
     summary_id = _create(client, data={"total": "47", "nurse_staff": "3", "care_level3": "7"})
@@ -125,9 +127,25 @@ def test_open_creates_with_imported_counts_then_reopens_the_saved_record(client)
     assert record["field_values"]["care_level3"] == 7
     assert record["field_values"]["written_on"] == DAY.isoformat()
 
-    again = client.get("/daily_log/open", params={"floor": "２Fフロア", "date": DAY.isoformat()}, follow_redirects=False)
-    assert again.headers["location"] == f"/daily_log/{summary_id}"
+    again = client.get("/daily_log/open", params={"floor": "２Fフロア", "date": DAY.isoformat()})
+    assert again.json() == {"exists": True, "url": f"/daily_log/{summary_id}"}
     assert client.get(f"/daily_log/{summary_id}/print").status_code == 200
+
+
+def test_empty_month_still_offers_create_with_the_configured_floors(client):
+    page = BeautifulSoup(client.get("/daily_log/", params={"month": "2026-09"}).text, "html.parser")
+    button = page.select_one("[data-daily-log-create]")
+    assert button is not None and not button.has_attr("disabled")
+    assert json.loads(button["data-floors"]) == list(config.daily_log_floors())
+    assert page.select_one("#daily-log-rows") is not None
+
+
+def test_create_button_is_shown_without_floor_setting(client, monkeypatch):
+    monkeypatch.delenv("DAILY_LOG_FLOORS")
+    page = BeautifulSoup(client.get("/daily_log/").text, "html.parser")
+    button = page.select_one("[data-daily-log-create]")
+    assert button is not None
+    assert json.loads(button["data-floors"]) == []
 
 
 def test_saved_values_are_not_read_again_from_imedic(client, monkeypatch):
