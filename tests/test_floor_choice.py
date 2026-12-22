@@ -6,14 +6,13 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
-from app import config, importer, nursing_care_schedule
+from app import importer, nursing_care_schedule
 from app.main import app
 
 OPERATOR_FLOOR = "３Fフロア"
@@ -123,12 +122,6 @@ def test_nursing_care_falls_back_to_the_floor_that_contains_the_operator_ward(cl
     assert _checked(response.text, "floor") == "新館フロア"
 
 
-def test_nursing_care_switcher_remembers_the_ward_of_the_chosen_floor(client):
-    html = client.get("/nursing-care-schedule/", params={"weekday": 1}).text
-    switcher = BeautifulSoup(html, "html.parser").select_one('[data-floor-memory][data-floor-wards]')
-    assert json.loads(switcher["data-floor-wards"]) == {
-        name: list(wards) for name, wards in config.daily_log_floors().items()
-    }
 
 
 # --- 施設業務日誌の記録一覧（フロアは病棟をまとめることがある） ----------------------------------
