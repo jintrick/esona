@@ -9,13 +9,13 @@
   {% call ui.notice("caution") %}フロアの設定（DAILY_LOG_FLOORS）がありません。{% endcall %}
 {% endif %}
 <nav class="toolbar no-print" aria-label="月の切り替え">
-  <a href="/daily_log/?month={{ previous_month }}">前の月</a>
-  <a href="/daily_log/?month={{ next_month }}">次の月</a>
+  <a href="/daily_log/?month={{ previous_month }}&amp;floor={{ default_floor|urlencode }}" data-floor-link>前の月</a>
+  <a href="/daily_log/?month={{ next_month }}&amp;floor={{ default_floor|urlencode }}" data-floor-link>次の月</a>
 </nav>
 {% call ui.toolbar(print=false) %}
   {{ ui.button("新規作成", attrs="data-daily-log-create", data_attrs={"floors": floors}) }}
 {% endcall %}
-{{ ui.switcher("floor", floor_options, selected=default_floor, target="#daily-log-rows", remember="daily_log.floor", label="フロア") }}
+{{ ui.switcher("floor", floor_options, selected=default_floor, target="#daily-log-rows", label="フロア", floor_memory=true, floor_wards=floor_wards, floor_url="floor") }}
 <table class="data-table" id="daily-log-rows"{% if not records %} hidden{% endif %}>
   <thead><tr><th>日付</th><th>フロア</th><th>最終更新</th><th data-sort="off">操作</th></tr></thead>
   <tbody>

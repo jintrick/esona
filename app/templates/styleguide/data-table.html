@@ -17,7 +17,7 @@
   <p class="text-note">一覧の表示対象を絞るときは、文字で絞り込む欄ではなく、切り替え（switcher）を使います。見た目は入力画面の選択肢と同じです。行に <code>data-filter-value</code> を付けると、選んだ値の行だけが表示されます。</p>
   <p class="text-note">一覧表は標準で並べ替えできます。見出しを押すたびに 昇順 → 降順 → 元の並び と切り替わります。
     数値・日付・文字は自動で見分け、空欄は常に最後に置きます。操作のリンクが並ぶ列は <code>data-sort="off"</code> で対象から外します。</p>
-  <pre class="sg-code">{% raw %}{{ ui.switcher("ward", options, selected=default_ward, target="#roster", remember="residents.ward", label="フロア") }}
+  <pre class="sg-code">{% raw %}{{ ui.switcher("ward", options, selected=default_ward, target="#roster", label="フロア", floor_memory=true) }}
 <table class="data-table" id="roster">
   <thead><tr><th>居室</th><th class="num">年齢</th><th>入所日</th><th data-sort="off">操作</th></tr></thead>
   <tbody>

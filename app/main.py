@@ -53,7 +53,7 @@ from app.forms.records import (
     snapshot as _snapshot,
 )
 from app.forms.printing import _ymd, display, format_print_date, format_short_time, wareki
-from app import backup, wizard_store
+from app import backup, floor_choice, wizard_store
 
 BASE = Path(__file__).parent
 
@@ -1165,7 +1165,10 @@ def calendar_month_fragment(request: Request, calendar_key: str, month: str):
     })
 
 
-def _picker_values(request: Request, people: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
+def _picker_values(
+    request: Request, people: list[dict[str, Any]], url_ward: str | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """利用者選択の病棟一覧と、最初に選ぶフロア（「すべて」は ""）。URL の ward・覚えたフロア・職員の初期表示フロアの順。"""
     wards: list[dict[str, Any]] = []
     for person in people:
         name = person.get("ward_name") or ""
@@ -1175,7 +1178,10 @@ def _picker_values(request: Request, people: list[dict[str, Any]]) -> tuple[list
             wards[-1]["count"] += 1
         else:
             wards.append({"name": name, "count": 1})
-    return wards, _operator_ward_match(request, [ward["name"] for ward in wards]) or ""
+    names = [ward["name"] for ward in wards]
+    choices: dict[str, tuple[str, ...]] = {"": tuple(names), **{name: (name,) for name in names}}
+    fallback = _operator_ward_match(request, names) or ""
+    return wards, floor_choice.initial_floor(request, url_ward, choices, fallback)
 
 
 def _nursing_care_residents(people: list[dict[str, Any]], ward: str) -> list[dict[str, Any]]:
@@ -1190,8 +1196,11 @@ def edit_nursing_care_schedule(request: Request, weekday: int | None = None, war
         raise HTTPException(422, "曜日を選び直してください。")
 
     people = importer.fetch_resident_directory()
-    wards, default_ward = _picker_values(request, people)
-    ward = default_ward if ward is None else ward
+    # 看護処置状況には「すべて」が無い。URL の ward・覚えたフロア・職員の初期表示フロアの順で、病棟を選ぶ。
+    wards = _picker_values(request, people)[0]
+    names = [ward_entry["name"] for ward_entry in wards]
+    fallback = _operator_ward_match(request, names) or ""
+    ward = floor_choice.initial_floor(request, ward, {name: (name,) for name in names}, fallback)
     residents = _nursing_care_residents(people, ward) if ward else []
     version, assignments = nursing_care_schedule.read_assignments(weekday, ward or "", {r["ptid"] for r in residents})
     return _render_nursing_care_schedule(request, weekday, ward, wards, residents, assignments, version)
@@ -1344,10 +1353,11 @@ def delete_calendar_document(
     return JSONResponse({"deleted": True})
 
 
-def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str) -> HTMLResponse:
+def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str,
+            url_ward: str | None = None) -> HTMLResponse:
     """利用者選択のページ（/residents/）。"""
     people = importer.fetch_resident_directory()
-    wards, default_ward = _picker_values(request, people)
+    wards, default_ward = _picker_values(request, people, url_ward)
     return templates.TemplateResponse(request, "picker.html", {
         "title": title, "crumb": crumb, "lead": lead, "href_base": href_base,
         "people": people, "wards": wards, "default_ward": default_ward,
@@ -1355,10 +1365,10 @@ def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: s
 
 
 @app.get("/residents/", response_class=HTMLResponse)
-def pick_resident(request: Request):
-    """利用者を選ぶ。選ぶと、その方のページ（サマリーの履歴）へ進む。"""
+def pick_resident(request: Request, ward: str | None = None):
+    """利用者を選ぶ。選ぶと、その方のページ（サマリーの履歴）へ進む。ward はフロアの URL 指定（無ければ覚えたフロア）。"""
     return _picker(request, title="利用者を選ぶ", crumb="利用者一覧", lead="選ぶと、その方のサマリーの履歴を開きます",
-                   href_base="/residents/")
+                   href_base="/residents/", url_ward=ward)
 
 
 def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | None, blank: bool,
@@ -2271,10 +2281,16 @@ def daily_log_records(request: Request, month: str | None = None):
     ]
     # 設定から外れたフロアの記録も、一覧には出して開けるようにする。
     options += [{"value": name, "label": name, "count": count} for name, count in counts.items() if name not in floors]
-    default_floor = _operator_ward_match(request, list(floors)) or ""
+    # 最初に選ぶフロア: URL の floor → 覚えたフロア（その病棟を含むフロア）→ 職員の初期表示フロア。
+    # 職員の初期表示フロアは、その月に記録があるか、月が空のときだけ使う（従来どおり）。
+    operator_floor = _operator_ward_match(request, list(floors)) or ""
+    fallback = operator_floor if operator_floor in counts or not records else ""
+    choices = {option["value"]: floors.get(option["value"], ()) for option in options}
+    default_floor = floor_choice.initial_floor(request, request.query_params.get("floor"), choices, fallback)
     return templates.TemplateResponse(request, "daily_log_records.html", {
         "form": form, "records": records, "floors": list(floors), "floor_options": options,
-        "default_floor": default_floor if default_floor in counts or not records else "",
+        "floor_wards": {name: list(wards) for name, wards in floors.items()},
+        "default_floor": default_floor,
         "today": japan_today(),
         **month_navigation(month_start.year, month_start.month),
     })
