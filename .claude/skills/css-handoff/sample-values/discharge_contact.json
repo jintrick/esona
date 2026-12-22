@@ -43,7 +43,7 @@
     "request_medicine": true,
     "request_nutrition_summary": true,
     "request_care_summary": true,
-    "request_discharge_info": true,
+    "request_diet_order": true,
     "request_science_based_care": true,
     "repeat_use": "あり",
     "notes": "内服薬は朝・夕。食事は軟菜とする。",

@@ -24,7 +24,7 @@ REQUEST_DOCUMENTS = (
     ("request_medicine", "薬"),
     ("request_nutrition_summary", "栄養サマリー"),
     ("request_care_summary", "介護サマリー"),
-    ("request_discharge_info", "退所時情報提供書"),
+    ("request_diet_order", "食事箋"),
     ("request_science_based_care", "科学的介護の更新"),
 )
 
