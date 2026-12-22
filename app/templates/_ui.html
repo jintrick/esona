@@ -217,10 +217,14 @@
 {# ボタン。href があればリンク、無ければ button 要素。
    kind: primary（主操作・1画面に1つ） / secondary（副操作） / small（項目の横に置く小さな操作）
    attrs: 追加属性（文字列）。data_attrs: 値を JSON として安全に出す data-* 属性 #}
-{% macro button(label, href=none, kind="primary", type="button", attrs="", data_attrs={}) -%}
+{% macro button(label, href=none, kind="primary", type="button", attrs="", data_attrs={}, component="button") -%}
 {%- set cls = "btn" ~ ("" if kind == "primary" else " btn--" ~ kind) -%}
-{% if href %}<a class="{{ cls }}" data-ui="button" href="{{ href }}"{% if attrs %} {{ attrs|safe }}{% endif %}{% for name, value in data_attrs.items() %} data-{{ name }}="{{ value|tojson|forceescape }}"{% endfor %}>{{ label }}</a>
-{%- else %}<button type="{{ type }}" class="{{ cls }}" data-ui="button"{% if attrs %} {{ attrs|safe }}{% endif %}{% for name, value in data_attrs.items() %} data-{{ name }}="{{ value|tojson|forceescape }}"{% endfor %}>{{ label }}</button>{% endif %}
+{% if href %}<a class="{{ cls }}" data-ui="{{ component }}" href="{{ href }}"{% if attrs %} {{ attrs|safe }}{% endif %}{% for name, value in data_attrs.items() %} data-{{ name }}="{{ value|tojson|forceescape }}"{% endfor %}>{{ label }}</a>
+{%- else %}<button type="{{ type }}" class="{{ cls }}" data-ui="{{ component }}"{% if attrs %} {{ attrs|safe }}{% endif %}{% for name, value in data_attrs.items() %} data-{{ name }}="{{ value|tojson|forceescape }}"{% endfor %}>{{ label }}</button>{% endif %}
+{%- endmacro %}
+
+{% macro save_button(label="保存する", kind="primary", attrs="") -%}
+{{ button(label, kind=kind, type="submit", attrs='data-save-button' ~ (' ' ~ attrs if attrs else ''), component="save_button") }}
 {%- endmacro %}
 
 {# ボタンやリンクを横に並べる帯。{% call ui.toolbar() %}...{% endcall %} #}
@@ -525,12 +529,11 @@
   <div class="copy-panel__header">
     <h2 class="copy-panel__title">{{ title }}</h2>
     <div class="copy-panel__actions">
-      {{ button(button_label, kind="secondary", attrs=('data-copy-trigger' ~ (' disabled' if unsaved else '') ~ (' ' ~ button_attrs if button_attrs else ''))) }}
+      {{ button(button_label, kind="secondary", attrs=('data-copy-trigger' ~ (' ' ~ button_attrs if button_attrs else ''))) }}
       <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
     </div>
   </div>
   {% if note %}<p class="text-note copy-panel__note">{{ note }}</p>{% endif %}
-  <p class="copy-panel__unsaved" data-copy-unsaved{% if not unsaved %} hidden{% endif %}>未保存の変更があります。保存すると最新の内容をクリップボードにコピーできます。</p>
   <textarea class="input input--paragraph copy-panel__text" data-copy-text rows="10" aria-label="{{ title }}"{% if byte_limit is not none %} data-copy-byte-limit="{{ byte_limit }}"{% endif %}>{{ text }}</textarea>
   {% if byte_limit is not none %}
   <div class="copy-panel__footer">

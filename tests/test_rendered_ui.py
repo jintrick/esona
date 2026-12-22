@@ -164,9 +164,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
     for key, payload in payloads.items():
         response = client.post(summary_url(key, ptid), data=payload, follow_redirects=False)
         assert response.status_code == 303, f"{key} のテスト用サマリーを保存できません"
-        match = re.search(r"/(\d+)/print$", response.headers["location"])
-        assert match, f"{key} の保存後に印刷画面へ移動しません"
-        summary_id = int(match.group(1))
+        summary_id = int(response.headers["location"].split("#", 1)[0].rsplit("/", 1)[-1])
         cleanup.append(summary_id)
         get_page(f"{key}-edit", summary_url(key, ptid, summary_id))
         get_page(f"{key}-records", f"/residents/{ptid}/{FORM_DEFINITIONS[key].slug}")
@@ -196,7 +194,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup):
         follow_redirects=False,
     )
     assert nurse_info.status_code == 303, "nurse_info のテスト用の記録を保存できません"
-    nurse_info_id = int(re.search(r"/(\d+)/print$", nurse_info.headers["location"]).group(1))
+    nurse_info_id = int(nurse_info.headers["location"].split("#", 1)[0].rsplit("/", 1)[-1])
     cleanup.append(nurse_info_id)
     get_page("nurse_info-edit", summary_url("nurse_info", ptid, nurse_info_id))
     get_page("nurse_info-print", summary_url("nurse_info", ptid, nurse_info_id, "print"))
@@ -363,11 +361,16 @@ def test_rendered_daily_log_pages_follow_ui_rules(client, monkeypatch, cleanup):
     get_page("daily-log-new", "/daily_log/new", **query)
     created = client.post("/daily_log/new", params=query, data={"nurse_staff": "3"}, follow_redirects=False)
     assert created.status_code == 303
-    summary_id = int(re.fullmatch(r"/daily_log/(\d+)/print", created.headers["location"]).group(1))
+    summary_id = int(created.headers["location"].split("#", 1)[0].rsplit("/", 1)[-1])
     cleanup.append(summary_id)
     get_page("daily-log-records", "/daily_log/", month="2026-09")
     get_page("daily-log-edit", f"/daily_log/{summary_id}")
-    get_page("daily-log-print", f"/daily_log/{summary_id}/print")
+    edit = BeautifulSoup(pages[-1]["html"], "html.parser")
+    print_url = edit.select_one("[data-calendar-print]")["data-calendar-print"]
+    printed = client.get(print_url)
+    assert printed.status_code == 200
+    assert BeautifulSoup(printed.text, "html.parser").select_one("[data-print-document]")
+    pages.append({"name": "daily-log-print", "html": printed.text})
     _validate_rendered_pages(pages)
 
 
@@ -491,6 +494,19 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     assert full_page.status_code == 200
     pages.append({"name": "admission-full-page", "html": full_page.text})
 
+    full_url = summary_url("admission", ptid, summary_id)
+    wizard_id = BeautifulSoup(full_page.text, "html.parser").select_one('[name="_wizard_id"]')["value"]
+    change = client.post(full_url, data={"_wizard_id": wizard_id, "_wizard_action": "change:notes"}, follow_redirects=False)
+    assert change.status_code == 303
+    notes_page = client.get(change.headers["location"])
+    next_page = client.post(change.headers["location"], data={
+        "_wizard_id": wizard_id, "_wizard_action": "next", "notes": "変更した備考",
+    }, follow_redirects=False)
+    assert notes_page.status_code == 200
+    assert next_page.status_code == 303
+    changed_review = client.get(next_page.headers["location"])
+    assert changed_review.status_code == 200
+
     header_result = subprocess.run(
         ["node", "tests/js/run-record-header.js"],
         cwd=ROOT, text=True, encoding="utf-8", capture_output=True, check=False, timeout=20,
@@ -498,6 +514,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
             "calendarHtml": calendar_response.text,
             "fragmentHtml": reopened.text,
             "fullHtml": full_page.text,
+            "changedHtml": changed_review.text,
             "messages": [action.message for action in FORM_DEFINITIONS["admission"].external_record_guidance],
             "printUrl": summary_url("admission", ptid, summary_id, "print"),
         }),

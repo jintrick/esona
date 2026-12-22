@@ -2,7 +2,7 @@
 {% block styleguide_body %}
 {% call ui.panel("button・toolbar（ボタンと、ボタンを並べる帯）") %}
   {% call ui.toolbar() %}
-    {{ ui.button("保存する") }}
+    {{ ui.save_button() }}
     {{ ui.button("新規作成", href="#", kind="secondary") }}
     {{ ui.button("確認", kind="small") }}
     {{ ui.button("削除する", kind="danger") }}

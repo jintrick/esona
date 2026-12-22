@@ -10,6 +10,7 @@ async function loadWizardScript() {
   vi.resetModules();
   // base.html と同じ順（見本のダイアログは DialogContent で開く）。
   await import("../../app/static/js/dialog-content.js");
+  await import("../../app/static/js/save-form.js");
   await import("../../app/static/js/wizard.js");
 }
 
@@ -17,7 +18,7 @@ function wizardDialog() {
   document.body.innerHTML = `
     <dialog data-wizard-demo-dialog>
       <div data-wizard-demo-content>
-        <form data-wizard data-calendar-form data-wizard-persisted-dirty>
+        <form data-save-form data-wizard data-calendar-form data-wizard-persisted-dirty>
           <label>回答 <input name="answer" value="入力済み"></label>
           <button type="button" data-confirm-moves-focus>別のフォーカス先</button>
           <button type="button" data-dialog-close>閉じる</button>

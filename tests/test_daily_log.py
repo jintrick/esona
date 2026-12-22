@@ -46,7 +46,7 @@ def _create(client, floor="２Fフロア", day=DAY, data=None) -> int:
     response = client.post("/daily_log/new", params={"floor": floor, "date": day.isoformat()},
                            data=data or {}, follow_redirects=False)
     assert response.status_code == 303, response.text
-    return int(re.fullmatch(r"/daily_log/(\d+)/print", response.headers["location"]).group(1))
+    return int(response.headers["location"].split("#", 1)[0].rsplit("/", 1)[-1])
 
 
 # --- 設定 -------------------------------------------------------------------

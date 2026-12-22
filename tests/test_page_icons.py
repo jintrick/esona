@@ -76,7 +76,6 @@ def test_upload_png_sets_favicon_and_manifest(client):
         follow_redirects=False,
     )
     assert res.status_code == 303
-    assert res.headers["location"] == "/settings/icons?saved=calendar_admissions"
 
     for size in (192, 512):
         icon_res = client.get(f"/page-icons/calendar_admissions/icon-{size}.png")

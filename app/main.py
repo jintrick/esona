@@ -436,6 +436,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "form_printable": form.printable,
         "values": rendered_values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
         "copy_message": copy_message_view.message,
+        "copy_message_available": bool(form.hooks.copy_message or form.hooks.copy_message_view),
         "copy_message_notice": copy_message_view.notice,
         "copy_message_title": form.copy_message_title or "連絡文",
         "copy_message_note": form.copy_message_note,
@@ -1053,7 +1054,6 @@ def calendar_page(request: Request, calendar_key: str):
 def _render_settings_icons(
     request: Request,
     *,
-    saved: str = "",
     errors: dict[str, str] | None = None,
     save_conflict_url: str = "",
     save_version_missing: bool = False,
@@ -1068,14 +1068,12 @@ def _render_settings_icons(
         }
         for target in targets
     ]
-    saved_target = page_icons.get_target(saved) if saved else None
     labels = {target.key: target.title for target in targets}
     return templates.TemplateResponse(
         request,
         "settings_icons.html",
         {
             "rows": rows,
-            "saved_target": saved_target,
             "errors": errors or {},
             "labels": labels,
             "save_conflict_url": save_conflict_url,
@@ -1086,8 +1084,8 @@ def _render_settings_icons(
 
 
 @app.get("/settings/icons", response_class=HTMLResponse)
-def settings_icons(request: Request, saved: str = ""):
-    return _render_settings_icons(request, saved=saved)
+def settings_icons(request: Request):
+    return _render_settings_icons(request)
 
 
 @app.post("/settings/icons/{page_key}", response_class=HTMLResponse)
@@ -1118,7 +1116,7 @@ async def save_settings_icon(
             save_version_missing=(expected_version is None),
             status_code=409,
         )
-    return RedirectResponse(f"/settings/icons?saved={quote(page_key)}", status_code=303)
+    return RedirectResponse("/settings/icons#saved", status_code=303)
 
 
 @app.get("/page-icons/{page_key}/icon-{size}.png")
@@ -1271,7 +1269,7 @@ def save_nursing_care_schedule(
             {pair for pair in selected_assignments if pair[0] in displayed_ids},
             expected_version, save_conflict=True,
         )
-    return RedirectResponse(_nursing_care_url(request, weekday, ward), status_code=303)
+    return RedirectResponse(_nursing_care_url(request, weekday, ward) + "#saved", status_code=303)
 
 
 @app.get("/calendars/{calendar_key}/new", response_class=HTMLResponse)
@@ -1522,11 +1520,8 @@ def _saved_record_response(
             "edit_url": edit_url,
             "print_url": print_url,
         })
-    # i-MEDIC で取り消された予定の記録は印刷できない（409）ので、修正の画面へ移る。
-    destination = summary_url(form.key, ptid, summary_id, "print") if form.printable and not external_cancelled else summary_url(
-        form.key, ptid, summary_id,
-    )
-    return RedirectResponse(destination, status_code=303)
+    destination = summary_url(form.key, ptid, summary_id)
+    return RedirectResponse(destination + "#saved", status_code=303)
 
 
 def _wizard_post(
@@ -1669,7 +1664,7 @@ def _wizard_post(
                     _preserve_unknown_checks(form, candidate_values, provenance, baseline_values)
                     payload["provenance"] = provenance
                     payload["origin"] = {key: item.get("origin", "") for key, item in provenance.items()}
-                    payload["modified"] = payload.get("modified", False) or candidate_values != payload.get("baseline_values", {})
+                    payload["modified"] = candidate_values != payload.get("baseline_values", {})
                     payload["invalid_values"] = {}
                     if payload.get("flow") == "change":
                         next_page, asked = _next_new_page(
@@ -1953,7 +1948,7 @@ async def _create_form_record(
         # 先に保存された記録（同じ予定・同じフロアと日付）を開く案内を、入力を残した画面に出す。
         return render_input(FormErrors(), save_conflict=True, conflict_record_id=conflict.existing_id)
     if floor_day:
-        return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
+        return RedirectResponse(daily_log_url(summary_id) + "#saved", status_code=303)
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,
@@ -2066,7 +2061,7 @@ async def _update_form_record(
             save_conflict=save_conflict, floor_day=frame,
         )
     if floor_day:
-        return RedirectResponse(daily_log_url(summary_id, "print"), status_code=303)
+        return RedirectResponse(daily_log_url(summary_id) + "#saved", status_code=303)
     return _saved_record_response(
         request, form, ptid, summary_id,
         external_calendar_key=external_calendar_key, external_record_id=external_record_id,

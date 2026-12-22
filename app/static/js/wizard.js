@@ -2,17 +2,11 @@
   const initializedForms = new WeakSet();
   const guardedDialogs = new WeakSet();
   const beforeUnloadForms = new Set();
-  const initialSnapshots = new WeakMap();
   let beforeUnloadAttached = false;
   let demoOpenListenerAttached = false;
 
-  function snapshot(form) {
-    return new URLSearchParams(new FormData(form)).toString();
-  }
-
   function isDirty(form) {
-    return form.hasAttribute("data-wizard-persisted-dirty")
-      || snapshot(form) !== initialSnapshots.get(form);
+    return window.SaveForm?.changed(form) || false;
   }
 
   function onBeforeUnload(event) {
@@ -42,7 +36,7 @@
 
   function updateDirty(form) {
     const changed = isDirty(form);
-    form.toggleAttribute("data-calendar-unsaved", changed);
+    window.SaveForm?.update(form);
     trackBeforeUnload(form, changed);
   }
 
@@ -95,7 +89,7 @@
     for (const form of root.querySelectorAll("form[data-wizard]")) {
       if (initializedForms.has(form)) continue;
       initializedForms.add(form);
-      initialSnapshots.set(form, snapshot(form));
+      window.SaveForm?.initialize(root);
       form.addEventListener("input", () => updateDirty(form));
       form.addEventListener("change", () => updateDirty(form));
       updateDirty(form);
@@ -114,8 +108,9 @@
   function restore(form) {
     if (!form?.matches("form[data-wizard]")) return;
     delete form.dataset.wizardSubmitting;
+    for (const button of form.querySelectorAll('button[type="submit"]:not([data-save-button])')) button.disabled = false;
     updateDirty(form);
-    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false;
+    window.SaveForm?.restore(form, { retry: true });
   }
 
   // 見本も、帳票のポップアップと同じく DialogContent で開く（見出しの行へ移す・初期化・閉じる操作の確認）。
@@ -203,11 +198,17 @@
   }
 
   document.addEventListener("submit", (event) => {
-    if (event.target.matches?.("form[data-wizard]")) prepareSubmit(event.target);
+    if (!event.defaultPrevented && event.target.matches?.("form[data-wizard]")) prepareSubmit(event.target);
   }, true);
 
   window.addEventListener("pagehide", () => {
     for (const form of beforeUnloadForms) trackBeforeUnload(form, false);
+  });
+  window.addEventListener("pageshow", () => {
+    for (const form of document.querySelectorAll("form[data-wizard]")) {
+      delete form.dataset.wizardSubmitting;
+      updateDirty(form);
+    }
   });
 
   window.FormWizard = { initialize, prepareSubmit, restore, isDirty, confirmClose, requestClose, guardDialog };
