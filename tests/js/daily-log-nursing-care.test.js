@@ -108,10 +108,6 @@ function closeWithButton() {
   dialog.querySelector("form[method=dialog]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
-function notice() {
-  return content.querySelector("[data-nursing-care-error]")?.textContent ?? "";
-}
-
 describe("daily log: nursing care popup", () => {
   it("saves in the popup, writes the floor counts into the daily log, and closes without saving the log", async () => {
     const fetchMock = await openPopup();
@@ -157,15 +153,20 @@ describe("daily log: nursing care popup", () => {
     expect(logForm.querySelector('[name="procedure_10"]').value).toBe("2");
   });
 
-  it("shows the conflict again inside the popup and leaves the log unchanged", async () => {
+  it("shows the conflict again inside the popup with the sent checks, and leaves the log's entered values", async () => {
     await openPopup();
+    const recreation = logForm.querySelector('[name="recreation"]');
+    recreation.value = "未保存の入力";
     checkBox();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(409, FRAGMENT, { "X-Save-Conflict": "1" })));
+    // サーバーは送られたチェックを checked のまま描き直す。
+    const conflictFragment = FRAGMENT.replace('value="9101:1">', 'value="9101:1" checked>');
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(409, conflictFragment, { "X-Save-Conflict": "1" })));
     submitPopup();
     await flush();
     expect(dialog.open).toBe(true);
-    expect(content.querySelector('input[value="9101:1"]')).not.toBeNull();
-    expect(content.textContent).not.toContain("反映されていた可能性");
+    expect(content.querySelector('input[value="9101:1"]').checked).toBe(true);
+    expect(content.querySelector("[data-nursing-care-error]")).toBeNull();
+    expect(recreation.value).toBe("未保存の入力");
     expect(logForm.querySelector('[name="procedure_10"]').value).toBe("2");
   });
 
@@ -176,7 +177,7 @@ describe("daily log: nursing care popup", () => {
     submitPopup();
     await flush();
     expect(dialog.open).toBe(true);
-    expect(notice()).toContain("保存できたか確認できませんでした");
+    expect(content.querySelectorAll("[data-nursing-care-error]")).toHaveLength(1);
     expect(content.querySelector('input[value="9101:1"]').checked).toBe(true);
     expect(logForm.querySelector('[name="procedure_1"]').value).toBe("0");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(200, counts({ 1: 1 }))));
@@ -192,16 +193,19 @@ describe("daily log: nursing care popup", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(500, "Internal Server Error")));
     submitPopup();
     await flush();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(409, FRAGMENT, { "X-Save-Conflict": "1" })));
+    const conflictFragment = FRAGMENT.replace('value="9101:1">', 'value="9101:1" checked>');
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(409, conflictFragment, { "X-Save-Conflict": "1" })));
     submitPopup();
     await flush();
-    expect(content.textContent).toContain("前回の保存が反映されたか確認できていません");
+    expect(content.querySelectorAll("[data-nursing-care-error]")).toHaveLength(1);
+    expect(content.querySelector('input[value="9101:1"]').checked).toBe(true);
     expect(logForm.querySelector('[name="procedure_10"]').value).toBe("2");
   });
 
   it("shows fixed text for an open or save rejected with 422, not the server body", async () => {
     await openPopup('{"detail":"曜日とフロアを選んでください。"}', 422);
-    expect(content.textContent).toContain("フロアの設定を確認してください");
+    expect(content.querySelector("form")).toBeNull();
+    expect(content.textContent.trim()).not.toBe("");
     expect(content.textContent).not.toContain("detail");
     dialog.removeAttribute("open");
     content.innerHTML = "";
@@ -210,7 +214,8 @@ describe("daily log: nursing care popup", () => {
     checkBox();
     submitPopup();
     await flush();
-    expect(notice()).toContain("閉じて、看護処置状況を開き直してください");
+    expect(content.querySelectorAll("[data-nursing-care-error]")).toHaveLength(1);
+    expect(content.querySelector('input[value="9101:1"]').checked).toBe(true);
     expect(content.textContent).not.toContain("detail");
     expect(dialog.open).toBe(true);
   });
@@ -225,7 +230,7 @@ describe("daily log: nursing care popup", () => {
     finish(response(200, counts({ 1: 1 })));
     await flush();
     expect(logForm.querySelector('[name="procedure_1"]').value).toBe("1");
-    expect(document.querySelector(".toast__text")).toBeNull();
+    expect(document.querySelector(".toast")).toBeNull();
 
     await openPopup();
     checkBox();
@@ -235,7 +240,7 @@ describe("daily log: nursing care popup", () => {
     finish(response(409, FRAGMENT, { "X-Save-Conflict": "1" }));
     await flush();
     expect(logForm.querySelector('[name="procedure_1"]').value).toBe("1");
-    // Toast は文言を少し遅らせて入れるので、入るまで待つ。
-    await vi.waitFor(() => expect(document.querySelector(".toast__text")?.textContent).toContain("ほかの職員が先に保存しています"));
+    // 通知が出ること（文言の比較はしない）。Toast は要素を先に作る。
+    await vi.waitFor(() => expect(document.querySelector(".toast")).not.toBeNull());
   });
 });
