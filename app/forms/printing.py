@@ -151,6 +151,17 @@ def format_print_choices(
     return "　".join(rendered)
 
 
+def format_transport(method: Any, note: Any) -> str:
+    """連絡文の送迎・退所手段。手段の後ろに付記を括弧で付け、「その他」は付記だけを出す。"""
+    method = str(method or "").strip()
+    note = str(note or "").strip()
+    if method == "その他":
+        return note or "その他"
+    if method and note:
+        return f"{method}({note})"
+    return method
+
+
 def format_short_time(value: Any) -> str:
     """時刻文字列を先頭ゼロなしの h:mm 形式にする。解析できない場合はそのまま返す。"""
     if value in (None, "", [], False):

@@ -5,9 +5,12 @@ from typing import Any
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.printing import format_print_date, format_short_time
+from app.forms.printing import format_print_date, format_short_time, format_transport
 from app.importer import DischargeContactImportKey, fetch_discharge_contact_import
 
+
+# 入所連絡票の送迎方法とは使う職種が違い、選択肢も違う。
+TRANSPORT_CHOICES = ("公用車", "家族", "タクシー", "介護タクシー", "救急車", "その他")
 
 FIELDS = (
     FieldDefinition("resident_id", "利用者ID", "calculated"),
@@ -17,7 +20,8 @@ FIELDS = (
     FieldDefinition("discharge_time", "退所時刻", "calculated"),
     FieldDefinition("destination_kind", "退所先の種類", "calculated"),
     FieldDefinition("destination_name", "退所先の名称", "calculated"),
-    FieldDefinition("discharge_transport", "退所手段"),
+    FieldDefinition("discharge_transport", "退所手段", "choice", TRANSPORT_CHOICES),
+    FieldDefinition("discharge_transport_note", "退所手段の付記"),
     FieldDefinition("pre_discharge_visit", "退所前訪問"),
     FieldDefinition("post_discharge_visit", "退所後訪問"),
     FieldDefinition("pre_discharge_liaison", "退所前連携"),
@@ -36,7 +40,8 @@ INPUT_SECTIONS = (
             Control("resident_id"), Control("resident_name"), Control("resident_floor"),
         ), header=True, key="resident"),
         Group("退所", (
-            Control("discharge_date"), Control("discharge_time"), Control("discharge_transport"),
+            Control("discharge_date"), Control("discharge_time"),
+            Control("discharge_transport", compact_choice=True), Control("discharge_transport_note"),
         ), key="discharge"),
         Group("退所先", (Control("destination_kind"), Control("destination_name")), key="destination"),
         Group("訪問・連携", (
@@ -68,7 +73,7 @@ def _copy_message(values: dict[str, Any]) -> str:
         f"[氏名]{text('resident_name')}",
         f"[フロア]{text('resident_floor')}",
         f"[退所日]{' '.join(part for part in (date, time) if part)}",
-        f"[退所手段]{text('discharge_transport')}",
+        f"[退所手段]{format_transport(values.get('discharge_transport'), values.get('discharge_transport_note'))}",
         f"[退所先]{destination}",
     ]
     lines.extend(

@@ -6374,12 +6374,14 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
     assert shown == {"resident_id": "722", "resident_name": "架空退所者", "resident_floor": "2F",
                      "destination_kind": "医療機関入院", "destination_name": "架空病院"}
     assert store.by_external_key("discharge_contact", ptid, record_id) is None
+    assert page.select_one('[name="discharge_transport_note"]') is not None
 
     # 画面を開いた後に i-MEDIC が変わる。取り込む項目の送信値は使わない。
     record.update(discharge_time="14:30", next_kbn=1, next_facility=None)
     long_text = "長" * 1000
     created = client.post(path, data={
-        "_external_summary_id": "", "discharge_transport": long_text, "notes": long_text,
+        "_external_summary_id": "", "discharge_transport": "家族", "discharge_transport_note": long_text,
+        "notes": long_text,
         "repeat_use": "あり", "destination_name": "改ざん", "discharge_time": "23:59",
     })
     assert created.status_code == 200, created.text
@@ -6389,7 +6391,8 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
     assert values["discharge_time"] == "14:30"
     assert values["destination_kind"] == "居宅"
     assert values["destination_name"] is None
-    assert values["discharge_transport"] == long_text
+    assert values["discharge_transport"] == "家族"
+    assert values["discharge_transport_note"] == long_text
     assert values["notes"] == long_text
 
     record.update(discharge_time="16:00", next_kbn=4)
@@ -6399,7 +6402,8 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
 
     edited = client.post(path, data={
         "_external_summary_id": str(summary_id), "_save_version": field_value(reopened, "_save_version"),
-        "discharge_transport": "家族の車", "repeat_use": "あり", "notes": "直した備考",
+        "discharge_transport": "家族", "discharge_transport_note": "長男の車",
+        "repeat_use": "あり", "notes": "直した備考",
     })
     assert edited.status_code == 200, edited.text
     saved = store.by_external_key("discharge_contact", ptid, record_id)
@@ -6411,7 +6415,7 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
         assert [row["field_values"]["notes"] for row in cur.fetchall()] == [long_text]
 
     copied = _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
-    for value in ("722", "14:30", "居宅", "家族の車", "直した備考"):
+    for value in ("722", "14:30", "居宅", "家族(長男の車)", "直した備考"):
         assert value in copied
 
 
@@ -6432,7 +6436,8 @@ def test_discharge_contact_saved_elsewhere_first_is_not_duplicated_and_keeps_inp
 
 _DISCHARGE_MESSAGE_VALUES = {
     "resident_id": "721", "resident_name": "架空利用者", "resident_floor": "2F",
-    "discharge_date": "2026-08-05", "discharge_time": "09:05", "discharge_transport": "家族の車",
+    "discharge_date": "2026-08-05", "discharge_time": "09:05",
+    "discharge_transport": "家族", "discharge_transport_note": "長男の車",
     "destination_kind": "医療機関入院", "destination_name": "架空病院",
     "pre_discharge_visit": "事前訪問の予定", "post_discharge_visit": "事後訪問の予定",
     "pre_discharge_liaison": "連携の予定", "care_conference": "会議の予定",
@@ -6462,3 +6467,17 @@ def test_discharge_contact_message_omits_empty_optional_lines_but_keeps_notes():
     assert len(message.splitlines()) == len(full_lines) - len(optional)
     assert any(form.schema.all_fields["notes"].label in line for line in message.splitlines())
     assert "（" not in message
+
+
+@pytest.mark.parametrize(("method", "note", "shown"), [
+    ("家族", "長男の車", "家族(長男の車)"),
+    ("その他", "友人の車", "友人の車"),
+    ("その他", "", "その他"),
+])
+def test_discharge_contact_message_writes_the_transport_with_its_note(method, note, shown):
+    message = FORM_DEFINITIONS["discharge_contact"].hooks.copy_message(
+        {**_DISCHARGE_MESSAGE_VALUES, "discharge_transport": method, "discharge_transport_note": note},
+    )
+
+    line = next(line for line in message.splitlines() if shown in line)
+    assert line.endswith(f"]{shown}")
