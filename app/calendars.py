@@ -69,7 +69,7 @@ CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
         waiting_list_form_key="waiting_list", has_deleted_switch=True,
     ),
     "discharges": ImedicCalendarDefinition(
-        key="discharges", title="退所カレンダー", record_id_field="rireki_id",
+        key="discharges", title="退所カレンダー", form_key="discharge_contact", record_id_field="rireki_id",
     ),
 }
 

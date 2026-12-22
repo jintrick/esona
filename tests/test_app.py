@@ -1585,7 +1585,9 @@ def test_discharge_calendar_matches_august_imedic_records(client):
     soup = _soup(response.text)
     assert soup.select("li[data-calendar-deleted]") == []
     assert rendered.hidden_entries == []
-    assert soup.select("[data-calendar-edit]") == []
+    assert sorted(link["href"] for link in soup.select("[data-calendar-edit]")) == sorted(
+        f"/calendars/discharges/records/{int(row['ptid'])}/{row['rireki_id']}" for row in long_term_active
+    )
 
     # 番兵値 3000-01-01 の在所中行が 3000年1月 のカレンダーに出ないことを確認する。
     sentinel_month = _calendar_grid(client.get("/calendars/discharges/month?month=3000-01").text)
@@ -6255,3 +6257,200 @@ def test_discharge_guidance_print_shows_unchecked_copied_laxatives_even_when_amo
         cells = soup.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
         assert len(cells) == 1, key
         assert cells[0].get_text(strip=True) == "なし"
+
+
+# ---- 退所連絡票 -------------------------------------------------------------
+
+_DISCHARGE_WHERE = "r.syurui_cd = '52' AND r.del_flg = 0 AND r.date_e < DATE '3000-01-01'"
+
+
+def test_discharge_contact_imports_the_selected_discharge_and_the_ward_of_that_day():
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        # 同じ人に別の退所があり、後の利用で別の病棟に入った退所。今の病床や別の退所を読むと値が変わる。
+        cur.execute(f"""
+            SELECT r.ptid, r.rireki_id::text AS record_id, r.date_e, to_char(r.time_e, 'HH24:MI') AS time_e,
+                   BTRIM(r.next_kkn_name) AS facility, m.byoutou_name
+            FROM ktbl_riyorireki r
+            JOIN tbl_bedj b ON b.ptid = r.ptid AND b.rec_sts = '0' AND b.byoutou_id > 0
+             AND r.date_e BETWEEN b.ent_date AND b.out_date
+            JOIN tbl_byoutou_m m ON m.byoutou_id = b.byoutou_id
+            WHERE {_DISCHARGE_WHERE} AND r.next_kbn = 3 AND BTRIM(r.next_kkn_name) <> ''
+              AND m.byoutou_name IN ('２Fフロア', '３Fフロア', '４Fフロア')
+              AND EXISTS (SELECT 1 FROM ktbl_riyorireki o WHERE o.ptid = r.ptid AND o.syurui_cd = '52'
+                          AND o.del_flg = 0 AND o.date_e < DATE '3000-01-01' AND o.date_e > r.date_e)
+              AND EXISTS (SELECT 1 FROM tbl_bedj c WHERE c.ptid = r.ptid AND c.rec_sts = '0' AND c.byoutou_id > 0
+                          AND c.ent_date > r.date_e AND c.byoutou_id <> b.byoutou_id)
+            ORDER BY r.date_e DESC, r.ptid
+            LIMIT 1
+        """)
+        expected = cur.fetchone()
+        assert expected is not None, "条件に合う退所が imedic_dev に必要です"
+        cur.execute("SELECT pt_name FROM tbl_ptinf WHERE ptid = %s", (expected["ptid"],))
+        name = cur.fetchone()["pt_name"]
+
+    actual = importer.fetch_discharge_contact_import(int(expected["ptid"]), expected["record_id"])
+
+    values = {key: item.value for key, item in actual.items.items()}
+    keys = importer.DischargeContactImportKey
+    assert values[keys.RESIDENT_NAME] == name
+    assert values[keys.FLOOR] == {"２Fフロア": "2F", "３Fフロア": "3F", "４Fフロア": "4F"}[expected["byoutou_name"]]
+    assert values[keys.DISCHARGE_DATE] == expected["date_e"].isoformat()
+    assert values[keys.DISCHARGE_TIME] == expected["time_e"]
+    assert values[keys.DESTINATION_KIND] == "医療機関入院"
+    assert values[keys.DESTINATION_NAME] == expected["facility"]
+
+
+@pytest.mark.parametrize("condition", [
+    "r.syurui_cd = '52' AND r.del_flg = 1 AND r.date_e < DATE '3000-01-01'",
+    "r.syurui_cd IN ('22', '25') AND r.del_flg = 0 AND r.date_e < DATE '3000-01-01'",
+    "r.syurui_cd = '52' AND r.del_flg = 0 AND r.date_e = DATE '3000-01-01'",
+], ids=["cancelled", "short-stay", "in-residence"])
+def test_discharge_contact_refuses_records_that_are_not_a_valid_discharge(condition):
+    assert db.config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:
+        # rireki_id は利用者をまたいで重なることがあるので、同じ組に有効な退所が無い行を選ぶ。
+        cur.execute(f"""
+            SELECT r.ptid, r.rireki_id::text AS record_id FROM ktbl_riyorireki r
+            WHERE {condition} AND NOT EXISTS (
+                SELECT 1 FROM ktbl_riyorireki o WHERE o.ptid = r.ptid AND o.rireki_id = r.rireki_id
+                AND o.syurui_cd = '52' AND o.del_flg = 0 AND o.date_e < DATE '3000-01-01')
+            LIMIT 1
+        """)
+        row = cur.fetchone()
+    assert row is not None
+    with pytest.raises(LookupError):
+        importer.fetch_discharge_contact_import(int(row["ptid"]), row["record_id"])
+
+
+def _mock_discharge_queries(monkeypatch):
+    """退所の予定と利用者の基本情報を架空の値に差し替える。返す dict を書き換えると i-MEDIC の値が変わる。"""
+    ptid, record_id = 80999992, "99101"
+    record = {
+        "discharge_date": dt.date(2026, 8, 5), "discharge_time": "09:05", "next_kbn": 3,
+        "next_facility": "架空病院", "byoutou_name": "２Fフロア",
+    }
+    basic = {
+        "ptid": ptid, "resident_number": "722", "pt_name": "架空退所者", "pt_kana": "ｶｸｳ",
+        "pt_birthday": dt.date(1940, 1, 2), "age": 86, "sex_code": "1",
+    }
+    real_query = db.imedic_query
+
+    def query(sql_file, **params):
+        if sql_file == "discharge_record.sql":
+            return [dict(record)] if (params["ptid"], params["record_id"]) == (ptid, record_id) else []
+        if sql_file == "summary_basic_batch.sql" and params["ptids"] == [ptid]:
+            return [{**basic, "key_ptid": ptid, "key_as_of_date": params["as_of_dates"][0]}]
+        if sql_file == "calendar_discharges.sql":
+            return [{"ptid": ptid, "rireki_id": record_id, "calendar_date": record["discharge_date"],
+                     "discharge_time": dt.time(9, 5), "resident_name": basic["pt_name"]}]
+        return real_query(sql_file, **params)
+
+    monkeypatch.setattr(db, "imedic_query", query)
+    return ptid, record_id, record
+
+
+@pytest.mark.parametrize(("code", "expected"), [(0, None), (None, None), (99, "未確認（コード 99）")])
+def test_discharge_contact_destination_kind_without_a_known_name(monkeypatch, code, expected):
+    # imedic_dev の有効な退所には空欄のコードの行が無いため、問い合わせの結果を差し替える。
+    ptid, record_id, record = _mock_discharge_queries(monkeypatch)
+    record["next_kbn"] = code
+
+    actual = importer.fetch_discharge_contact_import(ptid, record_id)
+
+    assert actual.items[importer.DischargeContactImportKey.DESTINATION_KIND].value == expected
+
+
+def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_values(client, monkeypatch, cleanup):
+    ptid, record_id, record = _mock_discharge_queries(monkeypatch)
+    grid = _soup(client.get("/calendars/discharges/month?month=2026-08").text)
+    path = grid.select_one("[data-calendar-edit]")["href"] + "?calendar_dialog=1"
+
+    opened = client.get(path)
+    assert opened.status_code == 200, opened.text
+    page = _soup(opened.text)
+    shown = {key: page.select_one(f'[data-calculated="{key}"]').get_text() for key in (
+        "resident_id", "resident_name", "resident_floor", "destination_kind", "destination_name")}
+    assert shown == {"resident_id": "722", "resident_name": "架空退所者", "resident_floor": "2F",
+                     "destination_kind": "医療機関入院", "destination_name": "架空病院"}
+    assert store.by_external_key("discharge_contact", ptid, record_id) is None
+
+    # 画面を開いた後に i-MEDIC が変わる。取り込む項目の送信値は使わない。
+    record.update(discharge_time="14:30", next_kbn=1, next_facility=None)
+    long_text = "長" * 1000
+    created = client.post(path, data={
+        "_external_summary_id": "", "discharge_transport": long_text, "notes": long_text,
+        "repeat_use": "あり", "destination_name": "改ざん", "discharge_time": "23:59",
+    })
+    assert created.status_code == 200, created.text
+    summary_id = created.json()["summary_id"]
+    cleanup.append(summary_id)
+    values = store.get(summary_id)["field_values"]
+    assert values["discharge_time"] == "14:30"
+    assert values["destination_kind"] == "居宅"
+    assert values["destination_name"] is None
+    assert values["discharge_transport"] == long_text
+    assert values["notes"] == long_text
+
+    record.update(discharge_time="16:00", next_kbn=4)
+    reopened = _soup(client.get(path).text)
+    assert reopened.select_one('[data-calculated="discharge_time"]').get_text() == "14:30"
+    assert reopened.select_one('[data-calculated="destination_kind"]').get_text() == "居宅"
+
+    edited = client.post(path, data={
+        "_external_summary_id": str(summary_id), "_save_version": field_value(reopened, "_save_version"),
+        "discharge_transport": "家族の車", "repeat_use": "あり", "notes": "直した備考",
+    })
+    assert edited.status_code == 200, edited.text
+    saved = store.by_external_key("discharge_contact", ptid, record_id)
+    assert saved["id"] == summary_id
+    assert saved["field_values"]["notes"] == "直した備考"
+    assert saved["field_values"]["discharge_time"] == "14:30"
+    with db.app_cursor() as cur:
+        cur.execute("SELECT field_values FROM summary_revision WHERE summary_id = %s", (summary_id,))
+        assert [row["field_values"]["notes"] for row in cur.fetchall()] == [long_text]
+
+    copied = _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
+    for value in ("722", "14:30", "居宅", "家族の車", "直した備考"):
+        assert value in copied
+
+
+def test_discharge_contact_saved_elsewhere_first_is_not_duplicated_and_keeps_input(client, monkeypatch, cleanup):
+    ptid, record_id, _ = _mock_discharge_queries(monkeypatch)
+    path = f"/calendars/discharges/records/{ptid}/{record_id}?calendar_dialog=1"
+    assert client.get(path).status_code == 200
+    saved_id = store.create("discharge_contact", ptid, {}, {}, external_record_id=record_id)
+    cleanup.append(saved_id)
+
+    conflict = client.post(path, data={"_external_summary_id": "", "notes": "後から入力した備考"})
+
+    assert conflict.status_code == 409, conflict.text
+    assert _textarea_value(conflict.text, "notes") == "後から入力した備考"
+    assert _soup(conflict.text).select_one(f'a[href="{summary_url("discharge_contact", ptid, saved_id)}"]')
+    assert store.by_external_key("discharge_contact", ptid, record_id)["id"] == saved_id
+
+
+def test_discharge_contact_message_lists_items_in_the_order_of_the_old_workbook():
+    message = FORM_DEFINITIONS["discharge_contact"].hooks.copy_message({
+        "resident_id": "721", "resident_name": "架空利用者", "resident_floor": "2F",
+        "discharge_date": "2026-08-05", "discharge_time": "09:05", "discharge_transport": "家族の車",
+        "destination_kind": "医療機関入院", "destination_name": "架空病院",
+        "pre_discharge_visit": "8/1", "post_discharge_visit": "8/20", "pre_discharge_liaison": "8/2",
+        "care_conference": "8/3", "repeat_use": "あり", "notes": "架空の備考",
+    })
+    assert message.splitlines() == [
+        "退所連絡: [利用者ID]721", "[氏名]架空利用者", "[フロア]2F", "[退所日]2026/8/5 9:05",
+        "[退所手段]家族の車", "[退所先]医療機関入院（架空病院）", "[退所前訪問]8/1", "[退所後訪問]8/20",
+        "[退所前連携]8/2", "[担当者会議]8/3", "[繰り返し利用]あり", "[備考]架空の備考",
+    ]
+
+
+def test_discharge_contact_message_omits_empty_optional_lines_but_keeps_notes():
+    message = FORM_DEFINITIONS["discharge_contact"].hooks.copy_message({
+        "resident_id": "721", "resident_name": "架空利用者", "discharge_date": "2026-08-05",
+        "discharge_time": "09:05", "destination_kind": "居宅", "destination_name": None, "notes": "",
+    })
+    assert message.splitlines() == [
+        "退所連絡: [利用者ID]721", "[氏名]架空利用者", "[フロア]", "[退所日]2026/8/5 9:05",
+        "[退所手段]", "[退所先]居宅", "[備考]",
+    ]

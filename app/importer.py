@@ -136,6 +136,18 @@ class AdmissionImportKey:
     BEFORE_FACILITY = "admission_before_facility"
 
 
+class DischargeContactImportKey:
+    """退所連絡票で参照する i-MEDIC 項目。"""
+
+    RESIDENT_ID = "discharge_contact_resident_id"
+    RESIDENT_NAME = "discharge_contact_resident_name"
+    FLOOR = "discharge_contact_floor"
+    DISCHARGE_DATE = "discharge_contact_discharge_date"
+    DISCHARGE_TIME = "discharge_contact_discharge_time"
+    DESTINATION_KIND = "discharge_contact_destination_kind"
+    DESTINATION_NAME = "discharge_contact_destination_name"
+
+
 class WaitingListImportKey:
     RESIDENT_ID = "waiting_list_resident_id"
     RESIDENT_NAME = "waiting_list_resident_name"
@@ -146,6 +158,7 @@ RESIDENT_ID_IMPORT_KEYS = frozenset((
     VisitImportKey.RESIDENT_ID,
     AdmissionImportKey.RESIDENT_ID,
     WaitingListImportKey.RESIDENT_ID,
+    DischargeContactImportKey.RESIDENT_ID,
 ))
 
 
@@ -163,6 +176,9 @@ ADMISSION_IMPORT_KEYS = frozenset(
 )
 WAITING_LIST_IMPORT_KEYS = frozenset(
     value for name, value in vars(WaitingListImportKey).items() if name.isupper()
+)
+DISCHARGE_CONTACT_IMPORT_KEYS = frozenset(
+    value for name, value in vars(DischargeContactImportKey).items() if name.isupper()
 )
 # 施設業務日誌の人数。sql/daily_log_counts.sql の列名が、そのまま項目名の元になる。
 DAILY_LOG_COUNT_COLUMNS = (
@@ -183,7 +199,7 @@ def daily_log_import_key(column: str) -> str:
 
 
 DAILY_LOG_IMPORT_KEYS = frozenset(daily_log_import_key(column) for column in DAILY_LOG_COUNT_COLUMNS)
-PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | DAILY_LOG_IMPORT_KEYS | frozenset((
+PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | DISCHARGE_CONTACT_IMPORT_KEYS | DAILY_LOG_IMPORT_KEYS | frozenset((
     VisitImportKey.RESIDENT_ID,
     VisitImportKey.RESIDENT_NAME,
     VisitImportKey.RESIDENT_FLOOR,
@@ -846,6 +862,56 @@ def fetch_admission_external_state(ptid: int, record_id: str) -> dict[str, bool]
     if row is None:
         raise LookupError("入所・SS の予定が i-MEDIC に見つかりません。")
     return {"cancelled": bool(row.get("is_cancelled"))}
+
+
+# 退所後の状況（next_kbn）。コードの意味は docs/imedic_db.md の表。0 は空欄。
+_DISCHARGE_DESTINATION = {
+    1: "居宅",
+    3: "医療機関入院",
+    4: "死亡",
+    5: "その他",
+    6: "介護老人福祉施設入所",
+    7: "介護老人保健施設入所",
+    10: "有料老人ホーム",
+    11: "認知症高齢者ｸﾞﾙｰﾌﾟﾎｰﾑ",
+    12: "ｻｰﾋﾞｽ付き高齢者向け住宅",
+}
+
+
+def fetch_discharge_contact_import(ptid: int, record_id: str) -> Imported:
+    """退所1件と、退所日時点の利用者情報・病棟を読み直す。有効な長期入所の退所でなければ LookupError。"""
+    rows = db.imedic_query("discharge_record.sql", ptid=int(ptid), record_id=str(record_id))
+    if not rows:
+        raise LookupError("退所の予定が i-MEDIC に見つかりません。")
+    row = rows[0]
+    discharge_date = row["discharge_date"]
+    basic_row = _basic_rows_as_of([(int(ptid), discharge_date)]).get((int(ptid), discharge_date))
+    if basic_row is None:
+        raise LookupError("利用者が i-MEDIC に見つかりません。")
+    basic = _basic_from_row(basic_row, {})
+    code = int(row["next_kbn"] or 0)
+    recorded_on = _date_str(discharge_date)
+    values = {
+        DischargeContactImportKey.RESIDENT_ID: basic.get("resident_number"),
+        DischargeContactImportKey.RESIDENT_NAME: basic.get("name"),
+        DischargeContactImportKey.FLOOR: ward_to_floor(row.get("byoutou_name")),
+        DischargeContactImportKey.DISCHARGE_DATE: recorded_on,
+        DischargeContactImportKey.DISCHARGE_TIME: row.get("discharge_time"),
+        DischargeContactImportKey.DESTINATION_KIND:
+            _DISCHARGE_DESTINATION.get(code, f"未確認（コード {code}）") if code else None,
+        DischargeContactImportKey.DESTINATION_NAME: row.get("next_facility"),
+    }
+    items = {
+        key: ImportedValue(
+            value=value,
+            recorded_on=recorded_on,
+            source_label="退所の予定",
+            date_kind="退所日",
+            status="present" if value not in (None, "") else "empty",
+        )
+        for key, value in values.items()
+    }
+    return Imported(basic=basic, diseases=[], items=items)
 
 
 def fetch_visit_resident(ptid: int) -> Imported:
