@@ -7,11 +7,6 @@
 {% call ui.notice("info") %}
   アイコンを設定・変更したあとは、Chrome が古いアイコンを覚えているため、対象のページでアプリをインストールし直してください。
 {% endcall %}
-{% if saved_target %}
-{% call ui.notice("ok") %}
-  {{ saved_target.title }} のアイコンを保存しました。
-{% endcall %}
-{% endif %}
 {% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}
 {{ ui.error_summary(errors, labels) }}
 {% call ui.panel("アイコンを設定できるページ") %}
@@ -36,10 +31,10 @@
         {% endif %}
       </td>
       <td>
-        <form action="/settings/icons/{{ row.target.key }}" method="post" enctype="multipart/form-data">
+        <form action="/settings/icons/{{ row.target.key }}" method="post" enctype="multipart/form-data" data-save-form{% if errors.get(row.target.key) %} data-save-error{% endif %}>
           <input type="hidden" name="version" value="{{ row.version }}">
           <input type="file" name="icon_file" accept=".ico,.png,image/x-icon,image/vnd.microsoft.icon,image/png" aria-label="{{ row.target.title }}のアイコン画像">
-          {{ ui.button("保存する", type="submit", kind="secondary") }}
+          {{ ui.save_button(kind="secondary") }}
         </form>
         {% if errors.get(row.target.key) %}
           {{ ui.message("error", errors[row.target.key], label=row.target.title) }}

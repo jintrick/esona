@@ -106,8 +106,8 @@
 {% if show_record_panels and copy_message_notice %}
   {% call ui.notice("caution") %}{{ copy_message_notice }}{% endcall %}
 {% endif %}
-{% if show_record_panels and summary and copy_message is not none %}
-{{ ui.copy_panel(copy_message_title, copy_message, note=copy_message_note, target="連絡文を", unsaved=true if (errors or wizard_dirty) else false, byte_limit=copy_message_byte_limit) }}
+{% if show_record_panels and (copy_message is not none or (not summary and copy_message_available)) %}
+{{ ui.copy_panel(copy_message_title, copy_message or '', note=copy_message_note, target="連絡文を", byte_limit=copy_message_byte_limit) }}
 {% endif %}
 
 <div class="summary-editor">
@@ -116,7 +116,7 @@
   <ol>{% for section in form.sections if section.title %}<li><a href="#sec{{ loop.index }}">{{ section.title }}</a></li>{% endfor %}</ol>
 </nav>
 {% endif %}
-<form method="post" autocomplete="off"{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% endif %}{% if wizard_enabled %} data-wizard{% if wizard_dirty %} data-wizard-persisted-dirty{% endif %}{% endif %}{% if wizard_dirty or (calendar_dialog and (errors or save_conflict_url)) %} data-calendar-unsaved{% endif %}>
+<form method="post" autocomplete="off" data-save-form{% if not summary %} data-save-new{% endif %}{% if errors or save_conflict_url %} data-save-error{% endif %}{% if calendar_dialog %} action="{{ form_action }}" data-calendar-form{% endif %}{% if wizard_enabled %} data-wizard{% if wizard_dirty %} data-wizard-persisted-dirty{% endif %}{% endif %}>
 {% if summary %}<input type="hidden" name="_save_version" value="{{ save_version }}">{% endif %}
 {% if not wizard_enabled %}<input type="hidden" name="_provenance_state" value="{{ provenance_state|tojson|forceescape }}">{% endif %}
 {% if wizard_enabled %}<input type="hidden" name="_wizard_id" value="{{ wizard_id }}">{% endif %}
@@ -185,18 +185,19 @@
 {% endif %}
 <div class="form-actions">
   {% if wizard_enabled and wizard_review %}
-    {{ ui.button("確定して保存する", type="submit", attrs='name="_wizard_action" value="confirm"') }}
-    {% if calendar_can_print and summary %}{{ ui.button("印刷する", kind="secondary", type="button", attrs='data-calendar-print="' ~ summary_url(form.key, ptid, summary.id, "print") ~ '" disabled') }}{% endif %}
+    {{ ui.save_button("確定して保存する", attrs='name="_wizard_action" value="confirm"') }}
+    {% if form_printable and not external_cancelled %}{{ ui.button("印刷する", kind="secondary", type="button", attrs='data-calendar-print="' ~ ((daily_log_url(summary.id, "print") if floor_day else summary_url(form.key, ptid, summary.id, "print")) if summary else '') ~ '"') }}{% endif %}
     {% if calendar_delete_url %}{{ ui.button("削除する", kind="danger", type="button", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% elif wizard_enabled %}
     {% if wizard_back_available %}{{ ui.button("戻る", kind="secondary", type="submit", attrs='name="_wizard_action" value="back"') }}{% endif %}
     {{ ui.button(wizard_next_label, type="submit", attrs='name="_wizard_action" value="next"') }}
   {% elif calendar_dialog %}
-    {{ ui.button("保存する", type="submit", attrs="disabled") }}
-    {% if calendar_can_print %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '" disabled') }}{% endif %}
+    {{ ui.save_button() }}
+    {% if calendar_can_print %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ (summary_url(form.key, ptid, summary.id, "print") if summary else "") ~ '"') }}{% endif %}
     {% if calendar_delete_url %}{{ ui.button("削除する", type="button", kind="danger", attrs="data-calendar-delete=" ~ calendar_delete_url) }}{% endif %}
   {% else %}
-    {{ ui.button("保存して印刷イメージを表示" if form_printable else "保存する", type="submit") }}
+    {{ ui.save_button() }}
+    {% if form_printable and not external_cancelled %}{{ ui.button("印刷する", type="button", kind="secondary", attrs='data-calendar-print="' ~ ((daily_log_url(summary.id, "print") if floor_day else summary_url(form.key, ptid, summary.id, "print")) if summary else '') ~ '"') }}{% endif %}
     {#- 戻る先は階層の1つ上（その利用者のこの帳票の一覧）。一覧が無い帳票（見本）は利用者のページ。 #}
     <a href="{{ back_url }}">保存せずに戻る</a>
   {% endif %}

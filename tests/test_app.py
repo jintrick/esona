@@ -504,7 +504,7 @@ def test_create_edit_keeps_history(client, ptid, cleanup, form_key):
                     data={"written_on": "2026-11-16", "writer": "テスト記載者", "writer_floor": "2F"},
                     follow_redirects=False)
     assert r.status_code == 303
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", r.headers["location"]).group(1))
     cleanup.append(summary_id)
 
     printed = client.get(summary_url(form_key, ptid, summary_id, "print"))
@@ -644,7 +644,7 @@ def test_specified_disease_drug_groups_keep_headings_non_selectable_and_blank_fo
         follow_redirects=False,
     )
     if rejected.status_code == 303:
-        cleanup.append(int(re.search(r"/\d+/(\d+)/print$", rejected.headers["location"]).group(1)))
+        cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", rejected.headers["location"]).group(1)))
     assert rejected.status_code == 422
     with db.app_cursor() as cur:
         cur.execute("SELECT count(*) FROM summary WHERE ptid = %s AND form_type = 'specified_disease'", (ptid,))
@@ -669,7 +669,7 @@ def test_specified_disease_recalculates_derived_values_and_uses_its_print_sheet(
         "drug_2_period": "1999/1/1 ～ 1999/1/1",
     }, follow_redirects=False)
     assert r.status_code == 303
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", r.headers["location"]).group(1))
     cleanup.append(summary_id)
 
     # 控えの年齢と印刷時の共通取得値を分け、古い控えが使われないことを確認する。
@@ -712,7 +712,7 @@ def test_specified_disease_print_uses_snapshot_age_when_latest_age_lookup_fails(
         "treatment_from": "2024-03-10",
         "treatment_to": "2024-03-12",
     }, follow_redirects=False)
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", created.headers["location"]).group(1))
     cleanup.append(summary_id)
     with db.app_cursor() as cur:
         cur.execute("""
@@ -749,7 +749,7 @@ def test_specified_disease_rejects_invalid_calculation_inputs_without_saving(cli
     data = {"treatment_from": "2024-05-01", "treatment_to": "2024-05-03", **invalid}
     response = client.post(summary_url("specified_disease", ptid), data=data, follow_redirects=False)
     if response.status_code == 303:
-        cleanup.append(int(re.search(r"/\d+/(\d+)/print$", response.headers["location"]).group(1)))
+        cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", response.headers["location"]).group(1)))
 
     assert response.status_code == 422
     with db.app_cursor() as cur:
@@ -777,7 +777,7 @@ def test_specified_disease_does_not_carry_diagnosis_treatment_or_delay_dates(cli
         "unasyn_times": "2",
         "nebulizer_days": "5",
     }, follow_redirects=False)
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", created.headers["location"]).group(1))
     cleanup.append(summary_id)
 
     page = client.get(summary_url("specified_disease", ptid) + f"?base={summary_id}")
@@ -854,7 +854,7 @@ def test_new_summary_carries_over_previous(client, ptid, cleanup, form_key):
         "written_on": "2026-10-03", "writer": "前回の記載者", "writer_floor": "3F",
         choice_key: choice_value, text_key: "前回書いた文章です。",
     })
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", r.headers["location"]).group(1))
     cleanup.append(summary_id)
 
     page = client.get(summary_url(form_key, ptid)).text
@@ -901,7 +901,7 @@ def test_validation_rejects_too_long_text_and_renders_linked_error_summary(clien
         summary_url("kango", ptid), data={"keika": "保存済みの経過"}, follow_redirects=False,
     )
     assert created.status_code == 303
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", created.headers["location"]).group(1))
     cleanup.append(summary_id)
     edit_url = summary_url("kango", ptid, summary_id)
     updated = client.post(edit_url, data={
@@ -1070,7 +1070,7 @@ def test_floor_is_prefilled_only_on_new(client, ptid, cleanup, monkeypatch):
 
     # 修正画面では、保存済みの内容のまま（フロア未選択で保存したものに、後から入れない）
     r = client.post(summary_url("kaigo", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", r.headers["location"]).group(1))
     cleanup.append(summary_id)
     edit = client.get(summary_url("kaigo", ptid, summary_id)).text
     assert f'name="writer_floor" value="{floor}" checked' not in edit
@@ -1814,7 +1814,7 @@ def test_discharge_info_prints_independence_levels_from_discharge_date(client, c
 
     saved = client.post(url, data=data, follow_redirects=False)
     assert saved.status_code == 303
-    print_url = saved.headers["location"]
+    print_url = saved.headers["location"].split("#", 1)[0] + "/print"
     cleanup.append(int(print_url.split("/")[-2]))
     printed = client.get(print_url)
     senior = _discharge_print_cell(printed, "section-1-senior-independence")
@@ -1842,7 +1842,7 @@ def test_discharge_info_prints_selected_documents_and_omits_deselected_details(c
 
     saved = client.post(url, data=data, follow_redirects=False)
     assert saved.status_code == 303
-    print_url = saved.headers["location"]
+    print_url = saved.headers["location"].split("#", 1)[0] + "/print"
     cleanup.append(int(print_url.split("/")[-2]))
     printed = client.get(print_url)
     adl = _discharge_print_cell(printed, "section-7-adl-document-options")
@@ -2917,7 +2917,7 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
         "pickup_destination": "保存済みの迎え先",
     }, follow_redirects=False)
     assert created.status_code == 303, created.text
-    summary_id = int(created.headers["location"].rsplit("/", 1)[1])
+    summary_id = int(created.headers["location"].split("#", 1)[0].rsplit("/", 1)[1])
     cleanup.append(summary_id)
 
     updated = client.post(f"{path}/{summary_id}", data={
@@ -2955,7 +2955,7 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
         "pickup_departure_date": "not-a-date",
     }, follow_redirects=False)
     assert fresh.status_code == 303, fresh.text
-    fresh_id = int(fresh.headers["location"].rsplit("/", 1)[1])
+    fresh_id = int(fresh.headers["location"].split("#", 1)[0].rsplit("/", 1)[1])
     cleanup.append(fresh_id)
     assert store.get(fresh_id)["field_values"].get("pickup_departure_date") is None
 
@@ -2965,7 +2965,7 @@ def test_hidden_admission_values_survive_normal_create_and_edit(
         "pickup_destination": long_hidden_destination,
     }, follow_redirects=False)
     assert hidden_create.status_code == 303, hidden_create.text
-    hidden_summary_id = int(hidden_create.headers["location"].rsplit("/", 1)[1])
+    hidden_summary_id = int(hidden_create.headers["location"].split("#", 1)[0].rsplit("/", 1)[1])
     cleanup.append(hidden_summary_id)
     assert store.get(hidden_summary_id)["field_values"]["pickup_destination"] == long_hidden_destination
 
@@ -2996,7 +2996,7 @@ def test_wizard_keeps_hidden_admission_values_and_restores_them_when_reselected(
     assert "ウィザードの迎え先" not in family_review.text
     saved = _wizard_submit(client, path, wizard_id, action="confirm")
     assert saved.status_code == 303, saved.text
-    summary_id = int(saved.headers["location"].rsplit("/", 1)[1])
+    summary_id = int(saved.headers["location"].split("#", 1)[0].rsplit("/", 1)[1])
     cleanup.append(summary_id)
     assert store.get(summary_id)["field_values"]["pickup_destination"] == "ウィザードの迎え先"
 
@@ -3922,9 +3922,9 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
 
 def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-10-03"}, follow_redirects=False)
-    cleanup.append(int(re.search(r"/\d+/(\d+)/print$", r.headers["location"]).group(1)))
+    cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", r.headers["location"]).group(1)))
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
-    cleanup.append(int(re.search(r"/\d+/(\d+)/print$", disease.headers["location"]).group(1)))
+    cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", disease.headers["location"]).group(1)))
     row = lambda html, form_slug: re.search(
         rf'<tr [^>]*data-href="/residents/{ptid}/{form_slug}".*?</tr>', html, flags=re.S,
     ).group(0)
@@ -3942,7 +3942,7 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
 
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
     assert r.status_code == 303
-    summary_id = int(re.search(rf"^/ns_summary/{ptid}/(\d+)/print$", r.headers["location"]).group(1))
+    summary_id = int(re.search(rf"^/ns_summary/{ptid}/(\d+)(?:#saved)?$", r.headers["location"]).group(1))
     cleanup.append(summary_id)
     assert client.get(f"/ns_summary/{ptid}/{summary_id}").status_code == 200
     assert client.get(f"/ns_summary/{ptid}/{summary_id}/print").status_code == 200
@@ -3962,7 +3962,7 @@ def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, 
 
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
     assert disease.status_code == 303
-    disease_id = int(re.search(rf"^/specified_disease/{ptid}/(\d+)/print$", disease.headers["location"]).group(1))
+    disease_id = int(re.search(rf"^/specified_disease/{ptid}/(\d+)(?:#saved)?$", disease.headers["location"]).group(1))
     cleanup.append(disease_id)
     assert client.get(f"/specified_disease/{ptid}/{disease_id}").status_code == 200
     assert client.get(f"/specified_disease/{ptid}/{disease_id}/print").status_code == 200
@@ -3989,10 +3989,10 @@ def _current_crumb(page: str) -> str:
 def test_form_records_page_lists_only_that_form_and_offers_new(client, ptid, cleanup):
     """利用者ごとの帳票の一覧には、その帳票の記録だけが並び、新規作成と各記録の操作がある。"""
     kango = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
-    kango_id = int(re.search(r"/(\d+)/print$", kango.headers["location"]).group(1))
+    kango_id = int(re.search(r"/(\d+)(?:#saved)?$", kango.headers["location"]).group(1))
     cleanup.append(kango_id)
     kaigo = client.post(summary_url("kaigo", ptid), data={"written_on": "2026-11-17"}, follow_redirects=False)
-    kaigo_id = int(re.search(r"/(\d+)/print$", kaigo.headers["location"]).group(1))
+    kaigo_id = int(re.search(r"/(\d+)(?:#saved)?$", kaigo.headers["location"]).group(1))
     cleanup.append(kaigo_id)
 
     r = client.get(f"/residents/{ptid}/ns_summary")
@@ -4095,7 +4095,7 @@ def test_admission_record_can_be_reviewed_and_saved_full_page(client, monkeypatc
     review = client.get(review_url)
     assert "data-wizard-review" in review.text
     location = _full_page_wizard_post(client, review_url, review, "confirm")
-    assert location == summary_url("admission", ptid, summary_id, "print")
+    assert location.split("#", 1)[0] == summary_url("admission", ptid, summary_id)
     assert store.get(summary_id)["field_values"]["notes"] == "全画面で直した連絡事項"
 
 
@@ -4211,7 +4211,7 @@ def test_full_page_admission_matches_the_dialog_for_a_cancelled_schedule(client,
     review_url = _full_page_wizard_post(client, next_url, page, "next", cancel_reason="試験の理由")
     review = client.get(review_url)
     location = _full_page_wizard_post(client, review_url, review, "confirm")
-    assert location == edit_url                                              # 印刷ではなく修正の画面へ
+    assert location.split("#", 1)[0] == edit_url                                              # 印刷ではなく修正の画面へ
 
     full_text = _copy_text(client.get(edit_url).text)
     assert full_text and full_text == _copy_text(client.get(dialog_url).text)
@@ -4221,7 +4221,7 @@ def test_full_page_admission_matches_the_dialog_for_a_cancelled_schedule(client,
 def test_form_screens_point_back_to_the_form_records(client, ptid, cleanup):
     """帳票の入力・印刷は、どこから入っても、パンくずと「戻る」がその利用者のその帳票の一覧を指す。"""
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
-    summary_id = int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1))
+    summary_id = int(re.search(r"/(\d+)(?:#saved)?$", r.headers["location"]).group(1))
     cleanup.append(summary_id)
     records = f"/residents/{ptid}/ns_summary"
 
@@ -4241,7 +4241,7 @@ def test_form_screens_point_back_to_the_form_records(client, ptid, cleanup):
 
 def test_resident_page_links_each_row_to_its_form_records(client, ptid, cleanup):
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-11-16"}, follow_redirects=False)
-    cleanup.append(int(re.search(r"/(\d+)/print$", r.headers["location"]).group(1)))
+    cleanup.append(int(re.search(r"/(\d+)(?:#saved)?$", r.headers["location"]).group(1)))
     page = client.get(f"/residents/{ptid}").text
     assert f'href="/residents/{ptid}/ns_summary"' in page
 
@@ -4315,7 +4315,7 @@ def test_specified_disease_saves_when_the_requirement_is_met(client, ptid, clean
     response = client.post(summary_url("specified_disease", ptid), data=payload, follow_redirects=False)
 
     assert response.status_code == 303
-    cleanup.append(int(re.search(r"/\d+/(\d+)/print$", response.headers["location"]).group(1)))
+    cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", response.headers["location"]).group(1)))
 
 
 @pytest.mark.parametrize(("drug", "group"), [
@@ -4335,7 +4335,7 @@ def test_specified_disease_print_shows_drug_name_without_group_heading(client, p
         "drug_1": drug,
     }, follow_redirects=False)
     assert created.status_code == 303
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", created.headers["location"]).group(1))
     cleanup.append(summary_id)
 
     printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
@@ -4347,7 +4347,7 @@ def test_specified_disease_print_shows_drug_name_without_group_heading(client, p
 def _printed_specified_disease(client, ptid: int, cleanup: list[int], data: dict[str, str]):
     created = client.post(summary_url("specified_disease", ptid), data=data, follow_redirects=False)
     assert created.status_code == 303, created.text
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", created.headers["location"]).group(1))
     cleanup.append(summary_id)
     printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
     assert printed.status_code == 200
@@ -4480,7 +4480,7 @@ def test_specified_disease_print_splits_medication_and_infusion_periods_into_fro
         "unasyn_days": "1",
     }, follow_redirects=False)
     assert created.status_code == 303, created.text
-    summary_id = int(re.search(r"/\d+/(\d+)/print$", created.headers["location"]).group(1))
+    summary_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", created.headers["location"]).group(1))
     cleanup.append(summary_id)
 
     printed = client.get(summary_url("specified_disease", ptid, summary_id, "print"))
@@ -4520,7 +4520,7 @@ def test_specified_disease_print_splits_medication_and_infusion_periods_into_fro
         "lactec_d_used": "1",
     }, follow_redirects=False)
     assert uncalculated.status_code == 303, uncalculated.text
-    uncalculated_id = int(re.search(r"/\d+/(\d+)/print$", uncalculated.headers["location"]).group(1))
+    uncalculated_id = int(re.search(r"/\d+/(\d+)(?:#saved)?$", uncalculated.headers["location"]).group(1))
     cleanup.append(uncalculated_id)
     uncalculated_soup = _soup(client.get(summary_url("specified_disease", ptid, uncalculated_id, "print")).text)
     for key in ("drug_1_period_from", "drug_1_period_to", "lactec_d_period_from", "lactec_d_period_to"):
@@ -4567,10 +4567,10 @@ def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[s
             data[key] = [data[key], value]
     response = client.post(summary_url("kango", ptid), data=data, follow_redirects=False)
     assert response.status_code == 303, response.text
-    match = re.search(r"/(\d+)/(\d+)/print$", response.headers["location"])
+    match = re.search(r"/(\d+)/(\d+)(?:#saved)?$", response.headers["location"])
     assert match
     cleanup.append(int(match.group(2)))
-    printed = client.get(response.headers["location"])
+    printed = client.get(response.headers["location"].split("#", 1)[0] + "/print")
     assert printed.status_code == 200
     return _rendered_report(printed.text)
 
@@ -4819,11 +4819,11 @@ def test_care_summary_print_renders_sections_and_multiline_free_text(client, pti
         follow_redirects=False,
     )
     assert response.status_code == 303, response.text
-    match = re.search(r"/(\d+)/(\d+)/print$", response.headers["location"])
+    match = re.search(r"/(\d+)/(\d+)(?:#saved)?$", response.headers["location"])
     assert match
     cleanup.append(int(match.group(2)))
 
-    printed = client.get(response.headers["location"])
+    printed = client.get(response.headers["location"].split("#", 1)[0] + "/print")
     assert printed.status_code == 200
     page = _rendered_report(printed.text)
 
@@ -4967,7 +4967,7 @@ def test_exclusive_multi_option_blocks_create_and_update_while_keeping_input(cli
         follow_redirects=False,
     )
     assert created.status_code == 303
-    match = re.search(r"/(\d+)/print$", created.headers["location"])
+    match = re.search(r"/(\d+)(?:#saved)?$", created.headers["location"])
     assert match
     summary_id = int(match.group(1))
     cleanup.append(summary_id)
@@ -5045,7 +5045,7 @@ def test_discharge_cognition_codes_survive_save_and_reopen(client, ptid, cleanup
         follow_redirects=False,
     )
     assert response.status_code == 303
-    match = re.search(r"/(\d+)/(\d+)/print$", response.headers["location"])
+    match = re.search(r"/(\d+)/(\d+)(?:#saved)?$", response.headers["location"])
     assert match
     summary_id = int(match.group(2))
     cleanup.append(summary_id)
@@ -5326,7 +5326,7 @@ def test_wizard_change_page_back_returns_to_review_and_keeps_submitted_answers(c
 
     saved = _wizard_submit(client, backed.headers["location"], wizard_id, action="confirm")
     assert saved.status_code == 303, saved.text
-    summary_id = int(re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"]).group(1))
+    summary_id = int(re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"].split("#", 1)[0]).group(1))
     cleanup.append(summary_id)
     values = store.get(summary_id)["field_values"]
     assert values["notes"] == "送信済みの連絡"
@@ -5416,7 +5416,7 @@ def test_wizard_branch_change_keeps_skipped_answers_hidden_until_reselected(clie
 
     saved = _wizard_submit(client, path, wizard_id, action="confirm")
     assert saved.status_code == 303, saved.text
-    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"])
+    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"].split("#", 1)[0])
     assert match
     summary_id = int(match.group(1))
     cleanup.append(summary_id)
@@ -5453,7 +5453,7 @@ def test_hidden_wizard_invalid_value_keeps_saved_value_out_of_review_and_storage
 
     saved = _wizard_submit(client, path, wizard_id, action="confirm")
     assert saved.status_code == 303, saved.text
-    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"])
+    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", saved.headers["location"].split("#", 1)[0])
     assert match
     summary_id = int(match.group(1))
     cleanup.append(summary_id)
@@ -5485,7 +5485,7 @@ def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(clien
     path, _review, wizard_id = _complete_wizard_probe(client, form, ptid)
     created = _wizard_submit(client, path, wizard_id, action="confirm")
     assert created.status_code == 303, created.text
-    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", created.headers["location"])
+    match = re.search(rf"/{form.slug}/{ptid}/(\d+)$", created.headers["location"].split("#", 1)[0])
     assert match
     summary_id = int(match.group(1))
     cleanup.append(summary_id)
@@ -5510,7 +5510,7 @@ def test_wizard_edit_starts_with_saved_answers_and_updates_the_same_record(clien
 
     updated = _wizard_submit(client, notes_path, edit_id, action="confirm")
     assert updated.status_code == 303, updated.text
-    assert updated.headers["location"] == edit_path
+    assert updated.headers["location"].split("#", 1)[0] == edit_path
     rejected = _wizard_submit(client, stale_path, stale_id, action="confirm")
     assert rejected.status_code == 409
     assert "競合した入力" in rejected.text
@@ -5739,7 +5739,7 @@ def _create_guidance(client, ptid: int, cleanup: list[int], **extra) -> int:
         follow_redirects=False,
     )
     assert response.status_code == 303, response.text
-    match = re.search(r"/(\d+)/print$", response.headers["location"])
+    match = re.search(r"/(\d+)(?:#saved)?$", response.headers["location"])
     assert match
     summary_id = int(match.group(1))
     cleanup.append(summary_id)
@@ -6076,7 +6076,7 @@ def test_nurse_info_keeps_corrected_copied_values_after_the_visit_changes(client
         "visit_date": later_date, "hospital": "直した病院", "department": "外科",
     }, follow_redirects=False)
     assert response.status_code == 303, response.text
-    summary_id = int(re.search(r"/(\d+)/print$", response.headers["location"]).group(1))
+    summary_id = int(re.search(r"/(\d+)(?:#saved)?$", response.headers["location"]).group(1))
     cleanup.append(summary_id)
 
     saved = store.get(summary_id)
@@ -6135,7 +6135,7 @@ def test_nurse_info_without_visits_can_be_entered_directly(client, ptid, cleanup
         "hospital": "直接入れた病院",
     }, follow_redirects=False)
     assert response.status_code == 303, response.text
-    summary_id = int(re.search(r"/(\d+)/print$", response.headers["location"]).group(1))
+    summary_id = int(re.search(r"/(\d+)(?:#saved)?$", response.headers["location"]).group(1))
     cleanup.append(summary_id)
     assert store.get(summary_id)["field_values"]["hospital"] == "直接入れた病院"
 

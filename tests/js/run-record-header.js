@@ -6,7 +6,7 @@ import { setTimeout } from "node:timers";
 import { URL } from "node:url";
 import { JSDOM } from "jsdom";
 
-const { calendarHtml, fragmentHtml, fullHtml, messages, printUrl } = JSON.parse(readFileSync(0, "utf8"));
+const { calendarHtml, fragmentHtml, fullHtml, changedHtml, messages, printUrl } = JSON.parse(readFileSync(0, "utf8"));
 // トーストは少し遅れて読み上げ欄に文言を入れる
 const wait = () => new Promise((resolve) => setTimeout(resolve, 200));
 
@@ -20,6 +20,18 @@ function load(html) {
     window.eval(readFileSync(new URL(`../../app${pathname}`, import.meta.url), "utf8"));
   }
   return dom;
+}
+
+// 見直しで未保存の変更があるとき、印刷を止めて理由を知らせる。
+{
+  const dom = load(changedHtml);
+  const { document } = dom.window;
+  await wait();
+  document.querySelector("[data-calendar-print]").click();
+  await wait();
+  assert.equal(document.querySelector("iframe[data-print-iframe]"), null);
+  assert.ok(document.querySelector(".toast__text")?.textContent);
+  dom.window.close();
 }
 
 async function checkGuidanceToast(document, buttons, host) {

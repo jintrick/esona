@@ -223,6 +223,10 @@
 {%- else %}<button type="{{ type }}" class="{{ cls }}" data-ui="button"{% if attrs %} {{ attrs|safe }}{% endif %}{% for name, value in data_attrs.items() %} data-{{ name }}="{{ value|tojson|forceescape }}"{% endfor %}>{{ label }}</button>{% endif %}
 {%- endmacro %}
 
+{% macro save_button(label="保存する", kind="primary", attrs="") -%}
+<button type="submit" class="btn{% if kind != 'primary' %} btn--{{ kind }}{% endif %}" data-ui="save_button" data-save-button{% if attrs %} {{ attrs|safe }}{% endif %}>{{ label }}</button>
+{%- endmacro %}
+
 {# ボタンやリンクを横に並べる帯。{% call ui.toolbar() %}...{% endcall %} #}
 {% macro toolbar(print=true) -%}
 <div class="toolbar{% if not print %} no-print{% endif %}" data-ui="toolbar">{{ caller() }}</div>
@@ -525,12 +529,11 @@
   <div class="copy-panel__header">
     <h2 class="copy-panel__title">{{ title }}</h2>
     <div class="copy-panel__actions">
-      {{ button(button_label, kind="secondary", attrs=('data-copy-trigger' ~ (' disabled' if unsaved else '') ~ (' ' ~ button_attrs if button_attrs else ''))) }}
+      {{ button(button_label, kind="secondary", attrs=('data-copy-trigger' ~ (' ' ~ button_attrs if button_attrs else ''))) }}
       <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
     </div>
   </div>
   {% if note %}<p class="text-note copy-panel__note">{{ note }}</p>{% endif %}
-  <p class="copy-panel__unsaved" data-copy-unsaved{% if not unsaved %} hidden{% endif %}>未保存の変更があります。保存すると最新の内容をクリップボードにコピーできます。</p>
   <textarea class="input input--paragraph copy-panel__text" data-copy-text rows="10" aria-label="{{ title }}"{% if byte_limit is not none %} data-copy-byte-limit="{{ byte_limit }}"{% endif %}>{{ text }}</textarea>
   {% if byte_limit is not none %}
   <div class="copy-panel__footer">

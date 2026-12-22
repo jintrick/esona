@@ -9,13 +9,12 @@
   const form = button?.closest("form");
   if (!form) return;
   let printing = false;
-  // 印刷できるのは保存済みの内容だけ。未保存の印（data-calendar-unsaved）は wizard.js が付け外しする。
   const update = () => {
-    button.disabled = printing || form.hasAttribute("data-calendar-unsaved") || !button.dataset.calendarPrint;
+    button.disabled = printing;
   };
-  new MutationObserver(update).observe(form, { attributes: true, attributeFilter: ["data-calendar-unsaved"] });
 
   button.addEventListener("click", async () => {
+    if (!window.SaveForm.allowOutput(form)) return;
     form.querySelector("[data-print-error]")?.remove();
     printing = true;
     update();

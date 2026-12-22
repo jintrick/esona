@@ -28,10 +28,12 @@
 <script src="{{ static('js/toast.js') }}" defer></script>
 {# 帳票の操作（予定の操作の案内・印刷）。ポップアップと全画面で同じ（window.RecordActions） #}
 <script src="{{ static('js/record-actions.js') }}" defer></script>
+<script src="{{ static('js/save-form.js') }}" defer></script>
 <script src="{{ static('js/clipboard.js') }}" defer></script>
 <script src="{{ static('js/wizard.js') }}" defer></script>
 </head>
 <body>
+<div class="visually-hidden" data-save-status role="status" aria-live="polite"></div>
 {# 上部バー（配置は docs/ui-guidelines.md の 3.1。勝手に変えないこと）
      左  : esona を根にしたパンくず（いまいる場所と、上の階層への戻り道）
      右上: ログイン関係の情報だけ。それ以外（利用者名・メニュー・操作ボタンなど）を置かない。 #}

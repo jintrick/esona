@@ -37,7 +37,7 @@
   }
 
   // 断片を入れて開く。initialize は呼び出し側の固有の初期化（カレンダーのフォームなど）。
-  function show(dialog, content, html, { initialize } = {}) {
+  function show(dialog, content, html, { initialize, focus = true } = {}) {
     content.innerHTML = html;
     moveHeading(dialog, content);
     if (!dialog.open) dialog.showModal();
@@ -49,7 +49,7 @@
     initialize?.(content);
     window.FormWizard?.initialize(content);
     window.FormWizard?.guardDialog(dialog);
-    content.querySelector("input, button, a")?.focus();
+    if (focus) content.querySelector("input, button, a")?.focus();
   }
 
   // 読み込めなかったときは、ページを移らずに、ポップアップの中に知らせを出す。

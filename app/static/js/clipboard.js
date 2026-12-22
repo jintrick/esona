@@ -100,6 +100,9 @@
     if (!trigger || trigger.disabled) return;
 
     const panel = trigger.closest("[data-copy-panel]");
+    const form = panel?.closest("[data-print-form]")?.querySelector("form[data-save-form]")
+      || trigger.closest("dialog")?.querySelector("form[data-save-form]");
+    if (window.SaveForm && !window.SaveForm.allowOutput(form)) return;
     const textElement = panel?.querySelector("[data-copy-text]");
     const status = panel?.querySelector("[data-copy-status]");
     const text = readCopyText(textElement);
