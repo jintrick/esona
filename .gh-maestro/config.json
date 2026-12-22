@@ -5,6 +5,11 @@
         "scope": "full",
         "defaultTestFiles": [],
         "command": ["C:/Users/amg/work/esona/.venv/Scripts/python.exe", "-m", "dotenv", "-f", "C:/Users/amg/work/esona/.env", "run", "--no-override", "C:/Users/amg/work/esona/.venv/Scripts/python.exe", "scripts/run-full-tests.py"]
+      },
+      "slow": {
+        "scope": "partial",
+        "defaultTestFiles": ["tests"],
+        "command": ["C:/Users/amg/work/esona/.venv/Scripts/python.exe", "-m", "dotenv", "-f", "C:/Users/amg/work/esona/.env", "run", "--no-override", "C:/Users/amg/work/esona/.venv/Scripts/python.exe", "-m", "pytest", "-q", "-m", "slow"]
       }
     }
   }

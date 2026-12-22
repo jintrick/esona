@@ -13,6 +13,8 @@ import pytest
 
 from facility import trial_setup, update
 
+pytestmark = pytest.mark.slow
+
 
 def _make_bundle(
     root: Path,

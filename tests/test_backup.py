@@ -73,6 +73,7 @@ def _execute(connect, name, statement):
         conn.close()
 
 
+@pytest.mark.slow
 def test_restore_brings_back_the_backed_up_rows_and_keeps_the_replaced_database(database, tmp_path):
     settings, connect = database
     _execute(connect, settings.name, "CREATE TABLE memo (v text); INSERT INTO memo VALUES ('before')")
@@ -88,6 +89,7 @@ def test_restore_brings_back_the_backed_up_rows_and_keeps_the_replaced_database(
     assert _execute(connect, previous, "SELECT v FROM memo") == [("after",)]
 
 
+@pytest.mark.slow
 def test_a_broken_backup_file_leaves_the_database_as_it_was(database, tmp_path):
     settings, connect = database
     _execute(connect, settings.name, "CREATE TABLE memo (v text); INSERT INTO memo VALUES ('kept')")
@@ -98,6 +100,7 @@ def test_a_broken_backup_file_leaves_the_database_as_it_was(database, tmp_path):
     assert _execute(connect, settings.name, "SELECT v FROM memo") == [("kept",)]
 
 
+@pytest.mark.slow
 def test_takes_one_backup_a_day(database, tmp_path):
     settings, _connect = database
     folder = tmp_path / "nas"

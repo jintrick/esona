@@ -18,6 +18,8 @@ from app.doctype import FORM_DEFINITIONS
 from app.main import STYLEGUIDE_PAGES, _render_print, app, summary_url
 from tests.admission_mock import mock_admission_import_queries
 
+pytestmark = pytest.mark.slow
+
 ROOT = Path(__file__).resolve().parent.parent
 HTML_LINTER = ROOT / "tools" / "ui-lint" / "validate-rendered-html.mjs"
 

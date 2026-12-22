@@ -129,7 +129,8 @@ esona/
 scripts\postgre_start.bat                           # 開発用PostgreSQLを起動（imedic_dev と esona_app_dev）
 .venv\Scripts\python -m pip install -r requirements-dev.txt # 初回のみ。開発用依存（Ruff）を導入
 .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app --reload-dir sql
-.venv\Scripts\python -m pytest tests -q             # 結合テスト（PostgreSQLが起動している必要あり。アプリ用テストDB esona_app_test_* は自動作成・削除される）
+.venv\Scripts\python -m pytest tests -q -m "not slow"  # ふだんの結合テスト（PostgreSQLが起動している必要あり。アプリ用テストDB esona_app_test_* は自動作成・削除される）
+.venv\Scripts\python -m pytest tests -q -m slow        # 外部プロセスの起動や DB の作り直しで遅いテスト。マージ前と、印刷・画面の HTML、バンドル、更新、バックアップを変えたときに実行する
 npm install                                          # 初回のみ。worktree直下の node_modules がリンクでないと確認してから実行する
 npm run lint                                         # JavaScript・CSS・Python の静的検査
 npm test                                             # JavaScript の DOM テスト（Vitest + jsdom）

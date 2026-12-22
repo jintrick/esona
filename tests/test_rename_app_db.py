@@ -6,6 +6,8 @@ import pytest
 from app import config
 from facility import rename_app_db as target
 
+pytestmark = pytest.mark.slow
+
 
 @pytest.fixture
 def setup(tmp_path):
