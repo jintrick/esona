@@ -281,6 +281,7 @@ FORM = FormDefinition(
     print_sections=(),
     print_structure=PRINT_STRUCTURE,
     print_complete_structure=True,
+    print_stylesheets=("css/pages/print-discharge_contact.css",),
     show_resident_basic=False,
     fetch_external_import=fetch_discharge_contact_import,
     source_keys={
