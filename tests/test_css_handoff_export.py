@@ -38,6 +38,17 @@ def test_export_writes_every_printable_form(tmp_path):
     assert result.returncode == 0, result.stderr
     assert not list(tmp_path.glob("error-*.html"))
 
+    for key in printable:
+        soup = BeautifulSoup((tmp_path / f"print-{key}.html").read_text(encoding="utf-8"), "html.parser")
+        document = soup.select_one("[data-print-document]")
+        assert document is not None, f"{key}: 印刷画面ではありません"
+        assert soup.select("form") == [], f"{key}: 入力フォームが書き出されています"
+        css = "".join(style.get_text() for style in soup.select("style"))
+        for name in ("print.css", f"print-{key}.css"):
+            assert f"/* ===== app/static/css/pages/{name} ===== */" in css, f"{key}: {name} が埋め込まれていません"
+        if FORM_DEFINITIONS[key].subject != "floor_day":
+            assert "6080" in document.get_text(), f"{key}: 見本の利用者ID が出ていません"
+
 
 def test_export_styleguide_writes_standalone_html_with_commented_styles(tmp_path):
     rendered = TestClient(app).get("/styleguide/crumbs")
