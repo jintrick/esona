@@ -30,7 +30,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
-from app.forms.printing import display
+from app.forms.printing import display, format_12h_time
 from app.forms import population
 from app.db.optimistic_lock import SaveConflict
 from app.main import app, summary_url
@@ -3173,12 +3173,10 @@ def test_admission_calendar_print_uses_saved_values_and_conditional_transport(
         assert printed.text.count("印刷試験の記載者") >= 2
         if admission_transport == "公用車":
             pickup_time = soup.select_one('[data-print-id="pickup-ticket-departure-time"]')
-            assert [el.get_text() for el in pickup_time.select('[data-print-role="value"]')] == ["7", "15"]
-            assert [el.get_text() for el in pickup_time.select('[data-print-role="unit"]')] == ["時", "分"]
+            assert [el.get_text() for el in pickup_time.select(".print-value")] == ["7:15"]
         if discharge_transport == "公用車":
             dropoff_time = soup.select_one('[data-print-id="dropoff-ticket-departure-time"]')
-            assert [el.get_text() for el in dropoff_time.select('[data-print-role="value"]')] == ["16", "45"]
-            assert [el.get_text() for el in dropoff_time.select('[data-print-role="unit"]')] == ["時", "分"]
+            assert [el.get_text() for el in dropoff_time.select(".print-value")] == ["16:45"]
         assert ("試験の迎え先" in printed.text) == (admission_transport == "公用車")
         assert ("試験の送り先" in printed.text) == (discharge_transport == "公用車")
         assert ("試験の迎え同乗者" in printed.text) == (admission_transport == "公用車")
@@ -6410,6 +6408,17 @@ def _print_values(soup, print_id: str) -> list[str]:
     return [value.get_text() for value in soup.select(f'[data-print-id="{print_id}"] .print-value')]
 
 
+@pytest.mark.parametrize(("value", "expected"), [
+    ("10:00", ("AM", "10:00")),
+    ("14:00", ("PM", "2:00")),
+    ("12:00", ("PM", "12:00")),
+    ("00:30", ("AM", "12:30")),
+    ("", ("", "")),
+])
+def test_format_12h_time_splits_meridiem_and_clock(value, expected):
+    assert format_12h_time(value) == expected
+
+
 def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_values(client, monkeypatch, cleanup):
     ptid, record_id, record = _mock_discharge_queries(monkeypatch)
     grid = _soup(client.get("/calendars/discharges/month?month=2026-08").text)
@@ -6531,8 +6540,9 @@ def test_discharge_contact_asks_notes_only_for_requested_documents_and_prints_th
     cleanup.append(summary_id)
 
     printed = _discharge_print(client, ptid, summary_id)
-    assert _print_values(printed, "request_medicine-note") == ["架空の7日分"]
-    assert _print_values(printed, "request_care_summary-note") == [""]
+    # 上下の2部のどちらにも、同じ付記が出る。
+    assert _print_values(printed, "request_medicine-note") == ["架空の7日分", "架空の7日分"]
+    assert _print_values(printed, "request_care_summary-note") == ["", ""]
     assert "架空の7日分" not in _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
 
     # 選択を外すと印刷に出ず、付記の値は残る。選び直すと、残っていた付記が入ったページを尋ねる。
@@ -6600,8 +6610,15 @@ def test_discharge_contact_transport_ticket_starts_with_the_discharge_and_prints
     sheet = printed.select_one('[data-print-id="transport-sheet"]')
     assert sheet is not None
     assert not sheet.find_parent(attrs={"data-print-id": "discharge-contact-sheet"})
-    assert _print_values(printed, "dropoff-ticket-departure-date") == ["2026", "8", "6"]
-    assert _print_values(printed, "dropoff-ticket-departure-time") == ["9", "5"]
+    assert _print_values(printed, "dropoff-ticket-departure-date") == ["2026", "8", "6", "木"]
+    assert _print_values(printed, "dropoff-ticket-departure-time") == ["9:05"]
+    upper = printed.select_one('[data-print-id="discharge-contact-upper"]')
+    assert [el.get_text() for el in upper.select('[data-print-id="discharge-contact-date"] .print-value')] == [
+        "令和", "8", "8", "5", "水",
+    ]
+    assert [el.get_text() for el in upper.select('[data-print-id="discharge-contact-time"] .print-value')] == [
+        "AM", "9:05",
+    ]
     marks = {
         option.select_one(".print-choice-label").get_text(): option.select_one(".print-choice-mark").get_text()
         for option in printed.select('[data-print-id="dropoff-ticket-wheelchair"] .print-option')

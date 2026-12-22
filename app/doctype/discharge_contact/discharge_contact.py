@@ -7,7 +7,7 @@ from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms.print_layout import PrintNode, date_print_cell
-from app.forms.printing import format_print_date, format_short_time, format_transport
+from app.forms.printing import format_12h_time, format_print_date, format_short_time, format_transport
 from app.forms.transport_ticket import (
     PUBLIC_CAR, WHEELCHAIR_CHOICES, ticket_controls, ticket_print_group, ticket_print_values, validate_departure,
 )
@@ -153,9 +153,13 @@ def _validate_input(values: dict[str, Any]) -> FormErrors:
 
 def _print_extras(values: dict[str, Any]) -> dict[str, Any]:
     extras = ticket_print_values(values, "dropoff", "discharge_transport", floor_key="resident_floor")
-    for part in ("year", "month", "day"):
-        extras[f"discharge_date_{part}"] = format_print_date(values.get("discharge_date"), part)
-    extras["discharge_time_display"] = format_short_time(values.get("discharge_time"))
+    date = values.get("discharge_date")
+    extras["discharge_date_era"] = format_print_date(date, "era_name")
+    extras["discharge_date_era_year"] = format_print_date(date, "era_year_number")
+    extras["discharge_date_month"] = format_print_date(date, "month")
+    extras["discharge_date_day"] = format_print_date(date, "day")
+    extras["discharge_date_weekday"] = format_print_date(date, "weekday_name")
+    extras["discharge_time_ampm"], extras["discharge_time_display"] = format_12h_time(values.get("discharge_time"))
     # 「その他」で付記があるときは、付記だけを出す（連絡文と同じ）。
     method = values.get("discharge_transport")
     note = values.get("discharge_transport_note")
@@ -198,8 +202,12 @@ _CONTACT_SHEET = (
     ),
     _row(
         "discharge-contact-datetime",
-        date_print_cell("discharge-contact-date", "discharge_date", "discharge_date", "日時："),
+        date_print_cell(
+            "discharge-contact-date", "discharge_date", "discharge_date", "日時：",
+            include_era=True, include_weekday=True,
+        ),
         PrintNode("cell", identifier="discharge-contact-time", children=(
+            PrintNode("value", value_key="discharge_time_ampm"),
             PrintNode("value", value_key="discharge_time_display"),
             PrintNode("text", text="発"),
         )),
@@ -239,7 +247,10 @@ _CONTACT_SHEET = (
 )
 
 PRINT_STRUCTURE = (PrintNode("document", identifier="discharge-contact-document", children=(
-    PrintNode("section", identifier="discharge-contact-sheet", children=_CONTACT_SHEET),
+    PrintNode("section", identifier="discharge-contact-sheet", children=(
+        PrintNode("copy", identifier="discharge-contact-upper", children=_CONTACT_SHEET),
+        PrintNode("copy", identifier="discharge-contact-lower", children=_CONTACT_SHEET),
+    )),
     PrintNode("section", identifier="transport-sheet", when=_is_public_car, children=(
         ticket_print_group("退所", "dropoff", "discharge_transport", floor_key="resident_floor"),
     )),

@@ -9,8 +9,8 @@ from typing import Any, Callable, Mapping
 
 from app.forms.errors import FormErrors
 from app.forms.input_layout import Control, FormAction
-from app.forms.print_layout import PrintChoice, PrintNode, date_print_cell, time_print_cell
-from app.forms.printing import format_print_date, format_print_time_parts
+from app.forms.print_layout import PrintChoice, PrintNode, date_print_cell
+from app.forms.printing import format_print_date, format_short_time
 
 
 PUBLIC_CAR = "公用車"
@@ -62,9 +62,8 @@ def ticket_print_values(
         departure_time = None
     for part in ("year", "month", "day"):
         result[f"{prefix}_departure_date_{part}"] = format_print_date(departure_date, part)
-    hour, minute = format_print_time_parts(departure_time)
-    result[f"{prefix}_departure_time_hour"] = hour
-    result[f"{prefix}_departure_time_minute"] = minute
+    result[f"{prefix}_departure_date_weekday"] = format_print_date(departure_date, "weekday_name")
+    result[f"{prefix}_departure_time_display"] = format_short_time(departure_time)
     return result
 
 
@@ -85,12 +84,9 @@ def ticket_print_group(direction: str, prefix: str, transport_key: str, *, floor
         PrintNode("row", identifier=f"{prefix}-ticket-departure", children=(
             date_print_cell(
                 f"{prefix}-ticket-departure-date", f"{prefix}_departure_date", f"{prefix}_departure_date",
-                "出発日時：", shown_when=is_public_car,
+                "出発日時：", include_weekday=True, shown_when=is_public_car,
             ),
-            time_print_cell(
-                f"{prefix}-ticket-departure-time", f"{prefix}_departure_time", f"{prefix}_departure_time",
-                shown_when=is_public_car,
-            ),
+            PrintNode("cell", identifier=f"{prefix}-ticket-departure-time", value_key=f"{prefix}_departure_time_display"),
         )),
         PrintNode("row", identifier=f"{prefix}-ticket-resident", children=(
             PrintNode("cell", identifier=f"{prefix}-ticket-resident-name", label="利用者氏名：", value_key="resident_name"),

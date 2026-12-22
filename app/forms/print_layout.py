@@ -165,14 +165,23 @@ def date_print_nodes(
     label: str = "",
     *,
     include_year: bool = True,
+    include_era: bool = False,
     when: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> tuple[PrintNode, ...]:
-    """Build the shared semantic date parts used by printed forms."""
+    """Build the shared semantic date parts used by printed forms.
+
+    include_era は、元号名（`<prefix>_era`）を年の前に出し、年は元号の年（`<prefix>_era_year`）にする。
+    """
+    if include_era and not include_year:
+        raise ValueError("元号を出すには年も出す必要があります")
     nodes = [PrintNode("text", text=label)] if label else []
+    if include_era:
+        nodes.append(PrintNode("value", value_key=f"{value_prefix}_era", when=when))
     parts = ("year", "month", "day") if include_year else ("month", "day")
     units = {"year": "年", "month": "月", "day": "日"}
     for part in parts:
-        nodes.append(PrintNode("value", value_key=f"{value_prefix}_{part}", when=when))
+        key = f"{value_prefix}_era_year" if include_era and part == "year" else f"{value_prefix}_{part}"
+        nodes.append(PrintNode("value", value_key=key, when=when))
         nodes.append(PrintNode("unit", text=units[part], when=when))
     return tuple(nodes)
 
@@ -184,6 +193,7 @@ def date_print_cell(
     label: str,
     *,
     include_year: bool = True,
+    include_era: bool = False,
     include_weekday: bool = False,
     shown_when: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> PrintNode:
@@ -191,7 +201,9 @@ def date_print_cell(
     def has_value(values: Mapping[str, Any]) -> bool:
         return bool(values.get(source_key)) and (shown_when is None or shown_when(values))
 
-    children = list(date_print_nodes(value_prefix, label, include_year=include_year, when=has_value))
+    children = list(date_print_nodes(
+        value_prefix, label, include_year=include_year, include_era=include_era, when=has_value,
+    ))
     if include_weekday:
         children.append(PrintNode("value", value_key=f"{value_prefix}_weekday", when=has_value))
     return PrintNode("cell", identifier=identifier, children=tuple(children))

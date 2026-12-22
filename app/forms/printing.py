@@ -511,6 +511,23 @@ def format_print_time_parts(value: Any) -> tuple[str, str]:
     return (str(int(match[1])), str(int(match[2]))) if match else ("", "")
 
 
+def format_12h_time(value: Any) -> tuple[str, str]:
+    """時刻を、旧 Excel と同じく「AM/PM」と「h:mm」（先頭ゼロなし・12時間制）の2つに分ける。
+
+    読めない時刻は、AM/PM を空にして元の文字を返す。空なら両方とも空。
+    """
+    if value in (None, "", [], False):
+        return ("", "")
+    text = str(value).strip()
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", text)
+    if not match:
+        return ("", text)
+    hour, minute = int(match[1]), int(match[2])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return ("", text)
+    return ("AM" if hour < 12 else "PM", f"{hour % 12 or 12}:{minute:02d}")
+
+
 def format_print_floor(value: Any) -> str:
     """A floor value in the legacy report wording, independent of its layout."""
     match = re.match(r"^(\d+)F$", str(value or ""))
@@ -530,6 +547,8 @@ def format_print_date(value: Any, part: str = "ymd") -> str:
         "weekday": f"({_WEEKDAYS[parsed.weekday()]})",
         "weekday_name": _WEEKDAYS[parsed.weekday()],
         "era_year": f"{era[0]}{era[1]}年" if era else f"{parsed.year}年",
+        "era_name": era[0] if era else "",
+        "era_year_number": str(era[1]) if era else str(parsed.year),
         "md": f"{parsed.month}/{parsed.day}",
         "ymd": f"{parsed.year}年{parsed.month}月{parsed.day}日",
     }[part]

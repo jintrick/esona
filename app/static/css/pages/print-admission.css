@@ -536,6 +536,23 @@
   line-height: 1;
 }
 
+/* 出発日の曜日（末尾の値）。入所日の曜日と同じく、小さく括弧で囲む。 */
+[data-print-id="admission-document"] [data-print-id="pickup-ticket-departure-date"] > [data-print-role="value"]:last-child,
+[data-print-id="admission-document"] [data-print-id="dropoff-ticket-departure-date"] > [data-print-role="value"]:last-child {
+  margin-left: var(--space-0-5);
+  font-size: var(--font-print);
+}
+
+[data-print-id="admission-document"] [data-print-id="pickup-ticket-departure-date"] > [data-print-role="value"]:last-child::before,
+[data-print-id="admission-document"] [data-print-id="dropoff-ticket-departure-date"] > [data-print-role="value"]:last-child::before {
+  content: "（";
+}
+
+[data-print-id="admission-document"] [data-print-id="pickup-ticket-departure-date"] > [data-print-role="value"]:last-child::after,
+[data-print-id="admission-document"] [data-print-id="dropoff-ticket-departure-date"] > [data-print-role="value"]:last-child::after {
+  content: "）";
+}
+
 [data-print-id="admission-document"] [data-print-id="pickup-ticket-departure-time"],
 [data-print-id="admission-document"] [data-print-id="dropoff-ticket-departure-time"] {
   display: flex;
