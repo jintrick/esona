@@ -56,15 +56,23 @@ afterEach(() => {
 });
 
 describe("resident picker component", () => {
-  it("searches people outside the initial list and returns to the first page when cleared", async () => {
+  it("searches people outside the initial list", async () => {
     await open();
-    dialog.querySelector("[data-page-next]").click();
 
     type("900");
-    expect(shownIds()).toEqual(["900"]);
 
-    type("");
-    expect(shownIds()).toEqual(ids(101, 110));
+    expect(shownIds()).toEqual(["900"]);
+  });
+
+  it("returns to the first page when the search is typed, changed or cleared", async () => {
+    await open();
+    const nextPage = () => dialog.querySelector("[data-page-next]").click();
+
+    for (const value of ["1", "ｶｸｳ", ""]) {
+      nextPage();
+      type(value);
+      expect(shownIds()).toEqual(ids(101, 110));
+    }
   });
 
   it("shows ten people per page and restarts from the top of the whole list after sorting", async () => {

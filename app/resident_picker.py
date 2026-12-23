@@ -6,10 +6,11 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import inspect
+import secrets
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
+from functools import partial
 from typing import Any
 from urllib.parse import urlencode
 
@@ -111,9 +112,11 @@ class ContinueInDialog:
 
 def _launch_values(url_for: Callable[..., str], values: dict[str, Any]) -> dict[str, dt.date]:
     """起動ごとの引数を検証する。受け付けるのは url_for のキーワード専用引数だけで、値は日付。"""
+    # partial で固定した引数もキーワード専用に見えるので除く。除かないと、ブラウザーから上書きできる。
+    fixed = url_for.keywords if isinstance(url_for, partial) else {}
     accepted = {
         name: parameter for name, parameter in inspect.signature(url_for).parameters.items()
-        if parameter.kind is inspect.Parameter.KEYWORD_ONLY
+        if parameter.kind is inspect.Parameter.KEYWORD_ONLY and name not in fixed
     }
     unknown = set(values) - set(accepted)
     if unknown:
@@ -154,27 +157,13 @@ _pickers: dict[str, Picker] = {}
 _templates: Jinja2Templates | None = None
 
 
-def _identity(value: Any) -> str:
-    """定義の値を、再起動しても変わらない文字列にする（関数はアドレスでなく名前で表す）。"""
-    if callable(value):
-        return f"{value.__module__}.{value.__qualname__}"
-    return repr(value)
-
-
 def button(
     *, label: str, heading: str, choice: Choice, after: NavigateTo | ContinueInDialog,
     extra_column: ExtraColumn | None = None,
 ) -> Picker:
     """利用者選択のボタンを定義して登録する。モジュールの読み込み時に1回だけ呼ぶ。"""
-    identity = [
-        label, heading,
-        *(_identity(getattr(choice, field.name)) for field in fields(choice)),
-        type(after).__name__, _identity(after.url_for),
-        extra_column.form_key if extra_column else "",
-    ]
-    key = hashlib.sha256("\0".join(identity).encode()).hexdigest()[:16]
-    if key in _pickers:
-        raise ValueError(f"同じ利用者選択が定義済みです。定義した変数を使い回してください: {label}")
+    # 定義の中身から作らない。行き先の関数は名前で区別できず、再起動の後に別の行き先を指さないようにもする。
+    key = secrets.token_urlsafe(16)
     picker = Picker(key, label, heading, choice, after, extra_column)
     _pickers[key] = picker
     return picker

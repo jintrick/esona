@@ -101,10 +101,15 @@
     pending.set(dialog, controller);
     showError(dialog, content, "読み込み中です。");
     try {
-      const { body } = await fetchHtml(url, { signal: controller.signal });
+      const { response, body } = await fetchHtml(url, { signal: controller.signal });
+      // fetchHtml が例外にしない 422・409 も、ここでは失敗。
+      if (!response.ok) throw new Error(`状態 ${response.status}`);
       if (!controller.signal.aborted) show(dialog, content, body);
-    } catch (error) {
-      if (!controller.signal.aborted) showError(dialog, content, error.message || "画面を読み込めませんでした。");
+    } catch {
+      // 応答の本文やブラウザーのエラー文は、職員に見せない。
+      if (!controller.signal.aborted) {
+        showError(dialog, content, "読み込めませんでした。ページを読み込み直してから、もう一度お試しください。");
+      }
     }
   }
 
