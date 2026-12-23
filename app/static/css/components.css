@@ -108,7 +108,7 @@
 .incremental__clear:focus-visible { outline: var(--border-width-medium) solid var(--color-danger); outline-offset: 1px; }
 
 /* --- ダイアログ（HTML 断片を読み込むポップアップ。動きは static/js/dialog-content.js） --- */
-.dialog { width: min(64rem, calc(100% - var(--space-4))); max-height: calc(100% - var(--space-4)); padding: var(--space-3); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); }
+.dialog { width: fit-content; max-width: min(64rem, calc(100% - var(--space-4))); max-height: calc(100% - var(--space-4)); padding: var(--space-3); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); }
 .dialog::backdrop { background: var(--surface-backdrop); }
 /* 全画面の帳票の見出しの帯（.form-header）は、見出しのほかに中身があるとき、ポップアップの帯と同じに並べる */
 .dialog__bar, .form-header:has(> :nth-child(2)) { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
