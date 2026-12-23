@@ -88,7 +88,7 @@ def test_opening_a_url_with_a_floor_does_not_remember_it(client):
 
 
 def test_popup_pickers_use_the_remembered_floor_and_ignore_the_url(client):
-    for path in ("/ns_summary/pick", "/calendars/admissions/new"):
+    for path in ("/ns_summary/pick", "/calendars/visits/new"):
         response = client.get(path, params={"ward": "２Fフロア"}, headers=_cookie(SHINKAN_2F))
         assert response.status_code == 200, path
         assert _checked(response.text, "ward") == SHINKAN_2F, path

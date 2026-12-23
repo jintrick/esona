@@ -7,6 +7,8 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
+from app import resident_picker
+
 
 @dataclass(frozen=True)
 class CalendarDefinition:
@@ -43,6 +45,8 @@ class ImedicCalendarDefinition:
     record_id_field: str = ""
     waiting_list_form_key: str = ""
     has_deleted_switch: bool = False
+    # 「待機者を登録」の利用者選択の選び方。None なら、受診予定と同じ ui.resident_picker を使う。
+    resident_choice: resident_picker.Choice | None = None
 
     @property
     def has_documents(self) -> bool:
@@ -67,6 +71,7 @@ CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
     "admissions": ImedicCalendarDefinition(
         key="admissions", title="入所SSカレンダー", form_key="admission", record_id_field="rireki_id",
         waiting_list_form_key="waiting_list", has_deleted_switch=True,
+        resident_choice=resident_picker.by_registration,
     ),
     "discharges": ImedicCalendarDefinition(
         key="discharges", title="退所カレンダー", form_key="discharge_contact", record_id_field="rireki_id",

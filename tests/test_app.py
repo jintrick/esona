@@ -1097,6 +1097,15 @@ def test_dashboard_links_to_every_entry_page(client):
     assert "<dialog" in page
 
 
+def test_waiting_list_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch):
+    def unreachable():
+        raise psycopg2.OperationalError("接続できません")
+
+    monkeypatch.setattr(importer, "fetch_resident_directory", unreachable)
+    picker = client.get("/calendars/admissions/new")
+    assert picker.status_code == 503
+
+
 def test_calendar_index_lists_every_registered_calendar(client):
     page = client.get("/calendars/")
     assert page.status_code == 200
@@ -1119,9 +1128,13 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     }
     monkeypatch.setattr(importer, "fetch_basic", lambda requested_ptid: basic)
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
-        "ptid": ptid, "name": basic["name"], "kana": basic["kana"],
+        "ptid": ptid, "resident_number": "735", "name": basic["name"], "kana": basic["kana"],
         "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
-        "in_residence": True, "admission_date": None, "discharge_date": None,
+        "in_residence": False, "admission_date": None, "discharge_date": None, "registration_date": None,
+    }, {
+        "ptid": ptid + 1, "resident_number": "900", "name": "在所中の方", "kana": "ザイショ",
+        "ward_name": "２Fフロア", "room": None, "bed": None, "age": None, "sex": "",
+        "in_residence": True, "admission_date": None, "discharge_date": None, "registration_date": None,
     }])
 
     def imedic_query(sql_file, **params):
@@ -1136,7 +1149,10 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
 
     picker = client.get("/calendars/admissions/new")
     assert picker.status_code == 200
-    assert f'data-calendar-resident="{ptid}"' in picker.text
+    rows = {row["data-ptid"]: row for row in _soup(picker.text).select("tr[data-ptid]")}
+    assert "hidden" not in rows[str(ptid)].attrs                  # 在所中でない人は、初めから並ぶ
+    assert "hidden" in rows[str(ptid + 1)].attrs                  # 在所中の人は並ばない
+    assert _soup(picker.text).select_one("[role=radiogroup]") is None   # フロアの切り替えは出ない
 
     form_path = f"/calendars/admissions/new/{ptid}?calendar_dialog=1"
     form = client.get(form_path)

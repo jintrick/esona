@@ -36,6 +36,7 @@
     window.DataTable?.initialize(dialogContent);
     window.Switcher?.initialize(dialogContent);
     window.ResidentPicker?.initialize(dialogContent);
+    window.ResidentChoice?.initialize(dialogContent);
     window.SummaryForm?.initialize(dialogContent);
     window.CopyPanel?.initialize(dialogContent);
     const form = dialogContent.querySelector("form[data-calendar-form]");
@@ -64,6 +65,22 @@
     const suffix = params.toString() ? `?${params}` : "";
     const { body } = await responseText(`${page.dataset.newUrl}${suffix}`);
     showDialog(body);
+  }
+
+  // 選ばれた利用者（内部キー ptid）の新規作成の入力を、同じポップアップに開く。日付は押したカレンダーの日。
+  async function openNewForm(ptid) {
+    const url = new URL(`${page.dataset.newUrl}/${ptid}`, window.location.href);
+    url.searchParams.set("calendar_dialog", "1");
+    if (selectedDate) url.searchParams.set("on", selectedDate);
+    const { body } = await responseText(url);
+    showDialog(body);
+  }
+
+  function showDialogError(error) {
+    delete dialog.dataset.printForm;
+    dialog.querySelector("[data-dialog-info]")?.replaceChildren();
+    dialog.querySelector("[data-dialog-actions]")?.replaceChildren();
+    popup.showError(error.message);
   }
 
   async function openForm(url, focus = true) {
@@ -214,18 +231,20 @@
         await openForm(editLink.href);
       } else if (residentLink) {
         event.preventDefault();
-        const url = new URL(`${page.dataset.newUrl}/${residentLink.dataset.calendarResident}`, window.location.href);
-        url.searchParams.set("calendar_dialog", "1");
-        if (selectedDate) url.searchParams.set("on", selectedDate);
-        const { body } = await responseText(url);
-        showDialog(body);
+        await openNewForm(residentLink.dataset.calendarResident);
       } else if (deleteButton) await deleteSummary(deleteButton);
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
-      delete dialog.dataset.printForm;
-      dialog.querySelector("[data-dialog-info]")?.replaceChildren();
-      dialog.querySelector("[data-dialog-actions]")?.replaceChildren();
-      popup.showError(error.message);
+      showDialogError(error);
+    }
+  });
+
+  // 利用者選択のコンポーネント（resident-choice.js）で選ばれた人。ポップアップの中で、その人の入力を開く。
+  dialogContent.addEventListener("resident-selected", async (event) => {
+    try {
+      await openNewForm(event.detail);
+    } catch (error) {
+      showDialogError(error);
     }
   });
 
