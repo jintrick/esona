@@ -1,5 +1,5 @@
 // HTML 断片を <dialog> に読み込んで開く処理（window.DialogContent）。全ページ共通で、base.html が読み込む。
-// カレンダーのポップアップ（calendar.js）と、ダッシュボードの利用者を選ぶポップアップ（dashboard.js）が使う。
+// HTML 断片を利用する画面と共通のダイアログが使う。
 // 閉じる操作は FormWizard.guardDialog（wizard.js）を通す（docs/ui-guidelines.md 6.4）。
 // 見た目は components.css の .dialog・.dialog__bar・.dialog__content。
 (() => {
@@ -45,7 +45,6 @@
     content.scrollTop = 0;
     window.DataTable?.initialize(content);
     window.Switcher?.initialize(content);
-    window.ResidentPicker?.initialize(content);
     initialize?.(content);
     window.FormWizard?.initialize(content);
     window.FormWizard?.guardDialog(dialog);
@@ -62,5 +61,68 @@
     if (!dialog.open) dialog.showModal();
   }
 
-  window.DialogContent = { fetchHtml, isSaveConflict, show, showError };
+
+  const states = new WeakMap();
+  const initializers = new Map();
+
+  function register(kind, initialize) {
+    initializers.set(kind, initialize);
+  }
+
+  function stateFor(dialog) {
+    let state = states.get(dialog);
+    if (state) return state;
+    state = { pending: null, opener: null };
+    states.set(dialog, state);
+    window.FormWizard?.guardDialog(dialog);
+    dialog.addEventListener("close", () => {
+      if (dialog.open) return;
+      state.pending?.abort();
+      state.pending = null;
+      const target = state.opener?.isConnected ? state.opener : dialog.closest("[data-dialog-host]")?.querySelector("button");
+      target?.focus();
+    });
+    return state;
+  }
+
+  function contentFor(dialog) {
+    return dialog.querySelector("[data-dialog-content]");
+  }
+
+  function display(dialog, html, kind, focus = true) {
+    const content = contentFor(dialog);
+    dialog.classList.toggle("dialog--picker", kind === "picker");
+    show(dialog, content, html, { initialize: initializers.get(kind), focus });
+  }
+
+  async function load(dialog, url, kind, { opener = null, focus = true, preserve = false } = {}) {
+    const state = stateFor(dialog);
+    state.pending?.abort();
+    const controller = new AbortController();
+    state.pending = controller;
+    if (opener) state.opener = opener;
+    const content = contentFor(dialog);
+    if (!preserve) {
+      dialog.classList.toggle("dialog--picker", kind === "picker");
+      show(dialog, content, "<p>読み込み中</p>");
+      dialog.querySelector('form[method="dialog"] button')?.focus();
+    }
+    try {
+      const { body } = await fetchHtml(url, { signal: controller.signal });
+      if (controller.signal.aborted || !dialog.open) return false;
+      state.pending = null;
+      display(dialog, body, kind, focus);
+      return true;
+    } catch (error) {
+      if (controller.signal.aborted || !dialog.open) return false;
+      state.pending = null;
+      if (preserve) throw error;
+      showError(dialog, content, error.message || "画面を読み込めませんでした。");
+      dialog.querySelector('form[method="dialog"] button')?.focus();
+      return false;
+    }
+  }
+
+  window.DialogContent = { fetchHtml, isSaveConflict, show, showError, register, display, load };
+
 })();

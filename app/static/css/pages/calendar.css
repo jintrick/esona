@@ -40,8 +40,6 @@
 .calendar-undated h2 { margin: 0; font-size: var(--font-lg); }
 .calendar-undated__entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--space-1) var(--space-3); }
 /* 利用者の情報は、見出しと操作の行の下（2行目）に横幅いっぱいで出す */
-.calendar-dialog__bar-info { order: 1; flex-basis: 100%; min-width: 0; }
-.calendar-dialog__bar-info:empty { display: none; }
 .calendar-dialog__form .panel { margin-top: 0; }
 .calendar-dialog__form .section-navigation { display: none; }
 .calendar-dialog__form .summary-editor { margin-top: var(--space-2); }
@@ -51,8 +49,6 @@
 .calendar-dialog__form .field-group__fields { gap: var(--space-2); }
 .calendar-dialog__form .form-field { min-width: 0; }
 .calendar-dialog__form .input--long { width: 100%; }
-.calendar-dialog__picker .picker { margin: 0; }
-.calendar-dialog__picker .data-table td, .calendar-dialog__picker .data-table th { padding: var(--space-1); }
 
 @page { size: A4 landscape; margin: var(--space-print-page-inset); }
 @media print {

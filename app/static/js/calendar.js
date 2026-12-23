@@ -7,7 +7,7 @@
   const dialogContent = document.getElementById("calendar-dialog-content");
   let currentMonth = grid.querySelector(".calendar")?.dataset.monthValue;
   const showDeleted = page.querySelector("[data-calendar-show-deleted]");
-  let selectedDate = "";
+  let pendingMonth = null;
 
   // 断片の読み込みと、ダイアログへの表示は共有の dialog-content.js（window.DialogContent）。
   const responseText = (url, options) => window.DialogContent.fetchHtml(url, options);
@@ -31,30 +31,34 @@
     form.addEventListener("submit", submitForm);
   }
 
+  window.DialogContent.register("form", initializeCalendarForm);
+
   function showDialog(html, focus = true) {
-    window.DialogContent.show(dialog, dialogContent, html, { initialize: initializeCalendarForm, focus });
+    window.DialogContent.display(dialog, html, "form", focus);
   }
 
-  async function openNewPicker(date) {
-    selectedDate = date || "";
-    const params = new URLSearchParams();
-    if (selectedDate) params.set("on", selectedDate);
-    const suffix = params.toString() ? `?${params}` : "";
-    const { body } = await responseText(`${page.dataset.newUrl}${suffix}`);
-    showDialog(body);
-  }
-
-  async function openForm(url, focus = true) {
+  async function openForm(url, focus = true, opener = null, preserve = false) {
     const requestUrl = new URL(url, window.location.href);
     requestUrl.searchParams.set("calendar_dialog", "1");
-    const { body } = await responseText(requestUrl);
-    showDialog(body, focus);
+    return window.DialogContent.load(dialog, requestUrl, "form", { focus, opener, preserve });
   }
 
   async function showMonth(month) {
     const url = new URL(page.dataset.monthUrl, window.location.href);
     url.searchParams.set("month", month);
-    const { body } = await responseText(url);
+    pendingMonth?.abort();
+    const controller = new AbortController();
+    pendingMonth = controller;
+    currentMonth = month;
+    let body;
+    try {
+      ({ body } = await responseText(url, { signal: controller.signal }));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      throw error;
+    }
+    if (controller.signal.aborted) return;
+    pendingMonth = null;
     grid.innerHTML = body;
     applyDeletedVisibility();
     currentMonth = month;
@@ -84,6 +88,7 @@
     event.preventDefault();
     const form = event.currentTarget;
     if (form.dataset.submitting === "1") return;
+    const isCurrent = () => dialog.open && form.isConnected && dialog.contains(form);
     const submitter = event.submitter;
     const requestBody = submitter ? new FormData(form, submitter) : new FormData(form);
     if (!window.SaveForm.start(form, submitter)) return;
@@ -96,33 +101,40 @@
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
       if (response.status === 422 || window.DialogContent.isSaveConflict(response)) {
-        showDialog(body);
+        if (isCurrent()) showDialog(body);
         return;
       }
       const result = JSON.parse(body);
       if (result.next_url) {
-        await openForm(result.next_url);
+        if (isCurrent()) await openForm(result.next_url);
         return;
       }
       let note = "";
-      window.SaveForm.announce(dialog);
-      try {
-        await openForm(result.edit_url, false);
-      } catch (error) {
-        window.SaveForm.restore(form, { stale: true });
-        note = `保存しましたが、入力画面を開き直せませんでした。${error.message}`;
+      let savedForm = form;
+      if (isCurrent()) {
+        window.SaveForm.announce(dialog);
+        try {
+          const displayed = await openForm(result.edit_url, false, null, true);
+          if (displayed) savedForm = dialogContent.querySelector("form[data-calendar-form]");
+        } catch (error) {
+          if (isCurrent()) {
+            window.SaveForm.restore(form, { stale: true });
+            note = `保存しましたが、入力画面を開き直せませんでした。${error.message}`;
+          }
+        }
       }
       try {
         await showMonth(currentMonth);
       } catch (error) {
         note = note || `保存しましたが、カレンダーを更新できませんでした。ページを再読み込みしてください。${error.message}`;
       }
-      if (note) {
-        const current = dialogContent.querySelector("form[data-calendar-form]") || form;
+      if (note && dialog.open && savedForm?.isConnected && dialog.contains(savedForm)) {
+        const current = savedForm;
         delete current.dataset.submitting;
         showFormError(current, new Error(note));
       }
     } catch (error) {
+      if (!isCurrent()) return;
       delete form.dataset.submitting;
       window.FormWizard?.restore(form);
       window.SaveForm.restore(form, { retry: true });
@@ -133,20 +145,26 @@
   async function deleteSummary(button) {
     if (!window.confirm("この帳票を削除しますか？")) return;
     const form = button.closest("form");
+    const isCurrent = () => dialog.open && form?.isConnected && dialog.contains(form);
     const bodyData = new FormData();
     bodyData.set("_save_version", form?.querySelector('[name="_save_version"]')?.value ?? "");
-    const { response, body } = await responseText(button.dataset.calendarDelete, {
-      method: "POST", body: bodyData, headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
-    });
-    if (window.DialogContent.isSaveConflict(response)) {
-      dialogContent.querySelector('[data-ui="save_conflict"]')?.remove();
-      dialogContent.insertAdjacentHTML("afterbegin", body);
-      dialogContent.scrollTop = 0;
-      return;
+    try {
+      const { response, body } = await responseText(button.dataset.calendarDelete, {
+        method: "POST", body: bodyData, headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
+      });
+      if (window.DialogContent.isSaveConflict(response)) {
+        if (!isCurrent()) return;
+        dialogContent.querySelector('[data-ui="save_conflict"]')?.remove();
+        dialogContent.insertAdjacentHTML("afterbegin", body);
+        dialogContent.scrollTop = 0;
+        return;
+      }
+      if (!response.ok) throw new Error(body || "予定を削除できませんでした。");
+      await showMonth(currentMonth);
+      if (isCurrent()) dialog.close();
+    } catch (error) {
+      if (isCurrent()) showFormError(form, error);
     }
-    if (!response.ok) throw new Error(body || "予定を削除できませんでした。");
-    await showMonth(currentMonth);
-    dialog.close();
   }
 
   async function printSummary(button) {
@@ -177,26 +195,16 @@
 
   page.addEventListener("click", async (event) => {
     const monthButton = event.target.closest("[data-calendar-month]");
-    const createButton = event.target.closest("[data-calendar-create]");
     const editLink = event.target.closest("[data-calendar-edit]");
-    const residentLink = event.target.closest("[data-calendar-resident]");
     const deleteButton = event.target.closest("[data-calendar-delete]");
     const printButton = event.target.closest("[data-calendar-print]");
     const guidanceButton = event.target.closest("[data-external-guidance]");
     try {
       if (monthButton) await showMonth(monthButton.dataset.calendarMonth);
-      else if (createButton) await openNewPicker(createButton.dataset.date);
       else if (guidanceButton) window.RecordActions.showGuidance(guidanceButton);
       else if (editLink) {
         event.preventDefault();
-        await openForm(editLink.href);
-      } else if (residentLink) {
-        event.preventDefault();
-        const url = new URL(`${page.dataset.newUrl}/${residentLink.dataset.calendarResident}`, window.location.href);
-        url.searchParams.set("calendar_dialog", "1");
-        if (selectedDate) url.searchParams.set("on", selectedDate);
-        const { body } = await responseText(url);
-        showDialog(body);
+        await openForm(editLink.href, true, editLink);
       } else if (deleteButton) await deleteSummary(deleteButton);
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {

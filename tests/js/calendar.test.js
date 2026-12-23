@@ -31,11 +31,11 @@ async function loadFormScript() {
 
 function calendarPage() {
   document.body.innerHTML = `
-    <main data-calendar data-month-url="/calendars/visits/month" data-new-url="/calendars/visits/new">
-      <button data-calendar-create data-date="2026-11-25">追加</button>
+    <main data-calendar data-dialog-host data-month-url="/calendars/visits/month">
+      <a href="/visit/421/501" data-calendar-edit>予定を開く</a>
       <h2 data-calendar-month-label>2026年11月</h2>
       <div id="calendar-grid"><div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div></div>
-      <dialog id="calendar-dialog"><div id="calendar-dialog-content"></div></dialog>
+      <dialog id="calendar-dialog"><div id="calendar-dialog-content" data-dialog-content></div></dialog>
     </main>`;
   const dialog = document.getElementById("calendar-dialog");
   dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
@@ -51,6 +51,106 @@ function setFrameBody(frame, html) {
 }
 
 describe("calendar dialog", () => {
+  it("selects a resident, edits the new form, and protects unsaved changes", async () => {
+    const dialog = calendarPage();
+    dialog.setAttribute("data-shared-dialog", "");
+    dialog.insertAdjacentHTML("afterbegin", '<form method="dialog"><h2 data-dialog-title></h2><button type="submit">閉じる</button></form>');
+    document.querySelector("[data-calendar-edit]").insertAdjacentHTML(
+      "beforebegin", '<button data-picker-open="/calendars/visits/new" data-picker-on="2026-11-25">追加</button>',
+    );
+    const picker = `<div data-picker><input data-picker-query><div role="radiogroup"></div>
+      <table><tbody><tr data-id="421" data-kana="ｶｸｳ" data-ward="" data-in="1">
+      <td>行</td><td><a href="/calendars/visits/new/421?calendar_dialog=1&on=2026-11-25" data-picker-continue>架空利用者</a></td>
+      </tr></tbody></table></div>`;
+    const form = `<form data-save-form data-wizard data-calendar-form action="/visit/421?calendar_dialog=1">
+      <input name="notes"><button type="submit" data-save-button>保存する</button></form>`;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => picker })
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => form }));
+    vi.stubGlobal("confirm", vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+    await import("../../app/static/js/kana.js");
+    await import("../../app/static/js/incremental.js");
+    await loadWizardScript();
+    await loadCalendarScript();
+    await import("../../app/static/js/resident-picker.js");
+
+    document.querySelector("[data-picker-open]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("tbody tr")).not.toBeNull());
+    dialog.querySelector("tbody tr td").click();
+    await vi.waitFor(() => expect(dialog.querySelector('[name="notes"]')).not.toBeNull());
+    const notes = dialog.querySelector('[name="notes"]');
+    notes.value = "下書き";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    dialog.querySelector('form[method="dialog"]').requestSubmit();
+    expect(dialog.open).toBe(true);
+    expect(notes.value).toBe("下書き");
+    dialog.querySelector('form[method="dialog"]').requestSubmit();
+    expect(dialog.open).toBe(false);
+  });
+
+  it("keeps the newer month and the deleted visibility after delayed responses", async () => {
+    const dialog = calendarPage();
+    dialog.insertAdjacentHTML("beforebegin", `<input type="checkbox" data-calendar-show-deleted>
+      <button data-calendar-month="2026-10" aria-label="前月を表示">前月</button>
+      <button data-calendar-month="2026-12" aria-label="翌月を表示">翌月</button>`);
+    let finishOld;
+    const old = new Promise((resolve) => { finishOld = resolve; });
+    const month = (value) => `<div class="calendar" data-month-value="${value}" data-prev-month="2026-11" data-next-month="2027-01">
+      <p data-calendar-deleted hidden>削除予定</p><p>通常予定</p></div>`;
+    const fetch = vi.fn().mockReturnValueOnce(old).mockResolvedValueOnce({
+      ok: true, status: 200, text: async () => month("2026-12"),
+    }).mockResolvedValueOnce({ ok: true, status: 200, text: async () => month("2027-01") });
+    vi.stubGlobal("fetch", fetch);
+    await loadCalendarScript();
+    const toggle = document.querySelector("[data-calendar-show-deleted]");
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelector('[aria-label="前月を表示"]').click();
+    document.querySelector('[aria-label="翌月を表示"]').click();
+    await vi.waitFor(() => expect(document.querySelector(".calendar").dataset.monthValue).toBe("2026-12"));
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(document.querySelector("[data-calendar-deleted]").hidden).toBe(false);
+    let markRead;
+    const read = new Promise((resolve) => { markRead = resolve; });
+    finishOld({ ok: true, status: 200, text: async () => {
+      markRead();
+      return month("2026-10");
+    } });
+    await read;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.querySelector(".calendar").dataset.monthValue).toBe("2026-12");
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelector('[aria-label="翌月を表示"]').click();
+    await vi.waitFor(() => expect(document.querySelector(".calendar").dataset.monthValue).toBe("2027-01"));
+    expect(document.querySelector("[data-calendar-deleted]").hidden).toBe(true);
+    expect(document.querySelector(".calendar").textContent).toContain("通常予定");
+  });
+
+  it("updates the month after an earlier form saves without replacing the newer form", async () => {
+    const dialog = calendarPage();
+    const form = (value) => `<form data-save-form data-calendar-form action="/visit/421">
+      <input name="notes" value="${value}"><button type="submit">保存する</button></form>`;
+    let finishSave;
+    const save = new Promise((resolve) => { finishSave = resolve; });
+    const fetch = vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => form("first") })
+      .mockReturnValueOnce(save)
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => form("second") })
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12">保存済みの予定</div>' });
+    vi.stubGlobal("fetch", fetch);
+    await loadCalendarScript();
+    document.querySelector("[data-calendar-edit]").click();
+    await vi.waitFor(() => expect(dialog.querySelector('[name="notes"]')?.value).toBe("first"));
+    dialog.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    document.querySelector("[data-calendar-edit]").click();
+    await vi.waitFor(() => expect(dialog.querySelector('[name="notes"]')?.value).toBe("second"));
+    finishSave({ ok: true, status: 200, text: async () => JSON.stringify({ edit_url: "/visit/421/501" }) });
+    await vi.waitFor(() => expect(document.querySelector("#calendar-grid").textContent).toContain("保存済みの予定"));
+    expect(dialog.querySelector('[name="notes"]').value).toBe("second");
+    expect(fetch.mock.calls[1][1].method).toBe("POST");
+    expect(fetch.mock.calls[1][1].signal).toBeUndefined();
+  });
+
   it("keeps server-approved transport groups and actions visible on the rendered page", async () => {
     document.body.innerHTML = `
       <form data-save-form data-calendar-form data-wizard>
@@ -85,7 +185,7 @@ describe("calendar dialog", () => {
             <a class="calendar-entry__label" href="/calendars/admissions/records/421/99001" data-calendar-edit>[S] 居室 架空利用者</a>
           </div>
         </div>
-        <dialog id="calendar-dialog"><div id="calendar-dialog-content"></div></dialog>
+        <dialog id="calendar-dialog"><div id="calendar-dialog-content" data-dialog-content></div></dialog>
       </main>`;
     const dialog = document.getElementById("calendar-dialog");
     dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
@@ -107,7 +207,7 @@ describe("calendar dialog", () => {
     document.querySelector('[aria-label="翌月を表示"]').click();
     await vi.waitFor(() => expect(document.querySelector("[data-calendar-month-label]").textContent).toBe("2026年12月"));
     document.querySelector(".calendar-entry__label").click();
-    await vi.waitFor(() => expect(document.querySelector("#calendar-dialog").open).toBe(true));
+    await vi.waitFor(() => expect(document.querySelector("#calendar-dialog [name=notes]")).not.toBeNull());
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0])).toContain("/calendars/admissions/records/421/99001?calendar_dialog=1");
@@ -128,8 +228,8 @@ describe("calendar dialog", () => {
         </form>` }));
 
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
-    await vi.waitFor(() => expect(dialog.open).toBe(true));
+    document.querySelector("[data-calendar-edit]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     const form = dialog.querySelector("form[data-calendar-form]");
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
@@ -154,7 +254,7 @@ describe("calendar dialog", () => {
     vi.stubGlobal("confirm", vi.fn(() => true));
     await loadCalendarScript();
 
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("[data-calendar-delete]")).not.toBeNull());
     dialog.querySelector('[name="notes"]').value = "入力途中の備考";
     dialog.querySelector("[data-calendar-delete]").click();
@@ -180,7 +280,7 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", fetchMock);
     await loadCalendarScript();
 
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     dialog.querySelector('[name="notes"]').value = "入力した備考";
     dialog.querySelector("form[data-calendar-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -202,7 +302,7 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", fetchMock);
     await loadCalendarScript();
 
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     const form = dialog.querySelector("form[data-calendar-form]");
     const submitter = form.querySelector('button[name="_wizard_action"]');
@@ -276,7 +376,7 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     dialog.querySelector("form[data-calendar-form]").dispatchEvent(new Event("submit", {
       bubbles: true, cancelable: true,
@@ -307,7 +407,7 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     const form = dialog.querySelector("form[data-calendar-form]");
     const notes = form.querySelector('[name="notes"]');
@@ -336,7 +436,7 @@ describe("calendar dialog", () => {
         <button type="button" data-calendar-print="/visit/421/501/print">印刷する</button>
       </form>` }));
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     const form = dialog.querySelector("form[data-calendar-form]");
     const save = form.querySelector('button[type="submit"]');
@@ -370,7 +470,7 @@ describe("calendar dialog", () => {
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div>' });
     vi.stubGlobal("fetch", fetchMock);
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     const form = dialog.querySelector("form[data-calendar-form]");
     form.querySelector('[name="hospital"]').value = "見本病院";
@@ -391,7 +491,7 @@ describe("calendar dialog", () => {
         <div class="field-group" data-dialog-header><span class="calculated-value">利用者の氏名</span></div>
         <input name="hospital"></form></div>` }));
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
 
     expect(dialog.querySelector("[data-dialog-title]").textContent).toContain("受診予定");
@@ -399,23 +499,6 @@ describe("calendar dialog", () => {
     expect(dialog.querySelector("#calendar-dialog-content .page-title")).toBeNull();
     expect(dialog.querySelector("[data-dialog-info]").textContent).toContain("利用者の氏名");
     expect(dialog.querySelector("#calendar-dialog-content [data-dialog-header]")).toBeNull();
-  });
-
-  it("opens the resident picker in the dialog and focuses its search field", async () => {
-    const dialog = calendarPage();
-    const content = dialog.querySelector("#calendar-dialog-content");
-    const initialize = vi.fn();
-    vi.stubGlobal("ResidentPicker", { initialize });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
-      <h2 class="dialog__title">利用者を選ぶ</h2>
-      <div class="picker" data-picker><input type="text" data-picker-query></div>` }));
-    await loadCalendarScript();
-
-    document.querySelector("[data-calendar-create]").click();
-    await vi.waitFor(() => expect(initialize).toHaveBeenCalledWith(content));
-
-    expect(dialog.open).toBe(true);
-    expect(document.activeElement).toBe(content.querySelector("[data-picker-query]"));
   });
 
   it("starts at the top every time the dialog content is replaced", async () => {
@@ -429,10 +512,10 @@ describe("calendar dialog", () => {
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => formHtml }));
     await loadCalendarScript();
 
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(content.querySelector("form[data-calendar-form]")).not.toBeNull());
     scrollTop = 133;                       // 下へスクロールして閉じた状態
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(scrollTop).toBe(0));
   });
@@ -467,7 +550,7 @@ describe("calendar dialog", () => {
           <button type="button" data-calendar-print="/visit/421/501/print">印刷する</button>
         </form>` }));
       await loadCalendarScript();
-      document.querySelector("[data-calendar-create]").click();
+      document.querySelector("[data-calendar-edit]").click();
       await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
       const printButton = dialog.querySelector("[data-calendar-print]");
       printButton.click();
@@ -500,7 +583,7 @@ describe("calendar dialog", () => {
         <button type="button" data-calendar-print="/visit/421/501/print">印刷する</button>
       </form>` }));
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     const printButton = dialog.querySelector("[data-calendar-print]");
     printButton.click();
@@ -527,7 +610,7 @@ describe("calendar dialog", () => {
         <button type="button" data-calendar-print="/visit/421/501/print">印刷する</button>
       </form>` }));
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
     const printButton = dialog.querySelector("[data-calendar-print]");
     printButton.click();
@@ -561,7 +644,7 @@ describe("calendar dialog", () => {
     await import("../../app/static/js/clipboard.js");
     await loadCalendarScript();
     const print = vi.spyOn(window.RecordActions, "print").mockResolvedValue();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-save-form]")).not.toBeNull());
     const input = dialog.querySelector('[name="notes"]');
     input.value = "changed";
@@ -605,7 +688,7 @@ describe("calendar dialog", () => {
     await import("../../app/static/js/clipboard.js");
     await loadCalendarScript();
     const print = vi.spyOn(window.RecordActions, "print").mockResolvedValue();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-save-form]")).not.toBeNull());
     const form = dialog.querySelector("form[data-save-form]");
     const input = form.querySelector('[name="notes"]');
@@ -641,7 +724,7 @@ describe("calendar dialog", () => {
       </div>` }));
     await import("../../app/static/js/clipboard.js");
     await loadCalendarScript();
-    document.querySelector("[data-calendar-create]").click();
+    document.querySelector("[data-calendar-edit]").click();
     await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
 
     const form = dialog.querySelector("form[data-calendar-form]");

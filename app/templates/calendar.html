@@ -5,7 +5,7 @@
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calendar.css') }}">{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("カレンダー", "/calendars/", "calendar"), (calendar.title, none)]) }}{% endblock %}
 {% block main %}
-<div class="calendar-page" data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month"{% if calendar.can_add %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
+<div class="calendar-page" data-dialog-host data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month">
   <div class="calendar-header">
     {{ ui.page_title(calendar.title) }}
     <div class="calendar-toolbar__month no-print" aria-live="polite">
@@ -14,7 +14,7 @@
       <button type="button" class="btn btn--secondary" data-calendar-month="{{ month.next_month }}" aria-label="翌月を表示">翌月</button>
     </div>
     <div class="calendar-toolbar__actions no-print">
-      {% if calendar.has_waiting_list %}{{ ui.button("待機者を登録", kind="secondary", attrs='data-calendar-create data-date=""') }}{% elif calendar.has_documents %}{{ ui.button("予定を追加", kind="secondary", attrs='data-calendar-create data-date=""') }}{% endif %}
+      {% if create_action %}{{ ui.picker_button(create_action) }}{% endif %}
       {{ ui.button("印刷", attrs='onclick="window.print()"') }}
       {% if calendar.has_deleted_switch %}{{ ui.switch("show-deleted", "i-MEDIC で削除した予定も表示", attrs='data-calendar-show-deleted') }}{% endif %}
     </div>
@@ -22,11 +22,7 @@
   <div id="calendar-grid" aria-live="polite">
     {% include "_calendar_grid.html" %}
   </div>
-  <dialog class="dialog" id="calendar-dialog" aria-label="{{ calendar.title }}の入力">
-    <div class="visually-hidden" data-save-status role="status" aria-live="polite"></div>
-    <form method="dialog" class="dialog__bar"><h2 class="page-title" data-dialog-title></h2><div class="calendar-dialog__bar-info" data-dialog-info></div><div data-dialog-actions></div><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
-    <div class="dialog__content" id="calendar-dialog-content"></div>
-  </dialog>
+  {{ ui.shared_dialog(calendar.title ~ "の入力", id="calendar-dialog", content_id="calendar-dialog-content") }}
 </div>
 <script src="{{ static('js/calendar.js') }}" defer></script>
 <script src="{{ static('js/form.js') }}" defer></script>

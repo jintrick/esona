@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
-{# 利用者選択のページ（/residents/）。帳票の入口の利用者選択は、ダッシュボードのポップアップ（resident_picker_fragment.html）。 #}
-{% block title %}{{ title }}{% endblock %}
+{# 利用者選択のページ（/residents/）。帳票の入口の利用者選択は、ダッシュボードのポップアップ。 #}
+{% block title %}{{ picker.definition.heading }}{% endblock %}
 {% block crumbs %}{{ ui.crumbs([(crumb, none, "person")]) }}{% endblock %}
 {% block main %}
-{{ ui.page_title(title, lead) }}
-{{ ui.resident_picker(people, wards, default_ward, href_base, url_param="ward") }}
+{{ ui.page_title(picker.definition.heading, lead) }}
+{{ ui.resident_picker(picker) }}
 {% endblock %}

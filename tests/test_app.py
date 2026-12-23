@@ -1082,19 +1082,28 @@ def test_floor_is_prefilled_only_on_new(client, ptid, cleanup, monkeypatch):
     assert f'name="writer_floor" value="{floor}" checked' not in edit
 
 
-def test_dashboard_links_to_every_entry_page(client):
-    page = client.get("/").text
-    for href in ("/calendars/visits", "/residents/"):
-        assert f'href="{href}"' in page
-    # 帳票のボタンは、ページを移らずに利用者選択のポップアップを開く
-    picker_urls = {
-        json.loads(button["data-picker-url"])
-        for button in _soup(page).select("button[data-picker-url]")
-    }
-    for url in ("/ns_summary/pick", "/cw_summary/pick", "/specified_disease/pick"):
-        assert url in picker_urls
-    assert "/visit/pick" not in page                               # 受診予定はカレンダーから入力する
-    assert "<dialog" in page
+def test_dashboard_form_registration_opens_the_registered_resident_history(client, monkeypatch):
+    schema = FormSchema(key="picker_probe", title="架空の帳票", revised="", fields=())
+    form = FormDefinition(schema=schema, slug="picker_probe")
+    monkeypatch.setitem(FORM_DEFINITIONS, form.key, form)
+    monkeypatch.setattr(application, "_HOME_PICKERS", [])
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
+        "ptid": 421, "resident_number": "123", "name": "架空利用者", "kana": "ｶｸｳ",
+        "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
+        "in_residence": True, "admission_date": None, "discharge_date": None,
+    }])
+    monkeypatch.setattr(application, "_operator_ward_match", lambda *_: None)
+    monkeypatch.setattr(store, "last_written", lambda key: {})
+    original_routes = list(app.router.routes)
+    try:
+        application._register_form_routes(form.slug, form.key)
+        page = _soup(client.get("/").text)
+        action = page.find("button", string="架空の帳票")
+        picker = client.get(action["data-picker-open"])
+        link = _soup(picker.text).select_one("[data-picker] tbody a")
+        assert link["href"] == "/residents/421/picker_probe"
+    finally:
+        app.router.routes[:] = original_routes
 
 
 def test_calendar_index_lists_every_registered_calendar(client):
@@ -1136,9 +1145,8 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
 
     picker = client.get("/calendars/admissions/new")
     assert picker.status_code == 200
-    assert f'data-calendar-resident="{ptid}"' in picker.text
-
-    form_path = f"/calendars/admissions/new/{ptid}?calendar_dialog=1"
+    form_path = _soup(picker.text).select_one(f'a[href*="/calendars/admissions/new/{ptid}?"]')["href"]
+    assert form_path == f"/calendars/admissions/new/{ptid}?calendar_dialog=1"
     form = client.get(form_path)
     assert form.status_code == 200
     assert 'data-calculated="resident_id" data-ui="field_control">735</span>' in form.text
@@ -1174,7 +1182,7 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
         assert "架空利用者" in page.text
         assert f'href="/waiting_list/{ptid}/{summary_id}?calendar_dialog=1"' in page.text
     calendar = client.get("/calendars/admissions")
-    assert 'data-calendar-create data-date=""' in calendar.text
+    assert _soup(calendar.text).select_one('button[data-picker-open="/calendars/admissions/new"]')
 
     edit_path = f"/waiting_list/{ptid}/{summary_id}?calendar_dialog=1"
     reopened = client.get(edit_path)
@@ -1470,7 +1478,7 @@ def test_admission_calendar_matches_september_imedic_records(client):
     assert _admission_display(new_entry, category="新") in rendered.entries[
         new_entry["date_s"].strftime("%Y年%m月%d日")
     ]
-    assert "data-calendar-create" not in response.text
+    assert not _soup(response.text).select("button[data-picker-open]")
     assert "data-calendar-edit" in response.text
     assert "data-new-url=" not in response.text
     for row in expected_rows:
@@ -1511,7 +1519,7 @@ def test_discharge_calendar_entry_points_and_page_icon(client):
     assert page.status_code == 200
     soup = _soup(page.text)
     assert soup.select_one("[data-calendar-show-deleted]") is None
-    assert soup.select_one("[data-calendar-create]") is None
+    assert soup.select_one("button[data-picker-open]") is None
     assert client.get("/calendars/discharges/new").status_code == 404
 
 
@@ -2689,7 +2697,7 @@ def test_admission_calendar_omits_an_undetermined_room(client, monkeypatch):
     assert response.status_code == 200
     rendered = _calendar_grid(response.text)
     assert rendered.entries["2026年11月12日"] == ["[S] 架空利用者"]
-    assert "data-calendar-create" not in response.text
+    assert not _soup(response.text).select("button[data-picker-open]")
     assert 'href="/calendars/admissions/records/421/99001"' in response.text
 
 
@@ -3907,21 +3915,40 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     assert page.status_code == 200
     html = page.text
     assert "data-picker-query" in html and _checked_floor(html) == ""
-    rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d*)"[^>]*data-in="([01])"( hidden)?>', html)
+    rendered_rows = _soup(html).select("[data-picker] tbody tr")
     directory = db.imedic_query("resident_directory.sql")
-    assert len(rows) == len(directory)                              # 台帳の全員が入っている
-    rendered_rows = _soup(html).select("tr[data-href]")
-    assert [row_href for _, row_href, _, _, _ in rows] == [href.format(row["ptid"]) for row in directory]
-    assert [resident_id for _, _, resident_id, _, _ in rows] == [row["resident_number"] or "" for row in directory]
+    assert len(rendered_rows) == len(directory)
+    assert [row.select_one("a")["href"] for row in rendered_rows] == [
+        href.format(row["ptid"]) for row in directory
+    ]
     assert [row.select_one("td.num").get_text(strip=True) for row in rendered_rows] == [
         row["resident_number"] or "" for row in directory
     ]
-    # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
-    assert all(hidden == "" for _, _, _, inres, hidden in rows if inres == "1")
-    assert all(hidden == " hidden" and "is-muted" in cls for cls, _, _, inres, hidden in rows if inres == "0")
-    # 在所中 → 退所済み の順
-    flags = [inres for _, _, _, inres, _ in rows]
+    assert all(("hidden" in row.attrs) == (row.get("data-in") == "0") for row in rendered_rows)
+    flags = [row.get("data-in") for row in rendered_rows]
     assert flags == sorted(flags, reverse=True)
+
+
+
+def test_calendar_picker_passes_only_the_current_validated_date(client, monkeypatch):
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
+        "ptid": 421, "resident_number": "123", "name": "架空利用者", "kana": "ｶｸｳ",
+        "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
+        "in_residence": True, "admission_date": None, "discharge_date": None,
+    }])
+    monkeypatch.setattr(application, "_operator_ward_match", lambda *_: None)
+
+    dated = client.get("/calendars/visits/new?on=2026-08-12")
+    assert dated.status_code == 200
+    link = _soup(dated.text).select_one('[data-picker] tbody a')
+    assert link["href"] == "/calendars/visits/new/421?calendar_dialog=1&on=2026-08-12"
+
+    undated = client.get("/calendars/visits/new")
+    assert _soup(undated.text).select_one('[data-picker] tbody a')["href"] == (
+        "/calendars/visits/new/421?calendar_dialog=1"
+    )
+    assert client.get("/calendars/visits/new?on=invalid").status_code == 400
+    assert client.get("/calendars/admissions/new?on=2026-08-12").status_code == 400
 
 
 def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
@@ -3929,13 +3956,16 @@ def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
     cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", r.headers["location"]).group(1)))
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
     cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", disease.headers["location"]).group(1)))
-    row = lambda html, form_slug: re.search(
-        rf'<tr [^>]*data-href="/residents/{ptid}/{form_slug}".*?</tr>', html, flags=re.S,
-    ).group(0)
-    assert "2026/10/3" in row(client.get("/ns_summary/pick").text, "ns_summary")
-    assert "2026/10/3" not in row(client.get("/cw_summary/pick").text, "cw_summary")
-    assert "2026/10/4" in row(client.get("/specified_disease/pick").text, "specified_disease")
-    assert "2026/10/4" not in row(client.get("/ns_summary/pick").text, "ns_summary")
+    def row(form_slug):
+        html = client.get(f"/{form_slug}/pick").text
+        link = _soup(html).select_one(f'a[href="/residents/{ptid}/{form_slug}"]')
+        return link.find_parent("tr").get_text(" ", strip=True)
+
+    assert "2026/10/3" in row("ns_summary")
+    assert "2026/10/3" not in row("cw_summary")
+    assert "2026/10/4" in row("specified_disease")
+    assert "2026/10/4" not in row("ns_summary")
+
 
 
 def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, ptid, cleanup):

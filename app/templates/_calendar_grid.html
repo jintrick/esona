@@ -9,7 +9,7 @@
     <section class="calendar-day{% if not cell.in_month %} calendar-day--outside{% endif %}{% if cell.is_today %} calendar-day--today{% endif %}" role="gridcell" aria-label="{{ cell.date.strftime('%Y年%m月%d日') }}">
       <header class="calendar-day__header">
         <time class="calendar-day__date" datetime="{{ cell.date.isoformat() }}"{% if cell.is_today %} aria-current="date"{% endif %}>{{ cell.date.day }}</time>
-        {% if calendar.has_documents and cell.in_month %}<button type="button" class="calendar-day__add no-print" data-calendar-create data-date="{{ cell.date.isoformat() }}" aria-label="{{ cell.date.strftime('%m月%d日') }}の予定を追加">追加</button>{% endif %}
+        {% if calendar.has_documents and cell.in_month %}{{ ui.picker_button(create_action, date=cell.date.isoformat(), label="追加", class_name="calendar-day__add no-print", attrs='aria-label="' ~ cell.date.strftime("%m月%d日") ~ 'の予定を追加"') }}{% endif %}
       </header>
       {% if cell.in_month %}<ul class="calendar-day__entries">
         {% for summary in cell.summaries %}

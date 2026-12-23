@@ -3,12 +3,11 @@
 {% call ui.panel("resident_picker（利用者選択）") %}
   <p>利用者を選ぶ場面では、必ずこの部品を使います。欄に利用者IDかフリガナを打つか、フロアを選んで一覧から選びます。
      表はいつも1つで、打てば全フロアと退所済みの方から探します（在所中 → 退所済みの順）。行のどこを押しても選べます。</p>
-  {% set sg_people = [
-    {"ptid": 6080, "resident_number": "123", "name": "見本 太郎", "kana": "ミホン タロウ", "age": 85, "sex": "男", "in_residence": true, "ward_name": "２Fフロア", "room": "201", "bed": "1", "admission_date": "2026-02-23", "discharge_date": none},
-    {"ptid": 6112, "resident_number": "456", "name": "見本 花子", "kana": "ミホン ハナコ", "age": 91, "sex": "女", "in_residence": true, "ward_name": "３Fフロア", "room": "305", "bed": "2", "admission_date": "2025-11-05", "discharge_date": none},
-    {"ptid": 5021, "resident_number": none, "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男", "in_residence": false, "ward_name": none, "room": none, "bed": none, "admission_date": none, "discharge_date": "2026-03-05"},
-  ] %}
-  {{ ui.resident_picker(sg_people, [{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}], "", "#", extra_label="前回の記載日", extra={6080: "2026-10-03"}, floor_memory=false) }}
-  <pre class="sg-code">{% raw %}{{ ui.resident_picker(people, wards, default_ward, "/residents/", extra_label="前回の記載日", extra=last_written, href_suffix="/ns_summary") }}{% endraw %}</pre>
+  <div data-dialog-host>
+    {{ ui.picker_button(sg_picker_action) }}
+    {{ ui.shared_dialog("利用者選択の見本") }}
+  </div>
+  {{ ui.resident_picker(sg_picker) }}
+  <pre class="sg-code">Python の登録で選び方と選択後の行き先を指定します。</pre>
 {% endcall %}
 {% endblock %}

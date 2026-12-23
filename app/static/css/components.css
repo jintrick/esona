@@ -90,9 +90,8 @@
 @media print { .data-table__sort::after { content: none; } }
 
 /* 行そのものを押して選ぶ表（利用者選択など） */
-.data-table tr[data-href] { cursor: pointer; }
+.picker tbody tr:has(a) { cursor: pointer; }
 .data-table tr.is-muted td { color: var(--color-muted); }
-.data-table tr[data-href]:focus-visible { outline: var(--border-width-medium) solid var(--color-accent); outline-offset: -2px; }
 
 /* --- 打ちながら絞り込む欄（ui.incremental_input）。欄の右端の中に、消すボタン（×）を置く --- */
 .incremental { position: relative; display: inline-block; max-width: 100%; }
@@ -282,3 +281,11 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 .toast--repeat { animation: toast-repeat 0.6s ease-out; }
 @keyframes toast-repeat { from { background-color: var(--color-caution-line); } }
 @media (prefers-reduced-motion: reduce) { .toast--repeat { animation: none; } }
+
+/* 利用者選択中の共通ダイアログ */
+.dialog--picker { width: calc(100% - var(--space-6)); max-width: none; height: calc(100% - var(--space-6)); max-height: none; }
+.dialog--picker[open] { display: flex; flex-direction: column; }
+.dialog--picker .dialog__content { flex: 1; min-height: 0; max-height: none; }
+.dialog--picker .picker { margin: 0; }
+.dialog__info { order: 1; flex-basis: 100%; min-width: 0; }
+.dialog__info:empty { display: none; }

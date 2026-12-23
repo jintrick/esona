@@ -10,7 +10,12 @@
 (function () {
   'use strict';
 
+  const initialized = new WeakSet();
+  const refreshers = new WeakMap();
+
   function setUp(picker) {
+    if (initialized.has(picker)) return;
+    initialized.add(picker);
     const table = picker.querySelector('table');
     const input = picker.querySelector('[data-picker-query]');
     const count = picker.querySelector('[data-picker-count]');
@@ -53,11 +58,18 @@
     const field = window.Incremental.attach(input, apply);
     if (group) group.addEventListener('change', () => field.refresh());
     // 「戻る」で戻ったときは、今チェックされているフロアと打った文字で絞り直す。
-    window.addEventListener('pageshow', () => field.refresh());
-    table.tBodies[0].addEventListener('click', (e) => {
-      if (e.target.closest('a')) return;                 // 氏名のリンクは、そのままリンクとして働く
-      const row = e.target.closest('tr');
-      if (row && row.dataset.href) window.location.href = row.dataset.href;
+    refreshers.set(picker, field);
+    table.tBodies[0].addEventListener('click', (event) => {
+      const link = event.target.closest('a');
+      if (link) {
+        if (!link.hasAttribute('data-picker-continue')) return;
+        event.preventDefault();
+        const dialog = picker.closest('dialog');
+        if (dialog) window.DialogContent.load(dialog, link.href, 'form');
+        return;
+      }
+      const row = event.target.closest('tr');
+      row?.querySelector('a[href]')?.click();
     });
     input.focus();
   }
@@ -66,7 +78,23 @@
     const pickers = [...(root.matches?.('[data-picker]') ? [root] : []), ...root.querySelectorAll('[data-picker]')];
     for (const picker of pickers) setUp(picker);
   }
+  window.addEventListener('pageshow', () => {
+    for (const picker of document.querySelectorAll('[data-picker]')) {
+      refreshers.get(picker)?.refresh();
+    }
+  });
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest?.('[data-picker-open]');
+    if (!button) return;
+    const host = button.closest('[data-dialog-host]') || document;
+    const dialog = host.querySelector('[data-shared-dialog]');
+    if (!dialog) return;
+    const url = new URL(button.dataset.pickerOpen, window.location.href);
+    if (button.dataset.pickerOn) url.searchParams.set('on', button.dataset.pickerOn);
+    window.DialogContent.load(dialog, url, 'picker', { opener: button });
+  });
   window.ResidentPicker = { initialize };
+  window.DialogContent.register('picker', initialize);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initialize());
   else initialize();
 })();

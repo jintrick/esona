@@ -12,7 +12,7 @@
 {# 帳票のボタンは、ページを移らずに利用者を選ぶポップアップを開く。選ぶと、その利用者のその帳票の一覧へ移る（docs/adr/0019）。 #}
 {% call ui.panel("帳票", "document") %}
   <div class="dashboard__tiles">
-    {% for form in entry_forms %}{{ ui.button(form.title, kind="secondary", data_attrs={"picker-url": form.picker_url}) }}{% endfor %}
+    {% for form in entry_forms %}{{ ui.picker_button(form) }}{% endfor %}
   </div>
 {% endcall %}
 {% call ui.panel("日誌", "document") %}
@@ -31,9 +31,5 @@
     {{ ui.button("ページアイコン設定", href="/settings/icons", kind="secondary") }}
   </div>
 {% endcall %}
-<dialog class="dialog dashboard-picker" data-picker-dialog aria-labelledby="picker-dialog-title">
-  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="picker-dialog-title" data-dialog-title></h2><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
-  <div class="dialog__content" id="picker-dialog-content" data-picker-dialog-content></div>
-</dialog>
-<script src="{{ static('js/dashboard.js') }}" defer></script>
+{{ ui.shared_dialog("利用者を選ぶ") }}
 {% endblock %}

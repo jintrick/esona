@@ -30,6 +30,7 @@ from app import (
     importer,
     nursing_care_schedule,
     page_icons,
+    resident_picker,
     store,
 )
 from app.calendars import (
@@ -553,13 +554,33 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
     })
 
 
+_HOME_PICKERS: list[resident_picker.Picker] = []
+
+
+def calendar_new_form_url(calendar_key: str, ptid: int, on: dt.date | None) -> str:
+    params = {"calendar_dialog": "1"}
+    if on is not None:
+        params["on"] = on.isoformat()
+    return f"/calendars/{calendar_key}/new/{ptid}?{urlencode(params)}"
+
+
+def _calendar_picker(definition) -> resident_picker.Picker | None:
+    if not definition.can_add:
+        return None
+    action = resident_picker.button(
+        label="待機者を登録" if definition.has_waiting_list else "予定を追加",
+        heading="利用者を選ぶ", choice=resident_picker.by_floor,
+        after=resident_picker.ContinueInDialog(
+            lambda ptid, on: calendar_new_form_url(definition.key, ptid, on)
+        ),
+    )
+    return resident_picker.bind_button(action, f"/calendars/{definition.key}/new")
+
+
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     """総合案内。各画面への入口を並べる。"""
-    # 帳票のボタンは、利用者を選ぶポップアップ（/{slug}/pick の断片）を開く。
-    entry_forms = [{"title": form.schema.title, "picker_url": f"/{form.slug}/pick"}
-                   for key, form in FORM_DEFINITIONS.items()
-                   if form.show_in_dashboard and not form.created_from_calendar]
+    entry_forms = _HOME_PICKERS
     return templates.TemplateResponse(request, "dashboard.html", {
         "calendars": CALENDARS.values(), "entry_forms": entry_forms,
     })
@@ -1050,6 +1071,7 @@ def calendar_page(request: Request, calendar_key: str):
     page_icon = {"key": icon_key, "version": icon_meta["version"]} if icon_meta else None
     return templates.TemplateResponse(request, "calendar.html", {
         "calendar": definition, "month": month, "page_icon": page_icon,
+        "create_action": _calendar_picker(definition),
     })
 
 
@@ -1164,6 +1186,7 @@ def calendar_month_fragment(request: Request, calendar_key: str, month: str):
     definition = _calendar_definition(calendar_key)
     return templates.TemplateResponse(request, "_calendar_grid.html", {
         "calendar": definition, "month": _calendar_data(definition, month),
+        "create_action": _calendar_picker(definition),
     })
 
 
@@ -1341,17 +1364,19 @@ def calendar_new_picker(request: Request, calendar_key: str, on: str | None = No
         _form(definition.waiting_list_form_key)
     else:
         raise HTTPException(404, "このカレンダーでは帳票を登録できません。")
+    selected_date = None
     if on:
         try:
-            dt.date.fromisoformat(on)
+            selected_date = dt.date.fromisoformat(on)
         except ValueError as error:
             raise HTTPException(400, "日付の形式が正しくありません。") from error
-    people = importer.fetch_resident_directory()
-    wards, default_ward = _picker_values(request, people)
-    return templates.TemplateResponse(request, "dialog_picker.html", {
-        "calendar": definition, "people": people, "wards": wards,
-        "default_ward": default_ward, "on": on or "",
+    if selected_date and isinstance(definition, ImedicCalendarDefinition):
+        raise HTTPException(400, "待機者登録に日付は指定できません。")
+    picker = _calendar_picker(definition)
+    return templates.TemplateResponse(request, "_resident_picker_content.html", {
+        "picker": resident_picker.values(picker, request, _picker_values, on=selected_date),
     })
+
 
 
 @app.get("/calendars/{calendar_key}/new/{ptid}", response_class=HTMLResponse)
@@ -1404,22 +1429,18 @@ def delete_calendar_document(
     return JSONResponse({"deleted": True})
 
 
-def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str,
-            url_ward: str | None = None) -> HTMLResponse:
-    """利用者選択のページ（/residents/）。"""
-    people = importer.fetch_resident_directory()
-    wards, default_ward = _picker_values(request, people, url_ward)
-    return templates.TemplateResponse(request, "picker.html", {
-        "title": title, "crumb": crumb, "lead": lead, "href_base": href_base,
-        "people": people, "wards": wards, "default_ward": default_ward,
-    })
-
-
 @app.get("/residents/", response_class=HTMLResponse)
 def pick_resident(request: Request, ward: str | None = None):
-    """利用者を選ぶ。選ぶと、その方のページ（サマリーの履歴）へ進む。ward はフロアの URL 指定（無ければ覚えたフロア）。"""
-    return _picker(request, title="利用者を選ぶ", crumb="利用者一覧", lead="選ぶと、その方のサマリーの履歴を開きます",
-                   href_base="/residents/", url_ward=ward)
+    picker = resident_picker.page(
+        heading="利用者を選ぶ", choice=resident_picker.by_floor,
+        after=resident_picker.NavigateTo(lambda ptid: f"/residents/{ptid}"),
+    )
+    values = resident_picker.values(picker, request, _picker_values, url_ward=ward, url_param="ward")
+    return templates.TemplateResponse(request, "picker.html", {
+        "picker": values, "crumb": "利用者一覧",
+        "lead": "選ぶと、その方のサマリーの履歴を開きます",
+    })
+
 
 
 def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | None, blank: bool,
@@ -2198,15 +2219,21 @@ async def calendar_external_record(request: Request, calendar_key: str, ptid: in
 
 def _register_form_routes(slug: str, form_key: str) -> None:
     f = FORM_DEFINITIONS[form_key]
+    action = resident_picker.button(
+        label=f.schema.title, heading=f"{f.schema.title}：利用者を選ぶ",
+        choice=resident_picker.by_floor,
+        extra_column=resident_picker.last_written(form_key),
+        after=resident_picker.NavigateTo(lambda ptid: form_records_url(form_key, ptid)),
+    )
+    picker_url = f"/{slug}/pick"
+    picker = resident_picker.bind_button(action, picker_url)
 
     def pick(request: Request):
         """ダッシュボードのポップアップに入れる利用者選択（HTML 断片）。選ぶと、その利用者のこの帳票の一覧へ移る。"""
-        people = importer.fetch_resident_directory()
-        wards, default_ward = _picker_values(request, people)
-        return templates.TemplateResponse(request, "resident_picker_fragment.html", {
-            "form": f, "people": people, "wards": wards, "default_ward": default_ward,
-            "href_suffix": f"/{slug}", "extra": store.last_written(form_key),
+        return templates.TemplateResponse(request, "_resident_picker_content.html", {
+            "picker": resident_picker.values(picker, request, _picker_values),
         })
+
 
     def records(request: Request, ptid: int):
         """その利用者のこの帳票の一覧。新規作成と、保存済みの記録（表示・印刷／修正／これを元に新規作成）への入口。"""
@@ -2301,7 +2328,9 @@ def _register_form_routes(slug: str, form_key: str) -> None:
 
     if not f.created_from_calendar:
         # /{slug}/{ptid} より先に登録する（後にすると "pick" が利用者IDとして扱われ 422 になる）。
-        app.add_api_route(f"/{slug}/pick", pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
+        app.add_api_route(picker_url, pick, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_pick")
+        if f.show_in_dashboard:
+            _HOME_PICKERS.append(picker)
         app.add_api_route(f"/{slug}/{{ptid}}", new, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_new")
     app.add_api_route(f"/{slug}/{{ptid}}", create, methods=["POST"], name=f"{slug}_create")
     app.add_api_route(f"/{slug}/{{ptid}}/{{summary_id}}", edit, methods=["GET"], response_class=HTMLResponse, name=f"{slug}_edit")
@@ -2653,8 +2682,41 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
         label="備考：",
         value_key="notes",
     )
+    sg_picker = resident_picker.values(
+        resident_picker.button(
+            label="見本", heading="利用者を選ぶ", choice=resident_picker.by_floor,
+            extra_column=resident_picker.last_written("sample"),
+            after=resident_picker.NavigateTo(lambda ptid: "#"),
+        ),
+        None, None,
+        people=[
+            {
+                "ptid": 6080, "resident_number": "123", "name": "見本 太郎", "kana": "ミホン タロウ",
+                "age": 85, "sex": "男", "in_residence": True, "ward_name": "２Fフロア",
+                "room": "201", "bed": "1", "admission_date": "2026-02-23", "discharge_date": None,
+            },
+            {
+                "ptid": 6112, "resident_number": "456", "name": "見本 花子", "kana": "ミホン ハナコ",
+                "age": 91, "sex": "女", "in_residence": True, "ward_name": "３Fフロア",
+                "room": "305", "bed": "2", "admission_date": "2025-11-05", "discharge_date": None,
+            },
+            {
+                "ptid": 5021, "resident_number": None, "name": "例示 一郎", "kana": "レイジ イチロウ",
+                "age": 88, "sex": "男", "in_residence": False, "ward_name": None,
+                "room": None, "bed": None, "admission_date": None, "discharge_date": "2026-03-05",
+            },
+        ],
+        wards=[{"name": "２Fフロア", "count": 1}, {"name": "３Fフロア", "count": 1}],
+        floor_memory=False, extra={6080: dt.date(2026, 10, 3)},
+    )
+    example_html = templates.env.get_template("_resident_picker_content.html").render(picker=sg_picker)
+    example_action = resident_picker.bind_button(
+        sg_picker["definition"], "data:text/html;charset=utf-8," + quote(example_html),
+    )
     return {
         "page": page,
+        "sg_picker": sg_picker,
+        "sg_picker_action": example_action,
         "tokens": _design_tokens(),
         "print_example": example,
         "print_example_values": {"notes": "印刷項目の値"},

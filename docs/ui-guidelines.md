@@ -182,7 +182,27 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 ## 6.1 利用者を選ぶ場面は「利用者選択」の部品を使う
 
-利用者を選ばせる画面は、必ず `ui.resident_picker` を使う。入口ごとに違うのは「選んだ後の行き先」と「足す列」だけにする。
+利用者を選ばせる画面は、Python の `app.resident_picker` で選び方と選択後の行き先を指定する。ボタン、取得先、一覧、ダイアログの操作は共通部品が作る。帳票登録とカレンダー登録は共通の登録処理が指定する。
+
+```python
+# 共通の帳票登録が form と form_records_url から組み立てる
+home_action = resident_picker.button(
+    label=form.schema.title, heading=f"{form.schema.title}：利用者を選ぶ",
+    choice=resident_picker.by_floor,
+    extra_column=resident_picker.last_written(form.key),
+    after=resident_picker.NavigateTo(lambda ptid: form_records_url(form.key, ptid)),
+)
+# 共通のカレンダー登録が definition と calendar_new_form_url から組み立てる
+create_action = resident_picker.button(
+    label="予定を追加", heading="利用者を選ぶ",
+    choice=resident_picker.by_floor,
+    after=resident_picker.ContinueInDialog(
+        lambda ptid, on: calendar_new_form_url(definition.key, ptid, on)
+    ),
+)
+```
+
+`by_floor` は在所者をフロア別に表示し、検索時は全員から探す選び方。`last_written` は帳票ごとの前回記載日を追加する。ページ表示には `resident_picker.page` を使う。行き先は `NavigateTo` でページ移動、`ContinueInDialog` で同じ枠内の入力画面を指定する。共通登録が `bind_button` で取得先を結び付け、ボタンと断片を同じ指定から生成する。カレンダーの日付は押された日セルから渡し、サーバーで検証する。
 
 - 表は1つだけで、いつも同じ形。途中で別の見た目に入れ替えない（使う人の頭の中の像を崩さないため）。
 - 何も打っていないとき: 選んだフロアの、在所中の方が並ぶ。フロアの初期選択は、URL の `ward`・覚えたフロア・職員の初期表示フロアの順（6章）。
