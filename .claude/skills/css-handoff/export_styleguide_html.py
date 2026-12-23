@@ -8,6 +8,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 from html_export import ROOT, standalone
 
 sys.path.insert(0, str(ROOT))
@@ -25,18 +27,17 @@ def _embed_wizard_dialog(client: TestClient, html: str) -> str | None:
     if wizard.status_code != 200:
         print(f"[form-wizard] wizard status {wizard.status_code}", file=sys.stderr)
         return None
-    dialog_marker = '<dialog class="dialog" data-wizard-demo-dialog'
-    content_marker = '<div class="dialog__content" data-wizard-demo-content></div>'
-    if dialog_marker not in html or content_marker not in html:
+    document = BeautifulSoup(html, "html.parser")
+    dialog = document.select_one("dialog[data-wizard-demo-dialog]")
+    content = dialog.select_one("[data-wizard-demo-content]") if dialog else None
+    if dialog is None or content is None:
         print("[form-wizard] ウィザードのダイアログ領域が見つかりません", file=sys.stderr)
         return None
-    html = html.replace(dialog_marker, f"{dialog_marker} open", 1)
-    html = html.replace(
-        content_marker,
-        f'<div class="dialog__content" data-wizard-demo-content>{wizard.text}</div>',
-        1,
-    )
-    return html
+    dialog["open"] = ""
+    content.clear()
+    fragment = BeautifulSoup(wizard.text, "html.parser")
+    content.extend(list(fragment.contents))
+    return str(document)
 
 
 def main() -> int:
@@ -63,7 +64,7 @@ def main() -> int:
         print(f"[{key}] status {response.status_code}", file=sys.stderr)
         return 1
 
-    html = response.text
+    html = standalone(response.text)
     if key == "form-wizard":
         html = _embed_wizard_dialog(client, html)
         if html is None:
@@ -71,7 +72,7 @@ def main() -> int:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"styleguide-{key}.html"
-    path.write_text(standalone(html), encoding="utf-8")
+    path.write_text(html, encoding="utf-8")
     print("written:", path.name)
     return 0
 

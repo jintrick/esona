@@ -555,6 +555,6 @@
     {% if caller %}{{ caller("header") }}{% endif %}
     <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
   </form>
-  <div class="dialog__content"{% if content_id %} id="{{ content_id }}"{% endif %} {{ content_attrs|safe }}>{% if caller %}{{ caller("body") }}{% endif %}</div>
+  <div class="dialog__content"{% if content_id %} id="{{ content_id }}"{% endif %} {{ content_attrs|safe }}>{% if caller %}{{ caller("body")|trim }}{% endif %}</div>
 </dialog>
 {% endmacro %}
