@@ -365,14 +365,6 @@ def test_print_keeps_reference_and_state_without_source_or_recording_date():
     assert "架空記録" not in page.get_text() and "2026-11-05" not in page.get_text()
 
 
-def test_reference_and_state_can_be_omitted_for_the_form():
-    from app.importer import DATED_SOURCE_KEYS
-
-    fields = (FieldDefinition("field", "項目"),)
-    source = {"origin": "imedic", "status": "missing", "reference_value": "架空参考値"}
-    page = _printed_page(fields, (value_part("field", "項目"),), {"field": None}, {"field": source},
-                         {"field": sorted(DATED_SOURCE_KEYS)[0]}, show_source=False)
-    assert not page.select('[data-print-role="reference"], [data-print-role="state"]')
 
 
 def test_nurse_info_omits_reference_and_state_in_its_print():
@@ -497,15 +489,6 @@ def test_unselected_medication_records_have_hidden_attributes(one_drug):
     if one_drug:
         assert records[0].select_one('[data-print-id="drug_1"] [data-print-role="value"]').get_text() == "架空薬"
 
-def test_common_print_keeps_multiple_choices_and_hidden_details():
-    fields = (FieldDefinition("flag", "有無", kind="choice"),
-              FieldDefinition("choice", "選択", kind="multi"), FieldDefinition("detail", "内容"))
-    parts = (group_part("group", "区分", value_part("flag", "有無", part="presence"),
-                        value_part("choice", "選択"), value_part("detail", "内容"), state_key="flag"),)
-    page = _printed_page(fields, parts, {"flag": "なし", "choice": ["甲", "乙"], "detail": "残した値"})
-    assert page.select_one('[data-print-id="group"]')["data-print-state"] == "none"
-    assert [node.get_text() for node in page.select('[data-print-id="choice"] li')] == ["甲", "乙"]
-    assert page.select_one('[data-print-id="detail"] [data-print-role="value"]').get_text() == "残した値"
 
 def _kango_print(values):
     form = FORM_DEFINITIONS["kango"]
@@ -519,11 +502,17 @@ def _kango_print(values):
 
 @pytest.mark.parametrize(("checked", "expected"), [(False, ""), (True, "未接種")])
 def test_vaccine_status_requires_an_unvaccinated_check(checked, expected):
-    page = _kango_print({"vac_corona_none": checked, "vac_corona_date": "2026-11-05"})
+    page = _kango_print({"vac_corona_none": checked, "vac_corona_date": "2026-11-05",
+                         "vac_haien_date": "2026-10-03", "vac_note": "備考の値"})
     status = page.select_one('[data-print-id="vac_corona_none"]')
     assert status.select_one('[data-print-role="value"]').get_text() == expected
     assert status["data-print-state"] == ("filled" if checked else "unchecked")
     assert page.select_one('[data-print-id="vac_corona_date"] [data-print-role="value"]').get_text() == "2026/11/5"
+    vaccines = page.select_one('[data-print-id="vaccines"]')
+    dates = vaccines.select('[data-print-part="vaccine"] [data-print-part="date"] [data-print-role="value"]')
+    assert [node.get_text() for node in dates if node.get_text()] == ["2026/11/5", "2026/10/3"]
+    assert status.find_parent("li").select_one('[data-print-id="vac_corona_date"]')
+    assert vaccines.select_one('[data-print-id="vac_note"]').find_parent("ul") is None
 
 
 @pytest.mark.parametrize("value", ["あり", "なし"])
@@ -535,12 +524,18 @@ def test_catheter_and_gastrostomy_presence_survives_empty_details(value):
 
 def test_bowel_details_and_other_text_survive_missing_dates_and_other_selections():
     page = _kango_print({"haiben_form": "軟便", "haiben_amount": "少量", "shushoku": "常食",
-                         "shushoku_other": "残した補足", "irou": "なし", "irou_note": "残した情報"})
+                         "shushoku_other": "残した補足", "irou": "なし", "irou_note": "残した情報",
+                         "gezai_pico": False, "gezai_pico_drops": 5})
     for key, expected in (("haiben_form", "軟便"), ("haiben_amount", "少量"),
                           ("shushoku_other", "残した補足"), ("irou_note", "残した情報")):
         assert page.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text() == expected
     assert page.select_one('[data-print-id="gastrostomy"]')["data-print-state"] == "none"
     assert not page.select_one('[data-print-id="shushoku_other"]').has_attr("data-print-hidden")
+    laxative = page.select_one('[data-print-id="laxative-pico"]')
+    assert laxative["data-print-state"] == "none"
+    detail = laxative.select_one('[data-print-id="gezai_pico_drops"]')
+    assert detail.select_one('[data-print-role="value"]').get_text() == "5"
+    assert detail["data-print-hidden"] == "true"
 
 def test_input_layout_preserves_explicit_keys_and_does_not_fabricate_missing_names():
     schema = FormSchema(

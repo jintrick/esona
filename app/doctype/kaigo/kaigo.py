@@ -11,7 +11,7 @@ from app.doctype.kaigo.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintPart, group_part, resident_part, value_part
+from app.forms.print_layout import named_print_list, PrintPart, group_part, resident_part, value_part
 
 KAIGO = FormSchema(
     key="kaigo",
@@ -554,12 +554,13 @@ def _wear(period: str, label: str) -> PrintPart:
         f"{period}-wear", label,
         group_part(
             f"{period}-clothing", "着用",
-            value_part(f"hai_{period}_wear", "種類"),
-            value_part(f"hai_{period}_size_riha", "リハビリパンツのサイズ"),
-            value_part(f"hai_{period}_size_pad", "パッドのサイズ"),
-            value_part(f"hai_{period}_size_omutsu", "オムツのサイズ"),
+            value_part(f"hai_{period}_wear", "種類", part="kind"),
+            value_part(f"hai_{period}_size_riha", "リハビリパンツのサイズ", part="rehab-pants-size"),
+            value_part(f"hai_{period}_size_pad", "パッドのサイズ", part="pad-size"),
+            value_part(f"hai_{period}_size_omutsu", "オムツのサイズ", part="diaper-size"),
+            part="clothing",
         ),
-        value_part(f"hai_{period}_how", "手段"),
+        value_part(f"hai_{period}_how", "手段", part="method"),
     )
 
 
@@ -572,7 +573,7 @@ PRINT_LAYOUT = (
                group_part("dentures", "義歯", value_part("gishi", "種類"), value_part("gishi_pos", "位置")),
                value_part("koku_note", "備考")),
     group_part("excretion", "排せつ", value_part("nyoi", "尿意"), value_part("beni", "便意"),
-               value_part("shikkin", "失禁"), _wear("day", "日中"), _wear("night", "夜間"),
+               value_part("shikkin", "失禁"), named_print_list("wear-period", _wear("day", "日中"), _wear("night", "夜間")),
                value_part("haisetsu_note", "備考")),
     group_part("bathing", "入浴", value_part("nyuyoku_kaijo", "介助"), value_part("yokuso", "浴槽"),
                value_part("nyuyoku_last", "最終入浴"), value_part("nyuyoku_note", "備考")),
@@ -588,15 +589,15 @@ PRINT_LAYOUT = (
     group_part("dressing", "更衣", value_part("koi_kaijo", "介助"), value_part("pajama", "パジャマ更衣"),
                value_part("koi_note", "備考")),
     group_part("sleep", "睡眠", value_part("suimin", "状況"), value_part("suimin_note", "備考")),
-    group_part("physical-condition", "身体状況", *(
-        group_part(f"condition-{key}", label, value_part(key, "状態", checked=checked),
-                   value_part(f"{key}_note", "備考"))
+    group_part("physical-condition", "身体状況", named_print_list("condition", *(
+        group_part(f"condition-{key}", label, value_part(key, "状態", checked=checked, part="status"),
+                   value_part(f"{key}_note", "備考", part="note"))
         for key, label, checked in (
             ("mahi", "麻痺", "あり"), ("koshuku", "拘縮", "あり"), ("gengo", "言語障害", "あり"),
             ("shiryoku", "視力障害", "あり"), ("choryoku", "聴力障害", "あり"),
             ("ninchi_shojo", "認知症状", "問題あり"),
         )
-    )),
+    ))),
     value_part("mondai", "問題行動、その他"),
     value_part("riha", "リハビリより"),
 )
@@ -634,7 +635,6 @@ FORM = FormDefinition(
     print_stylesheets=("css/pages/print-kaigo.css",),
     source_keys=SOURCE_KEYS,
     carry_overrides=CARRY_OVERRIDES,
-    show_address=True,
     show_writer=True,
     access_migration=ACCESS_MIGRATION,
 )

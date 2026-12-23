@@ -84,7 +84,6 @@ class FormDefinition:
     snapshot_basic_fallbacks: dict[str, str] = field(default_factory=dict)
     carry_overrides: dict[str, str] = field(default_factory=dict)
     hooks: FormHooks = field(default_factory=FormHooks)
-    show_address: bool = False
     show_diseases: bool = False
     # 退所時情報提供書の既存定義との互換用。共通印刷は部品で指定する。
     show_keyperson: bool = False

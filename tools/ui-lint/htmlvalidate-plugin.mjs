@@ -255,8 +255,8 @@ export class ResonaUiRule extends Rule {
       for (const section of document.querySelectorAll('[data-ui="report_section"]')) {
         if (isCodeSample(section)) continue;
         const children = (section.childNodes ?? []).filter((node) => node.nodeType === 1);
-        if (nodeTagName(section) !== "section" || children.length !== 2 || nodeTagName(children[0]) !== "h2"
-            || !["dl", "ol", "div"].includes(nodeTagName(children[1]))
+        if (nodeTagName(section) !== "section" || children.length < 2 || nodeTagName(children[0]) !== "h2"
+            || children.slice(1).some((child) => !["dl", "ol", "div", "ul"].includes(nodeTagName(child)))
             || !(children[0].textContent ?? "").trim() || !attributeValue(section, "data-print-id")
             || !attributeValue(section, "data-print-state") || attributeValue(section, "data-print-role") !== "section") {
           report(this, section, "Report section must have a name, an ID and one content element");
@@ -278,6 +278,19 @@ export class ResonaUiRule extends Rule {
             if (nodeTagName(entry) !== "li" || contents.length !== 1 || nodeTagName(contents[0]) !== "dl"
                 || attributeValue(entry, "data-print-role") !== "row" || !attributeValue(entry, "data-print-id")) {
               report(this, entry, "Report records must contain a dl in each li");
+            }
+          }
+        }
+        for (const list of section.querySelectorAll('[data-ui="report_named_list"]')) {
+          const listPart = attributeValue(list, "data-print-part");
+          if (nodeTagName(list) !== "ul" || !listPart) report(this, list, "Report named list needs a role");
+          for (const entry of (list.childNodes ?? []).filter((node) => node.nodeType === 1)) {
+            const contents = (entry.childNodes ?? []).filter((node) => node.nodeType === 1);
+            if (nodeTagName(entry) !== "li" || contents.length !== 2 || nodeTagName(contents[0]) !== "h3"
+                || nodeTagName(contents[1]) !== "dl" || !(contents[0].textContent ?? "").trim()
+                || attributeValue(entry, "data-print-role") !== "group" || !attributeValue(entry, "data-print-id")
+                || attributeValue(entry, "data-print-part") !== listPart) {
+              report(this, entry, "Report named list entries require a name, dl, ID and matching role");
             }
           }
         }

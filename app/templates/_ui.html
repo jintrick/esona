@@ -71,7 +71,15 @@
 {# 名前と中身の部品。最上位と下位は同じ中身を描く。 #}
 {% macro report_content(part) -%}
 {% if part.children %}
-<dl data-ui="report_content">{% for child in part.children %}{{ report_part(child) }}{% endfor %}</dl>
+{% for child in part.children %}
+  {% if child.is_named_list %}
+    {% if not loop.first and not loop.previtem.is_named_list %}</dl>{% endif %}
+    <ul data-ui="report_named_list" data-print-part="{{ child.part }}">{% for item in child.items %}<li data-print-role="group" data-print-id="{{ item.key }}" data-print-part="{{ child.part }}" data-print-state="{{ item.state }}"{% if item.hidden %} data-print-hidden="true"{% endif %}><h3>{{ item.label }}</h3>{{ report_content(item) }}</li>{% endfor %}</ul>
+  {% else %}
+    {% if loop.first or loop.previtem.is_named_list %}<dl data-ui="report_content">{% endif %}{{ report_part(child) }}
+    {% if loop.last %}</dl>{% endif %}
+  {% endif %}
+{% endfor %}
 {% elif part.records is not none %}
 <ol data-ui="report_content">{% for record in part.records %}<li data-print-role="row" data-print-id="{{ record.key }}"{% if not record.has_content %} data-print-hidden="true"{% endif %}><dl>{% for child in record.children %}{{ report_part(child) }}{% endfor %}</dl></li>{% endfor %}</ol>
 {% elif part.value is string %}

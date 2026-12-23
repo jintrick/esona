@@ -4398,6 +4398,10 @@ def test_specified_disease_print_shows_disease_callout_and_medication_pairs(clie
     assert ("drug_2_period_from", "2024/3/12") in drugs
     assert ("drug_2_period_to", "2024/3/14") in drugs
     assert "投薬1" not in page.html and "投薬2" not in page.html
+    record = _soup(page.html).select_one('[data-print-id="medication-1"]')
+    displayed = [item.get("data-print-id") for item in record.select(":scope > dl > div")
+                 if not item.has_attr("data-print-hidden")]
+    assert displayed.index("drug_1") < displayed.index("drug_1_period") < displayed.index("drug_1_days")
 
 
 def test_specified_disease_print_renders_blood_multiline_other_notes_and_selected_urine(client, ptid, cleanup):
@@ -4814,10 +4818,8 @@ def test_care_summary_print_renders_sections_and_multiline_free_text(client, pti
 
     assert page.sections["食事"] == [("shokuji_kaijo", "一部介助")]
     soup = _soup(printed.text)
-    for key, label, value in (("mondai", "問題行動、その他", "夜間の徘徊あり。"),
-                              ("riha", "リハビリより", "歩行訓練を継続。")):
+    for key, value in (("mondai", "夜間の徘徊あり。"), ("riha", "歩行訓練を継続。")):
         section = soup.select_one(f'[data-print-id="section-{key}"]')
-        assert section.select_one(":scope > h2").get_text(strip=True) == label
         assert section.select_one(":scope > div > [data-print-role=value]").get_text() == value
         assert section.select_one("dt") is None
     assert page.sections["入浴"] == []

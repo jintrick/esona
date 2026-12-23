@@ -233,6 +233,19 @@ describe("rendered UI lint rules", () => {
     expect(findings.some((finding) => finding.message.includes('Duplicate data-print-id "duplicate"'))).toBe(true);
   });
 
+  it("reports malformed named lists and duplicate item IDs", async () => {
+    const html = pageWith("", [
+      '<section data-ui="report_section" data-print-id="section" data-print-role="section" data-print-state="filled">',
+      '<h2>項目</h2><ul data-ui="report_named_list" data-print-part="kind">',
+      '<li data-print-id="duplicate" data-print-role="group" data-print-part="kind"><dl></dl></li>',
+      '<li data-print-id="duplicate" data-print-role="group" data-print-part="kind"><h3>名前</h3><dl></dl></li>',
+      '</ul></section>',
+    ].join(""));
+    const findings = await validatePages([{ name: "named-list", html }]);
+    expect(findings.some((finding) => finding.message.includes("Report named list entries"))).toBe(true);
+    expect(findings.some((finding) => finding.message.includes('Duplicate data-print-id "duplicate"'))).toBe(true);
+  });
+
   it("reports a character-counted textarea without maxlength", async () => {
     const lines = [
       '<textarea data-count></textarea>',

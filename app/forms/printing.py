@@ -11,7 +11,7 @@ from typing import Any, Mapping
 
 from app.forms.print_layout import (
     DISEASE_RECORD_FIELDS, DISEASE_RECORD_SOURCES, PrintField as Field, PrintForm, PrintPart,
-    RenderedPrintPart, RenderedPrintRecord,
+    NamedPrintList, RenderedNamedPrintList, RenderedPrintPart, RenderedPrintRecord,
 )
 from app.forms.provenance import format_source_for_field
 
@@ -206,12 +206,10 @@ def _choices(value: Any) -> tuple[str, ...]:
 
 
 def _cell_value(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
-    """欄の値。複数選択は選んだ値の並び、チェックされた項目は定義の状態の文字にする。単位は付けない。"""
+    """欄の値を文字列にし、複数選択は値の並びを返す。単位は付けない。"""
     value = values.get(field.key)
     if field.kind == "multi":
         return _choices(value)
-    if field.kind == "check" and value:
-        return "あり"
     if field.kind == "number":
         return "" if value is None or value == "" or value == [] else str(value)
     rendered = display(field, value)
@@ -222,7 +220,7 @@ def _cell_value(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...
 
 
 def field_text(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...]:
-    """欄の値の文字。_cell_value と同じ。ただし時刻は h:mm にする。帳票固有の formatter もこれを使う。"""
+    """欄の値の文字。_cell_value と同じ。ただし時刻は h:mm にする。"""
     if field.kind == "time":
         return format_short_time(values.get(field.key))
     return _cell_value(field, values)
@@ -249,8 +247,25 @@ def render_print_part(
     )
     common = {"key": part.key, "label": part.label, "part": part.part, "hidden": hidden}
     if part.children:
-        children = tuple(render_print_part(child, fields, values, provenance) for child in part.children)
         state_value = values.get(part.state_key) if part.state_key else None
+        children = []
+        for child in part.children:
+            if isinstance(child, NamedPrintList):
+                items = tuple(replace(render_print_part(item, fields, values, provenance), part=child.part)
+                              for item in child.items)
+                items = tuple(
+                    replace(item, children=tuple(
+                        replace(member, hidden=True) if member.part != "presence" else member
+                        for member in item.children
+                    )) if item.state == "none" else item
+                    for item in items
+                )
+                if state_value == "なし" or state_value is False:
+                    items = tuple(replace(item, hidden=True) for item in items)
+                children.append(RenderedNamedPrintList(child.part, items))
+            else:
+                children.append(render_print_part(child, fields, values, provenance))
+        children = tuple(children)
         state = "none" if state_value == "なし" or state_value is False else (
             "filled" if any(child.has_content for child in children)
             else "empty"

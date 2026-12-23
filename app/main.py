@@ -529,7 +529,6 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         print_title=form.print_title,
         print_title_field=form.print_title_field,
         print_callout_field=form.print_callout_field,
-        show_address=form.show_address,
         show_writer=form.show_writer,
         show_resident_basic=form.show_resident_basic,
         stylesheets=form.print_stylesheets,
@@ -2688,6 +2687,14 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
         value_key="notes",
     )
     sample_part = print_layout.RenderedPrintPart
+    sample_list = print_layout.RenderedNamedPrintList("example", (
+        sample_part("sample-first", "項目①", state="filled", children=(
+            sample_part("sample-first-value", "値", value="例1", state="filled", part="value"),
+        )),
+        sample_part("sample-second", "項目②", state="filled", children=(
+            sample_part("sample-second-value", "値", value="例2", state="filled", part="value"),
+        )),
+    ))
     report_examples = (
         sample_part("sample-care", "処置", state="filled", children=(
             sample_part("sample-suction", "吸引", state="filled", children=(
@@ -2695,6 +2702,13 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
                 sample_part("sample-frequency", "頻度", value="2", unit="回/日", state="filled"),
             )),
             sample_part("sample-sites", "部位", value=("仙骨部", "踵部"), state="filled"),
+            sample_part("sample-nested", "記録の種類", state="filled", children=(
+                print_layout.RenderedNamedPrintList("nested-example", (
+                    sample_part("sample-nested-first", "種類①", state="filled", children=(
+                        sample_part("sample-nested-value", "値", value="例", state="filled", part="value"),
+                    )),
+                )),
+            )),
             sample_part("sample-empty", "備考"),
         )),
         sample_part("sample-appointments", "受診予定", state="filled", records=(
@@ -2702,6 +2716,9 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
             print_layout.RenderedPrintRecord("sample-appointments-2", (sample_part("sample-date-2", "日付", value="12/8", part="date", state="filled"),)),
         )),
         sample_part("sample-progress", "経過", value="経過を記載します。", state="filled"),
+        sample_part("sample-list", "一覧", state="filled", children=(
+            sample_list, sample_part("sample-list-note", "備考", value="備考の例", state="filled"),
+        )),
     )
     return {
         "page": page,

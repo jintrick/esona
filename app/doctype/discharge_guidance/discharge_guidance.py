@@ -10,7 +10,7 @@ from app.doctype.discharge_guidance.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintPart, group_part, resident_part, value_part
+from app.forms.print_layout import named_print_list, PrintPart, group_part, resident_part, value_part
 from app.forms.saved_form_copy import SavedFormCopy
 
 
@@ -198,11 +198,11 @@ PRINT_LAYOUT = (
         group_part("medication-method", "服薬方法", value_part("kango_fukuyaku", "方法"),
                    value_part("kango_fukuyaku_other", "その他の内容")),
         value_part("kango_shochi", "処置内容"),
-        *(group_part(
+        named_print_list("laxative", *(group_part(
             f"laxative-{laxative_key}", name,
             *(value_part(key, label, part=role) for key, label, role in controls),
             part="laxative",
-        ) for laxative_key, name, controls in _GEZAI),
+        ) for laxative_key, name, controls in _GEZAI)),
     ),
 )
 FORM = FormDefinition(
@@ -212,7 +212,6 @@ FORM = FormDefinition(
     print_sections=PRINT_LAYOUT,
     print_stylesheets=("css/pages/print-discharge_guidance.css",),
     carry_overrides={"written_on": "none", "writer": "none"},
-    show_address=True,
     show_writer=True,
     access_migration=ACCESS_MIGRATION,
     saved_form_copy=SAVED_FORM_COPY,

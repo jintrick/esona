@@ -12,7 +12,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.hospital_catalog import hospital_department_suggestions
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import group_part, resident_part, value_part
+from app.forms.print_layout import named_print_list, group_part, resident_part, value_part
 from app.forms.saved_form_copy import SavedFormCopy, SavedRecordChoice
 from app.importer import ImportKey
 
@@ -110,10 +110,10 @@ PRINT_LAYOUT = (
                value_part("vital_p", "P"), value_part("vital_spo2", "SPO₂"),
                group_part("vitals-measured-at", "測定日時", value_part("vital_date", "測定日"),
                           value_part("vital_time", "時刻"))),
-    group_part("perception-and-language", "知覚・言語", *(
-        group_part(f"condition-{key}", label, value_part(key, "状態"), value_part(f"{key}_note", "備考"))
+    group_part("perception-and-language", "知覚・言語", named_print_list("condition", *(
+        group_part(f"condition-{key}", label, value_part(key, "状態", part="status"), value_part(f"{key}_note", "備考", part="note"))
         for key, label in (("shiryoku", "視力障害"), ("choryoku", "聴力障害"), ("gengo", "言語障害"))
-    )),
+    ))),
     group_part("signature", "署名",
                group_part("signature-nurse", "看護師", value_part("writer_floor", "フロア"),
                           value_part("writer", "記載者")),

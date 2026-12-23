@@ -11,7 +11,7 @@ from app.doctype.kango.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintPart, group_part as _group, value_part as _value, resident_part, keyperson_part, diseases_part
+from app.forms.print_layout import named_print_list, PrintPart, group_part as _group, value_part as _value, resident_part, keyperson_part, diseases_part
 
 KANGO = FormSchema(
     key="kango",
@@ -923,13 +923,13 @@ PRINT_LAYOUT = (
     ),
     _group(
         "vaccines", "ワクチン",
-        *(_group(
+        named_print_list("vaccine", *(_group(
             f"vaccine-{key}", name,
-            _value(f"vac_{key}_none", "接種状況", checked="未接種", unchecked=""),
-            *((_value("vac_corona_count", "回数"),) if key == "corona" else ()),
-            _value(f"vac_{key}_date", "接種日"),
-            _value(f"vac_{key}_when", "接種時期"),
-        ) for key, name in (("corona", "コロナ"), ("haien", "肺炎球菌"), ("influ", "インフルエンザ"))),
+            _value(f"vac_{key}_none", "接種状況", checked="未接種", unchecked="", part="status"),
+            *((_value("vac_corona_count", "回数", part="count"),) if key == "corona" else ()),
+            _value(f"vac_{key}_date", "接種日", part="date"),
+            _value(f"vac_{key}_when", "接種時期", part="timing"),
+        ) for key, name in (("corona", "コロナ"), ("haien", "肺炎球菌"), ("influ", "インフルエンザ")))),
         _value("vac_note", "備考"),
     ),
     _value("keika", "入所中の経過"),
@@ -961,9 +961,9 @@ PRINT_LAYOUT = (
         "gastrostomy", "胃ろう", _value("irou", "有無", part="presence"), _value("irou_made", "造設日"),
         _group("gastrostomy-catheter", "カテーテル", _value("irou_type", "外部ストッパー"),
                _value("irou_fix", "内部バンパー"), _value("irou_fr", "径"), _value("irou_water", "固定水")),
-        _group("nutrition", "注入", *(_infusion_time(key, name) for key, name in (
+        _group("nutrition", "注入", named_print_list("infusion-time", *(_infusion_time(key, name) for key, name in (
             ("asa", "朝"), ("hiru", "昼"), ("yu", "夕"), ("min", "眠前"),
-        ))),
+        )))),
         _group("gastrostomy-exchange", "交換", _value("irou_hospital", "病院"), _value("irou_changed", "最終交換日")),
         _value("irou_note", "備考"), state_key="irou",
     ),
@@ -975,9 +975,9 @@ PRINT_LAYOUT = (
         _group("bowel-frequency", "排便頻度", _value("haiben_days", "日数", unit="日"), _value("haiben_count", "回数")),
         _group("last-bowel-movement", "最終排便", _value("haiben_last", "日付"),
                _value("haiben_form", "性状"), _value("haiben_amount", "量")),
-        _group("laxatives", "下剤", _laxative("pico", "ピコスルファートNa", "drops"),
+        _group("laxatives", "下剤", named_print_list("laxative", _laxative("pico", "ピコスルファートNa", "drops"),
                _laxative("senno", "センノシド", "tabs"), _laxative("mg", "酸化マグネシウム", "mg"),
-               _laxative("zayaku", "テレミンソフト坐薬"), _value("gezai_other", "その他")),
+               _laxative("zayaku", "テレミンソフト坐薬")), _value("gezai_other", "その他")),
         _value("haisetsu_note", "備考"),
     ),
     _value("tenpu", "添付書類"),
@@ -1041,7 +1041,6 @@ FORM = FormDefinition(
     print_stylesheets=("css/pages/print-kango.css",),
     source_keys=SOURCE_KEYS,
     carry_overrides=CARRY_OVERRIDES,
-    show_address=True,
     show_diseases=True,
     show_writer=True,
     access_migration=ACCESS_MIGRATION,

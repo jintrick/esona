@@ -13,7 +13,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintPart, group_part, resident_part, value_part
+from app.forms.print_layout import named_print_list, PrintPart, group_part, resident_part, value_part
 from app.forms.printing import era_month
 
 SPECIFIED_DISEASE = FormSchema(
@@ -504,9 +504,9 @@ def _drug(number: int) -> tuple[PrintPart, ...]:
     key = f"drug_{number}"
     return (
         value_part(key, "薬剤名", part="drug"),
+        _period(key, visible_when=_is_used(key)),
         value_part(f"{key}_days", "投与日数", part="days", visible_when=_is_used(key)),
         value_part(f"{key}_delay", "開始日遅延", part="delay", visible_when=lambda values: False),
-        _period(key, visible_when=_is_used(key)),
     )
 
 
@@ -517,7 +517,7 @@ def _infusion(key: str, label: str, *, has_times: bool = False) -> PrintPart:
         value_part(used, "実施", checked="実施", part="presence",
                    visible_when=_show_used(used, (f"{key}_amount", f"{key}_times", f"{key}_period_from"))),
         value_part(f"{key}_amount", "量" if key in ("ceftriaxone", "unasyn") else "本数",
-                   visible_when=_is_used(used)),
+                   visible_when=_is_used(used), part="amount"),
         *((value_part(f"{key}_times", "回数", visible_when=_is_used(used)),) if has_times else ()),
         value_part(f"{key}_days", "日数", visible_when=lambda values: False),
         value_part(f"{key}_delay", "開始日遅延", visible_when=lambda values: False),
@@ -562,10 +562,10 @@ PRINT_LAYOUT = (
     ),
     group_part(
         "infusions", "点滴",
-        _infusion("lactec_d", "ラクテックD 500ml"),
+        named_print_list("infusion", _infusion("lactec_d", "ラクテックD 500ml"),
         _infusion("lactec", "ラクテック 500ml"),
         _infusion("ceftriaxone", "生食100ml＋セフトリアキソンNa"),
-        _infusion("unasyn", "ユナスピン", has_times=True),
+        _infusion("unasyn", "ユナスピン", has_times=True)),
         _treatment_part("other_infusion", "その他", (("other_infusion_note", "内容"),)),
     ),
     group_part(

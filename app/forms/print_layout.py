@@ -19,7 +19,7 @@ class PrintPart:
     key: str
     label: str
     value_key: str = ""
-    children: tuple[PrintPart, ...] = ()
+    children: tuple[PrintPart | NamedPrintList, ...] = ()
     records: tuple[tuple[PrintPart, ...], ...] | None = None
     record_source: str = ""
     external: bool = False
@@ -53,6 +53,34 @@ class PrintPart:
 
 
 @dataclass(frozen=True)
+class NamedPrintList:
+    part: str
+    items: tuple[PrintPart, ...]
+
+    def __post_init__(self) -> None:
+        if (not self.part or not self.items or any(
+            not item.children or any(isinstance(child, NamedPrintList) for child in item.children)
+            for item in self.items
+        )):
+            raise ValueError("名前付き一覧には役割と子部品を持つ部品が必要です")
+
+    def walk(self):
+        for item in self.items:
+            yield from item.walk()
+
+
+@dataclass(frozen=True)
+class RenderedNamedPrintList:
+    part: str
+    items: tuple[RenderedPrintPart, ...]
+    is_named_list: bool = True
+
+    @property
+    def has_content(self) -> bool:
+        return any(item.has_content for item in self.items)
+
+
+@dataclass(frozen=True)
 class RenderedPrintRecord:
     key: str
     children: tuple[RenderedPrintPart, ...]
@@ -67,7 +95,7 @@ class RenderedPrintPart:
     key: str
     label: str
     value: str | tuple[str, ...] = ""
-    children: tuple[RenderedPrintPart, ...] = ()
+    children: tuple[RenderedPrintPart | RenderedNamedPrintList, ...] = ()
     records: tuple[RenderedPrintRecord, ...] | None = None
     part: str = ""
     unit: str = ""
@@ -77,6 +105,7 @@ class RenderedPrintPart:
     hidden: bool = False
     ruby: str | None = None
     suffix: str = ""
+    is_named_list: bool = False
 
     @property
     def has_content(self) -> bool:
@@ -96,8 +125,12 @@ def value_part(key: str, label: str, **options: Any) -> PrintPart:
     return PrintPart(key, label, value_key=key, **options)
 
 
-def group_part(key: str, label: str, *children: PrintPart, **options: Any) -> PrintPart:
+def group_part(key: str, label: str, *children: PrintPart | NamedPrintList, **options: Any) -> PrintPart:
     return PrintPart(key, label, children=children, **options)
+
+
+def named_print_list(part: str, *items: PrintPart) -> NamedPrintList:
+    return NamedPrintList(part, items)
 
 
 def resident_part(*extra: PrintPart, show_address: bool = False) -> PrintPart:
@@ -339,7 +372,6 @@ class PrintForm:
     print_title: str = ""
     print_title_field: str = ""
     print_callout_field: str = ""
-    show_address: bool = False
     show_writer: bool = False
     show_resident_basic: bool = True
     stylesheets: tuple[str, ...] = ()
@@ -355,7 +387,6 @@ def resolve(
     print_title: str = "",
     print_title_field: str = "",
     print_callout_field: str = "",
-    show_address: bool = False,
     show_writer: bool = False,
     show_resident_basic: bool = True,
     stylesheets: tuple[str, ...] = (),
@@ -374,7 +405,7 @@ def resolve(
         parts = tuple(value_part(item.key, item.label) for item in schema.fields if item.key not in reserved)
         sections = (group_part("fields", "項目", *parts),) if parts else ()
     if sections and show_resident_basic and not any(part.key == "resident" for part in sections):
-        sections = (resident_part(show_address=show_address), *sections)
+        sections = (resident_part(), *sections)
 
     def check_parts(parts: Sequence[PrintPart]) -> None:
         for part in (item for root in parts for item in root.walk()):
@@ -404,7 +435,6 @@ def resolve(
         print_title=print_title or schema.title,
         print_title_field=print_title_field,
         print_callout_field=print_callout_field,
-        show_address=show_address,
         show_writer=show_writer,
         show_resident_basic=show_resident_basic,
         stylesheets=stylesheets,
