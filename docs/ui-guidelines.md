@@ -184,8 +184,8 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 使う部品は、画面で分かれる。
 
-- 今ある画面（ホーム・カレンダーなど）: `ui.resident_picker`。利用者一覧のページは閲覧用の一覧。
-- 新しい画面: `app/resident_picker.py`（下の「利用者選択のコンポーネント」）。
+- ホーム・利用者一覧（`/residents/`）・受診予定カレンダーの「予定を追加」: `ui.resident_picker`。利用者一覧のページは閲覧用の一覧。
+- 入所SSカレンダーの「待機者を登録」と、新しい画面: `app/resident_picker.py`（下の「利用者選択のコンポーネント」）。入所SSカレンダーは `app/calendars.py` の `ImedicCalendarDefinition.resident_choice` に `resident_picker.by_registration` を指定する。選ばれた人のIDは、カレンダーの共通処理（`static/js/calendar.js` の `openNewForm`）が受け取り、同じポップアップで帳票を開く。
 
 `ui.resident_picker` は、入口ごとに違うのは「選んだ後の行き先」と「足す列」だけにする。その動きは次のとおり。
 

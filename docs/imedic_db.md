@@ -90,6 +90,13 @@
 - `ktbl_nissi_m`（`syurui_cd = '99'`）は、i-MEDIC 自身の業務日誌の集計の定義。人数の数え方は、これに合わせた（`sql/daily_log_counts.sql`）。
 - 施設コードは `tbl_kikan_m` から引く。コードの値を SQL に書かない。
 
+## 利用者の登録日（利用者選択の並び。2026-12-23 に `imedic_dev` で確認）
+
+- 登録日は `tbl_ptinf.creymd`（作成日）。`sql/resident_directory.sql` が `registration_date` として読む。
+- 利用者ID（`tbl_ptcnv.pt_num`）の順と `creymd` の順はほぼ一致する（順位相関 0.99998、1,415人）。
+- 在所中でない2,078人のうち526人は `creymd` が空。空の人は利用者IDの小さい側（登録日のある人でいえば2022年4月ごろより前）に固まっている。登録日の欄は空のままにし、推測の日付を入れない。
+- 内部キー `ptid` の順は登録の順と一致しない。並びには使わない（`imedic_dev` の `ptid` は匿名化で置き換えてある）。
+
 ## 詳しい記録の在り処
 
 - 施設固有の全列一覧と匿名化ルールは作業フォルダ直下の `site/`（worker worktree 外）で管理する。

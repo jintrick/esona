@@ -1353,6 +1353,16 @@ def calendar_new_picker(request: Request, calendar_key: str, on: str | None = No
             dt.date.fromisoformat(on)
         except ValueError as error:
             raise HTTPException(400, "日付の形式が正しくありません。") from error
+    if isinstance(definition, ImedicCalendarDefinition) and definition.resident_choice is not None:
+        try:
+            picker = render_resident_choice(request, definition.resident_choice)
+        except psycopg2.Error:
+            return PlainTextResponse(
+                "利用者の一覧を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
+            )
+        return templates.TemplateResponse(request, "dialog_picker.html", {
+            "calendar": definition, "picker": picker, "on": on or "",
+        })
     people = importer.fetch_resident_directory()
     wards, default_ward = _picker_values(request, people)
     return templates.TemplateResponse(request, "dialog_picker.html", {
