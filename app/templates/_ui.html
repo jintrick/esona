@@ -499,8 +499,8 @@
   {% endif %}
 </section>
 {%- endmacro %}
-{% macro dialog(id, label, extra_class="", content_id="", attrs="", content_attrs="", caller=none) %}
-<dialog class="dialog{% if extra_class %} {{ extra_class }}{% endif %}"{% if id %} id="{{ id }}"{% endif %} aria-label="{{ label }}" data-ui="dialog" {{ attrs|safe }}>
+{% macro dialog(id, label, content_id="", attrs="", content_attrs="", caller=none) %}
+<dialog class="dialog"{% if id %} id="{{ id }}"{% endif %} aria-label="{{ label }}" data-ui="dialog" {{ attrs|safe }}>
   {% if caller %}{{ caller("before_bar") }}{% endif %}
   <form method="dialog" class="dialog__bar">
     <h2 class="page-title" data-dialog-title></h2>
