@@ -64,47 +64,7 @@
 .report-meta__item--written-date,
 .report-meta__item--resident-id { align-items: baseline; }
 .report-meta__label,
-.report-meta__value,
-.key-person__name,
-.disease-item__name { display: inline-block; }
-
-.resident-basic-info { margin: 0 0 var(--space-2); }
-.resident-identity {
-  grid-template-columns: var(--print-identity-columns);
-  align-items: last baseline;
-  width: 100%;
-}
-.resident-identity > .field-pair { align-items: last baseline; }
-.resident-identity > .field-pair > .field-value { min-width: 0; text-fit: shrink; }
-.resident-identity > .field-pair > .field-value:has(.resident-name) {
-  display: grid;
-  grid-template-columns: minmax(0, auto) auto;
-  align-items: last baseline;
-  column-gap: var(--space-1);
-}
-.resident-identity [data-print-id="resident-name-row"] > .field-value { grid-template-columns: minmax(0, auto) auto; }
-.resident-honorific { white-space: nowrap; }
-.resident-identity [data-print-id="resident-birth-date"] > .field-value { display: inline-flex; gap: var(--space-1); }
-.resident-age::before { content: "（"; }
-.resident-age::after { content: "）"; }
-.resident-age { display: inline-flex; gap: var(--space-1); }
-.resident-age__number,
-.resident-age__unit,
-.resident-birth-date__value { display: inline-block; }
-.resident-identity .resident-name {
-  display: inline-grid;
-  grid-template-rows: auto auto;
-  min-width: 0;
-  max-width: 100%;
-}
-.resident-identity .resident-name > rb,
-.resident-identity .resident-name > rt {
-  display: block;
-  min-width: 0;
-  text-fit: shrink;
-}
-.resident-identity .resident-name > rb { grid-row: 2; }
-.resident-identity .resident-name > rt { grid-row: 1; text-align: center; }
+.report-meta__value { display: inline-block; }
 
 .report-section { width: 100%; margin-top: var(--space-print-compact-section); break-inside: avoid; }
 .report-sheet[data-print-form] .report-section { break-inside: auto; }
@@ -125,13 +85,11 @@
   [data-print-id="resident-name"], [data-print-id="resident-birth-date"], [data-print-id="resident-age"],
   [data-print-id="resident-sex"], [data-print-id="resident-care-level"]
 ) [data-print-role="value"] { white-space: nowrap; }
-@media print {
-  .report-sheet[data-print-form] [data-print-state="empty"]:not([data-print-has-reference]),
+.report-sheet[data-print-form] [data-print-state="empty"]:not([data-print-has-reference]),
   .report-sheet[data-print-form] [data-print-state="unchecked"]:has(> dd > [data-print-role="value"]:empty),
   .report-sheet[data-print-form] [data-print-hidden="true"],
   .report-sheet[data-print-form] [data-print-state="none"] > dd > dl > div:not([data-print-part="presence"]),
   .report-sheet[data-print-form] section[data-print-state="none"] > dl > div:not([data-print-part="presence"]) { display: none; }
-}
 .report-section > .section-heading {
   width: 100%;
   margin: 0 0 var(--space-1);
@@ -162,22 +120,6 @@
   color: var(--print-muted);
 }
 
-.report-notes {
-  margin: 0;
-  padding-left: var(--space-2);
-  list-style: none;
-  font-family: var(--font-family);
-  font-size: var(--font-print);
-}
-.report-notes--bulleted {
-  list-style: disc;
-  padding-left: var(--space-5);
-}
-.report-notes + .report-notes,
-.report-notes + .field-pair-list {
-  margin-top: var(--space-1);
-}
-
 .report-footer {
   display: flex;
   flex-wrap: wrap;
@@ -199,12 +141,6 @@
 .report-footer__value,
 .report-footer__suffix,
 .report-footer__floor { display: inline-block; }
-.key-person__relationship::before { content: "（"; }
-.key-person__relationship::after { content: "）"; }
-.disease-item + .disease-item::before { content: ", "; }
-.disease-item__onset::before { content: "("; }
-.disease-item__onset::after { content: ")"; }
-
 /* Structured print documents: declarations describe content and grouping;
    page geometry and appearance live here. */
 .print-document {

@@ -420,6 +420,44 @@ def test_group_with_only_hidden_values_is_hidden_but_keeps_its_data():
     assert group["data-print-hidden"] == "true"
     assert group.select_one('[data-print-id="detail"] [data-print-role="value"]').get_text() == "保存済み"
 
+
+def test_unknown_external_values_are_rejected_even_in_an_empty_record_list():
+    from app.forms.print_layout import PrintPart
+
+    with pytest.raises(ValueError, match="unknown-external"):
+        _printed_page((), (PrintPart("outside", "外部値", value_key="unknown-external", external=True),), {})
+    with pytest.raises(ValueError, match="ordinary"):
+        _printed_page((FieldDefinition("ordinary", "通常欄"),),
+                      (PrintPart("outside", "外部値", value_key="ordinary", external=True),),
+                      {"ordinary": "保存値"})
+    record = PrintPart("current-diseases", "現病名", record_source="current-diseases", records=((
+        PrintPart("typo", "病名", value_key="typo", external=True),
+    ),))
+    with pytest.raises(ValueError, match="typo"):
+        _printed_page((), (record,), {})
+
+
+@pytest.mark.parametrize("one_drug", [False, True])
+def test_unselected_medication_records_with_calculated_periods_are_hidden(one_drug):
+    from tests.html_query import print_value_is_visible
+
+    form = FORM_DEFINITIONS["specified_disease"]
+    values = form.prepare_values({"treatment_from": "2024-03-10", "treatment_to": "2024-03-12",
+                                  **({"drug_1": "架空薬"} if one_drug else {})})
+    request = Request({"type": "http", "app": main.app, "method": "GET", "path": "/", "headers": [],
+                       "query_string": b"", "router": main.app.router, "root_path": "", "scheme": "http",
+                       "server": ("testserver", 80)})
+    response = main._render_print(request, form, {"id": 1, "ptid": 1}, values, {}, [], {})
+    page = BeautifulSoup(response.body, "html.parser")
+    section = page.select_one('[data-print-id="medication"]')
+    records = section.select(":scope > ol > li")
+    assert len(records) == 2
+    assert print_value_is_visible(records[0]) is one_drug
+    assert not print_value_is_visible(records[1])
+    assert print_value_is_visible(section) is one_drug
+    if one_drug:
+        assert records[0].select_one('[data-print-id="drug_1"] [data-print-role="value"]').get_text() == "架空薬"
+
 def test_common_print_keeps_multiple_choices_and_hidden_details():
     fields = (FieldDefinition("flag", "有無", kind="choice"),
               FieldDefinition("choice", "選択", kind="multi"), FieldDefinition("detail", "内容"))

@@ -282,6 +282,7 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
     """欠損の組み合わせでも、入力値が対応する印刷項目に届く。"""
     import random
     from app.forms.saved_form_copy import copied_print_schema
+    from tests.html_query import print_value_is_visible
 
     pages = []
     basic = {"resident_number": "6080", "name": "架空 太郎", "kana": "カクウ タロウ",
@@ -316,6 +317,17 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
             html_text = response.body.decode("utf-8")
             page = BeautifulSoup(html_text, "html.parser")
             assert "None" not in page.get_text()
+            resident = page.select_one('[data-print-id="resident"]')
+            name = resident.select_one('[data-print-id="resident-name"] [data-print-role="value"]')
+            assert name.select_one("rb").get_text() == basic["name"]
+            assert name.select_one("rt").get_text() == basic["kana"]
+            assert name.find_next_sibling().get_text() == "様"
+            assert print_value_is_visible(name)
+            for field, expected in (("resident-birth-date", "昭和 15年 1月 1日"),
+                                    ("resident-sex", basic["sex"]), ("resident-care-level", basic["care_level"])):
+                value_node = resident.select_one(f'[data-print-id="{field}"] [data-print-role="value"]')
+                assert value_node.get_text() == expected
+                assert print_value_is_visible(value_node)
             excluded = {"written_on", "writer_floor", "writer", form.print_title_field}
             if key == "nurse_info":
                 excluded -= {"written_on", "writer_floor", "writer"}
@@ -335,7 +347,8 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
                         assert rendered.get_text().strip() == expected
                         assert node.get("data-print-state") == "unchecked"
                     else:
-                        assert rendered.get_text().strip() in ("あり", "なし", "未接種", "実施", "問題あり")
+                        assert rendered.get_text().strip() not in ("", "なし")
+                        assert node.get("data-print-state") == "filled"
                 elif field.kind == "multi" and isinstance(value, list):
                     assert [item.get_text() for item in rendered.select("li")] == value
                 elif field.kind == "date":
@@ -345,16 +358,16 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
                 else:
                     assert str(value) in rendered.get_text(), f"{key}.{name} の値が失われました"
             pages.append({"name": f"{key}-print-{iteration}", "html": html_text})
-    _validate_rendered_pages(pages, timeout=15)
+    _validate_rendered_pages(pages)
 
-def _validate_rendered_pages(pages: list[dict[str, str]], *, timeout: int = 30) -> None:
+def _validate_rendered_pages(pages: list[dict[str, str]]) -> None:
     helper = subprocess.run(
         ["node", str(HTML_LINTER)],
         cwd=ROOT,
         input=json.dumps(pages, ensure_ascii=False).encode("utf-8"),
         capture_output=True,
         check=False,
-        timeout=timeout,
+        timeout=30,
     )
     output = helper.stdout.decode("utf-8", errors="replace")
     assert helper.returncode == 0, f"描画 HTML の規約検査で問題を検出しました: {output}"

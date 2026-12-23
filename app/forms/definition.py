@@ -80,7 +80,6 @@ class FormDefinition:
     # 値が無い項目について、記録の状態（dd[data-print-role="state"]）と参考値（dd[data-print-role="reference"]）を
     # 印刷に出すかどうか。取り込み元と記録日の注記は本設定によらず全帳票で印刷しない（ADR 0025）。
     print_empty_source_status: bool = True
-    print_choice_groups: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = field(default_factory=dict)
     source_keys: dict[str, str] = field(default_factory=dict)
     # 以前の保存形式で項目がなければ、保存時の基本情報にある同じ値を使う。
     snapshot_basic_fallbacks: dict[str, str] = field(default_factory=dict)
@@ -205,9 +204,16 @@ class FormDefinition:
                              print_context: dict[str, Any] | None = None) -> PrintDocument:
         print_provenance = self.apply_source_display_policy(provenance) if self.print_empty_source_status else None
         print_values = dict(values)
-        print_values.update(print_context or {})
+        external_values = {}
+        if form.sections:
+            from app.forms.printing import resident_print_context
+            external_values.update(resident_print_context({}, [], lambda disease: ""))
+        external_values.update(print_context or {})
         if self.hooks.print_extras is not None:
-            print_values.update(self.hooks.print_extras(values))
+            external_values.update(self.hooks.print_extras(values))
+        print_values.update(external_values)
+        if form.sections:
+            print_values["_print_external_keys"] = set(external_values)
 
         def visible_nodes(nodes: tuple[PrintNode, ...]) -> tuple[PrintNode, ...]:
             return tuple(

@@ -10,6 +10,29 @@ from bs4 import Tag
 _NOT_VALUE_INPUT_TYPES = {"submit", "button", "reset", "image"}
 
 
+def print_value_is_visible(node: Tag) -> bool:
+    """共通印刷の値について、HTML の状態から表示対象かを調べる。"""
+    for current in (node, *node.parents):
+        if not isinstance(current, Tag):
+            continue
+        if current.get("data-print-hidden") == "true":
+            return False
+        if current.get("data-print-state") == "empty" and not current.has_attr("data-print-has-reference"):
+            return False
+        if current.get("data-print-state") == "unchecked":
+            value = current.select_one(':scope > dd > [data-print-role="value"]')
+            if value is not None and not value.contents:
+                return False
+        parent = current.parent
+        owner = parent.parent if isinstance(parent, Tag) and parent.name == "dl" else None
+        if isinstance(owner, Tag) and owner.name == "dd":
+            owner = owner.parent
+        if (isinstance(owner, Tag) and owner.get("data-print-state") == "none"
+                and current.get("data-print-part") != "presence"):
+            return False
+    return True
+
+
 def _is_disabled_option(option: Tag) -> bool:
     group = option.find_parent("optgroup")
     return option.has_attr("disabled") or (group is not None and group.has_attr("disabled"))

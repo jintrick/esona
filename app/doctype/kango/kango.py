@@ -11,7 +11,7 @@ from app.doctype.kango.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintPart, group_part as _group, value_part as _value
+from app.forms.print_layout import PrintPart, group_part as _group, value_part as _value, resident_part, keyperson_part
 
 KANGO = FormSchema(
     key="kango",
@@ -904,22 +904,9 @@ def _laxative(key: str, label: str, amount: str = "") -> PrintPart:
 
 
 PRINT_LAYOUT = (
-    _group(
-        "resident", "利用者",
-        _external("resident-name", "氏名"),
-        _external("resident-birth-date", "生年月日"),
-        _external("resident-age", "年齢", unit="歳"),
-        _external("resident-sex", "性別"),
-        _external("resident-care-level", "要介護度"),
-        _external("resident-address", "住所"),
+    resident_part(
         _group("stay-period", "入所期間", _value("stay_from", "開始"), _value("stay_to", "終了")),
-        _group(
-            "key-person", "キーパーソン",
-            _external("key-person-name", "氏名"),
-            _external("key-person-relationship", "続柄"),
-            _external("key-person-phone-1", "連絡先①"),
-            _external("key-person-phone-2", "連絡先②"),
-        ),
+        keyperson_part(), show_address=True,
     ),
     _group(
         "illnesses", "傷病",
@@ -1006,7 +993,6 @@ PRINT_LAYOUT = (
     _value("biko", "備考"),
     _value("kazoku_shido", "家族指導"),
 )
-PRINT_CHOICE_GROUPS = {}
 SOURCE_KEYS = {
         "stay_from": "admission_date",
         "stay_to": "discharge_date",

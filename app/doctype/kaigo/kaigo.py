@@ -600,7 +600,6 @@ PRINT_LAYOUT = (
     group_part("behavior-and-rehabilitation", "問題行動・その他／リハビリより",
                value_part("mondai", "問題行動、その他"), value_part("riha", "リハビリより")),
 )
-PRINT_CHOICE_GROUPS = {}
 SOURCE_KEYS = {
         "shokuji_kaijo": "adl_meal",
         "gishi": "gishi",

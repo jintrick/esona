@@ -42,6 +42,23 @@ class PrintPart:
         if self.record_source and (self.records is None or len(self.records) != 1):
             raise ValueError(f"繰り返し元には1件分の部品が必要です: {self.key}")
 
+    def walk(self):
+        yield self
+        for child in self.children:
+            yield from child.walk()
+        for record in self.records or ():
+            for child in record:
+                yield from child.walk()
+
+
+@dataclass(frozen=True)
+class RenderedPrintRecord:
+    children: tuple[RenderedPrintPart, ...]
+
+    @property
+    def has_content(self) -> bool:
+        return any(child.has_content for child in self.children)
+
 
 @dataclass(frozen=True)
 class RenderedPrintPart:
@@ -49,13 +66,26 @@ class RenderedPrintPart:
     label: str
     value: str | tuple[str, ...] = ""
     children: tuple[RenderedPrintPart, ...] = ()
-    records: tuple[tuple[RenderedPrintPart, ...], ...] | None = None
+    records: tuple[RenderedPrintRecord, ...] | None = None
     part: str = ""
     unit: str = ""
     state: str = "empty"
     reference: str = ""
     source_state: str = ""
     hidden: bool = False
+
+    @property
+    def has_content(self) -> bool:
+        if self.hidden:
+            return False
+        if self.children:
+            return any(child.has_content for child in self.children
+                       if self.state != "none" or child.part == "presence")
+        if self.records is not None:
+            return any(record.has_content for record in self.records)
+        return bool(self.reference or self.source_state or (
+            self.state != "empty" and not (self.state == "unchecked" and self.value == "")
+        ))
 
 
 def value_part(key: str, label: str, **options: Any) -> PrintPart:
@@ -66,7 +96,7 @@ def group_part(key: str, label: str, *children: PrintPart, **options: Any) -> Pr
     return PrintPart(key, label, children=children, **options)
 
 
-def resident_part(*, show_address: bool = False) -> PrintPart:
+def resident_part(*extra: PrintPart, show_address: bool = False) -> PrintPart:
     identity = (
         value_part("resident-name", "氏名", external=True),
         value_part("resident-birth-date", "生年月日", external=True),
@@ -75,7 +105,16 @@ def resident_part(*, show_address: bool = False) -> PrintPart:
         value_part("resident-care-level", "要介護度", external=True),
     )
     address = (value_part("resident-address", "住所", external=True),) if show_address else ()
-    return group_part("resident", "利用者", *identity, *address)
+    return group_part("resident", "利用者", *identity, *address, *extra)
+
+
+def keyperson_part() -> PrintPart:
+    return group_part("key-person", "キーパーソン", *(
+        value_part(key, label, external=True) for key, label in (
+            ("key-person-name", "氏名"), ("key-person-relationship", "続柄"),
+            ("key-person-phone-1", "連絡先①"), ("key-person-phone-2", "連絡先②"),
+        )
+    ))
 
 
 @dataclass(frozen=True)
@@ -254,9 +293,6 @@ def time_print_cell(
 @dataclass(frozen=True)
 class PrintField:
     definition: FieldDefinition
-    short: str
-    option_groups: tuple[tuple[str, tuple[str, ...]], ...]
-    checked: str = "あり"
     print_unit: str = ""
 
     @property
@@ -265,13 +301,6 @@ class PrintField:
 
     def __getattr__(self, name: str):
         return getattr(self.definition, name)
-
-    def group_of(self, value: object) -> str:
-        for title, members in self.option_groups:
-            if value in members:
-                return title
-        return ""
-
 
 @dataclass(frozen=True)
 class PrintDocument:
@@ -313,7 +342,6 @@ def resolve(
     print_title_field: str = "",
     print_callout_field: str = "",
     past_history_note_field: str = "",
-    choice_groups: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] | None = None,
     show_address: bool = False,
     show_diseases: bool = False,
     show_keyperson: bool = False,
@@ -322,7 +350,7 @@ def resolve(
     stylesheets: tuple[str, ...] = (),
 ) -> PrintForm:
     """Resolve report parts against the schema and preserve field metadata."""
-    all_fields = {item.key: PrintField(item, "", ()) for item in schema.fields}
+    all_fields = {item.key: PrintField(item) for item in schema.fields}
     for role, key in (
         ("印刷タイトル欄", print_title_field),
         ("左上枠欄", print_callout_field),
@@ -340,26 +368,20 @@ def resolve(
         sections = (resident_part(show_address=show_address), *sections)
 
     def check_parts(parts: Sequence[PrintPart]) -> None:
-        for part in parts:
+        for part in (item for root in parts for item in root.walk()):
             if part.value_key and not part.external and part.value_key not in all_fields:
                 raise ValueError(f"印刷配置が存在しない項目を参照しています: {schema.key}.{part.value_key}")
             if part.state_key and part.state_key not in all_fields:
                 raise ValueError(f"印刷状態が存在しない項目を参照しています: {schema.key}.{part.state_key}")
-            check_parts(part.children)
-            for record in part.records or ():
-                check_parts(record)
 
     check_parts(sections)
     if sections:
         def declared_keys(parts: Sequence[PrintPart]) -> set[str]:
             result: set[str] = set()
-            for part in parts:
+            for part in (item for root in parts for item in root.walk()):
                 result.add(part.key)
                 if not part.external:
                     result.add(part.value_key)
-                result.update(declared_keys(part.children))
-                for record in part.records or ():
-                    result.update(declared_keys(record))
             return result
 
         declared = declared_keys(sections) | reserved

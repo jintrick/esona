@@ -156,17 +156,10 @@ def copied_print_schema(
     if copy is None or copy.choice is not None:
         return form.schema
     source_form = forms[copy.source_form]
-    def part_controls(parts):
-        controls = {}
-        for part in parts:
-            if part.value_key and not part.external:
-                controls[part.value_key] = part
-            controls.update(part_controls(part.children))
-            for record in part.records or ():
-                controls.update(part_controls(record))
-        return controls
-
-    controls = part_controls(source_form.print_sections or ())
+    controls = {
+        part.value_key: part for root in source_form.print_sections or () for part in root.walk()
+        if part.value_key and not part.external
+    }
     targets = dict(copy.fields)
     fields = []
     for target in form.schema.fields:

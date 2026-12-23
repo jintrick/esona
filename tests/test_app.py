@@ -4599,7 +4599,7 @@ def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[s
     return _rendered_report(printed.text)
 
 
-def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup):
+def test_nursing_print_shows_recorded_values_in_their_fields(client, ptid, cleanup):
     """自立度、ワクチン、受診、バイタルは印刷 HTML の各項目の欄に値が出る。"""
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"),
@@ -4616,7 +4616,7 @@ def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup)
         ("jushin_4_dept", "整形外科"), ("jushin_4_reason", "結果説明"),
         ("vital_date", "2026-11-05"), ("vital_time", "09:05"),
         ("vital_bt", "36.5"), ("vital_bp_systolic", "120"), ("vital_bp_diastolic", "70"),
-        ("vital_p", "72"), ("vital_spo2", "95"),
+        ("vital_p", "72"), ("vital_spo2", "95"), ("balloon", "あり"), ("nyoryo", "1200"),
     ])
 
     soup = _soup(page.html)
@@ -4630,13 +4630,23 @@ def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup)
         "jushin_4_hospital": "東部医院", "jushin_4_dept": "整形外科", "jushin_4_reason": "結果説明",
         "vital_date": "2026/11/5", "vital_time": "9:05", "vital_bt": "36.5",
         "vital_bp_systolic": "120", "vital_bp_diastolic": "70", "vital_p": "72", "vital_spo2": "95",
+        "nyoryo": "1200",
     }
     for key, value in expected.items():
-        assert soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text(strip=True) == value
+        from tests.html_query import print_value_is_visible
+        value_node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert value_node.get_text(strip=True) == value
+        assert print_value_is_visible(value_node), key
+    for key, unit in (("height", "cm"), ("weight", "kg"), ("vital_bt", "℃"),
+                      ("vital_bp_systolic", "mmHg"), ("vital_bp_diastolic", "mmHg"),
+                      ("vital_p", "回/分"), ("vital_spo2", "％"), ("nyoryo", "ml/日")):
+        node = soup.select_one(f'[data-print-id="{key}"]')
+        assert node.select_one('[data-print-role="unit"]').get_text(strip=True) == unit
 
-def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_inline(
+def test_nursing_print_shows_food_instructions_and_allergy_statuses(
     client, ptid, cleanup
 ):
+    from tests.html_query import print_value_is_visible
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"),
         ("hoshoku", "15時にヨーグルト"), ("kinshoku", "検査前は禁食"),
@@ -4646,7 +4656,9 @@ def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_in
     soup = _soup(page.html)
     for key, expected in (("hoshoku", "15時にヨーグルト"), ("kinshoku", "検査前は禁食"),
                           ("allergy_drug", "なし"), ("allergy_food", "なし")):
-        assert soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text() == expected
+        node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert node.get_text() == expected
+        assert print_value_is_visible(node)
 
 def test_nursing_print_prints_a_recorded_zero(client, ptid, cleanup):
     keys = (
@@ -4674,6 +4686,7 @@ def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, 
 
 def test_nursing_print_keeps_separate_fields_and_free_text(client, ptid, cleanup):
     """選択と自由記述の値をそれぞれの項目に保持する。"""
+    from tests.html_query import print_value_is_visible
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("kyuin", "なし"), ("kyuin_count", "3"),
         ("jokuso_part", "仙骨部"), ("jokuso_part", "その他"), ("jokuso_other", "尾骨部"),
@@ -4696,7 +4709,9 @@ def test_nursing_print_keeps_separate_fields_and_free_text(client, ptid, cleanup
                 "keika": "日中は穏やかに過ごされた。", "biko": "家族へ電話連絡",
                 "kazoku_shido": "服薬介助の手順を説明"}
     for key, value in expected.items():
-        assert soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text(strip=True) == value
+        node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert node.get_text(strip=True) == value
+        assert print_value_is_visible(node) is (key != "kyuin_count")
     assert [item.get_text() for item in soup.select('[data-print-id="jokuso_part"] li')] == ["仙骨部", "その他"]
     assert [item.get_text() for item in soup.select('[data-print-id="fukuyaku"] li')] == ["その他"]
 
@@ -4730,6 +4745,7 @@ def test_nursing_print_retains_absent_gastrostomy_and_balloon_details(client, pt
 
 def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client, ptid, cleanup):
     """胃ろう・排便・下剤は内容に応じた見出し、値、薬剤ごとの行で出る。"""
+    from tests.html_query import print_value_is_visible
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("irou", "あり"), ("irou_made", "2024-01-03"),
         ("irou_asa_name", "メイフロー"), ("irou_asa_kcal", "300"),
@@ -4750,7 +4766,9 @@ def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client,
                 "gezai_pico_days": "3", "gezai_pico_drops": "10", "gezai_senno_days": "1",
                 "gezai_senno_tabs": "2", "gezai_other": "必要時に坐薬"}
     for key, value in expected.items():
-        assert soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text(strip=True) == value
+        node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert node.get_text(strip=True) == value
+        assert print_value_is_visible(node), key
 
 def test_nursing_print_keeps_a_laxative_recorded_without_days_or_amount(client, ptid, cleanup):
     """使用の印だけを記録した下剤も、薬の名前を印刷する。"""

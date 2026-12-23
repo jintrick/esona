@@ -9,7 +9,7 @@ import re
 from dataclasses import replace
 from typing import Any, Mapping
 
-from app.forms.print_layout import PrintField as Field, PrintForm, PrintPart, RenderedPrintPart
+from app.forms.print_layout import PrintField as Field, PrintForm, PrintPart, RenderedPrintPart, RenderedPrintRecord
 from app.forms.provenance import format_source_for_field
 
 
@@ -19,6 +19,28 @@ _ERAS = (
     ("昭和", dt.date(1926, 12, 25)),
     ("大正", dt.date(1912, 7, 30)),
 )
+
+
+def resident_print_context(basic, diseases, onset):
+    return {
+        "resident-name": basic.get("name") or "",
+        "resident-kana": basic.get("kana") or "",
+        "resident-birth-date": wareki(basic.get("birth_date")),
+        "resident-age": basic.get("age"),
+        "resident-sex": basic.get("sex") or "",
+        "resident-care-level": basic.get("care_level") or "",
+        "resident-address": basic.get("address") or "",
+        "key-person-name": basic.get("key_person_name") or "",
+        "key-person-relationship": basic.get("key_person_relationship") or "",
+        "key-person-phone-1": basic.get("key_person_phone_1") or "",
+        "key-person-phone-2": basic.get("key_person_phone_2") or "",
+        **{
+            f"{kind}-diseases": [
+                {"name": disease.get("name") or "", "onset": onset(disease)}
+                for disease in diseases if disease.get("kind") == kind
+            ] for kind in ("current", "past")
+        },
+    }
 
 
 def _parse_date(value: Any) -> dt.date | None:
@@ -185,7 +207,7 @@ def _cell_value(field: Field, values: Mapping[str, Any]) -> str | tuple[str, ...
     if field.kind == "multi":
         return _choices(value)
     if field.kind == "check" and value:
-        return field.checked
+        return "あり"
     if field.kind == "number":
         return "" if value is None or value == "" or value == [] else str(value)
     rendered = display(field, value)
@@ -225,43 +247,46 @@ def render_print_part(
     common = {"key": part.key, "label": part.label, "part": part.part, "hidden": hidden}
     if part.children:
         children = tuple(render_print_part(child, fields, values, provenance) for child in part.children)
-        if not any(
-            not child.hidden and (
-                child.reference or child.source_state
-                or (child.state != "empty" and not (child.state == "unchecked" and child.value == ""))
-            )
-            for child in children
-        ):
-            common["hidden"] = True
         state_value = values.get(part.state_key) if part.state_key else None
         state = "none" if state_value == "なし" or state_value is False else (
-            "filled" if any(child.state != "empty" or child.reference or child.source_state for child in children)
+            "filled" if any(child.has_content for child in children)
             else "empty"
         )
-        return RenderedPrintPart(**common, children=children, state=state)
+        result = RenderedPrintPart(**common, children=children, state=state)
+        return replace(result, hidden=not result.has_content)
     if part.records is not None:
         if part.record_source:
+            record_fields = {"current-diseases": {"name", "onset"}, "past-diseases": {"name", "onset"}}
+            if part.record_source not in record_fields or part.record_source not in values:
+                raise ValueError(f"未知の印刷記録: {part.record_source}")
+            for child in part.records[0]:
+                for item in child.walk():
+                    if item.external and item.literal is None and item.value_key not in record_fields[part.record_source]:
+                        raise ValueError(f"未知の印刷外部値: {item.value_key}")
             records = tuple(
-                tuple(
+                RenderedPrintRecord(tuple(
                     replace(
-                        render_print_part(child, fields, {**values, **record}, provenance),
+                        render_print_part(child, fields, {
+                            **values, **record,
+                            "_print_external_keys": values["_print_external_keys"] | record_fields[part.record_source],
+                        }, provenance),
                         key=f"{part.key}-{index}-{child.key}", part=child.part or child.key,
                     )
                     for child in part.records[0]
-                )
+                ))
                 for index, record in enumerate(values.get(part.record_source) or (), 1)
             )
         else:
             records = tuple(
-                tuple(render_print_part(child, fields, values, provenance) for child in record)
+                RenderedPrintRecord(tuple(render_print_part(child, fields, values, provenance) for child in record))
                 for record in part.records
             )
-        state = "filled" if any(
-            child.state != "empty" or child.reference or child.source_state
-            for record in records for child in record
-        ) else "empty"
-        return RenderedPrintPart(**common, records=records, state=state)
+        state = "filled" if any(record.has_content for record in records) else "empty"
+        result = RenderedPrintPart(**common, records=records, state=state)
+        return replace(result, hidden=not result.has_content)
 
+    if part.external and part.literal is None and part.value_key not in values.get("_print_external_keys", ()):
+        raise ValueError(f"未知の印刷外部値: {part.value_key}")
     value = part.literal if part.literal is not None else values.get(part.value_key)
     field = fields.get(part.value_key)
     if field is None and not part.external:

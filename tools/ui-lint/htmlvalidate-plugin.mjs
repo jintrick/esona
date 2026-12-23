@@ -172,19 +172,17 @@ export class ResonaUiRule extends Rule {
 
       const fieldPairListComponents = new Set([
         "field_pair_dl",
-        "resident_identity",
-        "resident_keyperson",
       ]);
       for (const dl of document.querySelectorAll("dl")) {
         if (isCodeSample(dl)) continue;
         const isFieldPairContainer =
           Boolean(dl.querySelector(".field-pair"))
-          || ["field-pair-list", "resident-identity", "resident-keyperson"].some((name) => hasClass(dl, name));
+          || ["field-pair-list"].some((name) => hasClass(dl, name));
         if (isFieldPairContainer && !fieldPairListComponents.has(attributeValue(dl, "data-ui"))) {
           report(
             this,
             dl,
-            "Printed field pair list must use a shared component (field_pair_dl, resident_identity, or resident_keyperson)",
+            "Printed field pair list must use a shared component (field_pair_dl)",
           );
         }
       }
@@ -260,11 +258,11 @@ export class ResonaUiRule extends Rule {
         if (nodeTagName(section) !== "section" || children.length !== 2 || nodeTagName(children[0]) !== "h2"
             || !["dl", "ol", "div"].includes(nodeTagName(children[1]))
             || !(children[0].textContent ?? "").trim() || !attributeValue(section, "data-print-id")
-            || !attributeValue(section, "data-print-state")) {
+            || !attributeValue(section, "data-print-state") || attributeValue(section, "data-print-role") !== "section") {
           report(this, section, "Report section must have a name, an ID and one content element");
         }
         if (children.length === 2 && nodeTagName(children[1]) === "div"
-            && (!attributeValue(children[1], "data-print-id") || !attributeValue(children[1], "data-print-state"))) {
+            && (!attributeValue(children[1], "data-print-id") || !attributeValue(children[1], "data-print-state") || attributeValue(children[1], "data-print-role") !== "cell")) {
           report(this, children[1], "Report value must have an ID and a state");
         }
         for (const list of section.querySelectorAll("dl")) {
@@ -287,7 +285,8 @@ export class ResonaUiRule extends Rule {
           if (nodeTagName(part.parent) !== "dl" || entries.length !== 2
               || nodeTagName(entries[0]) !== "dt" || nodeTagName(entries[1]) !== "dd"
               || !(entries[0].textContent ?? "").trim() || !attributeValue(part, "data-print-id")
-              || !attributeValue(part, "data-print-state")) {
+              || !attributeValue(part, "data-print-state")
+              || attributeValue(part, "data-print-role") !== (entries[1]?.querySelector("dl, ol") ? "group" : "cell")) {
             report(this, part, "Report part must have an ID and a named dt and dd inside a dl");
           }
         }

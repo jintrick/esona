@@ -54,7 +54,7 @@ from app.forms.records import (
     restore_calculated_fields as _restore_calculated_fields,
     snapshot as _snapshot,
 )
-from app.forms.printing import _ymd, display, format_print_date, format_short_time, wareki
+from app.forms.printing import _ymd, display, format_print_date, format_short_time, resident_print_context, wareki
 from app import backup, floor_choice, wizard_store
 
 BASE = Path(__file__).parent
@@ -530,7 +530,6 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         print_title_field=form.print_title_field,
         print_callout_field=form.print_callout_field,
         past_history_note_field=form.past_history_note_field,
-        choice_groups=form.print_choice_groups,
         show_address=form.show_address,
         show_diseases=form.show_diseases,
         show_keyperson=form.show_keyperson,
@@ -550,29 +549,9 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
             "facility.tel": config.facility_tel(),
             "facility.fax": config.facility_fax(),
         }
-    if resolved_form.sections and isinstance(resolved_form.sections[0], print_layout.PrintPart):
-        print_context = {
-            "_print_hidden_fields": set(saved_values) - set(values),
-            "resident-name": basic.get("name") or "",
-            "resident-kana": basic.get("kana") or "",
-            "resident-birth-date": wareki(basic.get("birth_date")),
-            "resident-age": basic.get("age"),
-            "resident-sex": basic.get("sex") or "",
-            "resident-care-level": basic.get("care_level") or "",
-            "resident-address": basic.get("address") or "",
-            "key-person-name": basic.get("key_person_name") or "",
-            "key-person-relationship": basic.get("key_person_relationship") or "",
-            "key-person-phone-1": basic.get("key_person_phone_1") or "",
-            "key-person-phone-2": basic.get("key_person_phone_2") or "",
-            "current-diseases": [
-                {"name": disease.get("name") or "", "onset": _onset(disease)}
-                for disease in diseases if disease.get("kind") == "current"
-            ],
-            "past-diseases": [
-                {"name": disease.get("name") or "", "onset": _onset(disease)}
-                for disease in diseases if disease.get("kind") == "past"
-            ],
-        }
+    if resolved_form.sections:
+        print_context = resident_print_context(basic, diseases, _onset)
+        print_context["_print_hidden_fields"] = set(saved_values) - set(values)
         values = saved_values
         provenance = saved_provenance
     print_doc = form.build_print_document(resolved_form, values, provenance, print_context)
@@ -2687,8 +2666,7 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("print-node", "print_node（意味構造で組む印刷面）", "印刷部品", "styleguide/print-node.html", _SG_PRINT_CSS),
     StyleguidePage("report-callout", "report_callout（印刷帳票の左上隅の枠つき強調）", "印刷部品", "styleguide/report-callout.html", _SG_PRINT_CSS),
     StyleguidePage("report-header", "report_header・report_footer（印刷帳票のタイトル行とフッター）", "印刷部品", "styleguide/report-header.html", _SG_PRINT_CSS),
-    StyleguidePage("resident-basic-info", "resident_basic_info・resident_identity・resident_keyperson（印刷帳票の基本情報）", "印刷部品", "styleguide/resident-basic-info.html", _SG_PRINT_CSS),
-    StyleguidePage("report-notes", "report_notes（印刷帳票の参照用リスト）", "印刷部品", "styleguide/report-notes.html", _SG_PRINT_CSS),
+    StyleguidePage("resident-basic-info", "report_section（印刷帳票の基本情報）", "印刷部品", "styleguide/resident-basic-info.html", _SG_PRINT_CSS),
     StyleguidePage("report-section", "report_section（印刷帳票のセクション）", "印刷部品", "styleguide/report-section.html", _SG_PRINT_CSS),
     StyleguidePage("field-pair", "field_pair_dl・field_pair（印刷帳票のラベル＋値）", "印刷部品", "styleguide/field-pair.html", _SG_PRINT_CSS),
 )
@@ -2723,8 +2701,8 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
             sample_part("sample-empty", "備考"),
         )),
         sample_part("sample-appointments", "受診予定", state="filled", records=(
-            (sample_part("sample-date-1", "日付", value="12/1", part="date", state="filled"),),
-            (sample_part("sample-date-2", "日付", value="12/8", part="date", state="filled"),),
+            print_layout.RenderedPrintRecord((sample_part("sample-date-1", "日付", value="12/1", part="date", state="filled"),)),
+            print_layout.RenderedPrintRecord((sample_part("sample-date-2", "日付", value="12/8", part="date", state="filled"),)),
         )),
         sample_part("sample-progress", "経過", value="経過を記載します。", state="filled"),
     )
@@ -2734,12 +2712,12 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
         "print_example": example,
         "print_example_values": {"notes": "印刷項目の値"},
         "report_examples": report_examples,
-        "resident_example": sample_part("sample-resident", "利用者", state="filled", children=(
-            sample_part("sample-resident-name", "氏名", value="見本 花子", state="filled"),
-            sample_part("sample-resident-birth", "生年月日", value="昭和16年4月12日", state="filled"),
-            sample_part("sample-resident-age", "年齢", value="85", unit="歳", state="filled"),
-            sample_part("sample-resident-sex", "性別", value="女", state="filled"),
-            sample_part("sample-resident-care", "要介護度", value="要介護4", state="filled"),
+        "resident_example": sample_part("resident", "利用者", state="filled", children=(
+            sample_part("resident-name", "氏名", value="見本 花子", state="filled"),
+            sample_part("resident-birth-date", "生年月日", value="昭和16年4月12日", state="filled"),
+            sample_part("resident-age", "年齢", value="85", unit="歳", state="filled"),
+            sample_part("resident-sex", "性別", value="女", state="filled"),
+            sample_part("resident-care-level", "要介護度", value="要介護4", state="filled"),
         )),
         # ui.summary_table の見本。最終更新は日時の値で描くので、テンプレートの中では作れない。
         "sg_summaries": [
