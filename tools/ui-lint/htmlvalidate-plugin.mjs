@@ -232,7 +232,6 @@ export class ResonaUiRule extends Rule {
         "js/switcher.js",
         "js/kana.js",
         "js/incremental.js",
-        "js/resident-picker.js",
         "js/form-messages.js",
         "js/toast.js",
       ]) {

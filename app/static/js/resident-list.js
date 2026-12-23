@@ -1,4 +1,5 @@
-// 利用者選択（ui.resident_picker）。全ページ共通で、base.html が読み込む。
+// 利用者一覧のページ（/residents/）の表（picker.html）。このページだけが読み込む。
+// 利用者を選ぶ場面は、利用者選択のコンポーネント（resident-choice.js）を使う。
 //
 // 表は1つだけで、いつも同じ形をしている。
 //   - 何も打っていないとき: 選んだフロアの、在所中の方が並ぶ。
@@ -66,7 +67,6 @@
     const pickers = [...(root.matches?.('[data-picker]') ? [root] : []), ...root.querySelectorAll('[data-picker]')];
     for (const picker of pickers) setUp(picker);
   }
-  window.ResidentPicker = { initialize };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initialize());
   else initialize();
 })();

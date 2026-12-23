@@ -400,23 +400,6 @@ describe("calendar dialog", () => {
     expect(dialog.querySelector("#calendar-dialog-content [data-dialog-header]")).toBeNull();
   });
 
-  it("opens the resident picker in the dialog and focuses its search field", async () => {
-    const dialog = calendarPage();
-    const content = dialog.querySelector("#calendar-dialog-content");
-    const initialize = vi.fn();
-    vi.stubGlobal("ResidentPicker", { initialize });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
-      <h2 class="dialog__title">利用者を選ぶ</h2>
-      <div class="picker" data-picker><input type="text" data-picker-query></div>` }));
-    await loadCalendarScript();
-
-    document.querySelector("[data-calendar-create]").click();
-    await vi.waitFor(() => expect(initialize).toHaveBeenCalledWith(content));
-
-    expect(dialog.open).toBe(true);
-    expect(document.activeElement).toBe(content.querySelector("[data-picker-query]"));
-  });
-
   it("starts at the top every time the dialog content is replaced", async () => {
     const dialog = calendarPage();
     const content = dialog.querySelector("#calendar-dialog-content");
@@ -706,6 +689,30 @@ describe("calendar resident choice", () => {
     expect(requested.searchParams.get("on")).toBe("2026-11-25");
     expect(requested.searchParams.get("calendar_dialog")).toBe("1");
     expect(dialog.open).toBe(true);
+  });
+
+  it("opens the form of a person selected in the picker for the pressed date, in the same dialog", async () => {
+    const dialog = calendarPage();
+    const content = dialog.querySelector("#calendar-dialog-content");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => choicePicker })
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => formHtml });
+    vi.stubGlobal("fetch", fetchMock);
+    await loadChoiceScripts();
+    await loadCalendarScript();
+
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(content.querySelector("[data-resident-choice]")).not.toBeNull());
+    content.querySelector("[data-resident-choice]").dispatchEvent(
+      new window.CustomEvent("resident-selected", { bubbles: true, detail: 421 }),
+    );
+
+    await vi.waitFor(() => expect(content.querySelector("form[data-calendar-form]")).not.toBeNull());
+    const requested = new globalThis.URL(fetchMock.mock.calls[1][0], "http://localhost");
+    expect(requested.pathname).toBe("/calendars/visits/new/421");
+    expect(requested.searchParams.get("on")).toBe("2026-11-25");
+    expect(dialog.open).toBe(true);
+    expect(content.querySelector("[data-resident-choice]")).toBeNull();   // 利用者の一覧が、帳票に置き換わる
   });
 
   it("shows the server's message in the dialog when the picked form cannot be opened", async () => {

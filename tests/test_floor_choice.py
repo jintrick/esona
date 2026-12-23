@@ -58,6 +58,12 @@ def _checked(html: str, name: str) -> str | None:
     return None if radio is None else radio["value"]
 
 
+def _checked_popup_floor(html: str) -> str | None:
+    """ポップアップの利用者選択（コンポーネント）のフロアで、チェックされている値。欄の名前は描くたびに変わる。"""
+    radio = BeautifulSoup(html, "html.parser").select_one('[role="radiogroup"] input[type="radio"]:checked')
+    return None if radio is None else radio["value"]
+
+
 def _cookie(value: str | None) -> dict[str, str]:
     """覚えたフロアの Cookie を付けるヘッダー。None なら何も付けない（まだ何も覚えていない）。"""
     return {} if value is None else {"Cookie": f"esona_floor={quote(value)}"}
@@ -91,7 +97,7 @@ def test_popup_pickers_use_the_remembered_floor_and_ignore_the_url(client):
     for path in ("/ns_summary/pick", "/calendars/visits/new"):
         response = client.get(path, params={"ward": "２Fフロア"}, headers=_cookie(SHINKAN_2F))
         assert response.status_code == 200, path
-        assert _checked(response.text, "ward") == SHINKAN_2F, path
+        assert _checked_popup_floor(response.text) == SHINKAN_2F, path
 
 
 # --- 看護処置状況（フロアは日誌と同じ。「すべて」は無い） ----------------------------------

@@ -1097,12 +1097,13 @@ def test_dashboard_links_to_every_entry_page(client):
     assert "<dialog" in page
 
 
-def test_waiting_list_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch):
+@pytest.mark.parametrize("url", ["/calendars/admissions/new", "/calendars/visits/new", "/ns_summary/pick"])
+def test_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch, url):
     def unreachable():
         raise psycopg2.OperationalError("接続できません")
 
     monkeypatch.setattr(importer, "fetch_resident_directory", unreachable)
-    picker = client.get("/calendars/admissions/new")
+    picker = client.get(url)
     assert picker.status_code == 503
 
 
@@ -3887,7 +3888,7 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     assert store.get(summary_id)["field_values"]["notes"] == edited_note
 
 
-def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
+def test_resident_list_preselects_the_operators_floor(client, monkeypatch):
     """利用者を選ぶ画面の初期選択は、その端末で最後に操作した職員の初期表示フロア。分からなければ「すべて」。"""
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → 「すべて」
     page = client.get("/residents/").text
@@ -3910,16 +3911,9 @@ def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
 # ---------------------------------------------------------------------------
 # 利用者選択と、帳票ごとのURL
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("path, href", [
-    ("/residents/", "/residents/{}"),
-    # 帳票の入口（ダッシュボードのポップアップ）は、選ぶとその利用者のその帳票の一覧へ移る
-    ("/ns_summary/pick", "/residents/{}/ns_summary"),
-    ("/cw_summary/pick", "/residents/{}/cw_summary"),
-    ("/specified_disease/pick", "/residents/{}/specified_disease"),
-])
-def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, path, href):
+def test_resident_list_page_lists_everyone_and_links_to_each_resident(client, ptid, monkeypatch):
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → フロアは「すべて」
-    page = client.get(path)
+    page = client.get("/residents/")
     assert page.status_code == 200
     html = page.text
     assert "data-picker-query" in html and _checked_floor(html) == ""
@@ -3927,7 +3921,7 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     directory = db.imedic_query("resident_directory.sql")
     assert len(rows) == len(directory)                              # 台帳の全員が入っている
     rendered_rows = _soup(html).select("tr[data-href]")
-    assert [row_href for _, row_href, _, _, _ in rows] == [href.format(row["ptid"]) for row in directory]
+    assert [row_href for _, row_href, _, _, _ in rows] == [f"/residents/{row['ptid']}" for row in directory]
     assert [resident_id for _, _, resident_id, _, _ in rows] == [row["resident_number"] or "" for row in directory]
     assert [row.select_one("td.num").get_text(strip=True) for row in rendered_rows] == [
         row["resident_number"] or "" for row in directory
@@ -3940,18 +3934,24 @@ def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, mo
     assert flags == sorted(flags, reverse=True)
 
 
-def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
+def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, cleanup):
     r = client.post(summary_url("kango", ptid), data={"written_on": "2026-10-03"}, follow_redirects=False)
     cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", r.headers["location"]).group(1)))
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
     cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", disease.headers["location"]).group(1)))
-    row = lambda html, form_slug: re.search(
-        rf'<tr [^>]*data-href="/residents/{ptid}/{form_slug}".*?</tr>', html, flags=re.S,
-    ).group(0)
-    assert "2026/10/3" in row(client.get("/ns_summary/pick").text, "ns_summary")
-    assert "2026/10/3" not in row(client.get("/cw_summary/pick").text, "cw_summary")
-    assert "2026/10/4" in row(client.get("/specified_disease/pick").text, "specified_disease")
-    assert "2026/10/4" not in row(client.get("/ns_summary/pick").text, "ns_summary")
+
+    def picked_row(html, form_slug):
+        # 断片は、選ぶと移る帳票の名前を持つ。行は利用者選択のコンポーネントが描く。
+        wrapper = _soup(html).select_one(f'[data-records-slug="{form_slug}"] [data-resident-choice]')
+        assert wrapper is not None, form_slug
+        row = wrapper.select_one(f'tr[data-ptid="{ptid}"]')
+        assert row is not None, form_slug
+        return row.select("td")[-1].get_text(strip=True)
+
+    assert picked_row(client.get("/ns_summary/pick").text, "ns_summary") == "2026/10/3"
+    assert picked_row(client.get("/cw_summary/pick").text, "cw_summary") != "2026/10/3"
+    assert picked_row(client.get("/specified_disease/pick").text, "specified_disease") == "2026/10/4"
+    assert picked_row(client.get("/ns_summary/pick").text, "ns_summary") != "2026/10/4"
 
 
 def test_form_urls_are_separated_and_mismatches_go_to_the_resident_page(client, ptid, cleanup):

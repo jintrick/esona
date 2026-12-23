@@ -35,7 +35,6 @@
   function initializeCalendarForm() {
     window.DataTable?.initialize(dialogContent);
     window.Switcher?.initialize(dialogContent);
-    window.ResidentPicker?.initialize(dialogContent);
     window.ResidentChoice?.initialize(dialogContent);
     window.SummaryForm?.initialize(dialogContent);
     window.CopyPanel?.initialize(dialogContent);
@@ -218,7 +217,6 @@
     const monthButton = event.target.closest("[data-calendar-month]");
     const createButton = event.target.closest("[data-calendar-create]");
     const editLink = event.target.closest("[data-calendar-edit]");
-    const residentLink = event.target.closest("[data-calendar-resident]");
     const deleteButton = event.target.closest("[data-calendar-delete]");
     const printButton = event.target.closest("[data-calendar-print]");
     const guidanceButton = event.target.closest("[data-external-guidance]");
@@ -229,9 +227,6 @@
       else if (editLink) {
         event.preventDefault();
         await openForm(editLink.href);
-      } else if (residentLink) {
-        event.preventDefault();
-        await openNewForm(residentLink.dataset.calendarResident);
       } else if (deleteButton) await deleteSummary(deleteButton);
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {

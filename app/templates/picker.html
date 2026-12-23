@@ -1,9 +1,44 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
-{# 利用者選択のページ（/residents/）。帳票の入口の利用者選択は、ダッシュボードのポップアップ（resident_picker_fragment.html）。 #}
+{# 利用者一覧のページ（/residents/）。利用者を見て探し、その方のページへ進む。
+   利用者を選ぶ場面は利用者選択のコンポーネント（app/resident_picker.py）を使う。 #}
 {% block title %}{{ title }}{% endblock %}
 {% block crumbs %}{{ ui.crumbs([(crumb, none, "person")]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title(title, lead) }}
-{{ ui.resident_picker(people, wards, default_ward, href_base, url_param="ward") }}
+{%- set in_count = people|selectattr("in_residence")|list|length -%}
+{%- set options = [{"value": "", "label": "すべて", "count": in_count}] -%}
+{%- for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor %}
+<div class="picker" data-picker>
+  <div class="toolbar no-print">
+    {{ ui.incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
+    {{ ui.switcher("ward", options, selected=default_ward, label="フロア", floor_memory=true, floor_url="ward") }}
+    <span class="text-note">表示 <span data-picker-count>{{ in_count }}</span>名</span>
+  </div>
+  <p class="text-note" data-picker-note hidden></p>
+  <table class="data-table">
+    <thead><tr><th>病棟</th><th>居室</th><th class="num">ID</th><th>氏名</th><th>フリガナ</th><th class="num">年齢</th><th>性別</th><th>入所日</th></tr></thead>
+    <tbody>
+    {% for p in people %}
+      {%- set ward = p.ward_name or "" -%}
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}" data-href="{{ href_base }}{{ p.ptid }}" data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+          {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
+        <td>{{ ward }}</td>
+        {% if p.in_residence -%}
+        <td>{{ p.room or "" }}{% if p.bed %}-{{ p.bed }}{% endif %}</td>
+        {%- else -%}
+        <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
+        {%- endif %}
+        <td class="num">{{ p.resident_number or "" }}</td>
+        <td><a href="{{ href_base }}{{ p.ptid }}">{{ p.name }}</a></td>
+        <td>{{ p.kana or "" }}</td>
+        <td class="num">{{ p.age if p.age is not none else "" }}</td>
+        <td>{{ p.sex }}</td>
+        <td data-sort-value="{{ p.admission_date or '' }}">{{ p.admission_date|ymd }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<script src="{{ static('js/resident-list.js') }}" defer></script>
 {% endblock %}

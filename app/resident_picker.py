@@ -96,9 +96,11 @@ def render(
     templates: Jinja2Templates,
     floor_values: Callable[[Request, list[Person]], tuple[list[dict[str, Any]], str]],
     extra_columns: Sequence[ExtraColumn] = (),
+    people: list[Person] | None = None,
 ) -> Markup:
-    """候補を取得し、置き場所に依存しない選択部品を描く。"""
-    people = importer.fetch_resident_directory()
+    """候補を描く。people を渡せば、その人たちを使う（i-MEDIC を読まない）。渡さなければ台帳の全員を読む。"""
+    if people is None:
+        people = importer.fetch_resident_directory()
     wards, default_ward = floor_values(request, people) if choice.floors else ([], "")
     html = templates.env.get_template("_resident_picker.html").render(
         request=request,

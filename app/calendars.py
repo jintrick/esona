@@ -19,6 +19,8 @@ class CalendarDefinition:
     planned_month_field: str
     order_field: str
     display_fields: tuple[str, ...]
+    # 「予定を追加」の利用者選択の選び方。
+    resident_choice: resident_picker.Choice = resident_picker.by_floor
 
     @property
     def has_documents(self) -> bool:
@@ -45,8 +47,8 @@ class ImedicCalendarDefinition:
     record_id_field: str = ""
     waiting_list_form_key: str = ""
     has_deleted_switch: bool = False
-    # 「待機者を登録」の利用者選択の選び方。None なら、受診予定と同じ ui.resident_picker を使う。
-    resident_choice: resident_picker.Choice | None = None
+    # 「待機者を登録」の利用者選択の選び方。
+    resident_choice: resident_picker.Choice = resident_picker.by_floor
 
     @property
     def has_documents(self) -> bool:
