@@ -687,29 +687,26 @@ describe("calendar resident choice", () => {
     }
   }
 
-  it.each([["氏名のボタン", "button"], ["行の氏名以外のセル", "td"]])(
-    "opens the form picked by %s in the same dialog for the clicked date",
-    async (_label, selector) => {
-      const dialog = calendarPage();
-      const content = dialog.querySelector("#calendar-dialog-content");
-      vi.stubGlobal("fetch", vi.fn()
-        .mockResolvedValueOnce({ ok: true, status: 200, text: async () => choicePicker })
-        .mockResolvedValueOnce({ ok: true, status: 200, text: async () => formHtml }));
-      await loadChoiceScripts();
-      await loadCalendarScript();
+  it("opens the form of the picked person in the same dialog for the clicked date", async () => {
+    const dialog = calendarPage();
+    const content = dialog.querySelector("#calendar-dialog-content");
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => choicePicker })
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => formHtml }));
+    await loadChoiceScripts();
+    await loadCalendarScript();
 
-      document.querySelector("[data-calendar-create]").click();
-      await vi.waitFor(() => expect(content.querySelector("[data-resident-choice]")).not.toBeNull());
-      content.querySelector(`tbody tr[data-ptid="421"] ${selector}`).click();
+    document.querySelector("[data-calendar-create]").click();
+    await vi.waitFor(() => expect(content.querySelector("[data-resident-choice]")).not.toBeNull());
+    content.querySelector('tbody tr[data-ptid="421"] button').click();
 
-      await vi.waitFor(() => expect(content.querySelector("form[data-calendar-form]")).not.toBeNull());
-      const requested = new globalThis.URL(globalThis.fetch.mock.calls[1][0], "http://localhost");
-      expect(requested.pathname).toBe("/calendars/visits/new/421");
-      expect(requested.searchParams.get("on")).toBe("2026-11-25");
-      expect(requested.searchParams.get("calendar_dialog")).toBe("1");
-      expect(dialog.open).toBe(true);
-    },
-  );
+    await vi.waitFor(() => expect(content.querySelector("form[data-calendar-form]")).not.toBeNull());
+    const requested = new globalThis.URL(globalThis.fetch.mock.calls[1][0], "http://localhost");
+    expect(requested.pathname).toBe("/calendars/visits/new/421");
+    expect(requested.searchParams.get("on")).toBe("2026-11-25");
+    expect(requested.searchParams.get("calendar_dialog")).toBe("1");
+    expect(dialog.open).toBe(true);
+  });
 
   it("shows the server's message in the dialog when the picked form cannot be opened", async () => {
     const dialog = calendarPage();

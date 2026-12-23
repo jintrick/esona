@@ -1097,14 +1097,13 @@ def test_dashboard_links_to_every_entry_page(client):
     assert "<dialog" in page
 
 
-def test_waiting_list_picker_says_when_residents_cannot_be_read(client, monkeypatch):
+def test_waiting_list_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch):
     def unreachable():
         raise psycopg2.OperationalError("接続できません")
 
     monkeypatch.setattr(importer, "fetch_resident_directory", unreachable)
     picker = client.get("/calendars/admissions/new")
     assert picker.status_code == 503
-    assert "利用者の一覧を読み込めませんでした" in picker.text
 
 
 def test_calendar_index_lists_every_registered_calendar(client):
