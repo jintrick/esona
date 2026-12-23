@@ -184,7 +184,7 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 使う部品は、画面で分かれる。
 
-- 今ある画面（利用者一覧のページ・ホーム・カレンダー）: `ui.resident_picker`。
+- 今ある画面（ホーム・カレンダーなど）: `ui.resident_picker`。利用者一覧のページは閲覧用の一覧。
 - 新しい画面: `app/resident_picker.py`（下の「利用者選択のコンポーネント」）。
 
 `ui.resident_picker` は、入口ごとに違うのは「選んだ後の行き先」と「足す列」だけにする。その動きは次のとおり。
@@ -200,28 +200,70 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 ### 利用者選択のコンポーネント（新しい画面で使う）
 
-新しい画面で利用者を選ばせるときは `app/resident_picker.py` を使う（`docs/adr/0031-resident-picker-declared-in-python.md`）。書くのは、定義とボタンの配置だけ。
+新しい画面で利用者を選ぶときは、サーバー側で `app.main.render_resident_choice(request, choice, extra_columns=())` を呼び、返された HTML をテンプレートに渡す。選び方 `resident_picker.by_floor` は在所中の方をフロア別に、`resident_picker.by_registration` は在所中でない方を登録日の新しい順に10名ずつ並べる。検索はどちらも全員を対象にする。
+
+追加列は `resident_picker.ExtraColumn(header, values)` を `extra_columns` に並べて渡す。値は画面側で一括取得し、整数の `ptid` をキー、表示する文字列を値とする辞書にする。欠けている値は空欄になる。前回記載日には `store.last_written(form_type)` を取得して日付を表示用文字列に整える。
+
+#### ページ内
 
 ```python
-def new_schedule(ptid: int, *, on: dt.date | None = None) -> str:
-    return f"/schedule/new/{ptid}" + (f"?on={on.isoformat()}" if on else "")
+picker = render_resident_choice(request, resident_picker.by_registration)
+# picker をページのテンプレートに渡す
+```
 
-SCHEDULE_BUTTON = resident_picker.button(   # モジュールの読み込み時に1回だけ定義する
-    label="予定を登録",
-    heading="利用者を選択",
-    choice=resident_picker.by_registration,
-    after=resident_picker.ContinueInDialog(new_schedule),
+```jinja
+<section id="resident-selection">
+  <h2>利用者を選ぶ</h2>
+  {{ picker }}
+</section>
+```
+
+```js
+const host = document.querySelector("#resident-selection");
+host.addEventListener("resident-selected", ({ detail: ptid }) => {
+  window.location.assign(`/residents/${ptid}`);
+});
+window.ResidentChoice.initialize(host);
+```
+
+#### ポップアップ内
+
+画面側で前回記載日を整形した `dates_by_ptid` を用意し、次のように一覧を渡す。
+
+```python
+picker = render_resident_choice(
+    request, resident_picker.by_floor,
+    extra_columns=(resident_picker.ExtraColumn("前回の記載日", dates_by_ptid),),
 )
 ```
 
 ```jinja
-{{ schedule_button(on=day.date) }}   {# 画面のテンプレートに値として渡して置く #}
+{{ ui.button("利用者を選ぶ", kind="secondary", attrs='id="open-resident-selection"') }}
+<dialog id="resident-dialog" class="dialog" aria-labelledby="resident-dialog-title">
+  <form method="dialog" class="dialog__bar">
+    <h2 id="resident-dialog-title">利用者を選ぶ</h2>
+    {{ ui.button("閉じる", kind="secondary", type="submit") }}
+  </form>
+  <div id="resident-dialog-body" class="dialog__content">{{ picker }}</div>
+</dialog>
 ```
 
-- 選び方（`choice`）: `by_floor` は在所中の方をフロア別に。`by_registration` は在所中でない方を登録日の新しい順に10名ずつ。どちらも欄に打つと全員から探す。
-- 行き先（`after`）: `NavigateTo` はページを移る。`ContinueInDialog` は同じポップアップに、返る URL の HTML 断片を表示する。
-- 起動ごとの値は、行き先の関数のキーワード専用引数にする（値は日付だけ）。
-- 前回の記載日の列は `extra_column=resident_picker.last_written("ns_summary")` で足す。
+```js
+const dialog = document.querySelector("#resident-dialog");
+const host = document.querySelector("#resident-dialog-body");
+document.querySelector("#open-resident-selection").addEventListener("click", () => {
+  dialog.showModal();
+});
+host.addEventListener("resident-selected", ({ detail: ptid }) => {
+  dialog.close();
+  openRecordList(ptid);
+});
+window.ResidentChoice.initialize(host);
+```
+
+`openRecordList` は画面側の処理。検索欄には `autofocus` が付き、ダイアログを開くと検索欄にフォーカスする。氏名のボタンには Tab で移り、Enter または Space で選べる。行の余白を押しても選べる。選ぶと整数の内部キー `ptid` が `resident-selected` イベントの `detail` に入り、親へ伝わる。
+
+一覧を後から取得する場合は画面側が取得先とエラー表示を持ち、HTML を挿入した後に同じ `ResidentChoice.initialize(host)` を呼ぶ。初期化の繰り返しで操作が重複することはない。見出し、ダイアログの開閉、選択後の動作は画面側が決める。
 
 ## 6.2 URLの形（帳票ごとに分ける）
 
@@ -229,7 +271,7 @@ SCHEDULE_BUTTON = resident_picker.button(   # モジュールの読み込み時�
 |---|---|
 | `/` | ホーム（各画面への入口） |
 | `/calendars/` | カレンダーの一覧 → 各カレンダー（`/calendars/{キー}`）へ |
-| `/residents/?ward=` | 利用者を選ぶ → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
+| `/residents/?ward=` | 利用者の一覧を見る → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
 | `/residents/{ptid}` | その方のサマリーの履歴 |
 | `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
 | `/ns_summary/pick` | ホームのポップアップに入れる利用者選択（HTML 断片。ページではない） |

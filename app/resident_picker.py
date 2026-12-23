@@ -1,25 +1,16 @@
-"""利用者選択のコンポーネント。選び方・見出し・追加の列・行き先を `button()` で1回指定して使う（docs/adr/0031）。
-
-使い方は docs/ui-guidelines.md 6.1。一覧の取得先は `register_route()` が1つだけ登録し、
-ブラウザーは登録済みの定義を指す key と起動ごとの引数だけを送る。
-"""
+"""利用者選択の一覧を描き、選び方に応じた候補を返す。"""
 from __future__ import annotations
 
-import datetime as dt
-import inspect
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from functools import partial
 from typing import Any
-from urllib.parse import urlencode
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import Request
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from app import importer, store
+from app import importer
 
 Person = dict[str, Any]
 
@@ -87,125 +78,35 @@ by_registration = Choice(
 @dataclass(frozen=True)
 class ExtraColumn:
     header: str
-    form_key: str
-    fetch: Callable[[str], dict[int, dt.date]]
+    values: Mapping[int, str]
 
 
-def last_written(form_key: str) -> ExtraColumn:
-    """帳票の「前回の記載日」の列。"""
-    return ExtraColumn("前回の記載日", form_key, store.last_written)
-
-
-@dataclass(frozen=True)
-class NavigateTo:
-    """選んだら、ページを移る。url_for(ptid, *, 起動ごとの日付) が行き先の URL を返す。"""
-
-    url_for: Callable[..., str]
-
-
-@dataclass(frozen=True)
-class ContinueInDialog:
-    """選んだら、同じポップアップで url_for の返す HTML 断片を表示する。"""
-
-    url_for: Callable[..., str]
-
-
-def _launch_values(url_for: Callable[..., str], values: dict[str, Any]) -> dict[str, dt.date]:
-    """起動ごとの引数を検証する。受け付けるのは url_for のキーワード専用引数だけで、値は日付。"""
-    # partial で固定した引数もキーワード専用に見えるので除く。除かないと、ブラウザーから上書きできる。
-    fixed = url_for.keywords if isinstance(url_for, partial) else {}
-    accepted = {
-        name: parameter for name, parameter in inspect.signature(url_for).parameters.items()
-        if parameter.kind is inspect.Parameter.KEYWORD_ONLY and name not in fixed
-    }
-    unknown = set(values) - set(accepted)
-    if unknown:
-        raise ValueError(f"利用者選択に渡せない引数です: {', '.join(sorted(unknown))}")
-    result: dict[str, dt.date] = {}
-    for name, value in values.items():
-        if value is None:
-            continue
-        result[name] = value if isinstance(value, dt.date) else dt.date.fromisoformat(value)
-    missing = [name for name, parameter in accepted.items()
-               if parameter.default is inspect.Parameter.empty and name not in result]
-    if missing:
-        raise ValueError(f"利用者選択に必要な引数がありません: {', '.join(missing)}")
-    return result
-
-
-@dataclass(frozen=True)
-class Picker:
-    key: str
-    label: str
-    heading: str
-    choice: Choice
-    after: NavigateTo | ContinueInDialog
-    extra_column: ExtraColumn | None
-
-    def __call__(self, **launch: Any) -> Markup:
-        """起動するボタンを描く。テンプレートで `{{ some_button() }}` と置く。"""
-        if _templates is None:
-            raise RuntimeError("利用者選択の取得先が登録されていません。")
-        query = urlencode({name: value.isoformat()
-                           for name, value in _launch_values(self.after.url_for, launch).items()})
-        url = f"/resident-pickers/{self.key}" + (f"?{query}" if query else "")
-        ui = _templates.env.get_template("_ui.html").module
-        return Markup(ui.button(self.label, kind="secondary", data_attrs={"resident-picker-url": url}))
-
-
-_pickers: dict[str, Picker] = {}
-_templates: Jinja2Templates | None = None
-
-
-def button(
-    *, label: str, heading: str, choice: Choice, after: NavigateTo | ContinueInDialog,
-    extra_column: ExtraColumn | None = None,
-) -> Picker:
-    """利用者選択のボタンを定義して登録する。モジュールの読み込み時に1回だけ呼ぶ。"""
-    # 定義の中身から作らない。行き先の関数は名前で区別できず、再起動の後に別の行き先を指さないようにもする。
-    key = secrets.token_urlsafe(16)
-    picker = Picker(key, label, heading, choice, after, extra_column)
-    _pickers[key] = picker
-    return picker
-
-
-def build_rows(people: list[Person], choice: Choice, href_for: Callable[[int], str]) -> list[Person]:
-    """探せる人を選び方の順に並べ、行き先と、欄が空のときに並べるかを付ける。"""
+def build_rows(people: list[Person], choice: Choice) -> list[Person]:
+    """検索できる人を選び方の順に並べ、初期表示の対象と状態を付ける。"""
     return [
-        {**person, "href": href_for(person["ptid"]),
-         "listed": choice.listed(person), "faded": choice.faded(person)}
+        {**person, "listed": choice.listed(person), "faded": choice.faded(person)}
         for person in choice.order(people) if choice.searched(person)
     ]
 
 
-def register_route(
-    app: FastAPI,
+def render(
+    request: Request,
+    choice: Choice,
+    *,
     templates: Jinja2Templates,
     floor_values: Callable[[Request, list[Person]], tuple[list[dict[str, Any]], str]],
-) -> None:
-    """一覧の取得先を登録する。floor_values は病棟の一覧と、最初に選ぶフロアを返す。"""
-    global _templates
-    _templates = templates
-
-    def fragment(request: Request, key: str):
-        picker = _pickers.get(key)
-        if picker is None:
-            raise HTTPException(404, "利用者選択が見つかりません。画面を読み込み直してください。")
-        try:
-            launch = _launch_values(picker.after.url_for, dict(request.query_params))
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        choice = picker.choice
-        people = importer.fetch_resident_directory()
-        wards, default_ward = floor_values(request, people) if choice.floors else ([], "")
-        extra = picker.extra_column
-        return templates.TemplateResponse(request, "_resident_picker.html", {
-            "heading": picker.heading, "choice": choice,
-            "rows": build_rows(people, choice, lambda ptid: picker.after.url_for(ptid, **launch)),
-            "wards": wards, "default_ward": default_ward,
-            "extra_header": extra.header if extra else "",
-            "extra": extra.fetch(extra.form_key) if extra else {},
-            "continues": isinstance(picker.after, ContinueInDialog),
-        })
-
-    app.add_api_route("/resident-pickers/{key}", fragment, methods=["GET"], response_class=HTMLResponse)
+    extra_columns: Sequence[ExtraColumn] = (),
+) -> Markup:
+    """候補を取得し、置き場所に依存しない選択部品を描く。"""
+    people = importer.fetch_resident_directory()
+    wards, default_ward = floor_values(request, people) if choice.floors else ([], "")
+    html = templates.env.get_template("_resident_picker.html").render(
+        request=request,
+        choice=choice,
+        rows=build_rows(people, choice),
+        wards=wards,
+        default_ward=default_ward,
+        extra_columns=extra_columns,
+        floor_name=f"resident_picker_ward_{secrets.token_hex(8)}",
+    )
+    return Markup(html)

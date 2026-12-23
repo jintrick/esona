@@ -1187,7 +1187,10 @@ def _picker_values(
     return wards, floor_choice.initial_floor(request, url_ward, choices, fallback)
 
 
-resident_picker.register_route(app, templates, _picker_values)
+def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=()):
+    return resident_picker.render(
+        request, choice, templates=templates, floor_values=_picker_values, extra_columns=extra_columns,
+    )
 
 
 def _nursing_care_floor_options(people: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, tuple[str, ...]]]:

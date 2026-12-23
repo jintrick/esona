@@ -1,9 +1,10 @@
-// 利用者選択のコンポーネント（app/resident_picker.py）。全ページ共通で、base.html が dialog-content.js の後に読み込む。
-// ボタンを押すと共通の枠に一覧を読み込み、検索・フロア・ページの切り替え・選択を扱う。
-// 対象・順序・列・ページの人数はサーバーが決めて HTML に持たせ、ここは選び方の名前を知らない。
-// 全員の行を受け取ってから絞り込むので、ページに区切っても全員から探せる。
 (() => {
+  const initialized = new WeakSet();
+
   function setUp(root) {
+    if (initialized.has(root)) return;
+    initialized.add(root);
+    window.DataTable.initialize(root);
     const table = root.querySelector("table");
     const body = table.tBodies[0];
     const count = root.querySelector("[data-choice-count]");
@@ -65,24 +66,23 @@
       page += 1;
       draw();
     });
-    // 行き先は氏名のリンクだけ。行の余白を押したときも、そのリンクを押したことにする。
     body.addEventListener("click", (event) => {
-      const link = event.target.closest("a");
-      if (!link) {
-        event.target.closest("tr")?.querySelector("a")?.click();
-      } else if (root.hasAttribute("data-continues")) {
-        event.preventDefault();
-        window.DialogContent.load(link, link.href);
-      }
+      const row = event.target.closest("tr");
+      if (!row || row.hidden || !body.contains(row)) return;
+      root.dispatchEvent(new CustomEvent("resident-selected", {
+        bubbles: true,
+        detail: Number(row.dataset.ptid),
+      }));
     });
   }
 
-  window.DialogContent.register("[data-resident-choice]", (content) => {
-    for (const root of content.querySelectorAll("[data-resident-choice]")) setUp(root);
-  });
+  function initialize(host = document) {
+    const roots = [
+      ...(host.matches?.("[data-resident-choice]") ? [host] : []),
+      ...host.querySelectorAll("[data-resident-choice]"),
+    ];
+    for (const root of roots) setUp(root);
+  }
 
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest?.("[data-resident-picker-url]");
-    if (button) window.DialogContent.load(button, JSON.parse(button.dataset.residentPickerUrl));
-  });
+  window.ResidentChoice = { initialize };
 })();

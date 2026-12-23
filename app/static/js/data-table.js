@@ -45,8 +45,12 @@
     return (a, b) => collator.compare(a, b);
   }
 
+  const initialized = new WeakSet();
+
   function setUp(table) {
+    if (initialized.has(table)) return;
     if (table.dataset.sort === 'off' || !table.tHead || table.tBodies.length === 0) return;
+    initialized.add(table);
     const body = table.tBodies[0];
     const headers = Array.from(table.tHead.rows[0].cells);
     const original = Array.from(body.rows);       // 元の並び（サーバーが返した順）
