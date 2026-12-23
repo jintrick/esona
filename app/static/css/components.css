@@ -123,7 +123,7 @@
 .print-iframe { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
 @media print { .print-iframe { display: none !important; } }
 
-/* --- 利用者選択（ui.resident_picker） --- */
+/* --- 利用者選択（ui.resident_picker は利用者一覧のページ、resident-choice は利用者を選ぶ場面） --- */
 .picker { margin: var(--space-3) 0; }
 .picker--searching .choices { opacity: .4; pointer-events: none; }   /* 打って探している間、フロアの切り替えは効かない */
 /* 利用者選択のコンポーネント（app/resident_picker.py）。氏名からも行の余白からも選べる */

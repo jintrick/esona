@@ -180,68 +180,20 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 | 表を絞り込むだけ | `{{ ui.incremental_input(target="#表のid") }}`。行に `data-id` と `data-kana` を付ける。スクリプトは書かない |
 | ほかの条件（フロアの切り替えなど）と組み合わせる | `target` を省き、スクリプトで `Incremental.attach(input, (query) => ...)`。利用者選択がこの形 |
 
-## 6.1 利用者を選ぶ場面は「利用者選択」の部品を使う
+## 6.1 利用者を選ぶ場面は「利用者選択のコンポーネント」を使う
 
-使う部品は、画面で分かれる。
+利用者を選ぶ場面は、すべて `app/resident_picker.py` のコンポーネントを使う。ホームの帳票のボタン、受診予定の「予定を追加」、入所SSカレンダーの「待機者を登録」、今後の画面も同じ。
 
-- ホーム・利用者一覧（`/residents/`）・受診予定カレンダーの「予定を追加」: `ui.resident_picker`。利用者一覧のページは閲覧用の一覧。
-- 入所SSカレンダーの「待機者を登録」と、新しい画面: `app/resident_picker.py`（下の「利用者選択のコンポーネント」）。入所SSカレンダーは `app/calendars.py` の `ImedicCalendarDefinition.resident_choice` に `resident_picker.by_registration` を指定する。選ばれた人のIDは、カレンダーの共通処理（`static/js/calendar.js` の `openNewForm`）が受け取り、同じポップアップで帳票を開く。
+- サーバー側で `app.main.render_resident_choice(request, choice, extra_columns=())` を呼び、返された HTML をテンプレートに渡す。選び方は `resident_picker.by_floor`（在所中の方をフロア別に並べる）か `resident_picker.by_registration`（在所中でない方を登録日の新しい順に10名ずつ並べる）。検索はどちらも全員を対象にする。
+- 動き（`app/static/js/resident-choice.js`）: 表は1つだけで、いつも同じ形。何も打っていないときは、選んだフロアの在所中の方が並ぶ。欄に打つと、全フロアと退所済みの方から探す。欄は「打ちながら絞り込む欄」（6.0）の決まりに従う。進むのは、行を押したときだけ。行のどこを押しても選べる。欄は1つ（IDとフリガナで分けない）。
+- 選ばれた人は、`resident-selected` イベントの `detail`（内部キー ptid）で受け取る。その後どこへ進むかは、使う画面が決める。ホームでは押した帳票のその利用者の一覧（`/residents/{ptid}/{帳票}`）へ移り、受診予定ではポップアップの中でその人の入力を開く。
+- ホームのポップアップでは、その帳票の「前回の記載日」の列を `ExtraColumn` で足す。選ぶ前に、書いてあるかどうかが分かる。列は日付の順に並べ替えられる。
 
-`ui.resident_picker` は、入口ごとに違うのは「選んだ後の行き先」と「足す列」だけにする。その動きは次のとおり。
-
-- 表は1つだけで、いつも同じ形。途中で別の見た目に入れ替えない（使う人の頭の中の像を崩さないため）。
-- 何も打っていないとき: 選んだフロアの、在所中の方が並ぶ。フロアの初期選択は、URL の `ward`・覚えたフロア・職員の初期表示フロアの順（6章）。
-- 欄に打ったとき: 全フロアと退所済みの方から探す。欄は「打ちながら絞り込む欄」（6.0）で、動きはそちらの決まりに従う。
-- 並びは 在所中 → 退所済み。退所済みの方は退所日の新しい順で、文字を薄くし、居室の列に「退所 2026/3/5」と出す。
-- 進むのは、行を押したときだけ。行のどこを押しても選べる。
-- 欄は1つ（IDとフリガナで分けない）。ページを開いたら、欄にカーソルがある。
-- 帳票の入口は、ホームの帳票のボタンで開くポップアップ（`<dialog>`）の利用者選択。帳票ごとの利用者選択のページは置かない。選ぶと、その利用者のその帳票の一覧へ移る（記録が無い方でも同じ）。一覧から新規作成と、保存済みの記録へ行く。
-- 帳票の入口では、その帳票の「前回の記載日」の列を足す。選ぶ前に、書いてあるかどうかが分かる。
-
-### 利用者選択のコンポーネント（新しい画面で使う）
-
-新しい画面で利用者を選ぶときは、サーバー側で `app.main.render_resident_choice(request, choice, extra_columns=())` を呼び、返された HTML をテンプレートに渡す。選び方 `resident_picker.by_floor` は在所中の方をフロア別に、`resident_picker.by_registration` は在所中でない方を登録日の新しい順に10名ずつ並べる。検索はどちらも全員を対象にする。
-
-追加列は `resident_picker.ExtraColumn(header, values)` を `extra_columns` に並べて渡す。値は画面側で一括取得し、整数の `ptid` をキー、表示する文字列を値とする辞書にする。欠けている値は空欄になる。前回記載日には `store.last_written(form_type)` を取得して日付を表示用文字列に整える。
-
-#### ページ内
+`app/static/js/resident-choice.js` は `base.html` が全ページで読み込む。ポップアップに入れるときは、取得した断片の中の `[data-resident-choice]` を `ResidentChoice.initialize(root)` で初期化する。
 
 ```python
-picker = render_resident_choice(request, resident_picker.by_registration)
-# picker をページのテンプレートに渡す
-```
-
-```jinja
-<section id="resident-selection">
-  <h2>利用者を選ぶ</h2>
-  {{ picker }}
-</section>
-```
-
-```js
-const host = document.querySelector("#resident-selection");
-host.addEventListener("resident-selected", ({ detail: ptid }) => {
-  window.location.assign(`/residents/${ptid}`);
-});
-window.ResidentChoice.initialize(host);
-```
-
-#### ポップアップ内
-
-画面側で前回記載日を整形した `dates_by_ptid` を用意し、次のように一覧を渡す。
-
-```python
-picker = render_resident_choice(
-    request, resident_picker.by_floor,
-    extra_columns=(resident_picker.ExtraColumn("前回の記載日", dates_by_ptid),),
-)
-```
-
-```jinja
-{{ ui.button("利用者を選ぶ", kind="secondary", attrs='id="open-resident-selection"') }}
-{% call(slot) ui.dialog("resident-dialog", "利用者を選ぶ") %}
-  {% if slot == "body" %}{{ picker }}{% endif %}
-{% endcall %}
+picker = render_resident_choice(request, resident_picker.by_floor)
+# picker をテンプレートに渡す
 ```
 
 ```js
@@ -250,12 +202,12 @@ popup.content.addEventListener("resident-selected", ({ detail: ptid }) => {
   popup.close();
   openRecordList(ptid);
 });
-document.getElementById("open-resident-selection").addEventListener("click", () => {
-  popup.show({ title: "利用者を選ぶ", initialize: (root) => ResidentChoice.initialize(root) });
-});
+popup.show({ title: "利用者を選ぶ", content: picker, initialize: (root) => ResidentChoice.initialize(root) });
 ```
 
-選択された整数の内部キーは `resident-selected` の `detail` に入る。`openRecordList` は画面側の処理。取得した HTML を使う場合は `popup.load(url, { initialize: (root) => ResidentChoice.initialize(root) })` を呼ぶ。
+### 利用者一覧のページ（`/residents/`）
+
+利用者を見て探すページは、利用者選択ではなく閲覧用の一覧（`ui.resident_picker`）を使う。このマクロは利用者一覧のページ専用で、行は `/residents/{ptid}` へ移る。ポップアップや別の場面には使わない（#295）。
 
 ## 6.2 URLの形（帳票ごとに分ける）
 

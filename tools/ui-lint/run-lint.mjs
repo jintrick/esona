@@ -79,8 +79,10 @@ function lintPython() {
 async function lintStyleguide() {
   const filePath = resolve("app/templates/styleguide.html");
   const python = findPythonExecutable();
+  // 見本ページは実際の利用者一覧を描くので、出力は既定の上限（1MB）を超えることがある。
   const rendered = spawnSync(python, [resolve("tools/ui-lint/render-styleguide.py")], {
     encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
   });
   if (rendered.status !== 0) {
     const detail = rendered.stderr?.trim() || rendered.stdout?.trim() || `exit ${rendered.status}`;

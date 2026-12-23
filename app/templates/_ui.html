@@ -443,33 +443,30 @@
 </span>
 {%- endmacro %}
 
-{# 利用者選択。ID・フリガナを打って探すか、フロアを選んで一覧から選ぶ。行を押すと href_base + ptid へ進む。
+{# 利用者一覧のページ（/residents/）の表。利用者を見て探すページで、利用者選択のコンポーネントではない（docs/ui-guidelines.md 6.1）。
    people      : sql/resident_directory.sql の結果（台帳の全員。在所中 → 退所済みの順）
    wards       : [{"name": 病棟名, "count": 人数}, ...]
    default_ward: 最初に選んでおくフロア（空なら「すべて」）
-   href_base   : 選んだ後の行き先の前半（例: "/residents/"）
-   href_suffix : 選んだ後の行き先の、ptid より後ろ（例: "/ns_summary" → /residents/{ptid}/ns_summary）。省略可
-   extra_label / extra: 入口ごとに足す列の見出しと、ptid → 値（例: 前回の記載日）。省略可
-   url_param   : フロアを選んだとき URL のこのパラメータを書き換える（利用者選択のページだけ "ward"。ポップアップは省略）。
-   floor_memory: フロアを Cookie に覚えるか（既定は覚える。見本ページだけ覚えない）。
-   動きは static/js/resident-picker.js。表は1つで、打てば全フロアと退所済みの方から探す。 #}
-{% macro resident_picker(people, wards, default_ward, href_base, extra_label="", extra={}, dialog_mode=false, href_suffix="", url_param="", floor_memory=true) -%}
+   href_base   : 行き先の前半（例: "/residents/"）。行き先は href_base + ptid
+   url_param   : フロアを選んだとき URL のこのパラメータを書き換える（"ward"）
+   動きは static/js/resident-picker.js。 #}
+{% macro resident_picker(people, wards, default_ward, href_base, url_param="") -%}
 {%- set in_count = people|selectattr("in_residence")|list|length -%}
 {%- set options = [{"value": "", "label": "すべて", "count": in_count}] -%}
 {%- for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor -%}
 <div class="picker" data-picker data-ui="resident_picker">
   <div class="toolbar no-print">
     {{ incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
-    {{ switcher("ward", options, selected=default_ward, label="フロア", floor_memory=floor_memory, floor_url=url_param) }}
+    {{ switcher("ward", options, selected=default_ward, label="フロア", floor_memory=true, floor_url=url_param) }}
     <span class="text-note">表示 <span data-picker-count>{{ in_count }}</span>名</span>
   </div>
   <p class="text-note" data-picker-note hidden></p>
   <table class="data-table">
-    <thead><tr><th>病棟</th><th>居室</th><th class="num">ID</th><th>氏名</th><th>フリガナ</th><th class="num">年齢</th><th>性別</th><th>入所日</th>{% if extra_label %}<th>{{ extra_label }}</th>{% endif %}</tr></thead>
+    <thead><tr><th>病棟</th><th>居室</th><th class="num">ID</th><th>氏名</th><th>フリガナ</th><th class="num">年齢</th><th>性別</th><th>入所日</th></tr></thead>
     <tbody>
     {% for p in people %}
       {%- set ward = p.ward_name or "" -%}
-      <tr class="{% if not p.in_residence %}is-muted{% endif %}"{% if not dialog_mode %} data-href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}"{% else %} data-pick-ptid="{{ p.ptid }}"{% endif %} data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}" data-href="{{ href_base }}{{ p.ptid }}" data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
           {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
         <td>{{ ward }}</td>
         {% if p.in_residence -%}
@@ -478,12 +475,11 @@
         <td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
         {%- endif %}
         <td class="num">{{ p.resident_number or "" }}</td>
-        <td>{% if dialog_mode %}<a href="#" data-calendar-resident="{{ p.ptid }}">{{ p.name }}</a>{% else %}<a href="{{ href_base }}{{ p.ptid }}{{ href_suffix }}">{{ p.name }}</a>{% endif %}</td>
+        <td><a href="{{ href_base }}{{ p.ptid }}">{{ p.name }}</a></td>
         <td>{{ p.kana or "" }}</td>
         <td class="num">{{ p.age if p.age is not none else "" }}</td>
         <td>{{ p.sex }}</td>
         <td data-sort-value="{{ p.admission_date or '' }}">{{ p.admission_date|ymd }}</td>
-        {% if extra_label %}{% set x = extra.get(p.ptid|int) %}<td data-sort-value="{{ x or '' }}">{{ x|ymd }}</td>{% endif %}
       </tr>
     {% endfor %}
     </tbody>

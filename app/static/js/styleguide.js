@@ -56,3 +56,12 @@ if (demoDialog) {
     }
   });
 }
+
+// 利用者選択のコンポーネント（resident_picker）の見本。行を押すと、選ばれた内部キーを出す。
+for (const host of document.querySelectorAll("[data-sg-resident-choice]")) {
+  window.ResidentChoice.initialize(host);
+  host.addEventListener("resident-selected", (event) => {
+    const output = document.querySelector("[data-sg-selected]");
+    if (output) output.textContent = `選ばれた人の内部キー（ptid）: ${event.detail}`;
+  });
+}

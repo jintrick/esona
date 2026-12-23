@@ -51,8 +51,6 @@
 .calendar-dialog__form .field-group__fields { gap: var(--space-2); }
 .calendar-dialog__form .form-field { min-width: 0; }
 .calendar-dialog__form .input--long { width: 100%; }
-.calendar-dialog__picker .picker { margin: 0; }
-.calendar-dialog__picker .data-table td, .calendar-dialog__picker .data-table th { padding: var(--space-1); }
 
 @page { size: A4 landscape; margin: var(--space-print-page-inset); }
 @media print {

@@ -1193,6 +1193,9 @@ def render_resident_choice(request: Request, choice: resident_picker.Choice, *, 
     )
 
 
+_PICKER_UNREADABLE = "利用者の一覧を読み込めませんでした。接続を確認して、もう一度開いてください。"
+
+
 def _nursing_care_floor_options(people: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, tuple[str, ...]]]:
     """看護処置状況の「フロア」の選択肢と人数。フロアは施設業務日誌と同じ設定（DAILY_LOG_FLOORS）から読む。"""
     floors = config.daily_log_floors()
@@ -1353,22 +1356,11 @@ def calendar_new_picker(request: Request, calendar_key: str, on: str | None = No
             dt.date.fromisoformat(on)
         except ValueError as error:
             raise HTTPException(400, "日付の形式が正しくありません。") from error
-    if isinstance(definition, ImedicCalendarDefinition) and definition.resident_choice is not None:
-        try:
-            picker = render_resident_choice(request, definition.resident_choice)
-        except psycopg2.Error:
-            return PlainTextResponse(
-                "利用者の一覧を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
-            )
-        return templates.TemplateResponse(request, "dialog_picker.html", {
-            "calendar": definition, "picker": picker, "on": on or "",
-        })
-    people = importer.fetch_resident_directory()
-    wards, default_ward = _picker_values(request, people)
-    return templates.TemplateResponse(request, "dialog_picker.html", {
-        "calendar": definition, "people": people, "wards": wards,
-        "default_ward": default_ward, "on": on or "",
-    })
+    try:
+        picker = render_resident_choice(request, definition.resident_choice)
+    except psycopg2.Error:
+        return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
+    return templates.TemplateResponse(request, "dialog_picker.html", {"picker": picker})
 
 
 @app.get("/calendars/{calendar_key}/new/{ptid}", response_class=HTMLResponse)
@@ -2218,11 +2210,16 @@ def _register_form_routes(slug: str, form_key: str) -> None:
 
     def pick(request: Request):
         """ダッシュボードのポップアップに入れる利用者選択（HTML 断片）。選ぶと、その利用者のこの帳票の一覧へ移る。"""
-        people = importer.fetch_resident_directory()
-        wards, default_ward = _picker_values(request, people)
+        try:
+            written = {ptid: _ymd(day) for ptid, day in store.last_written(form_key).items()}
+            picker = render_resident_choice(
+                request, resident_picker.by_floor,
+                extra_columns=(resident_picker.ExtraColumn("前回の記載日", written),),
+            )
+        except psycopg2.Error:
+            return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
         return templates.TemplateResponse(request, "resident_picker_fragment.html", {
-            "form": f, "people": people, "wards": wards, "default_ward": default_ward,
-            "href_suffix": f"/{slug}", "extra": store.last_written(form_key),
+            "form": f, "picker": picker, "records_slug": slug,
         })
 
     def records(request: Request, ptid: int):
@@ -2706,4 +2703,9 @@ def styleguide_page(request: Request, key: str):
     page = STYLEGUIDE_PAGES_BY_KEY.get(key)
     if page is None:
         raise HTTPException(404, "指定された見本ページはありません。")
-    return templates.TemplateResponse(request, page.template, _styleguide_context(page))
+    context = _styleguide_context(page)
+    if key == "resident-picker":
+        # 利用者選択のコンポーネントの見本。2つの選び方を、実際の一覧（開発用DB）で描く。
+        context["sg_floor_picker"] = render_resident_choice(request, resident_picker.by_floor)
+        context["sg_registration_picker"] = render_resident_choice(request, resident_picker.by_registration)
+    return templates.TemplateResponse(request, page.template, context)
