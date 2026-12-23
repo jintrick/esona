@@ -182,7 +182,12 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 ## 6.1 利用者を選ぶ場面は「利用者選択」の部品を使う
 
-利用者を選ばせる画面は、必ず `ui.resident_picker` を使う。入口ごとに違うのは「選んだ後の行き先」と「足す列」だけにする。
+使う部品は、画面で分かれる。
+
+- 今ある画面（利用者一覧のページ・ホーム・カレンダー）: `ui.resident_picker`。
+- 新しい画面: `app/resident_picker.py`（下の「利用者選択のコンポーネント」）。
+
+`ui.resident_picker` は、入口ごとに違うのは「選んだ後の行き先」と「足す列」だけにする。その動きは次のとおり。
 
 - 表は1つだけで、いつも同じ形。途中で別の見た目に入れ替えない（使う人の頭の中の像を崩さないため）。
 - 何も打っていないとき: 選んだフロアの、在所中の方が並ぶ。フロアの初期選択は、URL の `ward`・覚えたフロア・職員の初期表示フロアの順（6章）。
@@ -192,6 +197,31 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 - 欄は1つ（IDとフリガナで分けない）。ページを開いたら、欄にカーソルがある。
 - 帳票の入口は、ホームの帳票のボタンで開くポップアップ（`<dialog>`）の利用者選択。帳票ごとの利用者選択のページは置かない。選ぶと、その利用者のその帳票の一覧へ移る（記録が無い方でも同じ）。一覧から新規作成と、保存済みの記録へ行く。
 - 帳票の入口では、その帳票の「前回の記載日」の列を足す。選ぶ前に、書いてあるかどうかが分かる。
+
+### 利用者選択のコンポーネント（新しい画面で使う）
+
+新しい画面で利用者を選ばせるときは `app/resident_picker.py` を使う（`docs/adr/0031-resident-picker-declared-in-python.md`）。書くのは、定義とボタンの配置だけ。
+
+```python
+def new_schedule(ptid: int, *, on: dt.date | None = None) -> str:
+    return f"/schedule/new/{ptid}" + (f"?on={on.isoformat()}" if on else "")
+
+SCHEDULE_BUTTON = resident_picker.button(   # モジュールの読み込み時に1回だけ定義する
+    label="予定を登録",
+    heading="利用者を選択",
+    choice=resident_picker.by_registration,
+    after=resident_picker.ContinueInDialog(new_schedule),
+)
+```
+
+```jinja
+{{ schedule_button(on=day.date) }}   {# 画面のテンプレートに値として渡して置く #}
+```
+
+- 選び方（`choice`）: `by_floor` は在所中の方をフロア別に。`by_registration` は在所中でない方を登録日の新しい順に10名ずつ。どちらも欄に打つと全員から探す。
+- 行き先（`after`）: `NavigateTo` はページを移る。`ContinueInDialog` は同じポップアップに、返る URL の HTML 断片を表示する。
+- 起動ごとの値は、行き先の関数のキーワード専用引数にする（値は日付だけ）。
+- 前回の記載日の列は `extra_column=resident_picker.last_written("ns_summary")` で足す。
 
 ## 6.2 URLの形（帳票ごとに分ける）
 
