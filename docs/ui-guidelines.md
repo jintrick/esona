@@ -133,12 +133,12 @@
 - 選択肢には「すべて」を先頭に置き、件数を添える。
 - 一覧表の行に `data-filter-value="値"` を付け、切り替えに `target="#表のid"` を渡す。動きは `app/static/js/switcher.js`（`base.html` が全ページで読み込む）。
 - **最初に選ばれている値は、使う人に合わせる。** 順序は、URL の指定 → 覚えたフロア → 職員の初期表示フロア（職員マスタ。その端末で i-MEDIC を最後に操作した職員のもの。サマリーの記載者フロアの初期値と同じ考え方）。分からなければ「すべて」。URL の指定や覚えた値が、その画面の選択肢に無いときは、次の順へ進む。
-- **フロアは、ブラウザーの Cookie（`esona_floor`）に1つだけ覚える。** 利用者選択（ページ・ポップアップ）・施設業務日誌の記録一覧・看護処置状況の3画面が同じ値を使い、どの画面でフロアを選んでも、ほかの画面はそのフロアから始まる。覚える病棟名は `floor_memory=true` を付けた切り替えの選択で書く（動きは `static/js/floor-memory.js`、読む決まりは `app/floor_choice.py`）。
+- **フロアは、ブラウザーの Cookie（`esona_floor`）に1つだけ覚える。** 利用者一覧のページ・利用者選択のポップアップ・施設業務日誌の記録一覧・看護処置状況の3画面が同じ値を使い、どの画面でフロアを選んでも、ほかの画面はそのフロアから始まる。覚える病棟名は `floor_memory=true` を付けた切り替えの選択で書く（動きは `static/js/floor-memory.js`、読む決まりは `app/floor_choice.py`）。
   - 覚えるのは、職員が切り替えで選んだときだけ。URL を開いただけ、曜日を切り替えただけでは覚えない。
   - 「すべて」を選んだことも覚える（Cookie の値が空）。Cookie が無いことは、まだ何も覚えていないこととして区別する。
   - 日誌・看護処置状況のように1つのフロアが複数の病棟をまとめるときは、`floor_wards`（フロア → 病棟の並び）を渡す。覚えた病棟を含むフロアを選び、含まなければそのフロアの最初の病棟を覚える。
   - 覚えた値は選択の切り替えだけで変わり、画面の読み込みでは変わらない。ポップアップで選んだときは URL を変えない（`floor_url` を渡さない）。
-- **URL でも選べる画面は、選んだ値を URL に反映する**（`floor_url="パラメータ名"`）。利用者選択のページ（`ward`）と施設業務日誌の記録一覧（`floor`）がこれにあたる。URL を開き直しても、再読み込みしても、同じ値が選ばれる。日誌の前の月・次の月のリンクは、同じフロアを引き継ぐ（`data-floor-link`）。
+- **URL でも選べる画面は、選んだ値を URL に反映する**（`floor_url="パラメータ名"`）。利用者一覧のページ（`ward`）と施設業務日誌の記録一覧（`floor`）がこれにあたる。URL を開き直しても、再読み込みしても、同じ値が選ばれる。日誌の前の月・次の月のリンクは、同じフロアを引き継ぐ（`data-floor-link`）。
 - **「戻る」で戻ったとき**は、今の選択に表を合わせ直す。GET で送る切り替え（看護処置状況）は、戻る前の画面で押された選択を元へ戻す。選ばれている値と表に出ている内容が食い違わないようにする。
 - 文字での絞り込み欄は置かない。件数が多く、切り替えでは探しきれない一覧が出てきたら、そのときに部品として追加を検討する。
 
@@ -192,9 +192,17 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 `app/static/js/resident-choice.js` は `base.html` が全ページで読み込む。ポップアップに入れるときは、取得した断片の中の `[data-resident-choice]` を `ResidentChoice.initialize(root)` で初期化する。
 
 ```python
-picker = render_resident_choice(request, resident_picker.by_floor)
-# picker をテンプレートに渡す。架空の方を渡す見本だけは people=... を指定する（i-MEDIC を読まない）
+@app.get("/ns_summary/pick", response_class=HTMLResponse)
+def ns_summary_pick(request: Request):
+    """ポップアップに入れる利用者選択の断片（ページではない）。"""
+    picker = render_resident_choice(
+        request, resident_picker.by_floor,
+        extra_columns=(resident_picker.ExtraColumn("前回の記載日", dates_by_ptid),),
+    )
+    return HTMLResponse(picker)
 ```
+
+`ExtraColumn(header, values)` の `values` は、整数の ptid から表示する文字列への辞書（例: `{6080: "2026/10/3"}`）。辞書に無い人の欄は空欄になる。架空の方を渡す見本だけは `people=...` を指定する（i-MEDIC を読まない）。
 
 ```js
 const popup = DialogContent.attach(document.getElementById("resident-dialog"));

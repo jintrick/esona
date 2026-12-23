@@ -1367,6 +1367,7 @@ def calendar_new_picker(request: Request, calendar_key: str, on: str | None = No
     try:
         picker = render_resident_choice(request, definition.resident_choice)
     except psycopg2.Error:
+        logger.exception("カレンダー（%s）の利用者選択で、利用者の一覧を読み込めませんでした。", calendar_key)
         return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
     return templates.TemplateResponse(request, "dialog_picker.html", {"picker": picker})
 
@@ -2225,6 +2226,7 @@ def _register_form_routes(slug: str, form_key: str) -> None:
                 extra_columns=(resident_picker.ExtraColumn("前回の記載日", written),),
             )
         except psycopg2.Error:
+            logger.exception("利用者選択（%s）の利用者の一覧を読み込めませんでした。", slug)
             return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
         return templates.TemplateResponse(request, "resident_picker_fragment.html", {
             "form": f, "picker": picker, "records_slug": slug,

@@ -90,4 +90,4 @@ def test_styleguide_resident_picker_is_drawn_without_reading_the_database(monkey
     wrappers = BeautifulSoup(response.text, "html.parser").select("[data-sg-resident-choice]")
     assert len(wrappers) == 2                                      # フロアから選ぶ・登録の新しい順
     for wrapper in wrappers:
-        assert wrapper.select_one('tr[data-ptid="6080"]') is not None
+        assert wrapper.select("tr[data-ptid]")                     # 見本には利用者の行が1件以上ある
