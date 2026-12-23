@@ -1,15 +1,14 @@
 {% import "_ui.html" as ui %}
-{# 利用者選択のコンポーネントの一覧（HTML 断片。app/resident_picker.py が返し、static/js/resident-picker-button.js が動かす）。 #}
+{# 利用者選択のコンポーネントの一覧（HTML 断片。app/resident_picker.py が返し、static/js/resident-choice.js が動かす）。 #}
 {% set headers = {"ward": "病棟", "room": "居室", "registration": "登録日", "id": "ID", "name": "氏名", "kana": "フリガナ", "age": "年齢", "sex": "性別", "admission": "入所日"} %}
 {% set listed_count = rows|selectattr("listed")|list|length %}
-<h2 class="dialog__title">{{ heading }}</h2>
-<div class="picker resident-choice" data-resident-choice data-ui="resident_picker" data-page-size="{{ choice.page_size }}" data-search-note="{{ choice.search_note }}"{% if continues %} data-continues{% endif %}>
+<div class="picker resident-choice" data-resident-choice data-ui="resident_picker" data-page-size="{{ choice.page_size }}" data-search-note="{{ choice.search_note }}">
   <div class="toolbar no-print">
-    {{ ui.incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-choice-query") }}
+    {{ ui.incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-choice-query autofocus") }}
     {% if choice.floors %}
       {% set options = [{"value": "", "label": "すべて", "count": listed_count}] %}
       {% for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor %}
-      {{ ui.switcher("resident_picker_ward", options, selected=default_ward, label="フロア", floor_memory=true) }}
+      {{ ui.switcher(floor_name, options, selected=default_ward, label="フロア", floor_memory=true) }}
     {% endif %}
     <span class="text-note">表示 <span data-choice-count>{{ listed_count }}</span>名</span>
   </div>
@@ -17,12 +16,12 @@
   <table class="data-table">
     <thead><tr>
       {% for c in choice.columns %}<th{% if c in ("id", "age") %} class="num"{% endif %}>{{ headers[c] }}</th>{% endfor %}
-      {% if extra_header %}<th>{{ extra_header }}</th>{% endif %}
+      {% for column in extra_columns %}<th>{{ column.header }}</th>{% endfor %}
     </tr></thead>
     <tbody>
     {% for p in rows %}
       {% set ward = p.ward_name or "" %}
-      <tr{% if p.faded %} class="is-muted"{% endif %} data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-listed="{{ '1' if p.listed else '0' }}"
+      <tr{% if p.faded %} class="is-muted"{% endif %} data-ptid="{{ p.ptid }}" data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-listed="{{ '1' if p.listed else '0' }}"
           {%- if not p.listed or (default_ward and ward != default_ward) %} hidden{% endif %}>
         {% for c in choice.columns %}
           {% if c == "ward" %}<td>{{ ward }}</td>
@@ -30,14 +29,14 @@
           {% elif c == "room" %}<td data-sort-value="~{{ p.discharge_date or '' }}">{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
           {% elif c == "registration" %}<td data-sort-value="{{ p.registration_date or '' }}">{{ p.registration_date|ymd }}</td>
           {% elif c == "id" %}<td class="num">{{ p.resident_number or "" }}</td>
-          {% elif c == "name" %}<td><a href="{{ p.href }}">{{ p.name }}</a></td>
+          {% elif c == "name" %}<td><button type="button" class="resident-choice__name">{{ p.name }}</button></td>
           {% elif c == "kana" %}<td>{{ p.kana or "" }}</td>
           {% elif c == "age" %}<td class="num">{{ p.age if p.age is not none else "" }}</td>
           {% elif c == "sex" %}<td>{{ p.sex }}</td>
           {% elif c == "admission" %}<td data-sort-value="{{ p.admission_date or '' }}">{{ p.admission_date|ymd }}</td>
           {% endif %}
         {% endfor %}
-        {% if extra_header %}{% set x = extra.get(p.ptid|int) %}<td data-sort-value="{{ x or '' }}">{{ x|ymd }}</td>{% endif %}
+        {% for column in extra_columns %}<td>{{ column.values.get(p.ptid|int, "") }}</td>{% endfor %}
       </tr>
     {% endfor %}
     </tbody>

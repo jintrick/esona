@@ -1,15 +1,11 @@
-"""利用者選択のコンポーネント（app/resident_picker.py）の、一覧の中身と並び・選んだ人の行き先。"""
+"""利用者選択の候補と追加列。"""
 from __future__ import annotations
 
-import datetime as dt
-import json
-from functools import partial
-
 from bs4 import BeautifulSoup
-from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from app import importer, resident_picker
-from app.main import app
+from app.main import render_resident_choice
 
 
 def _person(ptid: int, *, in_residence: bool = False, number: str | None = None,
@@ -22,7 +18,7 @@ def _person(ptid: int, *, in_residence: bool = False, number: str | None = None,
 
 
 def _rows(people: list[dict], choice: resident_picker.Choice) -> list[dict]:
-    return resident_picker.build_rows(people, choice, lambda ptid: f"/to/{ptid}")
+    return resident_picker.build_rows(people, choice)
 
 
 def test_by_floor_lists_residents_in_the_given_order_and_searches_everyone():
@@ -55,57 +51,20 @@ def test_by_registration_lists_newest_first_and_searches_residents_too():
     assert [row["ptid"] for row in rows if row["listed"]] == [5, 4, 3, 2, 6, 1]
 
 
-def _destination(base: str):
-    """同じ関数の中で作った行き先（名前では区別できない）。"""
-    def url_for(ptid: int) -> str:
-        return f"/{base}/{ptid}"
-    return url_for
+def test_extra_column_uses_internal_id_and_escapes_values(monkeypatch):
+    people = [_person(4102, number="102"), _person(4103, number="103")]
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b""})
 
-
-def _new_schedule(ptid: int, *, on: dt.date | None = None) -> str:
-    return f"/schedule/new/{ptid}" + (f"?on={on.isoformat()}" if on else "")
-
-
-def _button(after):
-    """ラベル・見出し・選び方が同じで、行き先だけが違うボタン。"""
-    return resident_picker.button(
-        label="行き先の確認", heading="利用者を選ぶ", choice=resident_picker.by_registration, after=after,
+    html = render_resident_choice(
+        request,
+        resident_picker.by_registration,
+        extra_columns=(resident_picker.ExtraColumn("追加", {4102: "<2026/01/02>"}),),
     )
 
-
-def _fetch_url(button_html: str) -> str:
-    """ボタンが持つ取得先（属性の名前は固定しない）。"""
-    for value in BeautifulSoup(button_html, "html.parser").button.attrs.values():
-        if isinstance(value, str) and value.startswith('"/'):
-            return json.loads(value)
-    raise AssertionError("取得先がありません")
-
-
-def _links(html: str) -> dict[str, str]:
-    return {a.get_text(): a["href"] for a in BeautifulSoup(html, "html.parser").select("table a")}
-
-
-def test_each_name_leads_to_the_destination_for_that_person(monkeypatch):
-    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [_person(11), _person(12)])
-    records = _button(resident_picker.NavigateTo(_destination("records")))
-    memos = _button(resident_picker.NavigateTo(_destination("memos")))
-    schedule = _button(resident_picker.ContinueInDialog(_new_schedule))
-    fixed = _button(resident_picker.ContinueInDialog(partial(_new_schedule, on=dt.date(2026, 11, 2))))
-    client = TestClient(app)
-
-    def links(url: str) -> dict[str, str]:
-        return _links(client.get(url).text)
-
-    continued_url = _fetch_url(schedule(on=dt.date(2026, 10, 1)))
-    fixed_url = _fetch_url(fixed())
-
-    assert links(_fetch_url(records())) == {"架空11": "/records/11", "架空12": "/records/12"}
-    assert links(_fetch_url(memos())) == {"架空11": "/memos/11", "架空12": "/memos/12"}
-    assert links(continued_url) == {
-        "架空11": "/schedule/new/11?on=2026-10-01", "架空12": "/schedule/new/12?on=2026-10-01",
-    }
-    assert links(fixed_url) == {
-        "架空11": "/schedule/new/11?on=2026-11-02", "架空12": "/schedule/new/12?on=2026-11-02",
-    }
-    assert client.get(continued_url.replace("2026-10-01", "tomorrow")).status_code == 400
-    assert client.get(fixed_url + "?on=2026-12-01").status_code == 400
+    soup = BeautifulSoup(html, "html.parser")
+    first = soup.select_one('tr[data-id="102"]').select("td")[-1]
+    second = soup.select_one('tr[data-id="103"]').select("td")[-1]
+    assert first.get_text() == "<2026/01/02>"
+    assert first.find() is None
+    assert second.get_text() == ""

@@ -126,8 +126,18 @@
 /* --- 利用者選択（ui.resident_picker） --- */
 .picker { margin: var(--space-3) 0; }
 .picker--searching .choices { opacity: .4; pointer-events: none; }   /* 打って探している間、フロアの切り替えは効かない */
-/* 利用者選択のコンポーネント（app/resident_picker.py）。幅は共通の .dialog のまま */
+/* 利用者選択のコンポーネント（app/resident_picker.py）。氏名からも行の余白からも選べる */
 .resident-choice { margin: 0; }
+.resident-choice tbody tr { cursor: pointer; }
+.resident-choice__name {
+  background: none;
+  border: 0;
+  color: var(--color-accent);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+}
 .resident-choice .data-table td, .resident-choice .data-table th { padding: var(--space-1); }
 .resident-choice__pages { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
 
