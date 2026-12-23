@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import base64
 import mimetypes
-import os
 import re
 from pathlib import Path
-from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -44,11 +42,11 @@ def _inline_css_urls(css: str, css_file: Path, static_root: Path) -> str:
     return re.sub(r'url\((["\']?)([^)"\']+)\1\)', replace_url, css)
 
 
-def standalone(html: str, root: Path = ROOT, *, linked_css: str | None = None, out_dir: Path | None = None) -> str:
+def standalone(html: str, root: Path = ROOT, *, linked_css: str | None = None) -> str:
     """外部 CSS リンクを <style> に埋め込み、<script> を取り除く。
 
-    linked_css（app/static からの相対パス）の CSS だけは埋め込まず、out_dir から元のファイルへの相対リンクにする。
-    元のファイルを上書きして HTML を再読み込みすると、見た目が変わる。
+    linked_css（app/static からの相対パス）の CSS だけは埋め込まず、HTML と同じフォルダの同じ名前の CSS へのリンクにする。
+    CSS のコピーは、呼び出し側が HTML と同じフォルダに置く。
     """
     static_root = root / "app" / "static"
 
@@ -56,9 +54,8 @@ def standalone(html: str, root: Path = ROOT, *, linked_css: str | None = None, o
         href = m.group(1).split("?")[0]
         rel = href.split("/static/", 1)[1]
         css_file = static_root / rel
-        if rel == linked_css and out_dir is not None:
-            link = quote(Path(os.path.relpath(css_file.resolve(), out_dir.resolve())).as_posix())
-            return f'<link rel="stylesheet" href="{link}">'
+        if rel == linked_css:
+            return f'<link rel="stylesheet" href="{css_file.name}">'
         css = _inline_css_urls(css_file.read_text(encoding="utf-8"), css_file, static_root)
         return f"<style>\n/* ===== app/static/{rel} ===== */\n{css}\n</style>"
 

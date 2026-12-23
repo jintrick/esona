@@ -4,7 +4,7 @@
 見本の値ファイル（.claude/skills/css-handoff/sample-values/<帳票キー>.json）がある帳票だけを
 print-<帳票キー>.html として書き出し、ファイルの無い帳票は書き出さずに名前を出す。
 CSS は <style> に埋め込み、スクリプトは外す。帳票ごとの print-<帳票キー>.css だけは埋め込まず、
-app/static の元のファイルへの相対リンクにする（上書きして再読み込みすれば見た目を確かめられる）。
+HTML と同じフォルダにコピーしてリンクする（上書きして再読み込みすれば見た目を確かめられる）。
 i-MEDIC の問い合わせはすべて見本ファイルの値に差し替え、独自データ用DBは使い捨てのものを作って最後に消す。
 別の帳票の保存済みの値を写す帳票（saved_form_copy）は、写し元の帳票の見本と同じ利用者IDにする。
 写し元を先に保存してから写し先を書き出すので、写し元の見本の値が写し先に写る。
@@ -15,6 +15,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -238,7 +239,8 @@ def _write_print_page(client: TestClient, out_dir: Path, key: str, url: str) -> 
         return None
     path = out_dir / f"print-{key}.html"
     linked_css = f"css/pages/print-{key}.css"
-    path.write_text(standalone(page.text, linked_css=linked_css, out_dir=out_dir), encoding="utf-8")
+    path.write_text(standalone(page.text, linked_css=linked_css), encoding="utf-8")
+    shutil.copyfile(ROOT / "app" / "static" / linked_css, out_dir / f"print-{key}.css")
     return path.name
 
 

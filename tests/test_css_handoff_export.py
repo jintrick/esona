@@ -7,7 +7,6 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import unquote
 
 import pytest
 from bs4 import BeautifulSoup
@@ -46,8 +45,10 @@ def test_export_writes_every_printable_form(tmp_path):
         assert soup.select("form") == [], f"{key}: 入力フォームが書き出されています"
         css = "".join(style.get_text() for style in soup.select("style"))
         assert "/* ===== app/static/css/pages/print.css ===== */" in css, f"{key}: print.css が埋め込まれていません"
-        linked = [(tmp_path / unquote(link["href"])).resolve() for link in soup.select('link[rel="stylesheet"]')]
-        assert linked == [ROOT / "app/static/css/pages" / f"print-{key}.css"], f"{key}: 元の CSS へのリンクではありません"
+        linked = [tmp_path / link["href"] for link in soup.select('link[rel="stylesheet"]')]
+        assert linked == [tmp_path / f"print-{key}.css"], f"{key}: 同じフォルダの CSS へのリンクではありません"
+        original = ROOT / "app/static/css/pages" / f"print-{key}.css"
+        assert linked[0].read_bytes() == original.read_bytes(), f"{key}: CSS が元のファイルと違います"
         if FORM_DEFINITIONS[key].subject != "floor_day":
             assert "6080" in document.get_text(), f"{key}: 見本の利用者ID が出ていません"
 
