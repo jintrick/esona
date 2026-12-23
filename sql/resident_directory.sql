@@ -40,7 +40,8 @@ SELECT
     rm.room_name                              AS room_no,
     bm.bed_name                               AS bed_no,
     CASE WHEN bed.ptid IS NOT NULL THEN io.io_nyuin_ymd END AS admission_date,
-    CASE WHEN bed.ptid IS NULL AND io.io_ymd2 < DATE '3000-01-01' THEN io.io_ymd2 END AS discharge_date
+    CASE WHEN bed.ptid IS NULL AND io.io_ymd2 < DATE '3000-01-01' THEN io.io_ymd2 END AS discharge_date,
+    p.creymd AS registration_date
 FROM tbl_ptinf p
 LEFT JOIN resident_number ON resident_number.ptid = p.ptid
 LEFT JOIN latest_bed bed ON bed.ptid = p.ptid AND bed.rn = 1

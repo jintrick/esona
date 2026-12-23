@@ -36,6 +36,12 @@
     }
   }
 
+  // 断片の中身に応じた初期化。selector に合う要素がある断片を表示したときだけ呼ぶ。
+  const initializers = [];
+  function register(selector, initialize) {
+    initializers.push({ selector, initialize });
+  }
+
   // 断片を入れて開く。initialize は呼び出し側の固有の初期化（カレンダーのフォームなど）。
   function show(dialog, content, html, { initialize, focus = true } = {}) {
     content.innerHTML = html;
@@ -46,6 +52,9 @@
     window.DataTable?.initialize(content);
     window.Switcher?.initialize(content);
     window.ResidentPicker?.initialize(content);
+    for (const entry of initializers) {
+      if (content.querySelector(entry.selector)) entry.initialize(content);
+    }
     initialize?.(content);
     window.FormWizard?.initialize(content);
     window.FormWizard?.guardDialog(dialog);
@@ -62,5 +71,42 @@
     if (!dialog.open) dialog.showModal();
   }
 
-  window.DialogContent = { fetchHtml, isSaveConflict, show, showError };
+  // load が使う枠。画面の main に1つだけ作り、同じ操作の間は同じ要素を使う。
+  const FRAME = `
+    <form method="dialog" class="dialog__bar"><h2 class="page-title" id="shared-dialog-title" data-dialog-title></h2><div data-dialog-info></div><div data-dialog-actions></div><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
+    <div class="dialog__content" data-dialog-body></div>`;
+  const pending = new WeakMap(); // 枠 → 読み込み中の AbortController
+
+  function frame(host) {
+    let dialog = host.querySelector(":scope > dialog[data-shared-dialog]");
+    if (dialog) return dialog;
+    dialog = document.createElement("dialog");
+    dialog.className = "dialog";
+    dialog.dataset.sharedDialog = "";
+    dialog.setAttribute("aria-labelledby", "shared-dialog-title");
+    dialog.innerHTML = FRAME;
+    host.append(dialog);
+    // 閉じたら読み込みを中断する。遅れた応答で枠が開き直らないようにする。
+    dialog.addEventListener("close", () => pending.get(dialog)?.abort());
+    window.FormWizard?.guardDialog(dialog);
+    return dialog;
+  }
+
+  // 起動元の画面の枠を開き、url の断片を読み込んで表示する。前の読み込みは中断する。
+  async function load(opener, url) {
+    const dialog = frame(opener.closest("main"));
+    const content = dialog.querySelector("[data-dialog-body]");
+    pending.get(dialog)?.abort();
+    const controller = new AbortController();
+    pending.set(dialog, controller);
+    showError(dialog, content, "読み込み中です。");
+    try {
+      const { body } = await fetchHtml(url, { signal: controller.signal });
+      if (!controller.signal.aborted) show(dialog, content, body);
+    } catch (error) {
+      if (!controller.signal.aborted) showError(dialog, content, error.message || "画面を読み込めませんでした。");
+    }
+  }
+
+  window.DialogContent = { fetchHtml, isSaveConflict, show, showError, load, register };
 })();

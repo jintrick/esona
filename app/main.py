@@ -30,6 +30,7 @@ from app import (
     importer,
     nursing_care_schedule,
     page_icons,
+    resident_picker,
     store,
 )
 from app.calendars import (
@@ -1184,6 +1185,9 @@ def _picker_values(
     choices: dict[str, tuple[str, ...]] = {"": tuple(names), **{name: (name,) for name in names}}
     fallback = _operator_ward_match(request, names) or ""
     return wards, floor_choice.initial_floor(request, url_ward, choices, fallback)
+
+
+resident_picker.register_route(app, templates, _picker_values)
 
 
 def _nursing_care_floor_options(people: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, tuple[str, ...]]]:

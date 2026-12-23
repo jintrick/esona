@@ -585,6 +585,7 @@ def fetch_resident_directory() -> list[dict[str, Any]]:
         "bed": _jsonable(row.get("bed_no")),
         "admission_date": _date_str(row.get("admission_date")),
         "discharge_date": _date_str(row.get("discharge_date")),
+        "registration_date": _date_str(row.get("registration_date")),
     } for row in rows]
 
 
