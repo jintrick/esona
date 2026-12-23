@@ -3,11 +3,12 @@
   if (!page) return;
 
   const grid = document.getElementById("calendar-grid");
-  const dialog = document.getElementById("calendar-dialog");
-  const dialogContent = document.getElementById("calendar-dialog-content");
+  const dialog = window.DialogContent.forHost(page);
+  const dialogContent = dialog.querySelector("[data-dialog-content]");
   let currentMonth = grid.querySelector(".calendar")?.dataset.monthValue;
   const showDeleted = page.querySelector("[data-calendar-show-deleted]");
   let pendingMonth = null;
+  const pendingNext = new WeakMap();
 
   // 断片の読み込みと、ダイアログへの表示は共有の dialog-content.js（window.DialogContent）。
   const responseText = (url, options) => window.DialogContent.fetchHtml(url, options);
@@ -87,6 +88,10 @@
   async function submitForm(event) {
     event.preventDefault();
     const form = event.currentTarget;
+    if (pendingNext.has(form)) {
+      await pendingNext.get(form)();
+      return;
+    }
     if (form.dataset.submitting === "1") return;
     const isCurrent = () => dialog.open && form.isConnected && dialog.contains(form);
     const submitter = event.submitter;
@@ -106,7 +111,28 @@
       }
       const result = JSON.parse(body);
       if (result.next_url) {
-        if (isCurrent()) await openForm(result.next_url);
+        if (!isCurrent()) return;
+        const retryNext = async () => {
+          if (!isCurrent()) return;
+          form.querySelector("[data-calendar-error]")?.remove();
+          try {
+            await openForm(result.next_url, true, null, true);
+          } catch (error) {
+            if (!isCurrent()) return;
+            delete form.dataset.submitting;
+            window.FormWizard?.restore(form);
+            window.SaveForm.restore(form, { retry: true });
+            showFormError(form, error);
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "btn btn--secondary";
+            retry.textContent = "次の入力画面を再読み込みする";
+            retry.addEventListener("click", retryNext);
+            form.querySelector("[data-calendar-error]").append(retry);
+          }
+        };
+        pendingNext.set(form, retryNext);
+        await retryNext();
         return;
       }
       let note = "";
@@ -208,7 +234,9 @@
       } else if (deleteButton) await deleteSummary(deleteButton);
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
-      window.DialogContent.showError(dialog, dialogContent, error.message);
+      const form = dialogContent.querySelector("form[data-calendar-form]");
+      if (dialog.open && form) showFormError(form, error);
+      else window.DialogContent.showError(dialog, dialogContent, error.message);
     }
   });
 

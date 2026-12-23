@@ -184,25 +184,68 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 利用者を選ばせる画面は、Python の `app.resident_picker` で選び方と選択後の行き先を指定する。ボタン、取得先、一覧、ダイアログの操作は共通部品が作る。帳票登録とカレンダー登録は共通の登録処理が指定する。
 
+新しい画面で両方の行き先を使う場合は、画面と行き先の通常のルートに加えて `register_button` で登録し、テンプレートの置きたい場所に `ui.picker_button` を置く。
+
 ```python
-# 共通の帳票登録が form と form_records_url から組み立てる
-home_action = resident_picker.button(
-    label=form.schema.title, heading=f"{form.schema.title}：利用者を選ぶ",
+# app/main.py
+from fastapi import Request
+from fastapi.responses import HTMLResponse
+
+from markupsafe import escape
+
+from app import importer, resident_picker
+
+
+@app.get("/picker-example/{ptid}", response_class=HTMLResponse)
+def example_person(ptid: int):
+    name = escape(importer.fetch_basic(ptid)["name"])
+    return HTMLResponse(f"<h1>選択した利用者</h1><p>{name}</p>")
+
+
+@app.get("/picker-example/{ptid}/confirm", response_class=HTMLResponse)
+def example_confirm(ptid: int):
+    name = escape(importer.fetch_basic(ptid)["name"])
+    return HTMLResponse(f'<h2 class="dialog__title">選択内容</h2><p>{name}</p>')
+
+
+to_page = resident_picker.register_button(
+    app, "example-page",
+    label="確認ページを開く",
+    heading="利用者を選ぶ",
     choice=resident_picker.by_floor,
-    extra_column=resident_picker.last_written(form.key),
-    after=resident_picker.NavigateTo(lambda ptid: form_records_url(form.key, ptid)),
+    after=resident_picker.NavigateTo(lambda ptid: f"/picker-example/{ptid}"),
 )
-# 共通のカレンダー登録が definition と calendar_new_form_url から組み立てる
-create_action = resident_picker.button(
-    label="予定を追加", heading="利用者を選ぶ",
+in_dialog = resident_picker.register_button(
+    app, "example-confirm",
+    label="この場で確認する",
+    heading="利用者を選ぶ",
     choice=resident_picker.by_floor,
-    after=resident_picker.ContinueInDialog(
-        lambda ptid, on: calendar_new_form_url(definition.key, ptid, on)
-    ),
+    extra_column=resident_picker.last_written("kango"),
+    after=resident_picker.ContinueInDialog(lambda ptid: f"/picker-example/{ptid}/confirm"),
 )
+
+
+@app.get("/picker-example", response_class=HTMLResponse)
+def picker_example(request: Request):
+    return templates.TemplateResponse(request, "picker_example.html", {
+        "to_page": to_page, "in_dialog": in_dialog,
+    })
 ```
 
-`by_floor` は在所者をフロア別に表示し、検索時は全員から探す選び方。`last_written` は帳票ごとの前回記載日を追加する。ページ表示には `resident_picker.page` を使う。行き先は `NavigateTo` でページ移動、`ContinueInDialog` で同じ枠内の入力画面を指定する。共通登録が `bind_button` で取得先を結び付け、ボタンと断片を同じ指定から生成する。カレンダーの日付は押された日セルから渡し、サーバーで検証する。
+```jinja
+{# app/templates/picker_example.html #}
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}利用者選択の例{% endblock %}
+{% block main %}
+{{ ui.page_title("利用者選択の例") }}
+{{ ui.picker_button(to_page) }}
+{{ ui.picker_button(in_dialog) }}
+{% endblock %}
+```
+
+
+`by_floor` は在所者をフロア別に表示し、検索時は全員から探す。`last_written` は帳票ごとの前回記載日を追加する。追加列が不要なら `extra_column` を省く。`NavigateTo` は利用者のキーを受け取るページ移動先を指定する。`ContinueInDialog` は同じ枠で開く内容の行き先を指定する。日付付きの予定では `ContinueInDialog(関数, accepts_date=True)` とし、関数は利用者キーと検証済みの日付を受け取る。共通登録が取得先とダイアログを用意する。キーはアプリ内で一意にする。
 
 - 表は1つだけで、いつも同じ形。途中で別の見た目に入れ替えない（使う人の頭の中の像を崩さないため）。
 - 何も打っていないとき: 選んだフロアの、在所中の方が並ぶ。フロアの初期選択は、URL の `ward`・覚えたフロア・職員の初期表示フロアの順（6章）。
@@ -222,7 +265,7 @@ create_action = resident_picker.button(
 | `/residents/?ward=` | 利用者を選ぶ → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
 | `/residents/{ptid}` | その方のサマリーの履歴 |
 | `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
-| `/ns_summary/pick` | ホームのポップアップに入れる利用者選択（HTML 断片。ページではない） |
+| `/_resident-pickers/{key}` | 利用者選択の部品が登録する HTML 断片 |
 | `/ns_summary/{ptid}` | 新規作成（選んだら、すぐ入力画面） |
 | `/ns_summary/{ptid}/{summary_id}` | 修正（入所連絡票を含む全帳票） |
 | `/ns_summary/{ptid}/{summary_id}/print` | 表示・印刷 |

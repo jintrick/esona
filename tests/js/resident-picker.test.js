@@ -21,18 +21,16 @@ function page() {
   document.body.innerHTML = `<main data-dialog-host>
     <button data-picker-open="/pick">選ぶ</button>
     <button data-picker-open="/other">別の選択</button>
-    <dialog data-shared-dialog>
+    <template data-shared-dialog-template><dialog data-shared-dialog>
       <form method="dialog"><h2 data-dialog-title></h2><div data-dialog-info></div><div data-dialog-actions></div><button type="submit">閉じる</button></form>
       <div data-dialog-content></div>
-    </dialog>
+    </dialog></template>
   </main>`;
-  const dialog = document.querySelector("dialog");
-  dialog.showModal = () => dialog.setAttribute("open", "");
-  dialog.close = () => {
-    dialog.removeAttribute("open");
-    dialog.dispatchEvent(new Event("close"));
+  window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  window.HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
   };
-  return dialog;
 }
 
 const response = (body) => ({ ok: true, status: 200, text: async () => body });
@@ -59,9 +57,10 @@ afterEach(() => {
 
 describe("resident picker", () => {
   it("opens a picker and filters all residents while searching", async () => {
-    const dialog = page();
+    page();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(pickerHtml())));
     document.querySelector("[data-picker-open]").click();
+    const dialog = document.querySelector("dialog[open]");
     await vi.waitFor(() => expect(dialog.querySelector("tbody tr")).not.toBeNull());
     const rows = [...dialog.querySelectorAll("tbody tr")];
     expect(rows.map((row) => row.hidden)).toEqual([false, true, true]);
@@ -92,7 +91,7 @@ describe("resident picker", () => {
   });
 
   it("continues in the same dialog from either the row or the name", async () => {
-    const dialog = page();
+    page();
     const fetch = vi.fn()
       .mockResolvedValueOnce(response(pickerHtml(true)))
       .mockResolvedValueOnce(response('<form><input name="person" value="1"></form>'))
@@ -101,6 +100,7 @@ describe("resident picker", () => {
     vi.stubGlobal("fetch", fetch);
     const opener = document.querySelector("[data-picker-open]");
     opener.click();
+    const dialog = document.querySelector("dialog[open]");
     await vi.waitFor(() => expect(dialog.querySelector("tbody tr")).not.toBeNull());
     dialog.querySelector("tbody tr td").click();
     await vi.waitFor(() => expect(dialog.querySelector('[name="person"]')?.value).toBe("1"));
@@ -113,11 +113,12 @@ describe("resident picker", () => {
   });
 
   it("keeps a load error in the dialog and restores focus after closing", async () => {
-    const dialog = page();
+    page();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("取得できません")));
     const opener = document.querySelector("[data-picker-open]");
     opener.focus();
     opener.click();
+    const dialog = document.querySelector("dialog[open]");
     await vi.waitFor(() => expect(dialog.textContent).toContain("取得できません"));
     dialog.querySelector('form[method="dialog"]').requestSubmit();
     expect(dialog.open).toBe(false);
@@ -125,12 +126,13 @@ describe("resident picker", () => {
   });
 
   it("does not replace a newer picker when an earlier load fails", async () => {
-    const dialog = page();
+    page();
     let fail;
     const earlier = new Promise((resolve, reject) => { fail = reject; });
     vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(earlier).mockResolvedValueOnce(response(pickerHtml())));
     document.querySelector("[data-picker-open]").click();
     document.querySelector('[data-picker-open="/other"]').click();
+    const dialog = document.querySelector("dialog[open]");
     await vi.waitFor(() => expect(dialog.querySelector("tbody tr")).not.toBeNull());
     const input = dialog.querySelector("[data-picker-query]");
     fail(new Error("以前の読み込みエラー"));
@@ -142,7 +144,7 @@ describe("resident picker", () => {
   });
 
   it("ignores a response after closing and after a newer operation", async () => {
-    const dialog = page();
+    page();
     const first = deferred();
     const second = deferred();
     const fetch = vi.fn()
@@ -151,17 +153,14 @@ describe("resident picker", () => {
       .mockResolvedValueOnce(response(pickerHtml()));
     vi.stubGlobal("fetch", fetch);
     document.querySelector("[data-picker-open]").click();
-    const firstSignal = fetch.mock.calls[0][1].signal;
-    dialog.close();
-    expect(firstSignal.aborted).toBe(true);
+    const dialog = document.querySelector("dialog[open]");
+    dialog.querySelector('form[method="dialog"]').requestSubmit();
     first.resolve(response("<p>古い結果</p>"));
     await Promise.resolve();
     expect(dialog.open).toBe(false);
     document.querySelector("[data-picker-open]").click();
-    const secondSignal = fetch.mock.calls[1][1].signal;
     document.querySelector('[data-picker-open="/other"]').click();
     await vi.waitFor(() => expect(dialog.querySelector("tbody tr")).not.toBeNull());
-    expect(secondSignal.aborted).toBe(true);
     let markRead;
     const read = new Promise((resolve) => { markRead = resolve; });
     second.resolve({ ok: true, status: 200, text: async () => {

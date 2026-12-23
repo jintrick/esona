@@ -69,6 +69,18 @@
     initializers.set(kind, initialize);
   }
 
+  function forHost(host) {
+    let dialog = host.querySelector("[data-shared-dialog]");
+    if (dialog) return dialog;
+    const template = document.querySelector("template[data-shared-dialog-template]");
+    if (!template) return null;
+    const fragment = document.importNode(template.content, true);
+    dialog = fragment.querySelector("[data-shared-dialog]");
+    if (!dialog) return null;
+    host.append(fragment);
+    return dialog;
+  }
+
   function stateFor(dialog) {
     let state = states.get(dialog);
     if (state) return state;
@@ -123,6 +135,6 @@
     }
   }
 
-  window.DialogContent = { fetchHtml, isSaveConflict, show, showError, register, display, load };
+  window.DialogContent = { fetchHtml, isSaveConflict, show, showError, register, display, load, forHost };
 
 })();

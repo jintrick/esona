@@ -86,8 +86,8 @@
   document.addEventListener('click', (event) => {
     const button = event.target.closest?.('[data-picker-open]');
     if (!button) return;
-    const host = button.closest('[data-dialog-host]') || document;
-    const dialog = host.querySelector('[data-shared-dialog]');
+    const host = button.closest('[data-dialog-host]') || button.closest('main');
+    const dialog = host && window.DialogContent.forHost(host);
     if (!dialog) return;
     const url = new URL(button.dataset.pickerOpen, window.location.href);
     if (button.dataset.pickerOn) url.searchParams.set('on', button.dataset.pickerOn);

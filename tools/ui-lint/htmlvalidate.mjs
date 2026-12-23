@@ -20,6 +20,7 @@ function createHtmlValidate(sharedComponents) {
       },
     ],
     rules: {
+      "no-dup-id": "error",
       "no-inline-style": ["error", { allowedProperties: [], allowVariables: false }],
       "no-style-tag": "error",
       "deprecated": "error",

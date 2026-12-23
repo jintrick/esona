@@ -88,10 +88,13 @@ def test_opening_a_url_with_a_floor_does_not_remember_it(client):
 
 
 def test_popup_pickers_use_the_remembered_floor_and_ignore_the_url(client):
-    for path in ("/ns_summary/pick", "/calendars/admissions/new"):
-        response = client.get(path, params={"ward": "２Fフロア"}, headers=_cookie(SHINKAN_2F))
-        assert response.status_code == 200, path
-        assert _checked(response.text, "ward") == SHINKAN_2F, path
+    home = BeautifulSoup(client.get("/").text, "html.parser")
+    calendar = BeautifulSoup(client.get("/calendars/admissions").text, "html.parser")
+    buttons = [home.find("button", string="看護サマリー"), calendar.find("button", string="待機者を登録")]
+    for button in buttons:
+        response = client.get(button["data-picker-open"], params={"ward": "２Fフロア"}, headers=_cookie(SHINKAN_2F))
+        assert response.status_code == 200
+        assert _checked(response.text, "ward") == SHINKAN_2F
 
 
 # --- 看護処置状況（フロアは日誌と同じ。「すべて」は無い） ----------------------------------

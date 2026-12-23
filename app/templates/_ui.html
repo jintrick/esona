@@ -547,10 +547,10 @@
 <button type="button" class="{{ class_name }}" data-ui="picker_button" data-picker-open="{{ action.picker_url }}"{% if date %} data-picker-on="{{ date }}"{% endif %}{% if attrs %} {{ attrs|safe }}{% endif %}>{{ label or action.label }}</button>
 {%- endmacro %}
 
-{% macro shared_dialog(label, id="", content_id="") -%}
-<dialog class="dialog" data-ui="shared_dialog" data-shared-dialog{% if id %} id="{{ id }}"{% endif %} aria-label="{{ label }}">
+{% macro shared_dialog(label) -%}
+<dialog class="dialog" data-ui="shared_dialog" data-shared-dialog aria-label="{{ label }}">
   <div class="visually-hidden" data-save-status role="status" aria-live="polite"></div>
   <form method="dialog" class="dialog__bar"><h2 class="page-title" data-dialog-title></h2><div class="dialog__info" data-dialog-info></div><div data-dialog-actions></div><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
-  <div class="dialog__content" data-dialog-content{% if content_id %} id="{{ content_id }}"{% endif %}></div>
+  <div class="dialog__content" data-dialog-content></div>
 </dialog>
 {%- endmacro %}

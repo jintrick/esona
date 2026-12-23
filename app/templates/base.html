@@ -47,6 +47,9 @@
 {% if backup_message %}<p class="notice notice--danger no-print" role="alert">{{ backup_message }}</p>{% endif %}
 <main class="page{% block page_class %}{% endblock %}">
 {% block main %}{% endblock %}
+{% block shared_dialog_template %}
+<template data-shared-dialog-template data-ui="shared_dialog">{{ base_ui.shared_dialog("入力") }}</template>
+{% endblock %}
 </main>
 </body>
 </html>

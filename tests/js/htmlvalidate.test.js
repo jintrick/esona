@@ -16,6 +16,14 @@ function pageWith(head, body) {
 }
 
 describe("rendered UI lint rules", () => {
+  it("detects an ID repeated between a page and an appended fragment", async () => {
+    const findings = await validatePages([{
+      name: "duplicate-id",
+      html: pageWith("", '<section id="shared-id"></section><section id="shared-id"></section>'),
+    }]);
+    expect(findings.some((finding) => finding.ruleId === "no-dup-id")).toBe(true);
+  });
+
   it("rejects inline styles, external resources, and undefined classes", async () => {
     const findings = await validatePages([{
       name: "invalid-fixture",

@@ -20,6 +20,8 @@ from typing import Any, NamedTuple
 import psycopg2
 import pytest
 from bs4 import BeautifulSoup
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from fastapi.testclient import TestClient
 
 from app import access_admission_import, access_import, db, importer, main as application, store
@@ -1082,6 +1084,38 @@ def test_floor_is_prefilled_only_on_new(client, ptid, cleanup, monkeypatch):
     assert f'name="writer_floor" value="{floor}" checked' not in edit
 
 
+def test_independent_screen_registers_navigation_and_dialog_picker(monkeypatch):
+    from app import resident_picker
+
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
+        "ptid": 421, "resident_number": "123", "name": "架空利用者", "kana": "ｶｸｳ",
+        "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
+        "in_residence": True, "admission_date": None, "discharge_date": None,
+    }])
+    monkeypatch.setattr(application.floor_choice, "operator_ward_match", lambda *_: None)
+    app_example = FastAPI()
+    to_page = resident_picker.register_button(
+        app_example, "example-page", label="画面へ", heading="選ぶ", choice=resident_picker.by_floor,
+        after=resident_picker.NavigateTo(lambda ptid: f"/people/{ptid}"),
+    )
+    in_dialog = resident_picker.register_button(
+        app_example, "example-dialog", label="枠で開く", heading="選ぶ", choice=resident_picker.by_floor,
+        after=resident_picker.ContinueInDialog(lambda ptid: f"/confirm/{ptid}"),
+    )
+
+    @app_example.get("/")
+    def screen():
+        macro = application.templates.env.get_template("_ui.html").module
+        return HTMLResponse(str(macro.picker_button(to_page)) + str(macro.picker_button(in_dialog)))
+
+    client = TestClient(app_example)
+    buttons = _soup(client.get("/").text).select("button")
+    page_link = _soup(client.get(buttons[0]["data-picker-open"]).text).select_one("tbody a")
+    dialog_link = _soup(client.get(buttons[1]["data-picker-open"]).text).select_one("tbody a")
+    assert page_link["href"] == "/people/421"
+    assert dialog_link["href"] == "/confirm/421"
+
+
 def test_dashboard_form_registration_opens_the_registered_resident_history(client, monkeypatch):
     schema = FormSchema(key="picker_probe", title="架空の帳票", revised="", fields=())
     form = FormDefinition(schema=schema, slug="picker_probe")
@@ -1092,7 +1126,7 @@ def test_dashboard_form_registration_opens_the_registered_resident_history(clien
         "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
         "in_residence": True, "admission_date": None, "discharge_date": None,
     }])
-    monkeypatch.setattr(application, "_operator_ward_match", lambda *_: None)
+    monkeypatch.setattr(application.floor_choice, "operator_ward_match", lambda *_: None)
     monkeypatch.setattr(store, "last_written", lambda key: {})
     original_routes = list(app.router.routes)
     try:
@@ -1143,7 +1177,8 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     monkeypatch.setattr(db, "imedic_query", imedic_query)
     monkeypatch.setattr(importer, "fetch_admission_calendar", lambda *_: [])
 
-    picker = client.get("/calendars/admissions/new")
+    calendar_page = _soup(client.get("/calendars/admissions").text)
+    picker = client.get(calendar_page.find("button", string="待機者を登録")["data-picker-open"])
     assert picker.status_code == 200
     form_path = _soup(picker.text).select_one(f'a[href*="/calendars/admissions/new/{ptid}?"]')["href"]
     assert form_path == f"/calendars/admissions/new/{ptid}?calendar_dialog=1"
@@ -1181,9 +1216,6 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
         assert page.status_code == 200
         assert "架空利用者" in page.text
         assert f'href="/waiting_list/{ptid}/{summary_id}?calendar_dialog=1"' in page.text
-    calendar = client.get("/calendars/admissions")
-    assert _soup(calendar.text).select_one('button[data-picker-open="/calendars/admissions/new"]')
-
     edit_path = f"/waiting_list/{ptid}/{summary_id}?calendar_dialog=1"
     reopened = client.get(edit_path)
     assert reopened.status_code == 200
@@ -1492,7 +1524,6 @@ def test_admission_calendar_matches_september_imedic_records(client):
     assert 'onclick="window.print()"' in page.text
 
     assert client.get("/calendars/ss").status_code == 404
-    assert client.get("/calendars/admissions/new").status_code == 200
     assert client.get("/calendars/admissions/new/421").status_code == 404
     assert client.post("/calendars/admissions/documents/1/delete").status_code == 403
 
@@ -1520,7 +1551,6 @@ def test_discharge_calendar_entry_points_and_page_icon(client):
     soup = _soup(page.text)
     assert soup.select_one("[data-calendar-show-deleted]") is None
     assert soup.select_one("button[data-picker-open]") is None
-    assert client.get("/calendars/discharges/new").status_code == 404
 
 
 def test_discharge_calendar_matches_august_imedic_records(client):
@@ -3902,15 +3932,16 @@ def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
 # ---------------------------------------------------------------------------
 # 利用者選択と、帳票ごとのURL
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("path, href", [
-    ("/residents/", "/residents/{}"),
-    # 帳票の入口（ダッシュボードのポップアップ）は、選ぶとその利用者のその帳票の一覧へ移る
-    ("/ns_summary/pick", "/residents/{}/ns_summary"),
-    ("/cw_summary/pick", "/residents/{}/cw_summary"),
-    ("/specified_disease/pick", "/residents/{}/specified_disease"),
+@pytest.mark.parametrize("label, href", [
+    (None, "/residents/{}"),
+    ("kango", "/residents/{}/ns_summary"),
+    ("kaigo", "/residents/{}/cw_summary"),
+    ("specified_disease", "/residents/{}/specified_disease"),
 ])
-def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, path, href):
+def test_picker_pages_list_everyone_and_link_to_the_right_place(client, ptid, monkeypatch, label, href):
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → フロアは「すべて」
+    home = _soup(client.get("/").text)
+    path = "/residents/" if label is None else home.find("button", string=FORM_DEFINITIONS[label].schema.title)["data-picker-open"]
     page = client.get(path)
     assert page.status_code == 200
     html = page.text
@@ -3936,19 +3967,25 @@ def test_calendar_picker_passes_only_the_current_validated_date(client, monkeypa
         "ward_name": "", "room": None, "bed": None, "age": None, "sex": "",
         "in_residence": True, "admission_date": None, "discharge_date": None,
     }])
-    monkeypatch.setattr(application, "_operator_ward_match", lambda *_: None)
+    monkeypatch.setattr(application.floor_choice, "operator_ward_match", lambda *_: None)
 
-    dated = client.get("/calendars/visits/new?on=2026-08-12")
+    monkeypatch.setattr(application, "today_month", lambda: "2026-08")
+    calendar = _soup(client.get("/calendars/visits").text)
+    picker_url = calendar.find("button", string="予定を追加")["data-picker-open"]
+    day_button = calendar.select_one('button[data-picker-on="2026-08-12"]')
+    admission = _soup(client.get("/calendars/admissions").text)
+    waiting_url = admission.find("button", string="待機者を登録")["data-picker-open"]
+    dated = client.get(day_button["data-picker-open"], params={"on": day_button["data-picker-on"]})
     assert dated.status_code == 200
     link = _soup(dated.text).select_one('[data-picker] tbody a')
     assert link["href"] == "/calendars/visits/new/421?calendar_dialog=1&on=2026-08-12"
 
-    undated = client.get("/calendars/visits/new")
+    undated = client.get(picker_url)
     assert _soup(undated.text).select_one('[data-picker] tbody a')["href"] == (
         "/calendars/visits/new/421?calendar_dialog=1"
     )
-    assert client.get("/calendars/visits/new?on=invalid").status_code == 400
-    assert client.get("/calendars/admissions/new?on=2026-08-12").status_code == 400
+    assert client.get(picker_url, params={"on": "invalid"}).status_code == 400
+    assert client.get(waiting_url, params={"on": "2026-08-12"}).status_code == 400
 
 
 def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
@@ -3957,7 +3994,9 @@ def test_picker_shows_last_written_date_for_the_form(client, ptid, cleanup):
     disease = client.post(summary_url("specified_disease", ptid), data={"written_on": "2026-10-04"}, follow_redirects=False)
     cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", disease.headers["location"]).group(1)))
     def row(form_slug):
-        html = client.get(f"/{form_slug}/pick").text
+        form = FORM_DEFINITIONS[FORM_SLUGS[form_slug]]
+        button = _soup(client.get("/").text).find("button", string=form.schema.title)
+        html = client.get(button["data-picker-open"]).text
         link = _soup(html).select_one(f'a[href="/residents/{ptid}/{form_slug}"]')
         return link.find_parent("tr").get_text(" ", strip=True)
 

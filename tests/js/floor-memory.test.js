@@ -138,7 +138,7 @@ describe("floor memory: the URL", () => {
   });
 
   it("leaves the URL alone for a picker in a popup (no floor-url)", () => {
-    window.history.replaceState(null, "", "/ns_summary/pick?ward=");
+    window.history.replaceState(null, "", "/example?ward=");
     document.body.innerHTML = radios("ward", ["", "２Fフロア"], "", "data-floor-memory");
     clickRadio("２Fフロア");
     expect(window.location.search).toBe("?ward=");

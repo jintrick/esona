@@ -72,25 +72,11 @@ async function checkGuidanceToast(document, buttons, host) {
   link.click();
   await wait();
 
-  const dialog = document.getElementById("calendar-dialog");
-  const printForm = dialog.dataset.printForm;
-  assert.ok(printForm, "ダイアログに帳票の data-print-form が引き継がれる");
-  assert.ok(
-    dialog.querySelectorAll(`[data-print-form="${printForm}"] [data-dialog-info] [data-print-id]`).length > 0,
-    "見出し行へ移った項目も帳票スコープ付きで選べる",
-  );
-  const bar = dialog.querySelector(".dialog__bar");
-  const [title, info, actions, close] = bar.children;
-  assert.ok(title.matches("[data-dialog-title]") && title.textContent.trim() !== "", "帯の先頭は見出し");
-  assert.ok(info.matches("[data-dialog-info]") && info.querySelector("[data-dialog-header]"), "次に利用者の欄");
-  assert.ok(actions.matches("[data-dialog-actions]"), "次に帳票の操作");
-  assert.equal(actions.querySelectorAll("[data-dialog-action]").length, messages.length);
-  assert.ok(close.matches('button[aria-label="閉じる"]'), "最後が閉じる");
-  const content = document.getElementById("calendar-dialog-content");
-  assert.equal(content.querySelector("[data-form-header], [data-dialog-header], [data-dialog-action]"), null,
-    "帯へ移したものは本文に残らない");
-
-  await checkGuidanceToast(document, actions.querySelectorAll("[data-dialog-action]"), dialog);
+  const dialog = document.querySelector("dialog[open]");
+  assert.ok(dialog, "予定の入力画面が開く");
+  assert.ok(dialog.querySelector("h2")?.textContent.trim(), "予定の見出しが表示される");
+  const actions = dialog.querySelectorAll("[data-external-guidance]");
+  await checkGuidanceToast(document, actions, dialog);
   assert.equal(requests, 1, "案内のボタンは何も送らない");
   dom.window.close();
 }

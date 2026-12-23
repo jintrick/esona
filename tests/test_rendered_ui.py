@@ -129,10 +129,12 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
 
     dashboard = get_page("dashboard", "/")
     # ダッシュボードのポップアップに利用者選択の断片を入れた状態も検査する
-    picker = client.get("/ns_summary/pick")
+    dashboard_page = BeautifulSoup(dashboard, "html.parser")
+    picker_button = dashboard_page.find("button", string="看護サマリー")
+    picker = client.get(picker_button["data-picker-open"])
     assert picker.status_code == 200
     pages.append({"name": "dashboard-picker-dialog",
-                  "html": _insert_into_empty_element(dashboard, "picker-dialog-content", picker.text)})
+                  "html": _append_body_fragment(dashboard, picker.text)})
     get_page("calendars-index", "/calendars/")
     calendars_admissions = get_page("calendars-admissions", "/calendars/admissions")
     calendars_visits = get_page("calendars-visits", "/calendars/visits")
@@ -153,13 +155,13 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     assert visit_dialog.status_code == 200
     pages.append({
         "name": "visit-dialog",
-        "html": _insert_into_empty_element(calendars_visits, "calendar-dialog-content", visit_dialog.text),
+        "html": _append_body_fragment(calendars_visits, visit_dialog.text),
     })
     waiting_dialog = client.get(f"/calendars/admissions/new/{ptid}?calendar_dialog=1")
     assert waiting_dialog.status_code == 200
     pages.append({
         "name": "waiting_list-dialog",
-        "html": _insert_into_empty_element(calendars_admissions, "calendar-dialog-content", waiting_dialog.text),
+        "html": _append_body_fragment(calendars_admissions, waiting_dialog.text),
     })
     waiting_action = BeautifulSoup(waiting_dialog.text, "html.parser").select_one("form[data-calendar-form]")["action"]
     waiting_created = client.post(waiting_action, data={})
@@ -228,7 +230,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
         assert response.status_code == 200, response.text
         pages.append({
             "name": name,
-            "html": _insert_into_empty_element(discharge_calendar, "calendar-dialog-content", response.text),
+            "html": _append_body_fragment(discharge_calendar, response.text),
         })
 
     add_dialog("discharge_contact-new-dialog")
@@ -242,14 +244,14 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
         if 'data-wizard-page="document-notes"' in step:
             pages.append({
                 "name": "discharge_contact-notes-page",
-                "html": _insert_into_empty_element(discharge_calendar, "calendar-dialog-content", step),
+                "html": _append_body_fragment(discharge_calendar, step),
             })
         moved = client.post(record_url, data={**answers, "_wizard_action": "next"})
         assert moved.status_code == 200, moved.text
         step = client.get(moved.json()["next_url"]).text
     pages.append({
         "name": "discharge_contact-review",
-        "html": _insert_into_empty_element(discharge_calendar, "calendar-dialog-content", step),
+        "html": _append_body_fragment(discharge_calendar, step),
     })
     created = client.post(record_url, data={**answers, "_wizard_action": "confirm"})
     assert created.status_code == 200, created.text
@@ -350,19 +352,10 @@ def _validate_rendered_pages(pages: list[dict[str, str]]) -> None:
     assert report["findings"] == []
 
 
-def _insert_into_empty_element(html_text: str, element_id: str, fragment_html: str) -> str:
-    """空の要素の中に断片を差し込んだ HTML。アプリが出した文字はひとつも書き換えない。
-
-    検査器は属性の生の文字も読むため、解析し直した木からは書き出さず、位置の特定にだけ解析を使う。
-    """
-    element = BeautifulSoup(html_text, "html.parser").select_one(f"#{element_id}")
-    assert element is not None, f'id="{element_id}" の要素が見つかりません'
-    assert not element.contents, f'id="{element_id}" の要素が空ではありません'
-    # html.parser の行は改行文字 "\n" だけで数える
-    lines = html_text.split("\n")
-    tag_start = sum(len(line) + 1 for line in lines[:element.sourceline - 1]) + element.sourcepos
-    position = html_text.index(">", tag_start) + 1
-    assert html_text.startswith(f"</{element.name}>", position), f'id="{element_id}" の中身の位置が特定できません'
+def _append_body_fragment(html_text: str, fragment_html: str) -> str:
+    """ページと断片を同じ文書として検査する。"""
+    position = html_text.rfind("</body>")
+    assert position >= 0
     return html_text[:position] + fragment_html + html_text[position:]
 
 
@@ -391,7 +384,7 @@ def test_rendered_daily_log_pages_follow_ui_rules(client, monkeypatch, cleanup):
     assert nursing.status_code == 200, "看護処置状況の断片を開けません"
     pages.append({
         "name": "daily-log-nursing-care-dialog",
-        "html": _insert_into_empty_element(pages[-1]["html"], "nursing-care-content", nursing.text),
+        "html": _append_body_fragment(pages[-1]["html"], nursing.text),
     })
     print_url = edit.select_one("[data-calendar-print]")["data-calendar-print"]
     printed = client.get(print_url)
@@ -407,7 +400,7 @@ def test_rendered_admission_dialog_states_follow_ui_rules(client, monkeypatch, c
     def wrap_dialog(name: str, fragment_html: str) -> dict[str, str]:
         return {
             "name": name,
-            "html": _insert_into_empty_element(calendar_response.text, "calendar-dialog-content", fragment_html),
+            "html": _append_body_fragment(calendar_response.text, fragment_html),
         }
 
     ptid, record_id, _, record, _ = mock_admission_import_queries(

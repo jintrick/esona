@@ -7,6 +7,10 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from urllib.parse import unquote
+import unicodedata
+from typing import Any
+
+from app import config, importer
 
 from starlette.requests import Request
 
@@ -38,3 +42,39 @@ def initial_floor(
             if value and saved in wards:
                 return value
     return fallback
+
+
+def current_operator(request: Request) -> dict[str, Any] | None:
+    """端末の直近の職員。ログを読めない場合は初期値を使わない。"""
+    client_ip = config.client_ip_override() or (request.client.host if request.client else None)
+    try:
+        return importer.current_operator(client_ip, config.operator_max_age_hours())
+    except Exception:
+        return None
+
+
+def operator_ward_match(request: Request, candidates: list[str]) -> str | None:
+    """職員の初期フロアと正規化後に一致する候補を返す。"""
+    operator = current_operator(request)
+    if not operator or not operator.get("default_ward"):
+        return None
+    wanted = unicodedata.normalize("NFKC", operator["default_ward"])
+    return next((name for name in candidates if unicodedata.normalize("NFKC", name) == wanted), None)
+
+
+def resident_picker_floors(
+    request: Request, people: list[dict[str, Any]], url_ward: str | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    wards: list[dict[str, Any]] = []
+    for person in people:
+        name = person.get("ward_name") or ""
+        if not person["in_residence"] or not name:
+            continue
+        if wards and wards[-1]["name"] == name:
+            wards[-1]["count"] += 1
+        else:
+            wards.append({"name": name, "count": 1})
+    names = [ward["name"] for ward in wards]
+    choices = {"": tuple(names), **{name: (name,) for name in names}}
+    fallback = operator_ward_match(request, names) or ""
+    return wards, initial_floor(request, url_ward, choices, fallback)
