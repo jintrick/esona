@@ -159,39 +159,7 @@
 .field-pair > .field-label::after { content: "："; }
 .field-pair > .field-value { margin: 0; font-family: var(--font-family-print-value); font-size: var(--font-print-value); white-space: pre-wrap; overflow-wrap: anywhere; }
 .field-pair > .field-value--single-line { white-space: nowrap; }
-
-/* --- 印刷帳票の利用者基本情報 --- */
-.resident-identity {
-  display: grid; grid-template-columns: repeat(4, max-content); justify-content: space-between;
-  gap: var(--space-1) var(--space-4); align-items: start; margin: 0; padding-left: var(--space-2);
-}
-.resident-identity > .field-pair { min-inline-size: 0; }
-.resident-identity .resident-name { font-family: var(--font-family-print-value); font-size: var(--font-print-name); line-height: var(--font-print-name); font-weight: 700; }
-.resident-identity .resident-kana { font-family: var(--font-family-print-value); font-size: var(--font-print-sm); }
-.resident-keyperson {
-  display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr);
-  gap: var(--space-1) var(--space-4); align-items: baseline; margin: 0; padding-left: var(--space-2);
-}
-.resident-keyperson > .field-pair { min-inline-size: 0; }
-.resident-keyperson > .field-pair > .field-value,
-.resident-basic-info > .resident-identity + .field-pair-list > .field-pair > .field-value {
-  min-width: 0;
-  white-space: nowrap;
-  text-fit: shrink;
-}
-:is(.resident-identity, .resident-keyperson, .field-pair-list) + :is(.resident-identity, .resident-keyperson, .field-pair-list) {
-  margin-top: var(--space-1);
-}
-.resident-basic-info > :is(.resident-identity, .resident-keyperson, .field-pair-list) + :is(.resident-identity, .resident-keyperson, .field-pair-list) {
-  padding-top: var(--space-1);
-  border-top: var(--border-width-thin) solid var(--color-line-soft);
-}
-.resident-basic-info .field-pair-list { gap: 0 var(--space-4); }
-.resident-basic-info .field-pair-list > .field-pair + .field-pair {
-  margin-top: var(--space-1);
-  padding-top: var(--space-1);
-  border-top: var(--border-width-thin) solid var(--color-line-soft);
-}
+.field-pair-list + .field-pair-list { margin-top: var(--space-1); }
 
 /* --- 印刷帳票のセクション --- */
 section.report-section > .section-heading { font-size: var(--font-lg); }

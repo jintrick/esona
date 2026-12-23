@@ -74,7 +74,7 @@
   display: grid;
   grid-template-columns: var(--print-identity-columns);
 }
-.report-sheet[data-print-form] [data-print-id="resident"] > dl > div { grid-column: 1 / -1; min-width: 0; }
+.report-sheet[data-print-form] :where([data-print-id="resident"] > dl > div) { grid-column: 1 / -1; min-width: 0; }
 .report-sheet[data-print-form] [data-print-id="resident-name"] { grid-column: 1; grid-row: 1; }
 .report-sheet[data-print-form] [data-print-id="resident-birth-date"] { grid-column: 2; grid-row: 1; width: 70%; }
 .report-sheet[data-print-form] [data-print-id="resident-age"] { grid-column: 2; grid-row: 1; width: 30%; justify-self: end; }
