@@ -130,37 +130,37 @@
 {% endif %}
 {%- endmacro %}
 
-{# 印刷帳票のセクション。見出し（空なら出さない）、参照用リスト、まとまりを順に描く。section は RenderedPrintSection。
-   区分・まとまり・行・欄の要素は data-print-role と、帳票の定義で付けた名前の data-print-id を持つ。
-   まとまりは、小見出しと属するすべての行・欄を包む1つの要素にする。欄（dd）はその項目の値だけを持つ。
-   欄はそれぞれ直前の dt に項目の名前を持つ。行の名前の dt は data-print-role で見分ける。
-   複数選択の値は欄の中の ul にする。値が無いときの参考値と状態は、それぞれ別の dd にする。単位があるときは、欄の中で値と単位を別の要素にする。並べ方と間隔は CSS に任せる。 #}
-{% macro report_section(section) -%}
-<section class="report-section" data-ui="report_section" data-print-role="section"{% if section.key %} data-print-id="{{ section.key }}"{% endif %}>
-  {% if section.title %}<h2 class="section-heading">{{ section.title }}</h2>{% endif %}
-  {% for note_list in section.notes %}
-    {{ report_notes(note_list["items"], bulleted=note_list.bulleted) }}
-  {% endfor %}
-  {% for group in section.groups %}
-    <div data-print-role="group"{% if group.key %} data-print-id="{{ group.key }}"{% endif %}>
-    {% if group.label %}<h3 class="report-subheading">{{ group.label }}</h3>{% endif %}
-    {% call field_pair_dl() %}
-      {% for item in group["items"] %}
-        {% if item.cells is defined %}
-          {% call field_pair(labelled=(item.name or item.cells|selectattr("name")|list), print_role="row", print_id=item.key) %}{% if item.name %}<dt class="field-label" data-print-role="row-name">{{ item.name }}</dt>{% endif %}{% for cell in item.cells %}{% if cell.name %}<dt class="field-label">{{ cell.name }}</dt>{% endif %}<dd class="field-value" data-print-role="cell"{% if cell.key %} data-print-id="{{ cell.key }}"{% endif %}{% if cell.unchecked %} data-print-state="unchecked"{% endif %}>{% if cell.unit %}<span data-print-role="value">{{ cell.value }}</span><span data-print-role="unit">{{ cell.unit }}</span>{% elif cell.value is string %}{{ cell.value }}{% else %}<ul>{% for choice in cell.value %}<li>{{ choice }}</li>{% endfor %}</ul>{% endif %}</dd>{% if cell.reference %}<dd data-print-role="reference">{{ cell.reference }}</dd>{% endif %}{% if cell.state %}<dd data-print-role="state">{{ cell.state }}</dd>{% endif %}{% endfor %}{% endcall %}
-        {% else %}
-          {% call field_pair(labelled=item.name) %}{% if item.name %}<dt class="field-label">{{ item.name }}</dt>{% endif %}<dd class="field-value" data-print-role="cell"{% if item.key %} data-print-id="{{ item.key }}"{% endif %}{% if item.unchecked %} data-print-state="unchecked"{% endif %}>{% if item.unit %}<span data-print-role="value">{{ item.value }}</span><span data-print-role="unit">{{ item.unit }}</span>{% elif item.value is string %}{{ item.value }}{% else %}<ul>{% for choice in item.value %}<li>{{ choice }}</li>{% endfor %}</ul>{% endif %}</dd>{% if item.reference %}<dd data-print-role="reference">{{ item.reference }}</dd>{% endif %}{% if item.state %}<dd data-print-role="state">{{ item.state }}</dd>{% endif %}{% endcall %}
-        {% endif %}
-      {% endfor %}
-    {% endcall %}
-    </div>
-  {% endfor %}
-  {% if not section.notes and not section.groups %}
-    <p class="empty-state">記載なし</p>
-  {% endif %}
-</section>
+{# 名前と中身の部品。最上位と下位は同じ中身を描く。 #}
+{% macro report_content(part, basic) -%}
+{% if part.children %}
+<dl data-ui="report_content">{% for child in part.children %}{{ report_part(child, basic) }}{% endfor %}</dl>
+{% elif part.records is not none %}
+<ol data-ui="report_content">{% for record in part.records %}<li{% if not record|selectattr('state', 'ne', 'empty')|list and not record|selectattr('reference')|list and not record|selectattr('source_state')|list %} data-print-state="empty"{% endif %}><dl>{% for child in record %}{{ report_part(child, basic) }}{% endfor %}</dl></li>{% endfor %}</ol>
+{% elif part.value is string %}
+  {% if part.key == "resident-name" %}
+  <span data-ui="report_content" data-print-role="value"><ruby><rb>{{ part.value }}</rb><rt>{{ basic.kana or "" }}</rt></ruby><span data-print-role="suffix">様</span></span>
+  {% else %}<span data-ui="report_content" data-print-role="value">{{ part.value }}</span>{% endif %}
+  {% if part.unit %}<span data-print-role="unit">{{ part.unit }}</span>{% endif %}
+  {% if part.reference %}<span data-print-role="reference">{{ part.reference }}</span>{% endif %}
+  {% if part.source_state %}<span data-print-role="state">{{ part.source_state }}</span>{% endif %}
+{% else %}
+<ul data-ui="report_content" data-print-role="value">{% for value in part.value %}<li>{{ value }}</li>{% endfor %}</ul>
+{% endif %}
 {%- endmacro %}
 
+{% macro report_part(part, basic) -%}
+<div data-ui="report_part" data-print-id="{{ part.key }}" data-print-state="{{ part.state }}"{% if part.part %} data-print-part="{{ part.part }}"{% endif %}{% if part.hidden %} data-print-hidden="true"{% endif %}{% if part.reference or part.source_state %} data-print-has-reference="true"{% endif %}>
+  <dt>{{ part.label }}</dt>
+  <dd>{{ report_content(part, basic) }}</dd>
+</div>
+{%- endmacro %}
+
+{% macro report_section(section, basic={}) -%}
+<section class="report-section" data-ui="report_section" data-print-id="{{ ('section-' ~ section.key) if not section.children and section.records is none else section.key }}" data-print-state="{{ section.state }}"{% if section.hidden %} data-print-hidden="true"{% endif %}{% if section.reference or section.source_state %} data-print-has-reference="true"{% endif %}>
+  <h2 class="section-heading">{{ section.label }}</h2>
+  {% if section.children or section.records is not none %}{{ report_content(section, basic) }}{% else %}<div data-print-id="{{ section.key }}" data-print-state="{{ section.state }}"{% if section.reference or section.source_state %} data-print-has-reference="true"{% endif %}>{{ report_content(section, basic) }}</div>{% endif %}
+</section>
+{%- endmacro %}
 {# 印刷の構造は PrintNode の意味的な並びだけで表し、配置と寸法は print.css に置く。 #}
 {% macro print_node(node, values) -%}
 {%- if not node.identifier and not node.children and not node.choices and node.role in ("text", "note", "caption", "unit", "separator", "prefix", "suffix") -%}

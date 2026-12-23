@@ -88,21 +88,6 @@ def test_import_and_provenance_paths_use_shared_declarations_without_named_items
     assert not any(re.search(rf"(?<![A-Za-z0-9_]){re.escape(key)}(?![A-Za-z0-9_])", template)
                    for key in forbidden)
 
-    for form in FORM_DEFINITIONS.values():
-        source_fields = set(form.source_keys)
-        for section in form.print_sections:
-            section_fields = {
-                control.key for group in section.groups for control in group.fields
-            }
-            if source_fields.intersection(section_fields):
-                assert section.when is None, (form.key, section.title, section.when)
-            for group in section.groups:
-                if source_fields.intersection(control.key for control in group.fields):
-                    assert group.formatter is None or group.formatter.__module__ == "app.forms.printing", (
-                        form.key, group.label, group.formatter
-                    )
-
-
 def test_imported_values_use_application_keys_and_represent_unknown_onset_without_a_date():
     basic_row = {
         "ptid": 42,

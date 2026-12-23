@@ -12,8 +12,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.hospital_catalog import hospital_department_suggestions
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintControl, PrintGroup, PrintSection
-from app.forms.printing import format_field_pairs, format_field_summary
+from app.forms.print_layout import group_part, resident_part, value_part
 from app.forms.saved_form_copy import SavedFormCopy, SavedRecordChoice
 from app.importer import ImportKey
 
@@ -101,59 +100,25 @@ INPUT_LAYOUT = (
 )
 
 PRINT_LAYOUT = (
-    PrintSection("基本情報", (
-        PrintGroup("", (
-            PrintControl("height", short="身長"),
-            PrintControl("weight", short="体重"),
-        ), formatter=format_field_pairs, key="body-measurements"),
-    ), key="basic-info"),
-    PrintSection("受診先", (
-        PrintGroup("病院名", (PrintControl("hospital"),), key="destination-hospital"),
-        PrintGroup("診療科", (PrintControl("department"),), key="destination-department"),
-        PrintGroup("受診日", (PrintControl("visit_date"),), key="destination-date"),
-    ), key="visit-destination"),
-    PrintSection("経過", (
-        PrintGroup("", (PrintControl("keika"),), key="progress-text"),
-    ), key="progress"),
-    PrintSection(
-        "最終バイタル",
-        # 様式の順（BT、BP、P、SPO₂、測定日時）。
-        (
-            PrintGroup("", (
-                PrintControl("vital_bt", short="BT"),
-                PrintControl("vital_bp_systolic", short="最高血圧"),
-                PrintControl("vital_bp_diastolic", short="最低血圧"),
-                PrintControl("vital_p", short="P"),
-                PrintControl("vital_spo2", short="SPO₂"),
-            ), formatter=format_field_pairs, key="vitals-values"),
-            PrintGroup("測定日時", (
-                PrintControl("vital_date", short="測定日"),
-                PrintControl("vital_time", short="時刻"),
-            ), formatter=format_field_summary, key="vitals-measured-at"),
-        ),
-        key="latest-vitals",
-    ),
-    PrintSection("知覚・言語", tuple(
-        PrintGroup(label, (
-            PrintControl(key, short=label),
-            PrintControl(f"{key}_note", short="備考"),
-        ), key=group_key)
-        for key, label, group_key in (
-            ("shiryoku", "視力障害", "vision-impairment"),
-            ("choryoku", "聴力障害", "hearing-impairment"),
-            ("gengo", "言語障害", "speech-impairment"),
-        )
-    ), key="perception-and-language"),
-    # 様式の末尾の「看護師」「記入日」には、記載者・記載日を出す（新しい入力欄は作らない）。
-    PrintSection("", (
-        PrintGroup("看護師", (
-            PrintControl("writer_floor", short="フロア"),
-            PrintControl("writer", short="記載者"),
-        ), key="signature-nurse"),
-        PrintGroup("記入日", (PrintControl("written_on"),), key="signature-date"),
-    ), key="nurse-signature"),
+    resident_part(),
+    group_part("basic-info", "基本情報", value_part("height", "身長"), value_part("weight", "体重")),
+    group_part("visit-destination", "受診先", value_part("hospital", "病院名"),
+               value_part("department", "診療科"), value_part("visit_date", "受診日")),
+    value_part("keika", "経過"),
+    group_part("latest-vitals", "最終バイタル", value_part("vital_bt", "BT"),
+               value_part("vital_bp_systolic", "最高血圧"), value_part("vital_bp_diastolic", "最低血圧"),
+               value_part("vital_p", "P"), value_part("vital_spo2", "SPO₂"),
+               group_part("vitals-measured-at", "測定日時", value_part("vital_date", "測定日"),
+                          value_part("vital_time", "時刻"))),
+    group_part("perception-and-language", "知覚・言語", *(
+        group_part(f"condition-{key}", label, value_part(key, "状態"), value_part(f"{key}_note", "備考"))
+        for key, label in (("shiryoku", "視力障害"), ("choryoku", "聴力障害"), ("gengo", "言語障害"))
+    )),
+    group_part("signature", "署名",
+               group_part("signature-nurse", "看護師", value_part("writer_floor", "フロア"),
+                          value_part("writer", "記載者")),
+               value_part("written_on", "記入日")),
 )
-
 SOURCE_KEYS = {
     "height": ImportKey.HEIGHT,
     "weight": ImportKey.WEIGHT,

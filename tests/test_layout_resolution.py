@@ -15,23 +15,7 @@ from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.importer import Imported
 from app.forms.input_layout import Control, Group, Section, ValueCondition, resolve as resolve_input_layout
-from app.forms.printing import (
-    format_field_pairs,
-    format_field_summary,
-    format_other_choice,
-    format_presence_details,
-    print_group_items,
-)
-from app.forms.print_layout import (
-    PrintControl,
-    PrintField,
-    PrintGroup,
-    PrintCell,
-    PrintLine,
-    PrintNoteList,
-    PrintSection,
-    ResolvedPrintGroup,
-)
+from app.forms.print_layout import PrintPart, group_part, value_part
 
 
 def test_new_form_registration_renders_schema_fields_in_the_common_screens(monkeypatch):
@@ -105,7 +89,7 @@ def test_partial_layouts_keep_unspecified_schema_fields(monkeypatch):
         ),
     )
     input_sections = (Section("概要", (Group("状態", (Control("status"),)),)),)
-    print_sections = (PrintSection("概要", (PrintGroup("状態", (PrintControl("status"),)),)),)
+    print_sections = (value_part("status", "状態"),)
     form = FormDefinition(schema=schema, input_sections=input_sections, print_sections=print_sections)
     monkeypatch.setitem(SLUG_OF, schema.key, "partial_probe")
     imported = Imported(basic={}, diseases=[], items={})
@@ -156,208 +140,38 @@ def test_partial_layouts_keep_unspecified_schema_fields(monkeypatch):
     ]
     assert input_section_values == [("status", "要確認"), ("note", "観察を継続")]
 
-    printed_form = printed.context["form"]
-    printed_section_values = [
-        (field.key, printed.context["values"][field.key])
-        for section in printed_form.sections
-        for group in section.groups
-        for field in group.fields
-    ]
-    assert printed_section_values == [("status", "要確認"), ("note", "観察を継続")]
-
+    page = BeautifulSoup(printed.body, "html.parser")
+    assert page.select_one('[data-print-id="status"] [data-print-role="value"]').get_text() == "要確認"
+    assert page.select_one('[data-print-id="note"] [data-print-role="value"]').get_text() == "観察を継続"
 
 def test_input_and_print_layouts_reject_references_to_missing_fields():
     from app.forms import input_layout, print_layout
-    schema = FormSchema(
-        key="broken",
-        title="不正な配置",
-        revised="2026年1月1日",
-        fields=(FieldDefinition("status", "状態"),),
-    )
-    input_sections = (
-        Section("概要", (Group("欠落", (Control("missing"),)),)),
-    )
-    print_sections = (
-        PrintSection("概要", (PrintGroup("欠落", (PrintControl("missing"),)),)),
-    )
 
+    schema = FormSchema("broken", "不正な配置", "2026年1月1日", (FieldDefinition("status", "状態"),))
     with pytest.raises(ValueError):
-        input_layout.resolve(schema, input_sections)
+        input_layout.resolve(schema, (Section("概要", (Group("欠落", (Control("missing"),)),)),))
     with pytest.raises(ValueError):
-        print_layout.resolve(schema, print_sections)
+        print_layout.resolve(schema, (value_part("missing", "欠落"),))
 
 
-def test_build_print_sections_renders_notes_and_custom_group_formatters():
-    from app.forms.printing import build_print_sections
+def test_print_title_and_callout_use_the_supplied_values():
     from app.forms import print_layout
+    from app.forms.printing import format_header_value
 
-    schema = FormSchema(
-        key="fmt_probe",
-        title="整形確認帳票",
-        revised="2026年1月1日",
-        fields=(
-            FieldDefinition("enabled", "実施", kind="check"),
-            FieldDefinition("detail", "内容"),
-        ),
+    schema = FormSchema("headers", "見出し", "2026年1月1日", (
+        FieldDefinition("target", "対象月", kind="date"),
+        FieldDefinition("status", "状態"),
+    ))
+    parts = (value_part("status", "状態"),)
+    resolved = print_layout.resolve(schema, parts, print_title_field="target", print_callout_field="status")
+    document = FormDefinition(schema=schema, print_sections=parts).build_print_document(
+        resolved, {"target": "2026-11-05", "status": "要確認"}
     )
-    sections = (
-        PrintSection(
-            "案内",
-            notes=(
-                PrintNoteList(("区分A", "区分B")),
-                PrintNoteList(("注意書き1", "注意書き2"), bulleted=True),
-            ),
-        ),
-        PrintSection(
-            "詳細",
-            (
-                PrintGroup(
-                    "実施内容",
-                    (PrintControl("enabled"), PrintControl("detail")),
-                    formatter=lambda values, fields: [
-                        PrintCell("detail", f"{fields['detail'].label}: {values.get('detail') or ''}")
-                    ]
-                    if values.get("enabled")
-                    else [],
-                ),
-            ),
-        ),
-    )
-    resolved = print_layout.resolve(
-        schema,
-        sections,
-        print_title="整形確認帳票　特別版",
-        show_address=True,
-        show_keyperson=True,
-        show_writer=True,
-    )
-    assert resolved.print_title == "整形確認帳票　特別版"
-    assert resolved.show_address is True
-    assert resolved.show_keyperson is True
-    assert resolved.show_writer is True
-
-    omitted = build_print_sections(resolved, {"enabled": False, "detail": "残っている値"})
-    assert [(s.title, s.values) for s in omitted] == [("案内", ()), ("詳細", ())]
-    assert omitted[0].notes == sections[0].notes
-
-    shown = build_print_sections(resolved, {"enabled": True, "detail": "実施済みの内容"})
-    assert shown[1].values == ("内容: 実施済みの内容",)
-
-
-def test_custom_print_formatter_cannot_read_fields_by_position():
-    from app.forms import print_layout
-    from app.forms.printing import build_print_sections
-
-    schema = FormSchema(
-        key="position_probe",
-        title="位置参照確認帳票",
-        revised="2026年1月1日",
-        fields=(FieldDefinition("detail", "内容"),),
-    )
-    sections = (
-        PrintSection(
-            "内容",
-            (
-                PrintGroup(
-                    "内容",
-                    (PrintControl("detail"),),
-                    formatter=lambda _values, fields: str(fields[0]),
-                ),
-            ),
-        ),
-    )
-    resolved = print_layout.resolve(schema, sections)
-
-    with pytest.raises(KeyError):
-        build_print_sections(resolved, {"detail": "記載"})
-
-
-def test_print_title_field_formats_era_month_and_skips_missing_fallback():
-    from app.forms.printing import build_print_sections, format_header_value
-    from app.forms import print_layout
-
-    schema = FormSchema(
-        key="hdr_probe",
-        title="見出し項目確認",
-        revised="2026年1月1日",
-        fields=(
-            FieldDefinition("target_date", "対象月", kind="date"),
-            FieldDefinition("note", "備考"),
-        ),
-    )
-    sections = (PrintSection("本文", (PrintGroup("備考", (PrintControl("note"),)),)),)
-    resolved = print_layout.resolve(schema, sections, print_title_field="target_date")
-
-    assert resolved.show_address is False and resolved.show_keyperson is False and resolved.show_writer is False
-    assert [s.title for s in build_print_sections(resolved, {"target_date": "2026-11-05", "note": "本文"})] == ["本文"]
-    assert format_header_value(resolved, {"target_date": "2026-11-05"}) == "令和8年11月分"
-
+    assert format_header_value(resolved, {"target": "2026-11-05"}) == "令和8年11月分"
+    assert document.callout_value == "要確認"
+    assert next(part for part in document.parts if part.key == "status").value == "要確認"
     with pytest.raises(ValueError):
-        print_layout.resolve(schema, sections, print_title_field="missing")
-    with pytest.raises(ValueError):
-        print_layout.resolve(schema, sections, past_history_note_field="missing")
-
-
-def test_common_print_sections_support_when_and_past_history_note():
-    from app.forms.printing import build_print_sections
-    from app.forms import print_layout
-
-    schema = FormSchema(
-        key="common_probe",
-        title="共通確認帳票",
-        revised="2026年1月1日",
-        fields=(
-            FieldDefinition("flag", "有無", kind="choice", options=("あり", "なし")),
-            FieldDefinition("cond_val", "条件項目"),
-            FieldDefinition("past_note", "既往メモ"),
-        ),
-    )
-    sections = (
-        PrintSection(
-            "条件付き",
-            (PrintGroup("条件項目", (PrintControl("cond_val"),)),),
-            when=lambda v: v.get("flag") != "なし",
-        ),
-        PrintSection("本文", (PrintGroup("", (PrintControl("flag"),)),)),
-    )
-    resolved = print_layout.resolve(schema, sections, past_history_note_field="past_note")
-    form_def = FormDefinition(schema=schema, print_sections=sections, past_history_note_field="past_note")
-
-    hidden_doc = form_def.build_print_document(
-        resolved, {"flag": "なし", "cond_val": "非表示", "past_note": "備考メモ"}
-    )
-    assert [(s.title, s.values) for s in hidden_doc.sections] == [("本文", ("なし",))]
-    assert hidden_doc.past_history_note == "備考メモ"
-
-    assert [s.values for s in build_print_sections(resolved, {})] == [(), ()]
-
-
-def test_print_callout_field_allows_section_reuse_and_rejects_missing_field():
-    from app.forms import print_layout
-
-    schema = FormSchema(
-        key="callout_probe",
-        title="枠表示確認帳票",
-        revised="2026年1月1日",
-        fields=(
-            FieldDefinition("status", "状態", kind="choice", options=("安定", "要確認")),
-            FieldDefinition("note", "備考"),
-        ),
-    )
-    sections = (
-        PrintSection("概要", (PrintGroup("状態", (PrintControl("status"),)),)),
-    )
-    resolved = print_layout.resolve(schema, sections, print_callout_field="status")
-    form_def = FormDefinition(schema=schema, print_sections=sections, print_callout_field="status")
-
-    doc = form_def.build_print_document(resolved, {"status": "要確認", "note": "経過観察"})
-    assert doc.callout_value == "要確認"
-    assert doc.sections[0].values == ("要確認",)
-    assert doc.sections[1].values == ("経過観察",)
-
-    with pytest.raises(ValueError):
-        print_layout.resolve(schema, sections, print_callout_field="missing")
-
+        print_layout.resolve(schema, parts, print_title_field="missing")
 
 def test_print_template_loads_declared_stylesheets_after_shared_print_css(monkeypatch):
     from app.main import _render_print
@@ -521,483 +335,135 @@ def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
 
 
 
-# --- まとまりの名前は宣言だけで決まる（Issue #114） ---
-
-def _printed_page(
-    fields: tuple[FieldDefinition, ...],
-    sections: tuple[PrintSection, ...],
-    values: dict,
-    provenance: dict | None = None,
-    source_keys: dict[str, str] | None = None,
-) -> BeautifulSoup:
-    """架空の帳票の全区分を、共通の印刷処理とテンプレートで描く。"""
+def _printed_page(fields, parts, values, provenance=None, source_keys=None, *, show_source=True):
     from app.forms import print_layout
 
-    schema = FormSchema(key="print_probe", title="印刷確認帳票", revised="2026年1月1日", fields=fields)
-    form = FormDefinition(schema=schema, print_sections=sections, source_keys=source_keys or {})
-    document = form.build_print_document(print_layout.resolve(schema, sections), values, provenance)
+    schema = FormSchema("print_probe", "印刷確認帳票", "2026年1月1日", fields)
+    form = FormDefinition(schema=schema, print_sections=parts, source_keys=source_keys or {},
+                          print_empty_source_status=show_source)
+    document = form.build_print_document(print_layout.resolve(schema, parts), values, provenance)
     report_section = main.templates.env.get_template("_ui.html").module.report_section
-    return BeautifulSoup("".join(str(report_section(section)) for section in document.sections), "html.parser")
+    return BeautifulSoup("".join(str(report_section(part)) for part in document.parts), "html.parser")
 
 
-def _only(page, name: str):
-    found = page.select(f'[data-print-id="{name}"]')
-    assert len(found) == 1, f"{name} の要素が {len(found)} 個あります"
-    return found[0]
-
-
-def _printed_texts(
-    fields: tuple[FieldDefinition, ...],
-    groups: tuple[PrintGroup, ...],
-    values: dict,
-    provenance: dict | None = None,
-    source_keys: dict[str, str] | None = None,
-) -> list[str]:
-    """架空の帳票の1区分を描き、区分の見出しより後の文字を取り出す。"""
-    page = _printed_page(fields, (PrintSection("架空区分", groups),), values, provenance, source_keys)
-    texts = list(page.stripped_strings)
-    assert texts[0] == "架空区分"
-    return texts[1:]
-
-
-def _after(texts: list[str], text: str) -> str:
-    """ある文字（名前）のすぐ後に出る文字（その名前の値）。"""
-    return texts[texts.index(text) + 1]
-
-
-def _imedic_source(recorded_on: str, **extra) -> dict:
-    return {"origin": "imedic", "recorded_on": recorded_on, "source_label": "架空記録",
-            "date_kind": "記録日", "status": "present", **extra}
-
-
-def _memo_line(values, _fields):
-    return PrintLine((PrintCell("memo", values["memo"], "甲"),), key="memo-line")
-
-
-_NAME_SHAPES = {
-    "cell": ({}, "値"),
-    "formatter-cells": ({"formatter": lambda values, _fields: [PrintCell("memo", values["memo"], "甲")]}, "値"),
-    "formatter-line": ({"formatter": _memo_line}, "値"),
-}
-
-
-@pytest.mark.parametrize("shape", sorted(_NAME_SHAPES))
-def test_named_print_group_shows_its_name_whatever_the_formatter_shape(shape):
-    options, value_text = _NAME_SHAPES[shape]
-    fields = (FieldDefinition("memo", "項目の名前"),)
-    controls = (PrintControl("memo"),)
-
-    named = _printed_texts(fields, (PrintGroup("架空名", controls, **options),), {"memo": value_text})
-    unnamed = _printed_texts(fields, (PrintGroup("", controls, **options),), {"memo": value_text})
-
-    assert named.count("架空名") == 1
-    assert named.index("架空名") < named.index(value_text)
-    assert [text for text in named if text != "架空名"] == unnamed
-
-
-_PARALYSIS_FIELDS = (
-    FieldDefinition("mahi_x", "架空の麻痺 あり", kind="check"),
-    FieldDefinition("mahi_x_note", "架空の麻痺 備考"),
-)
-_PARALYSIS_GROUP = PrintGroup(
-    "架空の麻痺",
-    (PrintControl("mahi_x", short="あり"), PrintControl("mahi_x_note", short="備考")),
-    key="paralysis",
-)
-
-
-def _dated_source_keys() -> dict[str, str]:
+def test_print_keeps_reference_and_state_without_source_or_recording_date():
     from app.importer import DATED_SOURCE_KEYS
 
-    dated = sorted(DATED_SOURCE_KEYS)
-    return {"mahi_x": dated[0], "mahi_x_note": dated[1]}
+    fields = (FieldDefinition("reference", "参考欄"), FieldDefinition("missing", "未記録欄"))
+    parts = (group_part("example", "区分", value_part("reference", "参考欄"),
+                        value_part("missing", "未記録欄")),)
+    source = {"origin": "imedic", "recorded_on": "2026-11-05", "source_label": "架空記録",
+              "date_kind": "評価日", "status": "missing"}
+    provenance = {"reference": {**source, "reference_value": "架空参考値"}, "missing": source}
+    dated = sorted(DATED_SOURCE_KEYS)[0]
+    page = _printed_page(fields, parts, {"reference": None, "missing": None}, provenance,
+                         {"reference": dated, "missing": dated})
+    reference = page.select_one('[data-print-id="reference"]')
+    assert reference.select_one('[data-print-role="value"]').get_text() == ""
+    assert reference.select_one('[data-print-role="reference"]').get_text() == "架空参考値"
+    assert page.select_one('[data-print-id="missing"] [data-print-role="state"]').get_text() == "記録なし"
+    assert "架空記録" not in page.get_text() and "2026-11-05" not in page.get_text()
 
 
-def test_print_omits_provenance_notes_while_keeping_values_and_states():
+def test_reference_and_state_can_be_omitted_for_the_form():
     from app.importer import DATED_SOURCE_KEYS
 
-    dated = sorted(DATED_SOURCE_KEYS)
-    fields = _PARALYSIS_FIELDS + (
-        FieldDefinition("prev_memo", "前回引き継ぎメモ"),
-        FieldDefinition("multi_wear", "複数選択項目", kind="multi", options=("オムツ", "パッド")),
-        FieldDefinition("measured_on", "項目側の名前", kind="date"),
-    )
-    sections = (
-        PrintSection("架空区分", (
-            _PARALYSIS_GROUP,
-            PrintGroup("前回メモ", (PrintControl("prev_memo"),), key="prev-group"),
-            PrintGroup("複数選択", (PrintControl("multi_wear"),), key="multi-group"),
-            PrintGroup("架空日時", (PrintControl("measured_on"),), key="measured"),
-        )),
-    )
-    values = {
-        "mahi_x": True,
-        "mahi_x_note": "右上肢",
-        "prev_memo": "前回からの引き継ぎ文",
-        "multi_wear": ["オムツ", "パッド"],
-        "measured_on": None,
-    }
-    provenance = {
-        "mahi_x": _imedic_source("2025-04-17"),
-        "mahi_x_note": _imedic_source("2026-09-23"),
-        "prev_memo": {"origin": "prev", "recorded_on": "2026-10-18", "source_label": "前回サマリー",
-                      "date_kind": "記載日", "status": "present"},
-        "multi_wear": {
-            "origin": "imedic", "status": "partial",
-            "selections": {
-                "オムツ": _imedic_source("2026-11-20", source_label="排せつ支援計画", date_kind="評価日"),
-                "パッド": {"origin": "prev", "recorded_on": "2026-10-18", "source_label": "前回サマリー",
-                           "date_kind": "記載日", "status": "present"},
-            },
-        },
-        "measured_on": _imedic_source("2026-12-01", status="missing"),
-    }
-    source_keys = {
-        **_dated_source_keys(),
-        "prev_memo": dated[2],
-        "multi_wear": dated[3],
-        "measured_on": dated[0],
-    }
-
-    page = _printed_page(fields, sections, values, provenance, source_keys)
-
-    assert page.select('dd[data-print-role="note"]') == []
-    full_text = page.get_text()
-    for forbidden in ("i-MEDIC", "前回サマリー", "記録日", "記載日", "評価日", "2025", "2026"):
-        assert forbidden not in full_text
-
-    assert _only(page, "paralysis").select_one("h3").get_text() == "架空の麻痺"
-    assert _only(page, "mahi_x").get_text() == "あり"
-    assert _only(page, "mahi_x_note").get_text() == "右上肢"
-    assert _only(page, "prev_memo").get_text() == "前回からの引き継ぎ文"
-    assert [li.get_text() for li in _only(page, "multi_wear").select("ul > li")] == ["オムツ", "パッド"]
-
-    assert _only(page, "measured").select_one("h3").get_text() == "架空日時"
-    without_value = _only(page, "measured_on")
-    assert without_value.get_text() == ""
-    state = without_value.find_next_sibling()
-    assert state is not None and state["data-print-role"] == "state"
-    assert state.get_text().strip() == "記録なし"
+    fields = (FieldDefinition("field", "項目"),)
+    source = {"origin": "imedic", "status": "missing", "reference_value": "架空参考値"}
+    page = _printed_page(fields, (value_part("field", "項目"),), {"field": None}, {"field": source},
+                         {"field": sorted(DATED_SOURCE_KEYS)[0]}, show_source=False)
+    assert not page.select('[data-print-role="reference"], [data-print-role="state"]')
 
 
-def test_nurse_info_print_omits_empty_source_status_and_reference():
-    from app.doctype import FORM_DEFINITIONS
+def test_nurse_info_omits_reference_and_state_in_its_print():
     from app.forms import print_layout
 
     form = FORM_DEFINITIONS["nurse_info"]
     resolved = print_layout.resolve(form.schema, form.print_sections)
-    values = {"height": None, "gengo": None}
-    provenance = {
-        "height": _imedic_source("2026-12-01", status="missing"),
-        "gengo": _imedic_source("2026-12-01", status="reference_only", reference_value="部分床"),
-    }
-    document = form.build_print_document(resolved, values, provenance)
-    report_section = main.templates.env.get_template("_ui.html").module.report_section
-    page = BeautifulSoup("".join(str(report_section(section)) for section in document.sections), "html.parser")
-
-    assert page.select('dd[data-print-role="state"]') == []
-    assert page.select('dd[data-print-role="reference"]') == []
-    assert page.select('dd[data-print-role="note"]') == []
+    provenance = {"height": {"origin": "imedic", "status": "reference_only", "reference_value": "参考値"},
+                  "weight": {"origin": "imedic", "status": "missing"}}
+    document = form.build_print_document(resolved, {"height": None, "weight": None}, provenance)
+    macro = main.templates.env.get_template("_ui.html").module.report_section
+    page = BeautifulSoup("".join(str(macro(part)) for part in document.parts), "html.parser")
+    assert not page.select('[data-print-role="reference"], [data-print-role="state"]')
 
 
-def test_access_migrated_record_prints_like_a_record_without_sources():
-    values = {"mahi_x": True, "mahi_x_note": None}
-    access = {
-        key: {"origin": "access", "recorded_on": "2026-01-01", "source_label": "Access 架空表",
-              "date_kind": "記録日", "status": "empty" if values[key] is None else "present", "note": ""}
-        for key in values
-    }
+def test_access_source_alone_does_not_create_a_printed_state():
+    fields = (FieldDefinition("item", "項目"),)
+    parts = (value_part("item", "項目"),)
+    provenance = {"item": {"origin": "access", "status": "empty", "source_label": "架空表"}}
+    page = _printed_page(fields, parts, {"item": None}, provenance)
+    assert not page.select('[data-print-role="reference"], [data-print-role="state"]')
+    assert "架空表" not in page.get_text()
 
-    migrated = _printed_texts(_PARALYSIS_FIELDS, (_PARALYSIS_GROUP,), values, access, _dated_source_keys())
-    plain = _printed_texts(_PARALYSIS_FIELDS, (_PARALYSIS_GROUP,), values)
-
-    assert migrated == plain
-    assert plain[0] == "架空の麻痺"
-
-
-def test_empty_value_with_only_a_source_keeps_the_group_name():
-    from app.importer import DATED_SOURCE_KEYS
-
-    fields = (FieldDefinition("measured_on", "項目側の名前", kind="date"),)
-    page = _printed_page(
-        fields,
-        (PrintSection("架空区分", (PrintGroup("架空日時", (PrintControl("measured_on"),), key="measured"),)),),
-        {"measured_on": None},
-        {"measured_on": _imedic_source("2025-04-17", status="missing")},
-        {"measured_on": sorted(DATED_SOURCE_KEYS)[0]},
-    )
-
-    assert _only(page, "measured").select_one("h3").get_text() == "架空日時"
-    state = _only(page, "measured_on").find_next_sibling(attrs={"data-print-role": "state"})
-    assert state is not None and state.get_text().strip() == "記録なし"
+def test_common_print_distinguishes_empty_none_unchecked_and_zero():
+    fields = (FieldDefinition("empty", "空"), FieldDefinition("none", "なし", kind="choice"),
+              FieldDefinition("check", "確認", kind="check"), FieldDefinition("zero", "数", kind="number", unit="回"))
+    parts = (group_part("group", "区分", *(value_part(field.key, field.label) for field in fields)),)
+    page = _printed_page(fields, parts, {"empty": None, "none": "なし", "check": False, "zero": 0})
+    assert page.select_one('[data-print-id="empty"]')["data-print-state"] == "empty"
+    assert page.select_one('[data-print-id="none"]')["data-print-state"] == "none"
+    check = page.select_one('[data-print-id="check"]')
+    assert check["data-print-state"] == "unchecked"
+    assert check.select_one('[data-print-role="value"]').get_text() == "なし"
+    zero = page.select_one('[data-print-id="zero"]')
+    assert zero.select_one('[data-print-role="value"]').get_text() == "0"
+    assert zero.select_one('[data-print-role="unit"]').get_text() == "回"
 
 
-@pytest.mark.parametrize("dated", [False, True])
-def test_reference_value_prints_apart_from_the_empty_value(dated):
-    from app.importer import DATED_SOURCE_KEYS
+def test_group_with_only_hidden_values_is_hidden_but_keeps_its_data():
+    fields = (FieldDefinition("flag", "状態"), FieldDefinition("detail", "内容"))
+    parts = (group_part("group", "区分",
+                        value_part("detail", "内容", hidden_when=("flag", "なし"))),)
+    page = _printed_page(fields, parts, {"flag": "なし", "detail": "保存済み"})
+    group = page.select_one('[data-print-id="group"]')
+    assert group["data-print-hidden"] == "true"
+    assert group.select_one('[data-print-id="detail"] [data-print-role="value"]').get_text() == "保存済み"
 
-    fields = (FieldDefinition("tooth", "項目側の名前", kind="choice", options=("上", "下")),)
-    source_key = sorted(DATED_SOURCE_KEYS)[0] if dated else "fictional_undated_source"
-    page = _printed_page(
-        fields,
-        (PrintSection("架空区分", (PrintGroup("架空の歯", (PrintControl("tooth"),), key="teeth"),)),),
-        {"tooth": None},
-        {"tooth": _imedic_source("2025-04-17", status="reference_only", reference_value="部分床")},
-        {"tooth": source_key},
-    )
+def test_common_print_keeps_multiple_choices_and_hidden_details():
+    fields = (FieldDefinition("flag", "有無", kind="choice"),
+              FieldDefinition("choice", "選択", kind="multi"), FieldDefinition("detail", "内容"))
+    parts = (group_part("group", "区分", value_part("flag", "有無", part="presence"),
+                        value_part("choice", "選択"), value_part("detail", "内容"), state_key="flag"),)
+    page = _printed_page(fields, parts, {"flag": "なし", "choice": ["甲", "乙"], "detail": "残した値"})
+    assert page.select_one('[data-print-id="group"]')["data-print-state"] == "none"
+    assert [node.get_text() for node in page.select('[data-print-id="choice"] li')] == ["甲", "乙"]
+    assert page.select_one('[data-print-id="detail"] [data-print-role="value"]').get_text() == "残した値"
 
-    assert _only(page, "teeth").select_one("h3").get_text() == "架空の歯"
-    cell = _only(page, "tooth")
-    assert cell.get_text() == ""
-    reference = cell.find_next_sibling()
-    assert (reference["data-print-role"], reference.get_text()) == ("reference", "部分床")
-    assert page.select('dd[data-print-role="state"]') == []
-    assert page.select('dd[data-print-role="note"]') == []
-
-
-@pytest.mark.parametrize(("checked", "expected_text", "expected_unchecked"), [
-    (True, "該当", False),
-    (False, "なし", True),
-])
-def test_check_field_is_printed_with_state_distinguishing_checked_unchecked_and_none(
-    checked, expected_text, expected_unchecked
-):
-    """チェック項目は True/False ともに項目名と状態の欄として出て、未入力(None)は出ない。"""
-    fields = (
-        FieldDefinition("trouble", "架空の障害 あり", kind="check"),
-        FieldDefinition("trouble_note", "架空の障害 備考"),
-    )
-    group = PrintGroup("架空の障害", (
-        PrintControl("trouble", short="障害", checked="該当"), PrintControl("trouble_note", short="備考"),
-    ))
-    page = _printed_page(fields, (PrintSection("架空区分", (group,)),), {"trouble": checked, "trouble_note": "軽度"})
-
-    assert _only(page, "trouble_note").get_text() == "軽度"
-    cell = _only(page, "trouble")
-    assert (cell.find_previous_sibling("dt").get_text(), cell.get_text()) == ("障害", expected_text)
-    if expected_unchecked:
-        assert cell.get("data-print-state") == "unchecked"
-    else:
-        assert not cell.has_attr("data-print-state")
-
-    none_page = _printed_page(
-        fields, (PrintSection("架空区分", (group,)),), {"trouble": None, "trouble_note": "軽度"},
-    )
-    assert none_page.select('[data-print-id="trouble"]') == []
+def _kango_print(values):
+    form = FORM_DEFINITIONS["kango"]
+    request = Request({"type": "http", "app": main.app, "method": "GET", "path": "/",
+                       "headers": [], "query_string": b"", "router": main.app.router,
+                       "root_path": "", "scheme": "http", "server": ("testserver", 80)})
+    response = main._render_print(request, form, {"id": 1, "ptid": 1}, values,
+                                  {"resident_number": "6080"}, [], {})
+    return BeautifulSoup(response.body, "html.parser")
 
 
-def test_each_selected_choice_of_a_multi_value_is_its_own_element():
-    fields = (FieldDefinition("parts", "部位", kind="multi", options=("甲", "乙", "丙")),)
-    page = _printed_page(
-        fields, (PrintSection("区分", (PrintGroup("", (PrintControl("parts"),)),)),), {"parts": ["甲", "丙"]},
-    )
-
-    assert [choice.get_text() for choice in _only(page, "parts").select("li")] == ["甲", "丙"]
-
-
-# --- 区分・まとまり・行・欄の名前（data-print-id） ---
-
-@pytest.mark.parametrize("reverse", [False, True])
-def test_print_id_selects_one_section_group_and_field_wherever_they_are_placed(reverse):
-    fields = (
-        FieldDefinition("a", "甲"), FieldDefinition("b", "乙"), FieldDefinition("memo", "記録", kind="textarea"),
-    )
-    sections = (
-        PrintSection("第一", (PrintGroup(
-            "まとまり", (PrintControl("a"), PrintControl("b")), formatter=format_field_pairs, key="pair-group",
-        ),), key="first"),
-        PrintSection("第二", (PrintGroup("", (PrintControl("memo"),), key="memo-group"),), key="second"),
-    )
-    page = _printed_page(fields, tuple(reversed(sections)) if reverse else sections,
-                         {"a": "甲の値", "b": "乙の値", "memo": "長い文章"})
-
-    assert _only(page, "second").select_one("h2").get_text() == "第二"
-    group = _only(page, "pair-group")
-    assert "まとまり" in group.get_text()
-    _only(page, "a")
-    _only(page, "b")
-    assert _only(group, "a").get_text() == "甲の値"
-    assert _only(group, "b").get_text() == "乙の値"
-    memo = _only(page, "memo")
-    assert memo["data-print-role"] == "cell" and memo.get_text() == "長い文章"
+@pytest.mark.parametrize(("checked", "expected"), [(False, ""), (True, "未接種")])
+def test_vaccine_status_requires_an_unvaccinated_check(checked, expected):
+    page = _kango_print({"vac_corona_none": checked, "vac_corona_date": "2026-11-05"})
+    status = page.select_one('[data-print-id="vac_corona_none"]')
+    assert status.select_one('[data-print-role="value"]').get_text() == expected
+    assert status["data-print-state"] == ("filled" if checked else "unchecked")
+    assert page.select_one('[data-print-id="vac_corona_date"] [data-print-role="value"]').get_text() == "2026/11/5"
 
 
-def _fields_of(*keys: str) -> tuple[FieldDefinition, ...]:
-    return tuple(
-        FieldDefinition(key, f"項目{key}", "choice", options=("値a", "値b")) if key == "choice"
-        else FieldDefinition(key, f"項目{key}")
-        for key in keys
-    )
+@pytest.mark.parametrize("value", ["あり", "なし"])
+def test_catheter_and_gastrostomy_presence_survives_empty_details(value):
+    page = _kango_print({"balloon": value, "irou": value})
+    for key in ("balloon", "irou"):
+        assert page.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text() == value
 
 
-@pytest.mark.parametrize(("formatter", "keys", "values"), [
-    (None, ("a", "b"), ("値a", "値b")),
-    (format_field_summary, ("a", "b"), ("値a", "値b")),
-    (format_other_choice, ("choice", "choice_other"), ("値a", "値b")),
-    (format_presence_details, ("a", "b"), ("値a", "値b")),
-])
-def test_values_shown_on_one_line_are_separate_fields_wrapped_by_a_row(formatter, keys, values):
-    given = dict(zip(keys, values))
-    if "choice" in given:
-        given["choice"] = [given["choice"], "その他"]
-    group = PrintGroup(
-        "まとまり", tuple(PrintControl(key, short=short) for key, short in zip(keys, ("甲", "乙"))),
-        formatter=formatter, key="joined",
-    )
-    page = _printed_page(_fields_of(*keys), (PrintSection("区分", (group,)),), given)
-
-    assert _only(page, "joined").select_one("h3").get_text() == "まとまり"
-    row = _only(page, "joined-row")
-    assert row["data-print-role"] == "row"
-    assert [cell["data-print-id"] for cell in row.select('[data-print-role="cell"]')] == list(keys)
-    for key, value, short in zip(keys, values, ("甲", "乙")):
-        cell = _only(row, key)
-        assert cell.get_text() == value
-        name = cell.find_previous_sibling()
-        assert (name.name, name.get_text()) == ("dt", short)
-    # 項目の間に、区切りの文字を置かない
-    assert not "".join(row.find_all(string=True, recursive=False)).strip()
-
-
-@pytest.mark.parametrize("formatter", [None, format_field_summary, format_presence_details])
-@pytest.mark.parametrize("values", [{"a": "値a", "b": "値b"}, {"a": "値a", "b": None}, {"a": None, "b": "値b"}])
-def test_a_row_defined_by_the_group_stays_a_row_however_many_fields_have_values(formatter, values):
-    group = PrintGroup("まとまり", (PrintControl("a"), PrintControl("b")), formatter=formatter, key="joined")
-    page = _printed_page(_fields_of("a", "b"), (PrintSection("区分", (group,)),), values)
-
-    row = _only(page, "joined-row")
-    assert row["data-print-role"] == "row"
-    assert [cell["data-print-id"] for cell in row.select('[data-print-role="cell"]')] == [
-        key for key, value in values.items() if value
-    ]
-
-
-@pytest.mark.parametrize(("selected", "other"), [(["値a", "その他"], "記述"), (["その他"], "記述"), (["その他"], None)])
-def test_other_stays_in_the_cell_of_the_choice_and_the_text_prints_in_its_own_cell(selected, other):
-    fields = (
-        FieldDefinition("choice", "選択", "multi", options=("値a", "その他")),
-        FieldDefinition("choice_other", "記述"),
-    )
-    group = PrintGroup(
-        "まとまり", (PrintControl("choice"), PrintControl("choice_other")),
-        formatter=format_other_choice, key="other-choice",
-    )
-    page = _printed_page(fields, (PrintSection("区分", (group,)),), {"choice": selected, "choice_other": other})
-
-    assert [item.get_text() for item in _only(page, "choice").select("li")] == selected
-    assert [cell.get_text() for cell in page.select('[data-print-id="choice_other"]')] == ([other] if other else [])
-
-
-def test_rows_from_one_formatter_are_selected_by_their_own_names():
-    def two_lines(values, _fields):
-        return [
-            PrintLine((PrintCell("a", values["a"]),), key="first-line", name="一行目"),
-            PrintLine((PrintCell("b", values["b"]),), key="second-line", name="二行目"),
-        ]
-
-    group = PrintGroup("", (PrintControl("a"), PrintControl("b")), formatter=two_lines, key="lines")
-    page = _printed_page(_fields_of("a", "b"), (PrintSection("区分", (group,)),), {"a": "値a", "b": "値b"})
-
-    for line, name, own, other in (("first-line", "一行目", "a", "b"), ("second-line", "二行目", "b", "a")):
-        row = _only(page, line)
-        assert row.select_one("dt").get_text() == name
-        _only(row, own)
-        assert not row.select(f'[data-print-id="{other}"]')
-
-
-def test_sections_left_out_of_print_are_decided_by_the_definition_not_the_heading():
-    sections = (
-        PrintSection("記載", (PrintGroup("", (PrintControl("a"),)),), key="not-printed", printed=False),
-        PrintSection("記載", (PrintGroup("", (PrintControl("b"),)),), key="printed-record"),
-    )
-    page = _printed_page(_fields_of("a", "b"), sections, {"a": "値a", "b": "値b"})
-
-    assert not page.select('[data-print-id="not-printed"]')
-    _only(page, "printed-record")
-
-
-def test_unchecked_check_fields_are_printed_across_all_common_group_formats():
-    """共通印刷の単一・複数・format_field_summary・format_presence_details で未チェック(False)が
-    data-print-state="unchecked" 付きで出て、True と None と CSS セレクタで区別できる。
-    """
-    fields = (
-        FieldDefinition("single_false", "単一未", kind="check"),
-        FieldDefinition("single_true", "単一済", kind="check"),
-        FieldDefinition("single_none", "単一未入力", kind="check"),
-        FieldDefinition("multi_false", "複数未", kind="check"),
-        FieldDefinition("multi_true", "複数済", kind="check"),
-        FieldDefinition("multi_none", "複数未入力", kind="check"),
-        FieldDefinition("summary_false", "概要未", kind="check"),
-        FieldDefinition("summary_true", "概要済", kind="check"),
-        FieldDefinition("summary_none", "概要未入力", kind="check"),
-        FieldDefinition("presence_false", "有無未", kind="check"),
-        FieldDefinition("presence_detail", "付随", kind="text"),
-        FieldDefinition("presence_none_flag", "有無未入力", kind="check"),
-        FieldDefinition("presence_none_detail", "有無未入力付随", kind="text"),
-    )
-    sections = (
-        PrintSection("区分", (
-            PrintGroup("単一未", (PrintControl("single_false"),), key="g-sf"),
-            PrintGroup("単一済", (PrintControl("single_true"),), key="g-st"),
-            PrintGroup("単一未入力", (PrintControl("single_none"),), key="g-sn"),
-            PrintGroup("複数", (
-                PrintControl("multi_false"), PrintControl("multi_true"), PrintControl("multi_none"),
-            ), key="g-m"),
-            PrintGroup("概要", (
-                PrintControl("summary_false"), PrintControl("summary_true"), PrintControl("summary_none"),
-            ), formatter=format_field_summary, key="g-sum"),
-            PrintGroup("有無未", (
-                PrintControl("presence_false"), PrintControl("presence_detail"),
-            ), formatter=format_presence_details, key="g-pf"),
-            PrintGroup("有無未入力", (
-                PrintControl("presence_none_flag"), PrintControl("presence_none_detail"),
-            ), formatter=format_presence_details, key="g-pn"),
-        )),
-    )
-    values = {
-        "single_false": False, "single_true": True, "single_none": None,
-        "multi_false": False, "multi_true": True, "multi_none": None,
-        "summary_false": False, "summary_true": True, "summary_none": None,
-        "presence_false": False, "presence_detail": "出ない付随",
-        "presence_none_flag": None, "presence_none_detail": "出ない付随2",
-    }
-    page = _printed_page(fields, sections, values)
-
-    for key in ("single_false", "multi_false", "summary_false", "presence_false"):
-        cells = page.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
-        assert len(cells) == 1, key
-        assert cells[0].get_text() == "なし"
-
-    for key in ("single_true", "multi_true", "summary_true"):
-        cells = page.select(f'dd[data-print-role="cell"][data-print-id="{key}"]:not([data-print-state="unchecked"])')
-        assert len(cells) == 1, key
-        assert cells[0].get_text() == "あり"
-
-    for key in ("single_none", "multi_none", "summary_none", "presence_detail", "presence_none_flag", "presence_none_detail"):
-        assert page.select(f'[data-print-id="{key}"]') == [], key
-
-
-def test_print_group_items_rejects_undefined_key_unless_marked_derived():
-    fields = (PrintField(FieldDefinition("known", "既知項目"), "既知", ()),)
-
-    undeclared = ResolvedPrintGroup(
-        "未定義確認",
-        fields,
-        formatter=lambda _v, _f: [PrintCell("missing_key", "値")],
-        key="g-undeclared",
-    )
-    with pytest.raises(KeyError):
-        print_group_items(undeclared, {})
-
-    derived_cell = PrintCell("derived_period_from", "2024/3/11", "開始", derived=True)
-    derived_group = ResolvedPrintGroup(
-        "派生欄確認",
-        fields,
-        formatter=lambda _v, _f: [derived_cell],
-        key="g-derived",
-    )
-    assert print_group_items(derived_group, {}) == [derived_cell]
-
+def test_bowel_details_and_other_text_survive_missing_dates_and_other_selections():
+    page = _kango_print({"haiben_form": "軟便", "haiben_amount": "少量", "shushoku": "常食",
+                         "shushoku_other": "残した補足", "irou": "なし", "irou_note": "残した情報"})
+    for key, expected in (("haiben_form", "軟便"), ("haiben_amount", "少量"),
+                          ("shushoku_other", "残した補足"), ("irou_note", "残した情報")):
+        assert page.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text() == expected
+    assert page.select_one('[data-print-id="gastrostomy"]')["data-print-state"] == "none"
+    assert not page.select_one('[data-print-id="shushoku_other"]').has_attr("data-print-hidden")
 
 def test_input_layout_preserves_explicit_keys_and_does_not_fabricate_missing_names():
     schema = FormSchema(

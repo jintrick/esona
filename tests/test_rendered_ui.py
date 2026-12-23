@@ -193,19 +193,6 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
             assert 'data-print-id="section-1-resident-name"' in printed_html
             assert 'data-print-id="section-1-birth-date"' in printed_html
             assert 'data-print-id="section-1-resident-kana"' in printed_html
-        else:
-            identity = re.search(
-                r'<dl class="resident-identity"[^>]*data-ui="resident_identity"[^>]*>(.*?)</dl>',
-                printed_html,
-                re.DOTALL,
-            )
-            assert identity, f"{key} の印刷 HTML が共通基本情報部品を使っていません"
-            labels = re.findall(r'<dt class="field-label">([^<]+)</dt>', identity.group(1))
-            assert labels == ["氏名", "生年月日", "性別", "要介護度"], f"{key} の基本情報順が揃っていません"
-            assert re.search(
-                r'<ruby\b[^>]*>\s*<rb>[^<]+</rb>\s*<rt\b[^>]*>[^<]+</rt>\s*</ruby>',
-                identity.group(1),
-            ), f"{key} の印刷 HTML にフリガナのルビがありません"
 
     nurse_info = client.post(
         summary_url("nurse_info", ptid),
@@ -291,57 +278,83 @@ def _value_of(definition):
     return f"値{definition.key}"
 
 
-def test_common_print_pages_with_every_value_follow_ui_rules():
-    """共通の作りの印刷は、全項目に値があっても、行と欄の名前の欠け・重なりがなく、欄が名前を持つ。"""
-    pages: list[dict[str, str]] = []
-    basic = {"name": "架空 太郎", "kana": "カクウ タロウ", "ptid": 1, "birth_date": "1940-01-01",
-             "sex": "男", "care_level": "要介護3"}
+def test_common_print_pages_with_missing_values_follow_ui_rules():
+    """欠損の組み合わせでも、入力値が対応する印刷項目に届く。"""
+    import random
+    from app.forms.saved_form_copy import copied_print_schema
+
+    pages = []
+    basic = {"resident_number": "6080", "name": "架空 太郎", "kana": "カクウ タロウ",
+             "birth_date": "1940-01-01", "sex": "男", "care_level": "要介護3"}
     request = Request({"type": "http", "app": app, "method": "GET", "path": "/", "headers": [],
                        "query_string": b"", "router": app.router, "root_path": "", "scheme": "http",
                        "server": ("testserver", 80)})
+    randomizer = random.Random(307)
     for key in ("kango", "kaigo", "nurse_info", "discharge_guidance", "specified_disease"):
         form = FORM_DEFINITIONS[key]
-        values = {name: _value_of(definition) for name, definition in form.schema.all_fields.items()}
-        units = {
-            control.key: control.unit or form.schema.all_fields[control.key].unit
-            for section in form.print_sections if section.printed
-            for group in section.groups for control in group.fields
-            if control.unit or form.schema.all_fields[control.key].unit
-        }
-        values.update({name: 3 for name in units})
-        response = _render_print(request, form, {"id": 1, "ptid": 1, "written_on": None, "created_at": None},
-                                 form.prepare_values(values), basic, [], {})
-        html_text = response.body.decode("utf-8")
-        page = BeautifulSoup(html_text, "html.parser")
-        unit_cells = [
-            cell for cell in page.select('[data-print-role="cell"]') if cell["data-print-id"] in units
-        ]
-        assert bool(unit_cells) == bool(units), f"{key} の単位を持つ欄がありません"
-        for cell in unit_cells:
-            # 単位は値の要素の文字に含めず、別の要素にする。
-            unit = units[cell["data-print-id"]]
-            parts = [(part["data-print-role"], part.get_text()) for part in cell.find_all(recursive=False)]
-            assert [role for role, _ in parts] == ["value", "unit"], f"{key} の欄 {cell['data-print-id']}: {parts}"
-            assert parts[1][1] == unit and unit not in parts[0][1], f"{key} の欄 {cell['data-print-id']}: {parts}"
-        for cell in page.select('dd[data-print-role="cell"]'):
-            # 欄の直前は、その欄の名前の dt。行の名前や様式の文字の dt は data-print-role を持つ。
-            name = cell.find_previous_sibling()
-            assert (
-                name is not None and name.name == "dt" and not name.has_attr("data-print-role")
-                and name.get_text().strip()
-            ), f"{key} の欄 {cell['data-print-id']} に項目の名前がありません"
-        pages.append({"name": f"{key}-print-full", "html": html_text})
-    _validate_rendered_pages(pages)
+        copy = form.saved_form_copy
+        source_fields = FORM_DEFINITIONS[copy.source_form].schema.all_fields if copy and not copy.choice else {}
+        mappings = dict(copy.fields) if copy and not copy.choice else {}
+        for iteration in range(3):
+            values = {}
+            for name, target in form.schema.all_fields.items():
+                definition = source_fields.get(mappings.get(name), target)
+                if target.kind == "calculated" and name not in mappings:
+                    continue
+                if iteration and randomizer.randrange(3) == 0:
+                    values[name] = None
+                elif definition.kind == "check":
+                    values[name] = iteration != 1
+                elif definition.kind == "number":
+                    values[name] = 0 if iteration == 1 else 3
+                else:
+                    values[name] = _value_of(definition)
+            effective = copied_print_schema(form, values, FORM_DEFINITIONS)
+            prepared = form.prepare_values(values)
+            response = _render_print(request, form, {"id": 1, "ptid": 1, "written_on": None, "created_at": None},
+                                     prepared, basic, [], {})
+            html_text = response.body.decode("utf-8")
+            page = BeautifulSoup(html_text, "html.parser")
+            assert "None" not in page.get_text()
+            excluded = {"written_on", "writer_floor", "writer", form.print_title_field}
+            if key == "nurse_info":
+                excluded -= {"written_on", "writer_floor", "writer"}
+            for name, value in values.items():
+                if name in excluded or value is None:
+                    continue
+                field = effective.all_fields[name]
+                if field.kind == "calculated":
+                    continue
+                node = page.select_one(f'[data-print-id="{name}"]')
+                assert node is not None, f"{key}.{name} の印刷項目がありません"
+                rendered = node.select_one('[data-print-role="value"]')
+                assert rendered is not None, f"{key}.{name} の値要素がありません"
+                if field.kind == "check":
+                    if value is False:
+                        expected = "" if name.startswith("vac_") else "なし"
+                        assert rendered.get_text().strip() == expected
+                        assert node.get("data-print-state") == "unchecked"
+                    else:
+                        assert rendered.get_text().strip() in ("あり", "なし", "未接種", "実施", "問題あり")
+                elif field.kind == "multi" and isinstance(value, list):
+                    assert [item.get_text() for item in rendered.select("li")] == value
+                elif field.kind == "date":
+                    assert rendered.get_text().strip() == "2026/11/5"
+                elif field.kind == "time":
+                    assert rendered.get_text().strip() == "9:05"
+                else:
+                    assert str(value) in rendered.get_text(), f"{key}.{name} の値が失われました"
+            pages.append({"name": f"{key}-print-{iteration}", "html": html_text})
+    _validate_rendered_pages(pages, timeout=15)
 
-
-def _validate_rendered_pages(pages: list[dict[str, str]]) -> None:
+def _validate_rendered_pages(pages: list[dict[str, str]], *, timeout: int = 30) -> None:
     helper = subprocess.run(
         ["node", str(HTML_LINTER)],
         cwd=ROOT,
         input=json.dumps(pages, ensure_ascii=False).encode("utf-8"),
         capture_output=True,
         check=False,
-        timeout=30,
+        timeout=timeout,
     )
     output = helper.stdout.decode("utf-8", errors="replace")
     assert helper.returncode == 0, f"描画 HTML の規約検査で問題を検出しました: {output}"

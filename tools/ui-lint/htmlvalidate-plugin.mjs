@@ -253,6 +253,51 @@ export class ResonaUiRule extends Rule {
         }
       }
 
+      // 共通印刷は、名前と中身を持つ部品だけで階層を表す。
+      for (const section of document.querySelectorAll('[data-ui="report_section"]')) {
+        if (isCodeSample(section)) continue;
+        const children = (section.childNodes ?? []).filter((node) => node.nodeType === 1);
+        if (nodeTagName(section) !== "section" || children.length !== 2 || nodeTagName(children[0]) !== "h2"
+            || !["dl", "ol", "div"].includes(nodeTagName(children[1]))
+            || !(children[0].textContent ?? "").trim() || !attributeValue(section, "data-print-id")
+            || !attributeValue(section, "data-print-state")) {
+          report(this, section, "Report section must have a name, an ID and one content element");
+        }
+        if (children.length === 2 && nodeTagName(children[1]) === "div"
+            && (!attributeValue(children[1], "data-print-id") || !attributeValue(children[1], "data-print-state"))) {
+          report(this, children[1], "Report value must have an ID and a state");
+        }
+        for (const list of section.querySelectorAll("dl")) {
+          for (const entry of (list.childNodes ?? []).filter((node) => node.nodeType === 1)) {
+            if (nodeTagName(entry) !== "div" || attributeValue(entry, "data-ui") !== "report_part") {
+              report(this, entry, "Report dl must contain named parts");
+            }
+          }
+        }
+        for (const list of section.querySelectorAll("ol")) {
+          for (const entry of (list.childNodes ?? []).filter((node) => node.nodeType === 1)) {
+            const contents = (entry.childNodes ?? []).filter((node) => node.nodeType === 1);
+            if (nodeTagName(entry) !== "li" || contents.length !== 1 || nodeTagName(contents[0]) !== "dl") {
+              report(this, entry, "Report records must contain a dl in each li");
+            }
+          }
+        }
+        for (const part of section.querySelectorAll('[data-ui="report_part"]')) {
+          const entries = (part.childNodes ?? []).filter((node) => node.nodeType === 1);
+          if (nodeTagName(part.parent) !== "dl" || entries.length !== 2
+              || nodeTagName(entries[0]) !== "dt" || nodeTagName(entries[1]) !== "dd"
+              || !(entries[0].textContent ?? "").trim() || !attributeValue(part, "data-print-id")
+              || !attributeValue(part, "data-print-state")) {
+            report(this, part, "Report part must have an ID and a named dt and dd inside a dl");
+          }
+        }
+        for (const part of [section, ...section.querySelectorAll("[data-print-state]")]) {
+          if (!["empty", "none", "unchecked", "filled"].includes(attributeValue(part, "data-print-state"))) {
+            report(this, part, "Report state must distinguish empty, none, unchecked and filled values");
+          }
+        }
+      }
+
       // 入力画面の区分・まとまり・項目も、CSS が並びの位置に頼らず指定できる名前と帳票スコープを持つ。
       for (const [selector, role] of [
         [".form-section", "section"],

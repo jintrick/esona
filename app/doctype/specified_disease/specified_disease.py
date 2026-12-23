@@ -13,17 +13,8 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import (
-    PrintCell,
-    PrintControl,
-    PrintField,
-    PrintGroup,
-    PrintItem,
-    PrintLine,
-    PrintNoteList,
-    PrintSection,
-)
-from app.forms.printing import display, era_month, field_text, unchecked_line
+from app.forms.print_layout import PrintPart, group_part, resident_part, value_part
+from app.forms.printing import era_month
 
 SPECIFIED_DISEASE = FormSchema(
     key="specified_disease",
@@ -474,338 +465,118 @@ INPUT_LAYOUT = (
             key="record",
         ),
     )
-def _format_period(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-    start = display(fields["treatment_from"], values.get("treatment_from"))
-    end = display(fields["treatment_to"], values.get("treatment_to"))
-    if not (start or end):
-        return PrintLine(())
-    # 期間は開始と終了の組なので、片方が空でも両方の欄を置く。
-    return PrintLine((PrintCell("treatment_from", start), PrintCell("treatment_to", end)))
+def _is_used(key: str):
+    return lambda values: bool(values.get(key))
 
 
-def _period_cells(prefix: str, period: tuple[str, str] | None) -> tuple[PrintCell, ...]:
-    if not period:
-        return ()
-    return (
-        PrintCell(f"{prefix}_period_from", period[0], "開始", derived=True),
-        PrintCell(f"{prefix}_period_to", period[1], "終了", derived=True),
+def _show_used(key: str, details: tuple[str, ...], *, show_without_details: bool = True):
+    def visible(values):
+        if not values.get(key):
+            return True
+        return show_without_details and not any(values.get(detail) not in (None, "", []) for detail in details)
+    return visible
+
+
+def _treatment_part(key: str, label: str, details: tuple[tuple[str, str], ...]) -> PrintPart:
+    used = f"{key}_used"
+    return group_part(
+        f"treatment-{key}", label,
+        value_part(used, "実施", checked="実施", part="presence",
+                   visible_when=_show_used(used, tuple(field for field, _ in details),
+                                           show_without_details=not key.startswith("other_"))),
+        *(value_part(field, name, visible_when=_is_used(used)) for field, name in details),
+        state_key=used,
     )
 
 
-def _format_drug(prefix: str):
-    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> list[PrintItem]:
-        drug = values.get(prefix)
-        if not drug:
-            return []
-        days = field_text(fields[f"{prefix}_days"], values)
-        items: list[PrintItem] = [PrintCell(prefix, str(drug), "薬剤名")]
-        if period_cells := _period_cells(prefix, _drug_period(values, prefix)):
-            items.append(PrintLine(period_cells, name="期間"))
-        if days:
-            items.append(PrintCell(f"{prefix}_days", days, "日数"))
-        return items
-
-    return _formatter
+def _period(prefix: str, *, visible_when=None) -> PrintPart:
+    return group_part(
+        f"{prefix}_period", "期間",
+        value_part(f"{prefix}_period_from", "開始", external=True, part="start"),
+        value_part(f"{prefix}_period_to", "終了", external=True, part="end"),
+        part="period",
+        visible_when=visible_when,
+    )
 
 
-def _format_urine_test(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-    if not values.get("urine_test"):
-        return unchecked_line("urine_test", values, fields)
-    return PrintLine(tuple(
-        PrintCell(key, text, fields[key].short)
-        for key in ("urine_blood", "urine_leukocyte", "urine_protein")
-        if (text := field_text(fields[key], values))
-    ))
+def _drug(number: int) -> tuple[PrintPart, ...]:
+    key = f"drug_{number}"
+    return (
+        value_part(key, "薬剤名", part="drug"),
+        value_part(f"{key}_days", "投与日数", part="days", visible_when=_is_used(key)),
+        value_part(f"{key}_delay", "開始日遅延", part="delay", visible_when=lambda values: False),
+        _period(key, visible_when=_is_used(key)),
+    )
 
 
-def _format_checked_note(flag_key: str, note_key: str, *, show_done: bool = False):
-    """内容があれば内容の欄を、無くて show_done なら実施の欄に状態の文字を出す。"""
-    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-        if not values.get(flag_key):
-            return unchecked_line(flag_key, values, fields)
-        if note := field_text(fields[note_key], values).strip():
-            return PrintLine((PrintCell(note_key, note),))
-        return PrintLine((PrintCell(flag_key, fields[flag_key].checked),) if show_done else ())
-
-    return _formatter
-
-
-def _done(used_key: str, fields: Mapping[str, PrintField], cells: list[PrintCell]) -> PrintLine:
-    """内容の欄が1つも無ければ、実施の欄に状態の文字を出す。"""
-    return PrintLine(tuple(cells) or (PrintCell(used_key, fields[used_key].checked),))
-
-
-def _format_infusion(prefix: str):
-    def _formatter(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-        used_key = f"{prefix}_used"
-        if not values.get(used_key):
-            return unchecked_line(used_key, values, fields)
-        cells: list[PrintCell] = []
-        if amount := field_text(fields[f"{prefix}_amount"], values):
-            cells.append(PrintCell(f"{prefix}_amount", amount))
-        cells.extend(_period_cells(prefix, _infusion_period(values, prefix)))
-        return _done(used_key, fields, cells)
-
-    return _formatter
-
-
-def _format_unasyn(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-    if not values.get("unasyn_used"):
-        return unchecked_line("unasyn_used", values, fields)
-    cells: list[PrintCell] = []
-    if amount := field_text(fields["unasyn_amount"], values):
-        cells.append(PrintCell("unasyn_amount", amount))
-    if times := field_text(fields["unasyn_times"], values):
-        cells.append(PrintCell("unasyn_times", times))
-    cells.extend(_period_cells("unasyn", _infusion_period(values, "unasyn")))
-    return _done("unasyn_used", fields, cells)
-
-
-def _format_oxygen(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-    if not values.get("oxygen_used"):
-        return unchecked_line("oxygen_used", values, fields)
-    cells: list[PrintCell] = []
-    if flow := field_text(fields["oxygen_flow"], values):
-        cells.append(PrintCell("oxygen_flow", flow))
-    if device := field_text(fields["oxygen_device"], values):
-        cells.append(PrintCell("oxygen_device", device))
-    return _done("oxygen_used", fields, cells)
-
-
-def _format_nebulizer(values: Mapping[str, Any], fields: Mapping[str, PrintField]) -> PrintLine:
-    if not values.get("nebulizer_used"):
-        return unchecked_line("nebulizer_used", values, fields)
-    cells: list[PrintCell] = []
-    for key, name in (
-        ("nebulizer_times", ""),
-        ("nebulizer_days", ""),
-        ("nebulizer_saline", "生食"),
-        ("nebulizer_bisolvon", "ビソルボン"),
-        ("nebulizer_benetolin", "ベネトリン"),
-    ):
-        if text := field_text(fields[key], values):
-            cells.append(PrintCell(key, text, name))
-    return _done("nebulizer_used", fields, cells)
+def _infusion(key: str, label: str, *, has_times: bool = False) -> PrintPart:
+    used = f"{key}_used"
+    return group_part(
+        f"infusion-{key}", label,
+        value_part(used, "実施", checked="実施", part="presence",
+                   visible_when=_show_used(used, (f"{key}_amount", f"{key}_times", f"{key}_period_from"))),
+        value_part(f"{key}_amount", "量" if key in ("ceftriaxone", "unasyn") else "本数",
+                   visible_when=_is_used(used)),
+        *((value_part(f"{key}_times", "回数", visible_when=_is_used(used)),) if has_times else ()),
+        value_part(f"{key}_days", "日数", visible_when=lambda values: False),
+        value_part(f"{key}_delay", "開始日遅延", visible_when=lambda values: False),
+        _period(key, visible_when=_is_used(used)),
+        state_key=used,
+    )
 
 
 PRINT_LAYOUT = (
-        PrintSection(
-            "算定要件",
-            notes=(
-                PrintNoteList(
-                    (
-                        "所定疾患施設療養費（Ⅰ）239単位（1日1回、連続する7日を限度とする）",
-                        "所定疾患施設療養費（Ⅱ）480単位（1日1回、連続する10日を限度とする）",
-                    ),
-                ),
-                PrintNoteList(
-                    (
-                        "肺炎等により治療を必要とする状態となった入所者に対し、治療管理として投薬、検査、注射、処置等が行われた場合に算定する。",
-                        "緊急時施設療養費と同時に算定することはできない。",
-                        "肺炎、尿路感染症、帯状疱疹、蜂窩織炎　の４つが対象となる状態である。",
-                        "肺炎及び尿路感染症については、検査を実施した場合のみ算定できる。",
-                        "診療録に次の記載が必要である。【診断名】【診断日】【診断の根拠】【実施した投薬/検査/注射/処置の内容等】（医療機関で実施したものも含む）",
-                        "所定疾患施設療養費（Ⅱ）の算定に当たっては、医師が感染症対策に関する内容を含む研修を受講している、または感染症対策に関する十分な経験を有していなければならない。",
-                    ),
-                    bulleted=True,
-                ),
-            ),
-            key="billing-requirements",
-        ),
-        PrintSection(
-            "診断・治療",
-            (
-                PrintGroup("医師名", (PrintControl("doctor_name"),), key="doctor"),
-                PrintGroup("病名", (PrintControl("disease_name"),), key="diagnosis-name"),
-                PrintGroup("診断日", (PrintControl("diagnosis_date"),), key="diagnosis-day"),
-                PrintGroup(
-                    "治療期間",
-                    (
-                        PrintControl("treatment_from", short="開始"),
-                        PrintControl("treatment_to", short="終了"),
-                    ),
-                    formatter=_format_period,
-                    key="treatment-period",
-                ),
-            ),
-            key="diagnosis-and-treatment",
-        ),
-        PrintSection(
-            "投薬",
-            (
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("drug_1"),
-                        PrintControl("drug_1_days", short="投与日数"),
-                        PrintControl("drug_1_delay", short="開始日遅延"),
-                        PrintControl("drug_1_period", short="投与期間"),
-                    ),
-                    formatter=_format_drug("drug_1"),
-                    key="medication-1",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("drug_2"),
-                        PrintControl("drug_2_days", short="投与日数"),
-                        PrintControl("drug_2_delay", short="開始日遅延"),
-                        PrintControl("drug_2_period", short="投与期間"),
-                    ),
-                    formatter=_format_drug("drug_2"),
-                    key="medication-2",
-                ),
-            ),
-            key="medication",
-        ),
-        PrintSection(
-            "検査",
-            (
-                PrintGroup(
-                    "尿検査（ウロペーパー）",
-                    (
-                        PrintControl("urine_test", short="実施"),
-                        PrintControl("urine_blood", short="潜血"),
-                        PrintControl("urine_leukocyte", short="白血球"),
-                        PrintControl("urine_protein", short="蛋白"),
-                    ),
-                    formatter=_format_urine_test,
-                    key="urine-examination",
-                ),
-                PrintGroup(
-                    "血液検査",
-                    (PrintControl("blood_test", checked="実施"), PrintControl("blood_test_note")),
-                    formatter=_format_checked_note("blood_test", "blood_test_note", show_done=True),
-                    key="blood-examination",
-                ),
-                PrintGroup(
-                    "",
-                    (PrintControl("other_test"), PrintControl("other_test_note")),
-                    formatter=_format_checked_note("other_test", "other_test_note"),
-                    key="other-examinations",
-                ),
-            ),
-            key="tests",
-        ),
-        PrintSection(
-            "点滴",
-            (
-                PrintGroup(
-                    "ラクテックD 500ml",
-                    (
-                        PrintControl("lactec_d_used", short="実施"),
-                        PrintControl("lactec_d_amount", short="本数"),
-                        PrintControl("lactec_d_days", short="日数"),
-                        PrintControl("lactec_d_delay", short="開始日遅延"),
-                        PrintControl("lactec_d_period", short="期間"),
-                    ),
-                    formatter=_format_infusion("lactec_d"),
-                    key="infusion-lactec-d",
-                ),
-                PrintGroup(
-                    "ラクテック 500ml",
-                    (
-                        PrintControl("lactec_used", short="実施"),
-                        PrintControl("lactec_amount", short="本数"),
-                        PrintControl("lactec_days", short="日数"),
-                        PrintControl("lactec_delay", short="開始日遅延"),
-                        PrintControl("lactec_period", short="期間"),
-                    ),
-                    formatter=_format_infusion("lactec"),
-                    key="infusion-lactec",
-                ),
-                PrintGroup(
-                    "生食100ml＋セフトリアキソンNa",
-                    (
-                        PrintControl("ceftriaxone_used", short="実施"),
-                        PrintControl("ceftriaxone_amount", short="量"),
-                        PrintControl("ceftriaxone_days", short="日数"),
-                        PrintControl("ceftriaxone_delay", short="開始日遅延"),
-                        PrintControl("ceftriaxone_period", short="期間"),
-                    ),
-                    formatter=_format_infusion("ceftriaxone"),
-                    key="infusion-saline-ceftriaxone",
-                ),
-                PrintGroup(
-                    "ユナスピン",
-                    (
-                        PrintControl("unasyn_used", short="実施"),
-                        PrintControl("unasyn_amount", short="量"),
-                        PrintControl("unasyn_times", short="回数"),
-                        PrintControl("unasyn_days", short="日数"),
-                        PrintControl("unasyn_delay", short="開始日遅延"),
-                        PrintControl("unasyn_period", short="期間"),
-                    ),
-                    formatter=_format_unasyn,
-                    key="infusion-unasyn",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("other_infusion_used", short="実施"),
-                        PrintControl("other_infusion_note", short="内容"),
-                    ),
-                    formatter=_format_checked_note("other_infusion_used", "other_infusion_note"),
-                    key="infusion-other",
-                ),
-            ),
-            key="infusions",
-        ),
-        PrintSection(
-            "処置",
-            (
-                PrintGroup(
-                    "酸素",
-                    (
-                        PrintControl("oxygen_used", short="実施"),
-                        PrintControl("oxygen_flow", short="流量"),
-                        PrintControl("oxygen_device", short="デバイス"),
-                    ),
-                    formatter=_format_oxygen,
-                    key="oxygen-therapy",
-                ),
-                PrintGroup(
-                    "ネブライザー",
-                    (
-                        PrintControl("nebulizer_used", short="実施"),
-                        PrintControl("nebulizer_times", short="回数"),
-                        PrintControl("nebulizer_days", short="日数"),
-                        PrintControl("nebulizer_saline", short="生食"),
-                        PrintControl("nebulizer_bisolvon", short="ビソルボン"),
-                        PrintControl("nebulizer_benetolin", short="ベネトリン"),
-                    ),
-                    formatter=_format_nebulizer,
-                    key="nebulizer",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("other_procedure_used", short="実施"),
-                        PrintControl("other_procedure_note", short="内容"),
-                    ),
-                    formatter=_format_checked_note("other_procedure_used", "other_procedure_note"),
-                    key="other-procedures",
-                ),
-            ),
-            key="procedures",
-        ),
-        PrintSection(
-            "記載",
-            (
-                PrintGroup(
-                    "記載",
-                    (
-                        PrintControl("written_on", short="記載日"),
-                        PrintControl("writer_floor", short="フロア"),
-                        PrintControl("writer", short="記載者"),
-                    ),
-                    key="record-entry",
-                ),
-            ),
-            key="record",
-            printed=False,
-        ),
-    )
+    resident_part(),
+    value_part("billing-requirements", "算定要件", external=True, literal=(
+        "所定疾患施設療養費（Ⅰ）239単位（1日1回、連続する7日を限度とする）",
+        "所定疾患施設療養費（Ⅱ）480単位（1日1回、連続する10日を限度とする）",
+        "肺炎等により治療を必要とする状態となった入所者に対し、治療管理として投薬、検査、注射、処置等が行われた場合に算定する。",
+        "緊急時施設療養費と同時に算定することはできない。",
+        "肺炎、尿路感染症、帯状疱疹、蜂窩織炎の４つが対象となる状態である。",
+        "肺炎及び尿路感染症については、検査を実施した場合のみ算定できる。",
+        "診療録に次の記載が必要である。【診断名】【診断日】【診断の根拠】【実施した投薬/検査/注射/処置の内容等】（医療機関で実施したものも含む）",
+        "所定疾患施設療養費（Ⅱ）の算定に当たっては、医師が感染症対策に関する内容を含む研修を受講している、または感染症対策に関する十分な経験を有していなければならない。",
+    )),
+    group_part("diagnosis-and-treatment", "診断・治療", value_part("doctor_name", "医師名"),
+               value_part("disease_name", "病名"), value_part("diagnosis_date", "診断日"),
+               group_part("treatment-period", "治療期間", value_part("treatment_from", "開始"),
+                          value_part("treatment_to", "終了"))),
+    PrintPart("medication", "投薬", records=tuple(_drug(number) for number in (1, 2))),
+    group_part(
+        "tests", "検査",
+        group_part("urine-examination", "尿検査（ウロペーパー）",
+                   value_part("urine_test", "実施", checked="実施", part="presence",
+                              visible_when=_show_used("urine_test", (), show_without_details=False)),
+                   *(value_part(key, label, visible_when=_is_used("urine_test")) for key, label in (
+                       ("urine_blood", "潜血"), ("urine_leukocyte", "白血球"), ("urine_protein", "蛋白"),
+                   )), state_key="urine_test"),
+        group_part("blood-examination", "血液検査",
+                   value_part("blood_test", "実施", checked="実施", part="presence",
+                              visible_when=_show_used("blood_test", ("blood_test_note",))),
+                   value_part("blood_test_note", "内容", visible_when=_is_used("blood_test")), state_key="blood_test"),
+        group_part("other-examinations", "その他",
+                   value_part("other_test", "実施", checked="実施", part="presence",
+                              visible_when=_show_used("other_test", (), show_without_details=False)),
+                   value_part("other_test_note", "内容", visible_when=_is_used("other_test")), state_key="other_test"),
+    ),
+    group_part(
+        "infusions", "点滴",
+        _infusion("lactec_d", "ラクテックD 500ml"),
+        _infusion("lactec", "ラクテック 500ml"),
+        _infusion("ceftriaxone", "生食100ml＋セフトリアキソンNa"),
+        _infusion("unasyn", "ユナスピン", has_times=True),
+        _treatment_part("other_infusion", "その他", (("other_infusion_note", "内容"),)),
+    ),
+    group_part(
+        "procedures", "処置",
+        _treatment_part("oxygen", "酸素", (("oxygen_flow", "流量"), ("oxygen_device", "デバイス"))),
+        _treatment_part("nebulizer", "ネブライザー", (
+            ("nebulizer_times", "回数"), ("nebulizer_days", "日数"), ("nebulizer_saline", "生食"),
+            ("nebulizer_bisolvon", "ビソルボン"), ("nebulizer_benetolin", "ベネトリン"),
+        )),
+        _treatment_part("other_procedure", "その他", (("other_procedure_note", "内容"),)),
+    ),
+)
 SOURCE_KEYS = {}
 CARRY_OVERRIDES = {
         "doctor_name": "none",
@@ -960,6 +731,15 @@ def with_calculated(values: dict[str, Any], today: dt.date | None = None) -> dic
     return {**values, **calculate(values, today)}
 
 
+def print_periods(values: dict[str, Any]) -> dict[str, str]:
+    result = {}
+    for prefix in ("drug_1", "drug_2", "lactec_d", "lactec", "ceftriaxone", "unasyn"):
+        period = _drug_period(values, prefix) if prefix.startswith("drug_") else _infusion_period(values, prefix)
+        result[f"{prefix}_period_from"] = period[0] if period else ""
+        result[f"{prefix}_period_to"] = period[1] if period else ""
+    return result
+
+
 def disease_drugs_json() -> str:
     """入力画面の警告が読む、病名ごとの目安。表の正本は DISEASE_DRUGS の1か所だけ。"""
     return json.dumps({k: list(v) for k, v in DISEASE_DRUGS.items()}, ensure_ascii=False)
@@ -1062,6 +842,7 @@ FORM = FormDefinition(
         validate=validate,
         prepare_values=with_calculated,
         input_context=input_context,
+        print_extras=print_periods,
     ),
     input_note="診断日を入力すると治療開始日に初期値が入ります。治療期間の変更に応じて投薬日数・期間も計算します。",
     input_scripts=("js/specified-disease.js",),

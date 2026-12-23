@@ -1,22 +1,10 @@
 {% extends "styleguide/_layout.html" %}
 {% block styleguide_body %}
 {% call ui.panel("report_section（印刷帳票のセクション）") %}
-  <p>セクション見出しの上に細い線を引き、まとまりごとに小見出しと項目の名前（dt）・値の欄（dd）を並べます。欄はそれぞれ項目の名前を持ちます。何項目かを1行に見せる行は、項目ごとの名前と欄を1つのペアに入れます。</p>
-  {{ ui.report_section({"title": "処置・排せつ（例）", "key": "sample-care", "notes": [], "groups": [
-    {"key": "sample-suction", "label": "吸引", "items": [
-      {"key": "sample-suction-status", "value": "あり", "name": "有無"},
-      {"key": "sample-position", "value": ["仙骨部", "踵部"], "name": "部位"}
-    ]},
-    {"key": "sample-laxative", "label": "下剤", "items": [
-      {"key": "sample-laxative-row", "name": "ラキソベロン", "cells": [
-        {"key": "sample-laxative-days", "value": "-3日で", "name": "－日で内服"},
-        {"key": "sample-laxative-amount", "value": "10滴", "name": "量"}
-      ]}
-    ]}
-  ]}) }}
-  {{ ui.report_section({"title": "空のセクション（例）", "key": "sample-empty", "notes": [], "groups": []}) }}
-  <pre class="sg-code">{% raw %}{% for section in print_doc.sections %}
-  {{ ui.report_section(section) }}
+  <p>名前と中身を持つ部品を入れ子にし、値・複数選択・繰り返しを表します。</p>
+  {% for section in report_examples %}{{ ui.report_section(section) }}{% endfor %}
+  <pre class="sg-code">{% raw %}{% for section in print_doc.parts %}
+  {{ ui.report_section(section, basic) }}
 {% endfor %}{% endraw %}</pre>
 {% endcall %}
 {% endblock %}

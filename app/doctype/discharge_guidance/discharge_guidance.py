@@ -10,7 +10,7 @@ from app.doctype.discharge_guidance.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintControl, PrintGroup, PrintNoteList, PrintSection
+from app.forms.print_layout import PrintPart, group_part, resident_part, value_part
 from app.forms.saved_form_copy import SavedFormCopy
 
 
@@ -166,70 +166,47 @@ INPUT_LAYOUT = (
     ), key="from-nursing-summary"),
 )
 
-# 区分の見出しは、値が空でも印刷に残る（共通の印刷処理は区分ごとに見出しを出す）。
-# 何の指導内容かは区分の見出しで分かるまとまりは、名前を空にする。
 PRINT_LAYOUT = (
-    PrintSection("医師・薬剤師", (
-        PrintGroup("医師", (PrintControl("医師名"),), key="doctor"),
-        PrintGroup("薬剤師", (PrintControl("薬剤師名"),), key="pharmacist"),
-        PrintGroup("病状・服薬における注意点", (PrintControl("指導内容_医師薬剤師"),), key="medical-cautions"),
-    ), key="doctor-and-pharmacist"),
-    PrintSection("看護師", (
-        PrintGroup("記載者（看護サマリー）", (PrintControl("kango_writer"),), key="nursing-writer"),
-        PrintGroup("家族指導", (PrintControl("kango_kazoku_shido"),), key="nursing-family-guidance"),
-    ), key="nursing"),
-    PrintSection("相談員", (
-        PrintGroup("相談員", (PrintControl("相談員名"),), key="counselor-name"),
-        PrintGroup("", (PrintControl("指導内容_相談員"),), key="counselor-guidance"),
-    ), key="counseling"),
-    PrintSection("介護支援専門員", (
-        PrintGroup("", (PrintControl("指導内容_介護支援専門員"),), key="care-manager-guidance"),
-    ), key="care-management"),
-    PrintSection(
-        "看護サマリーより",
-        (
-            PrintGroup("感染症", (
-                PrintControl("kango_inf_hbs", short="HBs抗原"),
-                PrintControl("kango_inf_hcv", short="HCV"),
-                PrintControl("kango_inf_wa", short="W氏"),
-                PrintControl("kango_inf_mrsa", short="MRSA"),
-            ), key="infections"),
-            PrintGroup("薬剤アレルギー", (PrintControl("kango_allergy_drug"),), key="drug-allergy"),
-            PrintGroup("食物アレルギー", (PrintControl("kango_allergy_food"),), key="food-allergy"),
-            PrintGroup("コロナワクチン", (
-                PrintControl("kango_vac_corona_count", short="回数"),
-                PrintControl("kango_vac_corona_date", short="接種日"),
-            ), key="vaccine-covid"),
-            PrintGroup("肺炎球菌ワクチン", (PrintControl("kango_vac_haien_date", short="接種日"),), key="vaccine-pneumococcal"),
-            *(
-                PrintGroup(f"次回受診{_MARKS[n]}", tuple(
-                    PrintControl(f"kango_jushin_{n}_{part}", short=label) for part, label in _JUSHIN_PARTS
-                ), key=f"next-visit-{n}")
-                for n in (1, 2, 3, 4)
-            ),
-            PrintGroup("服薬方法", (
-                PrintControl("kango_fukuyaku", short="方法"),
-                PrintControl("kango_fukuyaku_other", short="その他の内容"),
-            ), key="medication-method"),
-            PrintGroup("", (PrintControl("kango_shochi"),), key="treatments"),
-            *(
-                PrintGroup(
-                    f"使用下剤 {name}", tuple(PrintControl(key, short=label) for key, label in controls),
-                    key=f"laxative-{laxative_key}",
-                )
-                for laxative_key, name, controls in _GEZAI
-            ),
-        ),
-        notes=(
-            PrintNoteList((
-                "※食事、リハビリ、介護については別紙書類をご覧いただきますよう、お願いいたします。",
-                "※何かご不便なことがございましたら、相談員またはケアマネジャーまでご連絡下さい。",
-            )),
-        ),
-        key="from-nursing-summary",
+    resident_part(show_address=True),
+    group_part("doctor-and-pharmacist", "医師・薬剤師", value_part("医師名", "医師"),
+               value_part("薬剤師名", "薬剤師"), value_part("指導内容_医師薬剤師", "病状・服薬における注意点")),
+    group_part("nursing", "看護師", value_part("kango_writer", "記載者"),
+               value_part("kango_kazoku_shido", "家族指導")),
+    group_part("counseling", "相談員", value_part("相談員名", "氏名"), value_part("指導内容_相談員", "指導内容")),
+    value_part("指導内容_介護支援専門員", "介護支援専門員"),
+    group_part(
+        "from-nursing-summary", "看護サマリーより",
+        value_part("guidance-notes", "注記", external=True, literal=(
+            "※食事、リハビリ、介護については別紙書類をご覧いただきますよう、お願いいたします。",
+            "※何かご不便なことがございましたら、相談員またはケアマネジャーまでご連絡下さい。",
+        )),
+        group_part("infections", "感染症", *(
+            value_part(key, label) for key, label in (
+                ("kango_inf_hbs", "HBs抗原"), ("kango_inf_hcv", "HCV"),
+                ("kango_inf_wa", "W氏"), ("kango_inf_mrsa", "MRSA"),
+            )
+        )),
+        value_part("kango_allergy_drug", "薬剤アレルギー"),
+        value_part("kango_allergy_food", "食物アレルギー"),
+        group_part("corona-vaccine", "コロナワクチン", value_part("kango_vac_corona_count", "回数"),
+                   value_part("kango_vac_corona_date", "接種日")),
+        value_part("kango_vac_haien_date", "肺炎球菌ワクチン"),
+        PrintPart("next-visits", "次回受診", records=tuple(
+            tuple(value_part(f"kango_jushin_{number}_{key}", label, part=key) for key, label in _JUSHIN_PARTS)
+            for number in (1, 2, 3, 4)
+        )),
+        group_part("medication-method", "服薬方法", value_part("kango_fukuyaku", "方法"),
+                   value_part("kango_fukuyaku_other", "その他の内容")),
+        value_part("kango_shochi", "処置内容"),
+        *(group_part(
+            f"laxative-{laxative_key}", name,
+            *(value_part(key, label, part={"使用": "used", "量": "amount",
+                                           "－日で内服": "days", "－日で使用": "days"}[label])
+              for key, label in controls),
+            part="laxative",
+        ) for laxative_key, name, controls in _GEZAI),
     ),
 )
-
 FORM = FormDefinition(
     schema=SCHEMA,
     slug="discharge_guidance",

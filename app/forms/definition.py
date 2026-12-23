@@ -10,9 +10,9 @@ from app.forms.form_schema import FormSchema
 from app.forms.errors import FormErrors
 from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
-from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSection
+from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintPart
 from app.forms.printing import (
-    build_print_sections, display, format_callout_value, format_header_value,
+    display, format_callout_value, format_header_value, render_print_part,
 )
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ class FormDefinition:
     input_sections: tuple[Section, ...] | None = None
     wizard: bool = False
     wizard_review_fields: tuple[str, ...] = ()
-    print_sections: tuple[PrintSection, ...] | None = None
+    print_sections: tuple[PrintPart, ...] | None = None
     print_structure: tuple[PrintNode, ...] = ()
     print_document_identifier: str = ""
     print_complete_structure: bool = False
@@ -220,8 +220,12 @@ class FormDefinition:
         callout_value = format_callout_value(form, values)
         note_key = form.past_history_note_field
         past_history_note = display(form.all_fields[note_key], values.get(note_key)) if note_key else ""
+        parts = tuple(
+            render_print_part(part, form.all_fields, print_values, print_provenance or {})
+            for part in form.sections
+        )
         return PrintDocument(
-            sections=build_print_sections(form, values, print_provenance),
+            parts=parts,
             structure=visible_nodes(self.print_structure),
             values=print_values,
             identifier=self.print_document_identifier,

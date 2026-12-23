@@ -107,6 +107,31 @@
 .resident-identity .resident-name > rt { grid-row: 1; text-align: center; }
 
 .report-section { width: 100%; margin-top: var(--space-print-compact-section); break-inside: avoid; }
+.report-sheet[data-print-form] .report-section { break-inside: auto; }
+.report-sheet[data-print-form] .report-section dd { min-width: 0; }
+.report-sheet[data-print-form] .report-section [data-print-role="value"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-sheet[data-print-form] [data-print-id="resident"] > dl {
+  display: grid;
+  grid-template-columns: var(--print-identity-columns);
+}
+.report-sheet[data-print-form] [data-print-id="resident"] > dl > div { grid-column: 1 / -1; min-width: 0; }
+.report-sheet[data-print-form] [data-print-id="resident-name"] { grid-column: 1; grid-row: 1; }
+.report-sheet[data-print-form] [data-print-id="resident-birth-date"] { grid-column: 2; grid-row: 1; width: 70%; }
+.report-sheet[data-print-form] [data-print-id="resident-age"] { grid-column: 2; grid-row: 1; width: 30%; justify-self: end; }
+.report-sheet[data-print-form] [data-print-id="resident-sex"] { grid-column: 3; grid-row: 1; }
+.report-sheet[data-print-form] [data-print-id="resident-care-level"] { grid-column: 4; grid-row: 1; }
+.report-sheet[data-print-form] [data-print-id="resident"] > dl > div > dd { min-width: 0; text-fit: shrink; }
+.report-sheet[data-print-form] [data-print-id="resident"] > dl > div:is(
+  [data-print-id="resident-name"], [data-print-id="resident-birth-date"], [data-print-id="resident-age"],
+  [data-print-id="resident-sex"], [data-print-id="resident-care-level"]
+) [data-print-role="value"] { white-space: nowrap; }
+@media print {
+  .report-sheet[data-print-form] [data-print-state="empty"]:not([data-print-has-reference]),
+  .report-sheet[data-print-form] [data-print-state="unchecked"]:has(> dd > [data-print-role="value"]:empty),
+  .report-sheet[data-print-form] [data-print-hidden="true"],
+  .report-sheet[data-print-form] [data-print-state="none"] > dd > dl > div:not([data-print-part="presence"]),
+  .report-sheet[data-print-form] section[data-print-state="none"] > dl > div:not([data-print-part="presence"]) { display: none; }
+}
 .report-section > .section-heading {
   width: 100%;
   margin: 0 0 var(--space-1);

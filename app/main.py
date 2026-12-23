@@ -516,11 +516,15 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
     basic = _resident_display_basic(basic, summary.get("ptid"))
     values = dict(values)
     _set_resident_display_values(form, values, basic.get("resident_number"))
+    saved_values = dict(values)
+    saved_provenance = provenance or {}
     input_form = _resolved_input_layout(form)
     values = visible_values(input_form, values, wizard=form.wizard)
     provenance = {key: item for key, item in (provenance or {}).items() if key in values}
     resolved_form = print_layout.resolve(
-        saved_form_copy.copied_print_schema(form, values, FORM_DEFINITIONS),
+        saved_form_copy.copied_print_schema(
+            form, saved_values if form.print_sections else values, FORM_DEFINITIONS,
+        ),
         form.print_sections,
         print_title=form.print_title,
         print_title_field=form.print_title_field,
@@ -546,6 +550,31 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
             "facility.tel": config.facility_tel(),
             "facility.fax": config.facility_fax(),
         }
+    if resolved_form.sections and isinstance(resolved_form.sections[0], print_layout.PrintPart):
+        print_context = {
+            "_print_hidden_fields": set(saved_values) - set(values),
+            "resident-name": basic.get("name") or "",
+            "resident-kana": basic.get("kana") or "",
+            "resident-birth-date": wareki(basic.get("birth_date")),
+            "resident-age": basic.get("age"),
+            "resident-sex": basic.get("sex") or "",
+            "resident-care-level": basic.get("care_level") or "",
+            "resident-address": basic.get("address") or "",
+            "key-person-name": basic.get("key_person_name") or "",
+            "key-person-relationship": basic.get("key_person_relationship") or "",
+            "key-person-phone-1": basic.get("key_person_phone_1") or "",
+            "key-person-phone-2": basic.get("key_person_phone_2") or "",
+            "current-diseases": [
+                {"name": disease.get("name") or "", "onset": _onset(disease)}
+                for disease in diseases if disease.get("kind") == "current"
+            ],
+            "past-diseases": [
+                {"name": disease.get("name") or "", "onset": _onset(disease)}
+                for disease in diseases if disease.get("kind") == "past"
+            ],
+        }
+        values = saved_values
+        provenance = saved_provenance
     print_doc = form.build_print_document(resolved_form, values, provenance, print_context)
     return templates.TemplateResponse(request, "print.html", {
         "form": resolved_form, "summary": summary, "values": values,
@@ -2683,11 +2712,35 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
         label="備考：",
         value_key="notes",
     )
+    sample_part = print_layout.RenderedPrintPart
+    report_examples = (
+        sample_part("sample-care", "処置", state="filled", children=(
+            sample_part("sample-suction", "吸引", state="filled", children=(
+                sample_part("sample-presence", "有無", value="あり", state="filled"),
+                sample_part("sample-frequency", "頻度", value="2", unit="回/日", state="filled"),
+            )),
+            sample_part("sample-sites", "部位", value=("仙骨部", "踵部"), state="filled"),
+            sample_part("sample-empty", "備考"),
+        )),
+        sample_part("sample-appointments", "受診予定", state="filled", records=(
+            (sample_part("sample-date-1", "日付", value="12/1", part="date", state="filled"),),
+            (sample_part("sample-date-2", "日付", value="12/8", part="date", state="filled"),),
+        )),
+        sample_part("sample-progress", "経過", value="経過を記載します。", state="filled"),
+    )
     return {
         "page": page,
         "tokens": _design_tokens(),
         "print_example": example,
         "print_example_values": {"notes": "印刷項目の値"},
+        "report_examples": report_examples,
+        "resident_example": sample_part("sample-resident", "利用者", state="filled", children=(
+            sample_part("sample-resident-name", "氏名", value="見本 花子", state="filled"),
+            sample_part("sample-resident-birth", "生年月日", value="昭和16年4月12日", state="filled"),
+            sample_part("sample-resident-age", "年齢", value="85", unit="歳", state="filled"),
+            sample_part("sample-resident-sex", "性別", value="女", state="filled"),
+            sample_part("sample-resident-care", "要介護度", value="要介護4", state="filled"),
+        )),
         # ui.summary_table の見本。最終更新は日時の値で描くので、テンプレートの中では作れない。
         "sg_summaries": [
             {"id": 1, "form_type": "kango", "written_on": dt.date(2026, 11, 16), "writer": "見本 記載者",

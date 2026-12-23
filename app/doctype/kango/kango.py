@@ -1,7 +1,6 @@
 """One form definition with its form-specific presentation and business rules."""
 from __future__ import annotations
 
-from collections.abc import Mapping
 import datetime as dt
 import json
 import math
@@ -12,24 +11,7 @@ from app.doctype.kango.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import (
-    PrintControl,
-    PrintField as Field,
-    PrintCell,
-    PrintGroup,
-    PrintItem,
-    PrintLine,
-    PrintSection,
-)
-from app.forms.printing import (
-    format_date_only,
-    format_field_pairs,
-    format_field_summary,
-    format_other_choice,
-    format_presence_details,
-    field_text,
-    unchecked_cell,
-)
+from app.forms.print_layout import PrintPart, group_part as _group, value_part as _value
 
 KANGO = FormSchema(
     key="kango",
@@ -882,493 +864,148 @@ def format_month_day(value: Any) -> str:
     return text
 
 
-_LAXATIVES = (
-    ("gezai_pico", "gezai_pico_days", "gezai_pico_drops", "ラキソベロン"),
-    ("gezai_senno", "gezai_senno_days", "gezai_senno_tabs", "センノシド"),
-    ("gezai_mg", "gezai_mg_days", "gezai_mg_mg", "酸化マグネシウム"),
-    ("gezai_zayaku", "gezai_zayaku_days", None, "テレミンソフト坐薬"),
-)
+def _external(key: str, label: str, **options: Any) -> PrintPart:
+    return PrintPart(key, label, value_key=key, external=True, **options)
 
 
-def _key_with_suffix(fields: Mapping[str, Field], suffix: str) -> str | None:
-    matches = [key for key in fields if key.endswith(suffix)]
-    if len(matches) > 1:
-        raise ValueError(
-            f"複数の項目が末尾 {suffix} に一致します: {', '.join(matches)}"
-        )
-    return matches[0] if matches else None
+def _visit_record(number: int) -> tuple[PrintPart, ...]:
+    return tuple(
+        _value(f"jushin_{number}_{key}", label, part=key,
+               formatter=format_month_day if key == "date" else None)
+        for key, label in (("date", "日付"), ("hospital", "病院名"), ("dept", "診療科"), ("reason", "理由"))
+    )
 
 
-def _format_appointment(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
-    cells: list[PrintCell] = []
-    for suffix in ("date", "hospital", "dept", "reason"):
-        key = _key_with_suffix(fields, f"_{suffix}")
-        if key is None:
-            continue
-        text = field_text(fields[key], values)
-        if text:
-            cells.append(PrintCell(key, format_month_day(text) if suffix == "date" else text))
-    return PrintLine(tuple(cells))
+def _infusion_time(key: str, label: str) -> PrintPart:
+    return _group(
+        f"nutrition-{key}", label,
+        *(_value(f"irou_{key}_{suffix}", name, part=part) for suffix, name, part in (
+            ("name", "栄養剤", "nutrition"),
+            ("kcal", "量", "amount"),
+            ("packs", "パック数", "packs"),
+            ("water", "白湯", "water"),
+        )),
+        part="nutrition-time",
+    )
 
 
-def _format_suction(values: Mapping[str, Any], fields: Mapping[str, Field]) -> PrintLine:
-    status = field_text(fields["kyuin"], values)
-    cells = [PrintCell("kyuin", status)] if status else []
-    if status != "なし" and (count := field_text(fields["kyuin_count"], values)):
-        cells.append(PrintCell("kyuin_count", count))
-    return PrintLine(tuple(cells))
-
-
-def _format_laxatives(values: Mapping[str, Any], fields: Mapping[str, Field]) -> list[PrintItem]:
-    lines: list[PrintItem] = []
-    for check_key, days_key, amount_key, name in _LAXATIVES:
-        if (cell := unchecked_cell(check_key, values, fields)) is not None:
-            lines.append(PrintLine(
-                (cell,),
-                key=f"laxative-{check_key.removeprefix('gezai_')}",
-                name=name,
-            ))
-            continue
-        if not values.get(check_key):
-            continue
-        days = field_text(fields[days_key], values)
-        amount = field_text(fields[amount_key], values) if amount_key else ""
-        cells: list[PrintCell] = []
-        if days:
-            cells.append(PrintCell(days_key, days))
-        if amount:
-            cells.append(PrintCell(amount_key, amount))
-        # 日数も量も無いときは、使用の欄で使っていることを示す。
-        lines.append(PrintLine(
-            tuple(cells) or (PrintCell(check_key, fields[check_key].checked),),
-            key=f"laxative-{check_key.removeprefix('gezai_')}",
-            name=name,
-        ))
-    other = field_text(fields["gezai_other"], values)
-    if other:
-        lines.append(PrintCell("gezai_other", other))
-    return lines
+def _laxative(key: str, label: str, amount: str = "") -> PrintPart:
+    return _group(
+        f"laxative-{key}", label,
+        _value(f"gezai_{key}", "使用", part="presence"),
+        *((_value(f"gezai_{key}_{amount}", "量", part="amount"),) if amount else ()),
+        _value(
+            f"gezai_{key}_days", "－日で使用" if key == "zayaku" else "－日で内服",
+            part="days", unit="日",
+        ),
+        state_key=f"gezai_{key}",
+        part="laxative",
+    )
 
 
 PRINT_LAYOUT = (
-        PrintSection(
-            "記載",
-            (
-                PrintGroup(
-                    "記載",
-                    (
-                        PrintControl("written_on", short="記載日"),
-                        PrintControl("writer_floor", short="フロア"),
-                        PrintControl("writer", short="記載者"),
-                    ),
-                    key="record-entry",
-                ),
-            ),
-            key="record",
-            printed=False,
+    _group(
+        "resident", "利用者",
+        _external("resident-name", "氏名"),
+        _external("resident-birth-date", "生年月日"),
+        _external("resident-age", "年齢", unit="歳"),
+        _external("resident-sex", "性別"),
+        _external("resident-care-level", "要介護度"),
+        _external("resident-address", "住所"),
+        _group("stay-period", "入所期間", _value("stay_from", "開始"), _value("stay_to", "終了")),
+        _group(
+            "key-person", "キーパーソン",
+            _external("key-person-name", "氏名"),
+            _external("key-person-relationship", "続柄"),
+            _external("key-person-phone-1", "連絡先①"),
+            _external("key-person-phone-2", "連絡先②"),
         ),
-        PrintSection(
-            "入所期間",
-            (
-                PrintGroup(
-                    "入所期間",
-                    (
-                        PrintControl("stay_from", short="開始"),
-                        PrintControl("stay_to", short="終了"),
-                    ),
-                    key="stay-period",
-                ),
-            ),
-            key="stay",
-        ),
-        PrintSection(
-            "感染症・アレルギー",
-            (
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("inf_hbs", short="HBs抗原"),
-                        PrintControl("inf_hcv", short="HCV"),
-                        PrintControl("inf_wa", short="W氏"),
-                        PrintControl("inf_mrsa", short="MRSA"),
-                    ),
-                    formatter=format_field_pairs,
-                    key="infections",
-                ),
-                PrintGroup("薬剤アレルギー", (PrintControl("allergy_drug"),), key="drug-allergy"),
-                PrintGroup("食物アレルギー", (PrintControl("allergy_food"),), key="food-allergy"),
-            ),
-            key="infection-allergy",
-        ),
-        PrintSection(
-            "自立度・身体",
-            (
-                PrintGroup("寝たきり度", (PrintControl("netakiri"),), key="bedridden-level"),
-                PrintGroup("認知度", (PrintControl("ninchi"),), key="dementia-level"),
-                PrintGroup(
-                    "長谷川式",
-                    (
-                        PrintControl("hdsr", short="点数"),
-                        PrintControl("hdsr_date", short="評価日"),
-                    ),
-                    formatter=format_field_summary,
-                    key="hasegawa-score",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("height", short="身長"),
-                        PrintControl("weight", short="体重"),
-                    ),
-                    formatter=format_field_pairs,
-                    key="height-and-weight",
-                ),
-            ),
-            key="independence-body",
-        ),
-        PrintSection(
-            "ワクチン接種日",
-            (
-                PrintGroup(
-                    "コロナ",
-                    (
-                        PrintControl("vac_corona_none", short="接種状況", checked="未接種"),
-                        PrintControl("vac_corona_count", short="回数"),
-                        PrintControl("vac_corona_date", short="接種日"),
-                        PrintControl("vac_corona_when", short="接種時期"),
-                    ),
-                    formatter=format_field_summary,
-                    key="vaccine-covid",
-                ),
-                PrintGroup(
-                    "肺炎球菌",
-                    (
-                        PrintControl("vac_haien_none", short="接種状況", checked="未接種"),
-                        PrintControl("vac_haien_date", short="接種日"),
-                        PrintControl("vac_haien_when", short="接種時期"),
-                    ),
-                    formatter=format_field_summary,
-                    key="vaccine-pneumococcal",
-                ),
-                PrintGroup(
-                    "インフルエンザ",
-                    (
-                        PrintControl("vac_influ_none", short="接種状況", checked="未接種"),
-                        PrintControl("vac_influ_date", short="接種日"),
-                        PrintControl("vac_influ_when", short="接種時期"),
-                    ),
-                    formatter=format_field_summary,
-                    key="vaccine-influenza",
-                ),
-                PrintGroup("備考", (PrintControl("vac_note"),), key="vaccine-note"),
-            ),
-            key="vaccinations",
-        ),
-        PrintSection(
-            "入所中の経過",
-            (
-                PrintGroup("", (PrintControl("keika"),), key="progress-text"),
-            ),
-            key="progress",
-        ),
-        PrintSection(
-            "次回受診予定",
-            (
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("jushin_1_date", short="日付"),
-                        PrintControl("jushin_1_hospital", short="病院名"),
-                        PrintControl("jushin_1_dept", short="診療科"),
-                        PrintControl("jushin_1_reason", short="理由"),
-                    ),
-                    formatter=_format_appointment,
-                    key="next-visit-1",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("jushin_2_date", short="日付"),
-                        PrintControl("jushin_2_hospital", short="病院名"),
-                        PrintControl("jushin_2_dept", short="診療科"),
-                        PrintControl("jushin_2_reason", short="理由"),
-                    ),
-                    formatter=_format_appointment,
-                    key="next-visit-2",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("jushin_3_date", short="日付"),
-                        PrintControl("jushin_3_hospital", short="病院名"),
-                        PrintControl("jushin_3_dept", short="診療科"),
-                        PrintControl("jushin_3_reason", short="理由"),
-                    ),
-                    formatter=_format_appointment,
-                    key="next-visit-3",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("jushin_4_date", short="日付"),
-                        PrintControl("jushin_4_hospital", short="病院名"),
-                        PrintControl("jushin_4_dept", short="診療科"),
-                        PrintControl("jushin_4_reason", short="理由"),
-                    ),
-                    formatter=_format_appointment,
-                    key="next-visit-4",
-                ),
-            ),
-            key="next-visits",
-        ),
-        PrintSection(
-            "最終バイタル",
-            (
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("vital_date", short="測定日"),
-                        PrintControl("vital_time", short="時刻"),
-                    ),
-                    formatter=format_field_summary,
-                    key="vitals-measured-at",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("vital_bt", short="BT"),
-                        PrintControl("vital_bp_systolic", short="最高血圧"),
-                        PrintControl("vital_bp_diastolic", short="最低血圧"),
-                        PrintControl("vital_p", short="P"),
-                        PrintControl("vital_spo2", short="SpO2"),
-                    ),
-                    formatter=format_field_pairs,
-                    key="vitals-values",
-                ),
-            ),
-            key="latest-vitals",
-        ),
-        PrintSection(
-            "処置",
-            (
-                PrintGroup(
-                    "吸引",
-                    (
-                        PrintControl("kyuin", short="有無"),
-                        PrintControl("kyuin_count", short="頻度"),
-                    ),
-                    formatter=_format_suction,
-                    key="suction",
-                ),
-                PrintGroup(
-                    "褥瘡部位",
-                    (
-                        PrintControl("jokuso_part", short="部位"),
-                        PrintControl("jokuso_other", short="その他の部位"),
-                    ),
-                    formatter=format_other_choice,
-                    key="pressure-ulcer",
-                ),
-                PrintGroup("処置内容", (PrintControl("shochi"),), key="treatment-details"),
-            ),
-            key="treatments",
-        ),
-        PrintSection(
-            "食事",
-            (
-                PrintGroup(
-                    "治療食①",
-                    (
-                        PrintControl("chiryoshoku1", short="種類"),
-                        PrintControl("chiryoshoku1_kcal", short="カロリー"),
-                    ),
-                    formatter=format_field_summary,
-                    key="therapeutic-diet-1",
-                ),
-                PrintGroup("治療食②（自由記述）", (PrintControl("chiryoshoku2"),), key="therapeutic-diet-2"),
-                PrintGroup(
-                    "主食",
-                    (
-                        PrintControl("shushoku", short="形態"),
-                        PrintControl("shushoku_other", short="その他の内容"),
-                    ),
-                    formatter=format_other_choice,
-                    key="staple-food",
-                ),
-                PrintGroup(
-                    "副食",
-                    (
-                        PrintControl("fukushoku", short="形態"),
-                        PrintControl("fukushoku_other", short="その他の内容"),
-                    ),
-                    formatter=format_other_choice,
-                    key="side-dish",
-                ),
-                PrintGroup("摂取量", (PrintControl("sesshu"),), key="intake-amount"),
-                PrintGroup("", (PrintControl("sesshu_note"),), key="intake-note"),
-                PrintGroup("とろみ", (PrintControl("toromi"),), key="thickener"),
-                PrintGroup("補食", (PrintControl("hoshoku"),), key="supplement-food"),
-                PrintGroup("禁食", (PrintControl("kinshoku"),), key="fasting"),
-                PrintGroup(
-                    "服薬方法",
-                    (
-                        PrintControl("fukuyaku", short="方法"),
-                        PrintControl("fukuyaku_other", short="その他の内容"),
-                    ),
-                    formatter=format_other_choice,
-                    key="medication-method",
-                ),
-                PrintGroup("食事 自由記述", (PrintControl("shokuji_note"),), key="meal-note"),
-            ),
-            key="meals",
-        ),
-        PrintSection(
-            "胃ろう",
-            (
-                PrintGroup(
-                    "造設日",
-                    (
-                        PrintControl("irou", short="有無"),
-                        PrintControl("irou_made", short="造設日"),
-                    ),
-                    formatter=format_date_only,
-                    key="gastrostomy-creation",
-                ),
-                PrintGroup(
-                    "",
-                    (
-                        PrintControl("irou_type", short="外部ストッパー"),
-                        PrintControl("irou_fix", short="内部バンパー"),
-                        PrintControl("irou_fr", short="径"),
-                        PrintControl("irou_water", short="固定水"),
-                    ),
-                    formatter=format_field_summary,
-                    key="gastrostomy-tube",
-                ),
-                PrintGroup(
-                    "朝",
-                    (
-                        PrintControl("irou_asa_name", short="栄養剤"),
-                        PrintControl("irou_asa_kcal", short="量"),
-                        PrintControl("irou_asa_packs", short="パック数"),
-                        PrintControl("irou_asa_water", short="白湯"),
-                    ),
-                    formatter=format_field_summary,
-                    key="gastrostomy-morning",
-                ),
-                PrintGroup(
-                    "昼",
-                    (
-                        PrintControl("irou_hiru_name", short="栄養剤"),
-                        PrintControl("irou_hiru_kcal", short="量"),
-                        PrintControl("irou_hiru_packs", short="パック数"),
-                        PrintControl("irou_hiru_water", short="白湯"),
-                    ),
-                    formatter=format_field_summary,
-                    key="gastrostomy-noon",
-                ),
-                PrintGroup(
-                    "夕",
-                    (
-                        PrintControl("irou_yu_name", short="栄養剤"),
-                        PrintControl("irou_yu_kcal", short="量"),
-                        PrintControl("irou_yu_packs", short="パック数"),
-                        PrintControl("irou_yu_water", short="白湯"),
-                    ),
-                    formatter=format_field_summary,
-                    key="gastrostomy-evening",
-                ),
-                PrintGroup(
-                    "眠前",
-                    (
-                        PrintControl("irou_min_name", short="栄養剤"),
-                        PrintControl("irou_min_kcal", short="量"),
-                        PrintControl("irou_min_packs", short="パック数"),
-                        PrintControl("irou_min_water", short="白湯"),
-                    ),
-                    formatter=format_field_summary,
-                    key="gastrostomy-bedtime",
-                ),
-                PrintGroup(
-                    "交換",
-                    (
-                        PrintControl("irou_hospital", short="交換病院"),
-                        PrintControl("irou_changed", short="最終交換日"),
-                    ),
-                    formatter=format_field_summary,
-                    key="gastrostomy-exchange",
-                ),
-                PrintGroup("胃ろう 自由記述", (PrintControl("irou_note"),), key="gastrostomy-note"),
-            ),
-            hide_when=("irou", "なし"),
-            key="gastrostomy",
-        ),
-        PrintSection(
-            "排せつ",
-            (
-                PrintGroup(
-                    "バルーンカテーテル",
-                    (
-                        PrintControl("balloon", short="有無"),
-                        PrintControl("balloon_fr", short="径"),
-                        PrintControl("balloon_changed", short="最終交換日"),
-                        PrintControl("nyoryo", short="尿量"),
-                    ),
-                    formatter=format_presence_details,
-                    key="urinary-catheter",
-                ),
-                PrintGroup(
-                    "排便頻度",
-                    (
-                        PrintControl("haiben_days", short="日数", unit="日"),
-                        PrintControl("haiben_count", short="回数"),
-                    ),
-                    formatter=format_field_summary,
-                    key="bowel-frequency",
-                ),
-                PrintGroup(
-                    "最終排便",
-                    (
-                        PrintControl("haiben_last", short="日付"),
-                        PrintControl("haiben_form", short="性状"),
-                        PrintControl("haiben_amount", short="量"),
-                    ),
-                    formatter=format_date_only,
-                    key="last-bowel-movement",
-                ),
-                PrintGroup(
-                    "下剤",
-                    (
-                        PrintControl("gezai_pico", short="使用"),
-                        PrintControl("gezai_pico_drops", short="量"),
-                        PrintControl("gezai_pico_days", short="－日で内服", unit="日"),
-                        PrintControl("gezai_senno", short="使用"),
-                        PrintControl("gezai_senno_tabs", short="量"),
-                        PrintControl("gezai_senno_days", short="－日で内服", unit="日"),
-                        PrintControl("gezai_mg", short="使用"),
-                        PrintControl("gezai_mg_mg", short="量"),
-                        PrintControl("gezai_mg_days", short="－日で内服", unit="日"),
-                        PrintControl("gezai_zayaku", short="使用"),
-                        PrintControl("gezai_zayaku_days", short="－日で使用", unit="日"),
-                        PrintControl("gezai_other"),
-                    ),
-                    formatter=_format_laxatives,
-                    key="laxatives",
-                ),
-                PrintGroup("排せつ 自由記述", (PrintControl("haisetsu_note"),), key="excretion-note"),
-            ),
-            key="excretion",
-        ),
-        PrintSection(
-            "添付書類・備考・家族指導",
-            (
-                PrintGroup("添付書類", (PrintControl("tenpu"),), key="attached-documents"),
-                PrintGroup("備考", (PrintControl("biko"),), key="remarks"),
-                PrintGroup("家族指導", (PrintControl("kazoku_shido"),), key="family-guidance"),
-            ),
-            key="attachments-and-guidance",
-        ),
-    )
+    ),
+    _group(
+        "illnesses", "傷病",
+        PrintPart("current-diseases", "現病名", records=((
+            _external("name", "病名"), _external("onset", "発症時期"),
+        ),), record_source="current-diseases"),
+        PrintPart("past-diseases", "既往歴", records=((
+            _external("name", "病名"), _external("onset", "発症時期"),
+        ),), record_source="past-diseases"),
+        _value("kiou_note", "既往歴の備考"),
+    ),
+    _group("infections", "感染症", *(
+        _value(key, name) for key, name in (
+            ("inf_hbs", "HBs抗原"), ("inf_hcv", "HCV"), ("inf_wa", "W氏"), ("inf_mrsa", "MRSA")
+        )
+    )),
+    _group("allergies", "アレルギー", _value("allergy_drug", "薬剤"), _value("allergy_food", "食物")),
+    _group(
+        "physical-mental-condition", "心身の状態", _value("netakiri", "寝たきり度"),
+        _value("ninchi", "認知度"),
+        _group("hasegawa", "長谷川式", _value("hdsr", "点数"), _value("hdsr_date", "評価日")),
+        _value("height", "身長"), _value("weight", "体重"),
+    ),
+    _group(
+        "vaccines", "ワクチン",
+        *(_group(
+            f"vaccine-{key}", name,
+            _value(f"vac_{key}_none", "接種状況", checked="未接種", unchecked=""),
+            *((_value("vac_corona_count", "回数"),) if key == "corona" else ()),
+            _value(f"vac_{key}_date", "接種日"),
+            _value(f"vac_{key}_when", "接種時期"),
+        ) for key, name in (("corona", "コロナ"), ("haien", "肺炎球菌"), ("influ", "インフルエンザ"))),
+        _value("vac_note", "備考"),
+    ),
+    _value("keika", "入所中の経過"),
+    PrintPart("next-visits", "次回受診予定", records=tuple(_visit_record(n) for n in range(1, 5))),
+    _group(
+        "latest-vitals", "最終バイタル", _value("vital_date", "測定日"), _value("vital_time", "時刻"),
+        _value("vital_bt", "BT"),
+        _group("blood-pressure", "血圧", _value("vital_bp_systolic", "最高"), _value("vital_bp_diastolic", "最低")),
+        _value("vital_p", "P"), _value("vital_spo2", "SpO2"),
+    ),
+    _group(
+        "treatments", "処置",
+        _group("suction", "吸引", _value("kyuin", "有無", part="presence"), _value("kyuin_count", "頻度"), state_key="kyuin"),
+        _group("pressure-ulcer", "褥瘡", _value("jokuso_part", "部位"), _value("jokuso_other", "その他の部位", show_when_input_hidden=True)),
+        _value("shochi", "処置内容"),
+    ),
+    _group(
+        "meals", "食事",
+        _group("diet-1", "治療食①", _value("chiryoshoku1", "種類"), _value("chiryoshoku1_kcal", "カロリー")),
+        _value("chiryoshoku2", "治療食②"),
+        _group("staple-food", "主食", _value("shushoku", "形態"), _value("shushoku_other", "その他の内容", show_when_input_hidden=True)),
+        _group("side-dish", "副食", _value("fukushoku", "形態"), _value("fukushoku_other", "その他の内容", show_when_input_hidden=True)),
+        _group("intake", "摂取量", _value("sesshu", "状況"), _value("sesshu_note", "備考")),
+        _value("toromi", "とろみ"), _value("hoshoku", "補食"), _value("kinshoku", "禁食"),
+        _value("shokuji_note", "備考"),
+    ),
+    _group("medication-method", "服薬方法", _value("fukuyaku", "方法"), _value("fukuyaku_other", "その他の内容", show_when_input_hidden=True)),
+    _group(
+        "gastrostomy", "胃ろう", _value("irou", "有無", part="presence"), _value("irou_made", "造設日"),
+        _group("gastrostomy-catheter", "カテーテル", _value("irou_type", "外部ストッパー"),
+               _value("irou_fix", "内部バンパー"), _value("irou_fr", "径"), _value("irou_water", "固定水")),
+        _group("nutrition", "注入", *(_infusion_time(key, name) for key, name in (
+            ("asa", "朝"), ("hiru", "昼"), ("yu", "夕"), ("min", "眠前"),
+        ))),
+        _group("gastrostomy-exchange", "交換", _value("irou_hospital", "病院"), _value("irou_changed", "最終交換日")),
+        _value("irou_note", "備考"), state_key="irou",
+    ),
+    _group(
+        "excretion", "排せつ",
+        _group("urinary-catheter", "バルーンカテーテル", _value("balloon", "有無", part="presence"),
+               _value("balloon_fr", "径"), _value("balloon_changed", "最終交換日"), _value("nyoryo", "尿量"),
+               state_key="balloon"),
+        _group("bowel-frequency", "排便頻度", _value("haiben_days", "日数", unit="日"), _value("haiben_count", "回数")),
+        _group("last-bowel-movement", "最終排便", _value("haiben_last", "日付"),
+               _value("haiben_form", "性状"), _value("haiben_amount", "量")),
+        _group("laxatives", "下剤", _laxative("pico", "ピコスルファートNa", "drops"),
+               _laxative("senno", "センノシド", "tabs"), _laxative("mg", "酸化マグネシウム", "mg"),
+               _laxative("zayaku", "テレミンソフト坐薬"), _value("gezai_other", "その他")),
+        _value("haisetsu_note", "備考"),
+    ),
+    _value("tenpu", "添付書類"),
+    _value("biko", "備考"),
+    _value("kazoku_shido", "家族指導"),
+)
 PRINT_CHOICE_GROUPS = {}
 SOURCE_KEYS = {
         "stay_from": "admission_date",
