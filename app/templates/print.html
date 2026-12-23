@@ -15,21 +15,20 @@
   {% if not print_doc.complete_structure %}
     {{ ui.report_callout(print_doc.callout_value) }}
     {{ ui.report_header(form.print_title or form.title, values.get("written_on"), basic.resident_number, value=print_doc.header_value, identifier=form.key) }}
-    {% if form.show_resident_basic %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endif %}
+    {# Preserve the structured document's surrounding whitespace. #}
   {% endif %}
   {% for node in print_doc.structure %}{{ ui.print_node(node, print_doc.values) }}{% endfor %}
   {% if not print_doc.complete_structure %}{{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", ""), show_writer=form.show_writer, facility_tel=facility_tel(), facility_fax=facility_fax()) }}{% endif %}
 </article>
 {% else %}
-<article class="report-sheet" data-print-document>
+<article class="report-sheet" data-print-document{% if print_doc.parts %} data-print-form="{{ form.key }}"{% endif %}>
   <table class="print-frame">
     <thead><tr><td><div class="print-pad" aria-hidden="true"></div></td></tr></thead>
     <tfoot><tr><td><div class="print-pad" aria-hidden="true"></div></td></tr></tfoot>
     <tbody><tr><td>
       {{ ui.report_callout(print_doc.callout_value) }}
       {{ ui.report_header(form.print_title, values.get("written_on"), basic.resident_number, value=print_doc.header_value, identifier=form.key) }}
-      {% if form.show_resident_basic %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endif %}
-      {% for section in print_doc.sections %}
+      {% for section in print_doc.parts %}
         {{ ui.report_section(section) }}
       {% endfor %}
       {{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", ""), show_writer=form.show_writer, facility_tel=facility_tel(), facility_fax=facility_fax()) }}

@@ -10,9 +10,9 @@ from app.forms.form_schema import FormSchema
 from app.forms.errors import FormErrors
 from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
-from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintSection
+from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintPart
 from app.forms.printing import (
-    build_print_sections, display, format_callout_value, format_header_value,
+    format_callout_value, format_header_value, render_print_part,
 )
 
 if TYPE_CHECKING:
@@ -66,28 +66,26 @@ class FormDefinition:
     print_title: str = ""
     print_title_field: str = ""
     print_callout_field: str = ""
-    past_history_note_field: str = ""
     copy_message_title: str = ""
     copy_message_note: str = ""
     copy_message_byte_limit: int | None = None
     input_sections: tuple[Section, ...] | None = None
     wizard: bool = False
     wizard_review_fields: tuple[str, ...] = ()
-    print_sections: tuple[PrintSection, ...] | None = None
+    print_sections: tuple[PrintPart, ...] | None = None
     print_structure: tuple[PrintNode, ...] = ()
     print_document_identifier: str = ""
     print_complete_structure: bool = False
     # 値が無い項目について、記録の状態（dd[data-print-role="state"]）と参考値（dd[data-print-role="reference"]）を
     # 印刷に出すかどうか。取り込み元と記録日の注記は本設定によらず全帳票で印刷しない（ADR 0025）。
     print_empty_source_status: bool = True
-    print_choice_groups: dict[str, tuple[tuple[str, tuple[int, ...]], ...]] = field(default_factory=dict)
     source_keys: dict[str, str] = field(default_factory=dict)
     # 以前の保存形式で項目がなければ、保存時の基本情報にある同じ値を使う。
     snapshot_basic_fallbacks: dict[str, str] = field(default_factory=dict)
     carry_overrides: dict[str, str] = field(default_factory=dict)
     hooks: FormHooks = field(default_factory=FormHooks)
-    show_address: bool = False
     show_diseases: bool = False
+    # 退所時情報提供書の既存定義との互換用。共通印刷は部品で指定する。
     show_keyperson: bool = False
     show_writer: bool = False
     show_resident_basic: bool = True
@@ -205,9 +203,16 @@ class FormDefinition:
                              print_context: dict[str, Any] | None = None) -> PrintDocument:
         print_provenance = self.apply_source_display_policy(provenance) if self.print_empty_source_status else None
         print_values = dict(values)
-        print_values.update(print_context or {})
+        external_values = {}
+        if form.sections:
+            from app.forms.printing import resident_print_context
+            external_values.update(resident_print_context({}, [], lambda disease: ""))
+        external_values.update(print_context or {})
         if self.hooks.print_extras is not None:
-            print_values.update(self.hooks.print_extras(values))
+            external_values.update(self.hooks.print_extras(values))
+        print_values.update(external_values)
+        if form.sections:
+            print_values["_print_external_keys"] = set(external_values)
 
         def visible_nodes(nodes: tuple[PrintNode, ...]) -> tuple[PrintNode, ...]:
             return tuple(
@@ -218,15 +223,16 @@ class FormDefinition:
 
         header_value = format_header_value(form, values)
         callout_value = format_callout_value(form, values)
-        note_key = form.past_history_note_field
-        past_history_note = display(form.all_fields[note_key], values.get(note_key)) if note_key else ""
+        parts = tuple(
+            render_print_part(part, form.all_fields, print_values, print_provenance or {})
+            for part in form.sections
+        )
         return PrintDocument(
-            sections=build_print_sections(form, values, print_provenance),
+            parts=parts,
             structure=visible_nodes(self.print_structure),
             values=print_values,
             identifier=self.print_document_identifier,
             complete_structure=self.print_complete_structure,
-            past_history_note=past_history_note,
             header_value=header_value,
             callout_value=callout_value,
         )

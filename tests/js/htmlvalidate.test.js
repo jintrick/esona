@@ -98,8 +98,6 @@ describe("rendered UI lint rules", () => {
             sharedScripts,
             '<dl><div class="field-pair"><dt class="field-label">氏名</dt><dd class="field-value">見本</dd></div></dl>',
             '<dl class="field-pair-list"><div class="field-pair" data-ui="field_pair"><dt class="field-label">住所</dt><dd class="field-value">東京都</dd></div></dl>',
-            '<dl class="resident-identity"></dl>',
-            '<dl class="resident-keyperson"></dl>',
             '<div class="field-pair" data-ui="field_pair"><dt class="field-label">単体</dt><dd class="field-value">値</dd></div>',
           ].join(""),
         ),
@@ -110,8 +108,6 @@ describe("rendered UI lint rules", () => {
           "",
           [
             sharedScripts,
-            '<dl class="resident-identity" data-ui="resident_identity"><div class="field-pair" data-ui="field_pair"><dt class="field-label">氏名</dt><dd class="field-value field-value--single-line">見本</dd></div></dl>',
-            '<dl class="resident-keyperson" data-ui="resident_keyperson"><div class="field-pair" data-ui="field_pair"><dt class="field-label">キーパーソン</dt><dd class="field-value">家族</dd></div></dl>',
             '<dl class="field-pair-list" data-ui="field_pair_dl">',
             '<div class="field-pair field-pair--wide" data-ui="field_pair"><dt class="field-label">住所</dt><dd class="field-value">東京都</dd></div>',
             '<div class="field-pair field-pair--multiline" data-ui="field_pair"><dt class="field-label">備考</dt><dd class="field-value">詳細</dd></div>',
@@ -124,7 +120,7 @@ describe("rendered UI lint rules", () => {
 
     const rawFindings = findings.filter((finding) => finding.page === "raw-field-pair");
     const sharedFindings = findings.filter((finding) => finding.page === "shared-field-pair");
-    expect(rawFindings).toHaveLength(6);
+    expect(rawFindings).toHaveLength(4);
     expect(rawFindings.every((finding) => finding.ruleId === "resona/rendered-ui")).toBe(true);
     expect(rawFindings.some((finding) => finding.message.includes("field_pair shared component"))).toBe(true);
     expect(rawFindings.some((finding) => finding.message.includes("field_pair_dl"))).toBe(true);
@@ -202,6 +198,52 @@ describe("rendered UI lint rules", () => {
       .filter(({ offset }) => offset >= 0 && offset < lines.length);
     expect(inLines.map(({ offset }) => offset).sort()).toEqual([0, 1, 3]);
     expect(inLines.find(({ offset }) => offset === 3).message).toContain('"a"');
+  });
+
+  it("requires roles matching common report sections and parts", async () => {
+    const report = (sectionRole, groupRole, cellRole) => [
+      `<section data-ui="report_section" data-print-id="s" data-print-state="filled" data-print-role="${sectionRole}">`,
+      '<h2>区分</h2><dl>',
+      `<div data-ui="report_part" data-print-id="g" data-print-state="filled" data-print-role="${groupRole}">`,
+      '<dt>まとまり</dt><dd><dl>',
+      `<div data-ui="report_part" data-print-id="c" data-print-state="filled" data-print-role="${cellRole}">`,
+      '<dt>項目</dt><dd><span data-print-role="value">値</span></dd></div>',
+      '</dl></dd></div></dl></section>',
+    ].join("");
+    const findings = await validatePages([
+      { name: "wrong-roles", html: pageWith("", report("cell", "cell", "group")) },
+      { name: "correct-roles", html: pageWith("", report("section", "group", "cell")) },
+    ]);
+    const reportFindings = findings.filter((finding) => finding.message.startsWith("Report "));
+    expect(reportFindings.filter((finding) => finding.page === "wrong-roles")).toHaveLength(3);
+    expect(reportFindings.filter((finding) => finding.page === "correct-roles")).toHaveLength(0);
+  });
+
+  it("requires unique IDs and row roles on report records", async () => {
+    const report = [
+      '<section data-ui="report_section" data-print-id="s" data-print-state="filled" data-print-role="section">',
+      '<h2>記録</h2><ol>',
+      '<li data-print-role="row"><dl></dl></li>',
+      '<li data-print-role="cell" data-print-id="duplicate"><dl></dl></li>',
+      '<li data-print-role="row" data-print-id="duplicate"><dl></dl></li>',
+      '</ol></section>',
+    ].join("");
+    const findings = await validatePages([{ name: "records", html: pageWith("", report) }]);
+    expect(findings.filter((finding) => finding.message.includes("Report records"))).toHaveLength(2);
+    expect(findings.some((finding) => finding.message.includes('Duplicate data-print-id "duplicate"'))).toBe(true);
+  });
+
+  it("reports malformed named lists and duplicate item IDs", async () => {
+    const html = pageWith("", [
+      '<section data-ui="report_section" data-print-id="section" data-print-role="section" data-print-state="filled">',
+      '<h2>項目</h2><ul data-ui="report_named_list" data-print-part="kind">',
+      '<li data-print-id="duplicate" data-print-role="group" data-print-part="kind"><dl></dl></li>',
+      '<li data-print-id="duplicate" data-print-role="group" data-print-part="kind"><h3>名前</h3><dl></dl></li>',
+      '</ul></section>',
+    ].join(""));
+    const findings = await validatePages([{ name: "named-list", html }]);
+    expect(findings.some((finding) => finding.message.includes("Report named list entries"))).toBe(true);
+    expect(findings.some((finding) => finding.message.includes('Duplicate data-print-id "duplicate"'))).toBe(true);
   });
 
   it("reports a character-counted textarea without maxlength", async () => {

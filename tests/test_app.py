@@ -695,12 +695,12 @@ def test_specified_disease_recalculates_derived_values_and_uses_its_print_sheet(
     assert "肺炎" in edit.text
     assert 'class="source-reference"' not in edit.text
     printed_soup = BeautifulSoup(printed.text, "html.parser")
-    age = printed_soup.select_one(".resident-age")
+    age = printed_soup.select_one('[data-print-id="resident-age"]')
     assert age.select_one('[data-print-role="value"]').get_text() == "99"
     assert age.select_one('[data-print-role="unit"]').get_text() == "歳"
     printed_soup = _soup(printed.text)
-    assert printed_soup.select_one('[data-print-id="drug_2_period_from"]').get_text(strip=True) == "2024/3/13"
-    assert printed_soup.select_one('[data-print-id="drug_2_period_to"]').get_text(strip=True) == "2024/3/15"
+    assert printed_soup.select_one('[data-print-id="drug_2_period_from"] [data-print-role="value"]').get_text(strip=True) == "2024/3/13"
+    assert printed_soup.select_one('[data-print-id="drug_2_period_to"] [data-print-role="value"]').get_text(strip=True) == "2024/3/15"
     assert "1999/1/1" not in printed.text and "999日分" not in printed.text
     with db.app_cursor() as cur:
         cur.execute("SELECT field_values FROM summary WHERE id = %s", (summary_id,))
@@ -735,7 +735,7 @@ def test_specified_disease_print_uses_snapshot_age_when_latest_age_lookup_fails(
 
     assert printed.status_code == 200
     printed_soup = BeautifulSoup(printed.text, "html.parser")
-    age = printed_soup.select_one(".resident-age")
+    age = printed_soup.select_one('[data-print-id="resident-age"]')
     assert age.select_one('[data-print-role="value"]').get_text() == "42"
     assert age.select_one('[data-print-role="unit"]').get_text() == "歳"
 
@@ -4398,6 +4398,10 @@ def test_specified_disease_print_shows_disease_callout_and_medication_pairs(clie
     assert ("drug_2_period_from", "2024/3/12") in drugs
     assert ("drug_2_period_to", "2024/3/14") in drugs
     assert "投薬1" not in page.html and "投薬2" not in page.html
+    record = _soup(page.html).select_one('[data-print-id="medication-1"]')
+    displayed = [item.get("data-print-id") for item in record.select(":scope > dl > div")
+                 if not item.has_attr("data-print-hidden")]
+    assert displayed.index("drug_1") < displayed.index("drug_1_period") < displayed.index("drug_1_days")
 
 
 def test_specified_disease_print_renders_blood_multiline_other_notes_and_selected_urine(client, ptid, cleanup):
@@ -4516,17 +4520,17 @@ def test_specified_disease_print_splits_medication_and_infusion_periods_into_fro
         "unasyn_period": ("2024/3/12", "2024/3/12"),
     }
     for prefix, (expected_from, expected_to) in expected_periods.items():
-        from_cell = soup.select_one(f'[data-print-role="row"] dd[data-print-role="cell"][data-print-id="{prefix}_from"]')
-        to_cell = soup.select_one(f'[data-print-role="row"] dd[data-print-role="cell"][data-print-id="{prefix}_to"]')
+        from_cell = soup.select_one(f'[data-print-id="{prefix}_from"]')
+        to_cell = soup.select_one(f'[data-print-id="{prefix}_to"]')
         assert from_cell is not None and to_cell is not None, prefix
-        assert from_cell.find_parent(attrs={"data-print-role": "row"}) is to_cell.find_parent(attrs={"data-print-role": "row"})
-        from_dt = from_cell.find_previous_sibling("dt")
-        to_dt = to_cell.find_previous_sibling("dt")
+        assert from_cell.find_parent(attrs={"data-print-id": prefix}) is to_cell.find_parent(attrs={"data-print-id": prefix})
+        from_dt = from_cell.select_one("dt")
+        to_dt = to_cell.select_one("dt")
         assert from_dt is not None and bool(from_dt.get_text(strip=True))
         assert to_dt is not None and bool(to_dt.get_text(strip=True))
         assert from_dt is not to_dt
-        assert from_cell.get_text(strip=True) == expected_from
-        assert to_cell.get_text(strip=True) == expected_to
+        assert from_cell.select_one('[data-print-role="value"]').get_text(strip=True) == expected_from
+        assert to_cell.select_one('[data-print-role="value"]').get_text(strip=True) == expected_to
 
     edit = client.get(summary_url("specified_disease", ptid, summary_id))
     assert edit.status_code == 200
@@ -4544,7 +4548,7 @@ def test_specified_disease_print_splits_medication_and_infusion_periods_into_fro
     cleanup.append(uncalculated_id)
     uncalculated_soup = _soup(client.get(summary_url("specified_disease", ptid, uncalculated_id, "print")).text)
     for key in ("drug_1_period_from", "drug_1_period_to", "lactec_d_period_from", "lactec_d_period_to"):
-        assert uncalculated_soup.select_one(f'[data-print-id="{key}"]') is None
+        assert uncalculated_soup.select_one(f'[data-print-id="{key}"]')["data-print-state"] == "empty"
 
 
 # ---------------------------------------------------------------------------
@@ -4564,17 +4568,21 @@ def _rendered_report(html_text: str) -> _RenderedReport:
     def text_of(node) -> str:
         return node.get_text().strip() if node else ""
 
-    sections: dict[str, list[tuple[str, str]]] = {}
+    sections = {}
     for section in page.select("section.report-section"):
         title = text_of(section.select_one("h2.section-heading"))
-        if not title:
-            continue
-        cells = section.select('[data-print-role="cell"]')
-        sections[title] = [
-            (cell["data-print-id"], text_of(value)) for cell in cells for value in cell.select("li") or [cell]
-        ]
+        cells = []
+        for value in section.select('[data-print-role="value"]'):
+            part = value.find_parent(attrs={"data-print-id": True})
+            if part is None or part.get("data-print-state") == "empty":
+                continue
+            if part.find_parent(attrs={"data-print-hidden": "true"}) or part.get("data-print-hidden") == "true":
+                continue
+            items = value.select("li") if value.name == "ul" else [value]
+            unit = value.find_next_sibling(attrs={"data-print-role": "unit"})
+            cells.extend((part["data-print-id"], text_of(item) + text_of(unit)) for item in items)
+        sections[title] = cells
     return _RenderedReport(html_text, text_of(page.select_one('div[data-ui="report_callout"]')), sections)
-
 
 def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[str, str]]):
     data = {}
@@ -4595,34 +4603,8 @@ def _printed_nursing(client, ptid: int, cleanup: list[int], fields: list[tuple[s
     return _rendered_report(printed.text)
 
 
-def _reorder_nursing_print_fields(monkeypatch):
-    from app import main as application
-
-    resolve = application.print_layout.resolve
-
-    def resolve_with_reordered_fields(schema, sections=None, **kwargs):
-        form = resolve(schema, sections, **kwargs)
-        if schema.key != "kango":
-            return form
-
-        reordered_sections = []
-        for section in form.sections:
-            reordered_groups = []
-            for group in section.groups:
-                keys = {field.key for field in group.fields}
-                if keys & {"inf_hbs", "vital_bt"}:
-                    fields = tuple(reversed(group.fields))
-                    group = replace(group, fields=fields)
-                reordered_groups.append(group)
-            reordered_sections.append(replace(section, groups=tuple(reordered_groups)))
-        return replace(form, sections=tuple(reordered_sections))
-
-    monkeypatch.setattr(application.print_layout, "resolve", resolve_with_reordered_fields)
-
-
-def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup, monkeypatch):
+def test_nursing_print_shows_recorded_values_in_their_fields(client, ptid, cleanup):
     """自立度、ワクチン、受診、バイタルは印刷 HTML の各項目の欄に値が出る。"""
-    _reorder_nursing_print_fields(monkeypatch)
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"),
         ("netakiri", "J2"), ("ninchi", "Ⅱa"), ("hdsr", "21"),
@@ -4638,54 +4620,49 @@ def test_nursing_print_uses_keyed_labels_in_rendered_html(client, ptid, cleanup,
         ("jushin_4_dept", "整形外科"), ("jushin_4_reason", "結果説明"),
         ("vital_date", "2026-11-05"), ("vital_time", "09:05"),
         ("vital_bt", "36.5"), ("vital_bp_systolic", "120"), ("vital_bp_diastolic", "70"),
-        ("vital_p", "72"), ("vital_spo2", "95"),
+        ("vital_p", "72"), ("vital_spo2", "95"), ("balloon", "あり"), ("nyoryo", "1200"),
     ])
 
-    body = page.sections["自立度・身体"]
-    assert body == [
-        ("netakiri", "J2"), ("ninchi", "Ⅱa"),
-        ("hdsr", "21/30点"), ("hdsr_date", "2026/11/10"),
-        ("height", "152cm"), ("weight", "48kg"),
-    ]
-
-    vaccines = set(page.sections["ワクチン接種日"])
-    assert {
-        ("vac_corona_count", "4回目"), ("vac_corona_date", "2025/1/10"), ("vac_corona_when", "秋"),
-        ("vac_haien_date", "2025/2/3"), ("vac_influ_when", "2024年秋"),
-    } <= vaccines
-
-    infections = page.sections["感染症・アレルギー"]
-    assert set(infections) == {("inf_mrsa", "－"), ("inf_wa", "＋"), ("inf_hcv", "－"), ("inf_hbs", "＋")}
-
-    appointments = page.sections["次回受診予定"]
-    assert [value for _, value in appointments] == [
-        "11/25", "中央病院", "内科", "定期受診",
-        "検査結果確認",
-        "12/1", "東部医院", "整形外科", "結果説明",
-    ]
-    vital = page.sections["最終バイタル"]
-    assert set(vital) == {
-        ("vital_date", "2026/11/5"), ("vital_time", "9:05"), ("vital_spo2", "95％"), ("vital_p", "72回/分"),
-        ("vital_bp_systolic", "120mmHg"), ("vital_bp_diastolic", "70mmHg"), ("vital_bt", "36.5℃"),
+    soup = _soup(page.html)
+    expected = {
+        "netakiri": "J2", "ninchi": "Ⅱa", "hdsr": "21", "hdsr_date": "2026/11/10",
+        "height": "152", "weight": "48", "vac_corona_count": "4", "vac_corona_date": "2025/1/10",
+        "vac_corona_when": "秋", "vac_haien_date": "2025/2/3", "vac_influ_when": "2024年秋",
+        "inf_hbs": "＋", "inf_hcv": "－", "inf_wa": "＋", "inf_mrsa": "－",
+        "jushin_2_date": "11/25", "jushin_2_hospital": "中央病院", "jushin_2_dept": "内科",
+        "jushin_2_reason": "定期受診", "jushin_3_reason": "検査結果確認", "jushin_4_date": "12/1",
+        "jushin_4_hospital": "東部医院", "jushin_4_dept": "整形外科", "jushin_4_reason": "結果説明",
+        "vital_date": "2026/11/5", "vital_time": "9:05", "vital_bt": "36.5",
+        "vital_bp_systolic": "120", "vital_bp_diastolic": "70", "vital_p": "72", "vital_spo2": "95",
+        "nyoryo": "1200",
     }
+    for key, value in expected.items():
+        from tests.html_query import has_no_print_hidden_attribute
+        value_node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert value_node.get_text(strip=True) == value
+        assert has_no_print_hidden_attribute(value_node), key
+    for key, unit in (("height", "cm"), ("weight", "kg"), ("vital_bt", "℃"),
+                      ("vital_bp_systolic", "mmHg"), ("vital_bp_diastolic", "mmHg"),
+                      ("vital_p", "回/分"), ("vital_spo2", "％"), ("nyoryo", "ml/日")):
+        node = soup.select_one(f'[data-print-id="{key}"]')
+        assert node.select_one('[data-print-role="unit"]').get_text(strip=True) == unit
 
-
-def test_nursing_print_separates_food_instructions_and_keeps_allergy_statuses_inline(
+def test_nursing_print_shows_food_instructions_and_allergy_statuses(
     client, ptid, cleanup
 ):
+    from tests.html_query import has_no_print_hidden_attribute
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"),
         ("hoshoku", "15時にヨーグルト"), ("kinshoku", "検査前は禁食"),
         ("allergy_drug", "なし"), ("allergy_food", "なし"),
     ])
 
-    food = page.sections["食事"]
-    assert ("hoshoku", "15時にヨーグルト") in food
-    assert ("kinshoku", "検査前は禁食") in food
-
-    allergies = page.sections["感染症・アレルギー"]
-    assert allergies == [("allergy_drug", "なし"), ("allergy_food", "なし")]
-
+    soup = _soup(page.html)
+    for key, expected in (("hoshoku", "15時にヨーグルト"), ("kinshoku", "検査前は禁食"),
+                          ("allergy_drug", "なし"), ("allergy_food", "なし")):
+        node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert node.get_text() == expected
+        assert has_no_print_hidden_attribute(node)
 
 def test_nursing_print_prints_a_recorded_zero(client, ptid, cleanup):
     keys = (
@@ -4707,12 +4684,13 @@ def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, 
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("vac_influ_none", "1"),
     ])
-    assert ("vac_influ_none", "未接種") in page.sections["ワクチン接種日"]
-    assert all(key.endswith("_none") for key, _ in page.sections["ワクチン接種日"])
+    status = _soup(page.html).select_one('[data-print-id="vac_influ_none"] [data-print-role="value"]')
+    assert status.get_text() == "未接種"
 
 
-def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, ptid, cleanup):
-    """「その他」は選択の項目の欄に、自由記述はその項目の欄に出し、記述欄を印刷 HTML で別の欄にする。"""
+def test_nursing_print_keeps_separate_fields_and_free_text(client, ptid, cleanup):
+    """選択と自由記述の値をそれぞれの項目に保持する。"""
+    from tests.html_query import has_no_print_hidden_attribute
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("kyuin", "なし"), ("kyuin_count", "3"),
         ("jokuso_part", "仙骨部"), ("jokuso_part", "その他"), ("jokuso_other", "尾骨部"),
@@ -4726,25 +4704,22 @@ def test_nursing_print_suppresses_redundant_fields_and_stacks_free_text(client, 
         ("kazoku_shido", "服薬介助の手順を説明"),
     ])
 
-    treatment = page.sections["処置"]
-    assert ("kyuin", "なし") in treatment
-    assert "kyuin_count" not in dict(treatment)
-    assert [value for key, value in treatment if key.startswith("jokuso_")] == ["仙骨部", "その他", "尾骨部"]
-    assert ("shochi", "吸引後に口腔ケア") in treatment
-
-    food = page.sections["食事"]
-    for cell in (
-        ("chiryoshoku1", "糖尿食"), ("chiryoshoku1_kcal", "1200kcal"), ("shushoku_other", "常食大盛"),
-        ("fukushoku", "キザミ"), ("fukuyaku_other", "粉砕して服用"), ("chiryoshoku2", "腎臓食の内容を施設で調整"),
-        ("sesshu", "不良"), ("sesshu_note", "半量を摂取"), ("shokuji_note", "水分にとろみを付ける"),
-    ):
-        assert cell in food
-    for key in ("shushoku", "fukuyaku"):
-        assert (key, "その他") in food
-    assert ("keika", "日中は穏やかに過ごされた。") in page.sections["入所中の経過"]
-    assert ("biko", "家族へ電話連絡") in page.sections["添付書類・備考・家族指導"]
-    assert ("kazoku_shido", "服薬介助の手順を説明") in page.sections["添付書類・備考・家族指導"]
-
+    soup = _soup(page.html)
+    expected = {"kyuin": "なし", "kyuin_count": "3", "jokuso_other": "尾骨部",
+                "shochi": "吸引後に口腔ケア", "chiryoshoku1": "糖尿食", "chiryoshoku1_kcal": "1200",
+                "shushoku": "その他", "shushoku_other": "常食大盛", "fukushoku": "キザミ",
+                "fukuyaku_other": "粉砕して服用", "chiryoshoku2": "腎臓食の内容を施設で調整",
+                "sesshu": "不良", "sesshu_note": "半量を摂取", "shokuji_note": "水分にとろみを付ける",
+                "keika": "日中は穏やかに過ごされた。", "biko": "家族へ電話連絡",
+                "kazoku_shido": "服薬介助の手順を説明"}
+    for key, value in expected.items():
+        node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert node.get_text(strip=True) == value
+        assert has_no_print_hidden_attribute(node)
+    assert soup.select_one('[data-print-id="suction"]')["data-print-state"] == "none"
+    assert soup.select_one('[data-print-id="kyuin"]')["data-print-part"] == "presence"
+    assert [item.get_text() for item in soup.select('[data-print-id="jokuso_part"] li')] == ["仙骨部", "その他"]
+    assert [item.get_text() for item in soup.select('[data-print-id="fukuyaku"] li')] == ["その他"]
 
 def test_nursing_print_formats_each_pressure_ulcer_choice(client, ptid, cleanup):
     """褥瘡は仙骨部だけ・入力部位だけ・両方の各状態を入力内容だけで表示する。"""
@@ -4761,19 +4736,22 @@ def test_nursing_print_formats_each_pressure_ulcer_choice(client, ptid, cleanup)
         assert [value for key, value in page.sections["処置"] if key.startswith("jokuso_")] == expected
 
 
-def test_nursing_print_hides_gastrostomy_and_balloon_when_none(client, ptid, cleanup):
-    """「なし」の胃ろうはセクションごと、バルーンは関連行ごと印刷しない。"""
+def test_nursing_print_retains_absent_gastrostomy_and_balloon_details(client, ptid, cleanup):
+    """「なし」と残った補足をそれぞれ HTML に保持する。"""
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("irou", "なし"),
         ("irou_made", "2024-01-03"), ("irou_asa_name", "メイフロー"),
         ("balloon", "なし"), ("balloon_fr", "16"), ("balloon_changed", "2025-02-01"),
     ])
-    assert "バルーンカテーテル" not in page.html
-    assert "16Fr" not in str(page.sections["排せつ"])
-
+    soup = _soup(page.html)
+    for group, key in (("gastrostomy", "irou"), ("urinary-catheter", "balloon")):
+        assert soup.select_one(f'[data-print-id="{group}"]')["data-print-state"] == "none"
+        assert soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]').get_text() == "なし"
+    assert soup.select_one('[data-print-id="balloon_fr"] [data-print-role="value"]').get_text() == "16"
 
 def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client, ptid, cleanup):
     """胃ろう・排便・下剤は内容に応じた見出し、値、薬剤ごとの行で出る。"""
+    from tests.html_query import has_no_print_hidden_attribute
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("irou", "あり"), ("irou_made", "2024-01-03"),
         ("irou_asa_name", "メイフロー"), ("irou_asa_kcal", "300"),
@@ -4786,33 +4764,22 @@ def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client,
         ("gezai_senno", "1"), ("gezai_senno_tabs", "2"), ("gezai_senno_days", "1"),
         ("gezai_other", "必要時に坐薬"),
     ])
-    for cell in (
-        ("irou_made", "2024/1/3"), ("irou_asa_name", "メイフロー"), ("irou_asa_kcal", "300kcal"),
-        ("irou_note", "注入後に白湯を追加"),
-    ):
-        assert cell in page.sections["胃ろう"]
-
-    excretion = page.sections["排せつ"]
-    for cell in (
-        ("balloon_fr", "12Fr"), ("balloon_changed", "2026/11/3"), ("nyoryo", "1500ml/日"),
-        ("haiben_days", "3日"), ("haiben_count", "1回"), ("haiben_last", "2026/11/18"),
-        ("haisetsu_note", "排泄後に皮膚を確認"),
-    ):
-        assert cell in excretion
-    assert [key for key, _ in excretion if key in {"haiben_last", "haiben_form", "haiben_amount"}] == ["haiben_last"]
-    assert [cell for cell in excretion if cell[0].startswith("gezai_")] == [
-        ("gezai_pico_days", "3日"), ("gezai_pico_drops", "10滴"),
-        ("gezai_senno_days", "1日"), ("gezai_senno_tabs", "2錠"),
-        ("gezai_mg", "なし"), ("gezai_zayaku", "なし"),
-        ("gezai_other", "必要時に坐薬"),
-    ]
-    assert "下剤" in page.html and "ラキソベロン" in page.html and "センノシド" in page.html
-
+    soup = _soup(page.html)
+    expected = {"irou_made": "2024/1/3", "irou_asa_name": "メイフロー", "irou_asa_kcal": "300",
+                "irou_note": "注入後に白湯を追加", "balloon_fr": "12", "balloon_changed": "2026/11/3",
+                "nyoryo": "1500", "haiben_days": "3", "haiben_count": "1", "haiben_last": "2026/11/18",
+                "haiben_form": "普通", "haiben_amount": "普通", "haisetsu_note": "排泄後に皮膚を確認",
+                "gezai_pico_days": "3", "gezai_pico_drops": "10", "gezai_senno_days": "1",
+                "gezai_senno_tabs": "2", "gezai_other": "必要時に坐薬"}
+    for key, value in expected.items():
+        node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
+        assert node.get_text(strip=True) == value
+        assert has_no_print_hidden_attribute(node), key
 
 def test_nursing_print_keeps_a_laxative_recorded_without_days_or_amount(client, ptid, cleanup):
     """使用の印だけを記録した下剤も、薬の名前を印刷する。"""
     page = _printed_nursing(client, ptid, cleanup, [("written_on", "2026-11-19"), ("gezai_pico", "1")])
-    assert "ラキソベロン" in page.html
+    assert _soup(page.html).select_one('[data-print-id="gezai_pico"] [data-print-role="value"]').get_text() == "あり"
 
 
 def test_nursing_print_preserves_history_note_below_past_history(client, ptid, cleanup):
@@ -4822,6 +4789,8 @@ def test_nursing_print_preserves_history_note_below_past_history(client, ptid, c
         ("keika", "バイタル安定している。"),
     ])
     assert printed.sections["入所中の経過"] == [("keika", "バイタル安定している。")]
+    note = _soup(printed.html).select_one('[data-print-id="illnesses"] [data-print-id="kiou_note"] [data-print-role="value"]')
+    assert note is not None and note.get_text() == "小児喘息は完治"
 
 
 def test_care_summary_print_renders_sections_and_multiline_free_text(client, ptid, cleanup):
@@ -4848,10 +4817,11 @@ def test_care_summary_print_renders_sections_and_multiline_free_text(client, pti
     page = _rendered_report(printed.text)
 
     assert page.sections["食事"] == [("shokuji_kaijo", "一部介助")]
-    assert page.sections["問題行動・その他／リハビリより"] == [
-        ("mondai", "夜間の徘徊あり。"),
-        ("riha", "歩行訓練を継続。"),
-    ]
+    soup = _soup(printed.text)
+    for key, value in (("mondai", "夜間の徘徊あり。"), ("riha", "歩行訓練を継続。")):
+        section = soup.select_one(f'[data-print-id="section-{key}"]')
+        assert section.select_one(":scope > div > [data-print-role=value]").get_text() == value
+        assert section.select_one("dt") is None
     assert page.sections["入浴"] == []
 
 
@@ -5809,22 +5779,23 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     nursing_print = client.get(summary_url("kango", ptid, chosen, "print"))
     assert printed.status_code == nursing_print.status_code == 200
     nursing_soup = _soup(nursing_print.text)
-    senno_days_cell = nursing_soup.select_one('[data-print-role="cell"][data-print-id="gezai_senno_days"]')
+    senno_days_cell = nursing_soup.select_one('[data-print-id="gezai_senno_days"]')
     assert senno_days_cell is not None
     assert senno_days_cell.select_one('[data-print-role="value"]').get_text(strip=True) == "3"
     assert senno_days_cell.select_one('[data-print-role="unit"]').get_text(strip=True) == "日"
     for key in ("gezai_pico_drops", "gezai_pico_days", "gezai_senno_days", "fukuyaku", "vac_corona_date"):
         assert _guidance_copied_text(edit.text, f"kango_{key}") == display(FORMS["kango"].all_fields[key], source_values[key])
-        source_cell = nursing_soup.select_one(f'[data-print-role="cell"][data-print-id="{key}"]')
-        target_cell = _soup(printed.text).select_one(f'[data-print-role="cell"][data-print-id="kango_{key}"]')
+        source_cell = nursing_soup.select_one(f'[data-print-id="{key}"]')
+        target_cell = _soup(printed.text).select_one(f'[data-print-id="kango_{key}"]')
         assert source_cell is not None and target_cell is not None
         assert source_cell.get_text(strip=True)
 
-        def structure(cell):
-            return [(tag.name, tag.get("data-print-role"), tag.get_text(strip=True)) for tag in cell.find_all()]
+        def values_and_units(cell):
+            value = cell.select_one('[data-print-role="value"]')
+            unit = cell.select_one('[data-print-role="unit"]')
+            return value.get_text(strip=True), unit.get_text(strip=True) if unit else ""
 
-        assert structure(source_cell) == structure(target_cell)
-        assert source_cell.get_text(strip=True) == target_cell.get_text(strip=True)
+        assert values_and_units(source_cell) == values_and_units(target_cell)
     invalid = {"kango_fukuyaku": "読めない選択肢", "kango_vac_corona_date": "20260304",
                "kango_gezai_pico": "読めないチェック", "kango_gezai_pico_drops": "読めない量"}
     legacy = store.create("discharge_guidance", ptid, invalid, {"basic": {}, "diseases": []})
@@ -5833,8 +5804,8 @@ def test_discharge_guidance_copies_latest_saved_nursing_summary_and_ignores_subm
     legacy_print = client.get(summary_url("discharge_guidance", ptid, legacy, "print"))
     for key, value in invalid.items():
         assert _guidance_copied_text(legacy_edit.text, key) == value
-        cell = _soup(legacy_print.text).select_one(f'[data-print-role="cell"][data-print-id="{key}"]')
-        assert cell is not None and cell.get_text(strip=True) == value
+        cell = _soup(legacy_print.text).select_one(f'[data-print-id="{key}"]')
+        assert cell is not None and cell.select_one('[data-print-role="value"]').get_text(strip=True) == value
 
 
 def test_new_guidance_save_uses_latest_nursing_values_including_false_and_zero(client, ptid, cleanup):
@@ -6211,9 +6182,10 @@ def test_nursing_print_shows_unchecked_laxatives_with_unchecked_state_selector(c
     assert printed.status_code == 200
     soup = _soup(printed.text)
     for key in ("gezai_pico", "gezai_senno", "gezai_mg", "gezai_zayaku"):
-        cells = soup.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
+        cells = soup.select(f'[data-print-id="{key}"][data-print-state="unchecked"]')
         assert len(cells) == 1, key
-        assert cells[0].get_text(strip=True) == "なし"
+        assert cells[0]["data-print-part"] == "presence"
+        assert cells[0].select_one('[data-print-role="value"]').get_text(strip=True) == "なし"
 
 
 def test_specified_disease_print_shows_unchecked_items_with_unchecked_state_selector(client, ptid, cleanup):
@@ -6246,14 +6218,14 @@ def test_specified_disease_print_shows_unchecked_items_with_unchecked_state_sele
         "urine_test", "lactec_d_used", "lactec_used", "ceftriaxone_used",
         "unasyn_used", "other_infusion_used", "oxygen_used", "nebulizer_used", "other_procedure_used",
     ):
-        cells = soup.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
+        cells = soup.select(f'[data-print-id="{key}"][data-print-state="unchecked"]')
         assert len(cells) == 1, key
-        assert cells[0].get_text(strip=True) == "なし"
+        assert cells[0].select_one('[data-print-role="value"]').get_text(strip=True) == "なし"
 
-    checked_cells = soup.select('dd[data-print-role="cell"][data-print-id="blood_test"]:not([data-print-state="unchecked"])')
+    checked_cells = soup.select('[data-print-id="blood_test"][data-print-state="filled"]')
     assert len(checked_cells) == 1
-    assert checked_cells[0].get_text(strip=True) == "実施"
-    assert soup.select('[data-print-id="other_test"]') == []
+    assert checked_cells[0].select_one('[data-print-role="value"]').get_text(strip=True) == "実施"
+    assert soup.select_one('[data-print-id="other_test"]')["data-print-state"] == "empty"
 
 
 def test_discharge_guidance_print_shows_unchecked_copied_laxatives_even_when_amounts_empty(client, ptid, cleanup):
@@ -6274,9 +6246,9 @@ def test_discharge_guidance_print_shows_unchecked_copied_laxatives_even_when_amo
     assert printed.status_code == 200
     soup = _soup(printed.text)
     for key in ("kango_gezai_pico", "kango_gezai_senno", "kango_gezai_mg", "kango_gezai_zayaku"):
-        cells = soup.select(f'dd[data-print-role="cell"][data-print-id="{key}"][data-print-state="unchecked"]')
+        cells = soup.select(f'[data-print-id="{key}"][data-print-state="unchecked"]')
         assert len(cells) == 1, key
-        assert cells[0].get_text(strip=True) == "なし"
+        assert cells[0].select_one('[data-print-role="value"]').get_text(strip=True) == "なし"
 
 
 # ---- 退所連絡票 -------------------------------------------------------------

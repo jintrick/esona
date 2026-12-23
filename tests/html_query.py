@@ -10,6 +10,12 @@ from bs4 import Tag
 _NOT_VALUE_INPUT_TYPES = {"submit", "button", "reset", "image"}
 
 
+def has_no_print_hidden_attribute(node: Tag) -> bool:
+    """要素と祖先の data-print-hidden 属性だけを確認する。"""
+    return all(current.get("data-print-hidden") != "true"
+               for current in (node, *node.parents) if isinstance(current, Tag))
+
+
 def _is_disabled_option(option: Tag) -> bool:
     group = option.find_parent("optgroup")
     return option.has_attr("disabled") or (group is not None and group.has_attr("disabled"))

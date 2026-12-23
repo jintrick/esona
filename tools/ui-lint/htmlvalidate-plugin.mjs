@@ -172,19 +172,17 @@ export class ResonaUiRule extends Rule {
 
       const fieldPairListComponents = new Set([
         "field_pair_dl",
-        "resident_identity",
-        "resident_keyperson",
       ]);
       for (const dl of document.querySelectorAll("dl")) {
         if (isCodeSample(dl)) continue;
         const isFieldPairContainer =
           Boolean(dl.querySelector(".field-pair"))
-          || ["field-pair-list", "resident-identity", "resident-keyperson"].some((name) => hasClass(dl, name));
+          || ["field-pair-list"].some((name) => hasClass(dl, name));
         if (isFieldPairContainer && !fieldPairListComponents.has(attributeValue(dl, "data-ui"))) {
           report(
             this,
             dl,
-            "Printed field pair list must use a shared component (field_pair_dl, resident_identity, or resident_keyperson)",
+            "Printed field pair list must use a shared component (field_pair_dl)",
           );
         }
       }
@@ -250,6 +248,66 @@ export class ResonaUiRule extends Rule {
         const role = attributeValue(element, "data-print-role");
         if (namedPrintRoles.has(role) && !attributeValue(element, "data-print-id")) {
           report(this, element, `Print ${role} element must have data-print-id`);
+        }
+      }
+
+      // 共通印刷は、名前と中身を持つ部品だけで階層を表す。
+      for (const section of document.querySelectorAll('[data-ui="report_section"]')) {
+        if (isCodeSample(section)) continue;
+        const children = (section.childNodes ?? []).filter((node) => node.nodeType === 1);
+        if (nodeTagName(section) !== "section" || children.length < 2 || nodeTagName(children[0]) !== "h2"
+            || children.slice(1).some((child) => !["dl", "ol", "div", "ul"].includes(nodeTagName(child)))
+            || !(children[0].textContent ?? "").trim() || !attributeValue(section, "data-print-id")
+            || !attributeValue(section, "data-print-state") || attributeValue(section, "data-print-role") !== "section") {
+          report(this, section, "Report section must have a name, an ID and one content element");
+        }
+        if (children.length === 2 && nodeTagName(children[1]) === "div"
+            && (!attributeValue(children[1], "data-print-id") || !attributeValue(children[1], "data-print-state") || attributeValue(children[1], "data-print-role") !== "cell")) {
+          report(this, children[1], "Report value must have an ID and a state");
+        }
+        for (const list of section.querySelectorAll("dl")) {
+          for (const entry of (list.childNodes ?? []).filter((node) => node.nodeType === 1)) {
+            if (nodeTagName(entry) !== "div" || attributeValue(entry, "data-ui") !== "report_part") {
+              report(this, entry, "Report dl must contain named parts");
+            }
+          }
+        }
+        for (const list of section.querySelectorAll("ol")) {
+          for (const entry of (list.childNodes ?? []).filter((node) => node.nodeType === 1)) {
+            const contents = (entry.childNodes ?? []).filter((node) => node.nodeType === 1);
+            if (nodeTagName(entry) !== "li" || contents.length !== 1 || nodeTagName(contents[0]) !== "dl"
+                || attributeValue(entry, "data-print-role") !== "row" || !attributeValue(entry, "data-print-id")) {
+              report(this, entry, "Report records must contain a dl in each li");
+            }
+          }
+        }
+        for (const list of section.querySelectorAll('[data-ui="report_named_list"]')) {
+          const listPart = attributeValue(list, "data-print-part");
+          if (nodeTagName(list) !== "ul" || !listPart) report(this, list, "Report named list needs a role");
+          for (const entry of (list.childNodes ?? []).filter((node) => node.nodeType === 1)) {
+            const contents = (entry.childNodes ?? []).filter((node) => node.nodeType === 1);
+            if (nodeTagName(entry) !== "li" || contents.length !== 2 || nodeTagName(contents[0]) !== "h3"
+                || nodeTagName(contents[1]) !== "dl" || !(contents[0].textContent ?? "").trim()
+                || attributeValue(entry, "data-print-role") !== "group" || !attributeValue(entry, "data-print-id")
+                || attributeValue(entry, "data-print-part") !== listPart) {
+              report(this, entry, "Report named list entries require a name, dl, ID and matching role");
+            }
+          }
+        }
+        for (const part of section.querySelectorAll('[data-ui="report_part"]')) {
+          const entries = (part.childNodes ?? []).filter((node) => node.nodeType === 1);
+          if (nodeTagName(part.parent) !== "dl" || entries.length !== 2
+              || nodeTagName(entries[0]) !== "dt" || nodeTagName(entries[1]) !== "dd"
+              || !(entries[0].textContent ?? "").trim() || !attributeValue(part, "data-print-id")
+              || !attributeValue(part, "data-print-state")
+              || attributeValue(part, "data-print-role") !== (entries[1]?.querySelector("dl, ol") ? "group" : "cell")) {
+            report(this, part, "Report part must have an ID and a named dt and dd inside a dl");
+          }
+        }
+        for (const part of [section, ...section.querySelectorAll("[data-print-state]")]) {
+          if (!["empty", "none", "unchecked", "filled"].includes(attributeValue(part, "data-print-state"))) {
+            report(this, part, "Report state must distinguish empty, none, unchecked and filled values");
+          }
         }
       }
 

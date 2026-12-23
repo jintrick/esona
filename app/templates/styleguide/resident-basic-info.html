@@ -1,10 +1,7 @@
 {% extends "styleguide/_layout.html" %}
 {% block styleguide_body %}
-{% call ui.panel("resident_basic_info・resident_identity・resident_keyperson（印刷帳票の基本情報）") %}
+{% call ui.panel("report_section（印刷帳票の基本情報）") %}
   <p>看護サマリー・介護サマリー・所定疾患の印刷面で共通して使う、基本情報のまとまりです（画面用の panel は使いません）。</p>
-  {% set sg_basic = {"ptid": 6080, "resident_number": "123", "name": "見本 花子", "kana": "ミホン ハナコ", "birth_date": "1941-04-12", "age": 85, "sex": "女", "care_level": "要介護4", "address": "架空県テスト市1-2-3", "key_person_name": "見本 太郎", "key_person_relationship": "長男", "key_person_phone_1": "090-0000-0001", "key_person_phone_2": "048-0000-0002"} %}
-  {% set sg_diseases = [{"kind": "current", "name": "高血圧症", "onset_date": "2020-04-01", "onset_unknown": false}, {"kind": "past", "name": "肺炎", "onset_text": "2018年", "onset_unknown": false}] %}
-  {{ ui.resident_basic_info(sg_basic, diseases=sg_diseases, show_address=true, show_diseases=true, show_keyperson=true, past_history_note="小児喘息は完治") }}
-  <pre class="sg-code">{% raw %}{{ ui.resident_basic_info(basic, diseases=diseases, show_address=form.show_address, show_diseases=form.show_diseases, show_keyperson=form.show_keyperson, past_history_note=print_doc.past_history_note) }}{% endraw %}</pre>
+  {{ ui.report_section(resident_example) }}
 {% endcall %}
 {% endblock %}

@@ -313,7 +313,7 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 
 ## 6.5 印刷面は構造と見た目を分ける
 
-帳票の印刷構造は `PrintNode`（`app/forms/print_layout.py`）で定義し、`ui.print_node`（`app/templates/_ui.html`）が HTML にします。
+共通の印刷は名前と中身を持つ部品で定義します。様式が決まっている帳票などの印刷構造は `PrintNode`（`app/forms/print_layout.py`）で定義し、`ui.print_node` が HTML にします。
 
 - 帳票ごとの定義は、意味の分かる役割名で項目・表示順・まとまりを表す。値や選択肢、条件付き表示もこの構造に含める。
 - Python の定義、テンプレート、HTML の属性には、位置・大きさ・罫線・文字の大きさ・寄せ方・余白を書かない。これらの見た目は印刷のスタイルシートに置く。
@@ -331,27 +331,15 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 構造化印刷の名前は `PrintNode.identifier` で付ける。
 - 同じ内容を1枚に複数部出すときは、各部を `PrintNode("copy", ...)` で包む。名前の重なりは各部の中で見るので、CSS は同じ `data-print-id` で全部の部に効く。
 
-共通の印刷（`ui.report_section`）の構造:
+共通の印刷（`ui.report_section`）は `PrintPart` で名前と中身を定義します。中身は値、下位部品の並び、記録の繰り返しのいずれか1つです。
 
-| 部分 | 要素 | 名前の出どころ |
-|---|---|---|
-| 区分（`PrintSection`） | `section` | `PrintSection.key` |
-| サブセクション（`PrintGroup`） | 小見出しと属するすべての行・欄を包む `div` | `PrintGroup.key` |
-| 何項目かを1行に見せる行（`PrintLine`） | `div.field-pair` | `PrintLine.key`。空なら `<まとまりの key>-row` |
-| 欄（`PrintCell`） | `dd`。その項目の値だけを持つ | 項目のキー |
-
-- 定義が行としてまとめた所（formatter が `PrintLine` を返す所と、formatter の無い何項目かのまとまり）は、値のある欄が1つでも行の要素にする。
-- 欄は1項目1要素にする。何項目かの値を Python で1つの文字列につながない。formatter は `PrintCell`・`PrintLine` を返す。
-- 欄はすべて、直前の `dt` に項目の名前（定義の短い名前、無ければラベル）を持つ。紙に出すかは CSS が決める。
-- 行の名前（下剤の薬の名前など）は `dt[data-print-role="row-name"]` にする。
-- チェックの項目は、名前（項目）と値（状態）が別の意味になる組にする。`PrintControl` の `short` が名前、`checked` がチェックされたときの値の文字（既定は「あり」）。未チェック（`False`）の欄は値「なし」で HTML に出し、`dd` に `data-print-state="unchecked"` を付ける。未入力（`None`）は欄を出さない。紙で未チェックを隠すかは CSS が決める。
-- 値と単位は1つの文字列につながず、欄の中の `span[data-print-role="value"]` と `span[data-print-role="unit"]` にする。単位は定義（`FieldDefinition.unit`。印刷だけ違うときは `PrintControl.unit`）から印刷処理が入れ、formatter は値だけを返す。
-- 複数選択の値は、欄の中の `ul`/`li` にする。「、」でつながない。
-- 値が無いときの参考値は `dd[data-print-role="reference"]`（欄は空のまま）、状態は `dd[data-print-role="state"]` にする。印刷の HTML には取り込み元・記録日の注記を含めない（`docs/adr/0025-print-without-provenance.md`）。
-- 区切りの空白・読点・「～」など、見た目のための文字を置かない。
-- 帳票の定義は、出す項目・並び・まとまりと名前だけを持つ。見た目を決める値は持たず、CSS が `data-print-id` で指して決める。
-- 印刷に出さない区分は `PrintSection(printed=False)` で表す。区分の見出しの文字で判定しない。
-
+- 最上位は `section` の `h2` に名前を出す。中身は、下位部品なら `dl`、値なら値の要素、記録なら `ol > li > dl` にする。最上位と下位は同じ方法で中身を描く。
+- 下位の部品は `dl > div > dt + dd` とし、`dd` に値、下位の `dl`、または記録の `ol > li > dl` を入れる。名前の無いまとまりや配置だけの行を作らない。
+- 名前を持つ同じ形の部品は `ul > li > h3 + dl` の一覧にし、区分の直下と `dd` の中で同じ形にする。一覧に属さない部品は前後の `dl` に置く。各 `li` は一意な ID と、共通の `data-print-part` を持つ。
+- 値は要素で包み、単位は別要素にし、複数選択は `ul` の項目にする。参考値と記録状態は値とは別の要素で同じ欄に置く。取り込み元・記録日の注記は出さない。
+- 部品は帳票内で一意な `data-print-id` を持つ。繰り返しの同じ役割には共通の `data-print-part` を付ける。CSS はこれらの名前で指定する。
+- `data-print-state` で未入力（`empty`）、なし（`none`）、未チェック（`unchecked`）、値あり（`filled`）を区別する。未入力の部品は紙に出さず、参考値や記録状態があるときは出す。「なし」の部品の補足は HTML に残して紙では隠す。
+- `html-validate` は部品の名前・ID と親子の形、ID の重複を検査する。見た目は CSS で決める。
 ## 6.6 クリップボードへのコピーと値の複製は言葉を分ける
 
 画面のボタン・案内・状態表示では、「クリップボードに入れる操作」と「帳票の値を別の欄へ写す操作」を言葉で明確に分ける。「コピー」とだけ書かない。

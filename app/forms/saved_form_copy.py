@@ -157,10 +157,8 @@ def copied_print_schema(
         return form.schema
     source_form = forms[copy.source_form]
     controls = {
-        control.key: control
-        for section in source_form.print_sections
-        for group in section.groups
-        for control in group.fields
+        part.value_key: part for root in source_form.print_sections or () for part in root.walk()
+        if part.value_key and not part.external
     }
     targets = dict(copy.fields)
     fields = []
