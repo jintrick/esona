@@ -87,6 +87,8 @@ describe("resident choice", () => {
     expect(shownIds(host)).toEqual(ids(101, 110));
     host.querySelector("[data-page-next]").click();
     expect(shownIds(host)).toEqual(["111", "112"]);
+    type(host, "1");
+    expect(shownIds(host)).toEqual(ids(101, 110));
     type(host, "900");
     expect(shownIds(host)).toEqual(["900"]);
     type(host, "");
