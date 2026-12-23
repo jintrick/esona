@@ -9,7 +9,10 @@ import re
 from dataclasses import replace
 from typing import Any, Mapping
 
-from app.forms.print_layout import PrintField as Field, PrintForm, PrintPart, RenderedPrintPart, RenderedPrintRecord
+from app.forms.print_layout import (
+    DISEASE_RECORD_FIELDS, DISEASE_RECORD_SOURCES, PrintField as Field, PrintForm, PrintPart,
+    RenderedPrintPart, RenderedPrintRecord,
+)
 from app.forms.provenance import format_source_for_field
 
 
@@ -35,10 +38,11 @@ def resident_print_context(basic, diseases, onset):
         "key-person-phone-1": basic.get("key_person_phone_1") or "",
         "key-person-phone-2": basic.get("key_person_phone_2") or "",
         **{
-            f"{kind}-diseases": [
-                {"name": disease.get("name") or "", "onset": onset(disease)}
+            key: [
+                {DISEASE_RECORD_FIELDS[0][0]: disease.get("name") or "",
+                 DISEASE_RECORD_FIELDS[1][0]: onset(disease)}
                 for disease in diseases if disease.get("kind") == kind
-            ] for kind in ("current", "past")
+            ] for key, _label, kind in DISEASE_RECORD_SOURCES
         },
     }
 
@@ -240,8 +244,7 @@ def render_print_part(
 ) -> RenderedPrintPart:
     """Resolve one named part without dropping empty or conditionally hidden values."""
     hidden = (
-        (part.hidden_when is not None and values.get(part.hidden_when[0]) == part.hidden_when[1])
-        or (part.visible_when is not None and not part.visible_when(values))
+        (part.visible_when is not None and not part.visible_when(values))
         or (part.value_key in values.get("_print_hidden_fields", ()) and not part.show_when_input_hidden)
     )
     common = {"key": part.key, "label": part.label, "part": part.part, "hidden": hidden}
@@ -256,7 +259,8 @@ def render_print_part(
         return replace(result, hidden=not result.has_content)
     if part.records is not None:
         if part.record_source:
-            record_fields = {"current-diseases": {"name", "onset"}, "past-diseases": {"name", "onset"}}
+            record_fields = {key: {field for field, _label in DISEASE_RECORD_FIELDS}
+                             for key, _label, _kind in DISEASE_RECORD_SOURCES}
             if part.record_source not in record_fields or part.record_source not in values:
                 raise ValueError(f"未知の印刷記録: {part.record_source}")
             for child in part.records[0]:
@@ -264,7 +268,7 @@ def render_print_part(
                     if item.external and item.literal is None and item.value_key not in record_fields[part.record_source]:
                         raise ValueError(f"未知の印刷外部値: {item.value_key}")
             records = tuple(
-                RenderedPrintRecord(tuple(
+                RenderedPrintRecord(f"{part.key}-{index}", tuple(
                     replace(
                         render_print_part(child, fields, {
                             **values, **record,
@@ -278,8 +282,10 @@ def render_print_part(
             )
         else:
             records = tuple(
-                RenderedPrintRecord(tuple(render_print_part(child, fields, values, provenance) for child in record))
-                for record in part.records
+                RenderedPrintRecord(f"{part.key}-{index}", tuple(
+                    render_print_part(child, fields, values, provenance) for child in record
+                ))
+                for index, record in enumerate(part.records, 1)
             )
         state = "filled" if any(record.has_content for record in records) else "empty"
         result = RenderedPrintPart(**common, records=records, state=state)
@@ -287,6 +293,9 @@ def render_print_part(
 
     if part.external and part.literal is None and part.value_key not in values.get("_print_external_keys", ()):
         raise ValueError(f"未知の印刷外部値: {part.value_key}")
+    if part.ruby_key and part.ruby_key not in values.get("_print_external_keys", ()):
+        raise ValueError(f"未知の印刷外部値: {part.ruby_key}")
+    ruby = str(values.get(part.ruby_key) or "") if part.ruby_key else None
     value = part.literal if part.literal is not None else values.get(part.value_key)
     field = fields.get(part.value_key)
     if field is None and not part.external:
@@ -322,7 +331,7 @@ def render_print_part(
         rendered = part.formatter(rendered)
     return RenderedPrintPart(
         **common, value=rendered, unit=unit, state=state,
-        reference=reference, source_state=source_state,
+        reference=reference, source_state=source_state, ruby=ruby, suffix=part.suffix,
     )
 
 

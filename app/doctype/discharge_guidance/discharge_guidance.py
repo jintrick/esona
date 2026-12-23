@@ -106,10 +106,10 @@ SAVED_FORM_COPY = SavedFormCopy(
 _MARKS = {1: "①", 2: "②", 3: "③", 4: "④"}
 _JUSHIN_PARTS = (("date", "日付"), ("hospital", "病院名"), ("dept", "診療科"), ("reason", "理由"))
 _GEZAI = (
-    ("pico", "ピコスルファートNa", (("kango_gezai_pico", "使用"), ("kango_gezai_pico_drops", "量"), ("kango_gezai_pico_days", "－日で内服"))),
-    ("senno", "センノシド", (("kango_gezai_senno", "使用"), ("kango_gezai_senno_tabs", "量"), ("kango_gezai_senno_days", "－日で内服"))),
-    ("mg", "酸化マグネシウム", (("kango_gezai_mg", "使用"), ("kango_gezai_mg_mg", "量"), ("kango_gezai_mg_days", "－日で内服"))),
-    ("zayaku", "坐薬", (("kango_gezai_zayaku", "使用"), ("kango_gezai_zayaku_days", "－日で使用"))),
+    ("pico", "ピコスルファートNa", (("kango_gezai_pico", "使用", "presence"), ("kango_gezai_pico_drops", "量", "amount"), ("kango_gezai_pico_days", "－日で内服", "days"))),
+    ("senno", "センノシド", (("kango_gezai_senno", "使用", "presence"), ("kango_gezai_senno_tabs", "量", "amount"), ("kango_gezai_senno_days", "－日で内服", "days"))),
+    ("mg", "酸化マグネシウム", (("kango_gezai_mg", "使用", "presence"), ("kango_gezai_mg_mg", "量", "amount"), ("kango_gezai_mg_days", "－日で内服", "days"))),
+    ("zayaku", "坐薬", (("kango_gezai_zayaku", "使用", "presence"), ("kango_gezai_zayaku_days", "－日で使用", "days"))),
 )
 
 INPUT_LAYOUT = (
@@ -159,7 +159,7 @@ INPUT_LAYOUT = (
         ), key="medication-method"),
         Group("処置内容", (Control("kango_shochi"),), key="treatment-details"),
         *(
-            Group(f"使用下剤 {name}", tuple(Control(key, short=label) for key, label in controls),
+            Group(f"使用下剤 {name}", tuple(Control(key, short=label) for key, label, _role in controls),
                   key=f"laxative-{laxative_key}")
             for laxative_key, name, controls in _GEZAI
         ),
@@ -200,9 +200,7 @@ PRINT_LAYOUT = (
         value_part("kango_shochi", "処置内容"),
         *(group_part(
             f"laxative-{laxative_key}", name,
-            *(value_part(key, label, part={"使用": "used", "量": "amount",
-                                           "－日で内服": "days", "－日で使用": "days"}[label])
-              for key, label in controls),
+            *(value_part(key, label, part=role) for key, label, role in controls),
             part="laxative",
         ) for laxative_key, name, controls in _GEZAI),
     ),

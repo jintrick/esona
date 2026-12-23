@@ -4,7 +4,7 @@
   <p>名前と中身を持つ部品を入れ子にし、値・複数選択・繰り返しを表します。</p>
   {% for section in report_examples %}{{ ui.report_section(section) }}{% endfor %}
   <pre class="sg-code">{% raw %}{% for section in print_doc.parts %}
-  {{ ui.report_section(section, basic) }}
+  {{ ui.report_section(section) }}
 {% endfor %}{% endraw %}</pre>
 {% endcall %}
 {% endblock %}

@@ -11,7 +11,7 @@ from app.doctype.kango.access_mapping import ACCESS_MIGRATION
 from app.forms.definition import FormDefinition
 from app.forms.form_schema import FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import PrintPart, group_part as _group, value_part as _value, resident_part, keyperson_part
+from app.forms.print_layout import PrintPart, group_part as _group, value_part as _value, resident_part, keyperson_part, diseases_part
 
 KANGO = FormSchema(
     key="kango",
@@ -864,10 +864,6 @@ def format_month_day(value: Any) -> str:
     return text
 
 
-def _external(key: str, label: str, **options: Any) -> PrintPart:
-    return PrintPart(key, label, value_key=key, external=True, **options)
-
-
 def _visit_record(number: int) -> tuple[PrintPart, ...]:
     return tuple(
         _value(f"jushin_{number}_{key}", label, part=key,
@@ -910,12 +906,7 @@ PRINT_LAYOUT = (
     ),
     _group(
         "illnesses", "傷病",
-        PrintPart("current-diseases", "現病名", records=((
-            _external("name", "病名"), _external("onset", "発症時期"),
-        ),), record_source="current-diseases"),
-        PrintPart("past-diseases", "既往歴", records=((
-            _external("name", "病名"), _external("onset", "発症時期"),
-        ),), record_source="past-diseases"),
+        *diseases_part(),
         _value("kiou_note", "既往歴の備考"),
     ),
     _group("infections", "感染症", *(
@@ -1048,12 +1039,10 @@ FORM = FormDefinition(
     input_sections=INPUT_LAYOUT,
     print_sections=PRINT_LAYOUT,
     print_stylesheets=("css/pages/print-kango.css",),
-    past_history_note_field="kiou_note",
     source_keys=SOURCE_KEYS,
     carry_overrides=CARRY_OVERRIDES,
     show_address=True,
     show_diseases=True,
-    show_keyperson=True,
     show_writer=True,
     access_migration=ACCESS_MIGRATION,
 )

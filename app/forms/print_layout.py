@@ -30,7 +30,8 @@ class PrintPart:
     literal: tuple[str, ...] | None = None
     formatter: Callable[[Any], Any] | None = None
     state_key: str = ""
-    hidden_when: tuple[str, Any] | None = None
+    ruby_key: str = ""
+    suffix: str = ""
     visible_when: Callable[[Mapping[str, Any]], bool] | None = None
     show_when_input_hidden: bool = False
 
@@ -53,6 +54,7 @@ class PrintPart:
 
 @dataclass(frozen=True)
 class RenderedPrintRecord:
+    key: str
     children: tuple[RenderedPrintPart, ...]
 
     @property
@@ -73,6 +75,8 @@ class RenderedPrintPart:
     reference: str = ""
     source_state: str = ""
     hidden: bool = False
+    ruby: str | None = None
+    suffix: str = ""
 
     @property
     def has_content(self) -> bool:
@@ -98,7 +102,7 @@ def group_part(key: str, label: str, *children: PrintPart, **options: Any) -> Pr
 
 def resident_part(*extra: PrintPart, show_address: bool = False) -> PrintPart:
     identity = (
-        value_part("resident-name", "氏名", external=True),
+        value_part("resident-name", "氏名", external=True, ruby_key="resident-kana", suffix="様"),
         value_part("resident-birth-date", "生年月日", external=True),
         value_part("resident-age", "年齢", external=True, unit="歳"),
         value_part("resident-sex", "性別", external=True),
@@ -115,6 +119,20 @@ def keyperson_part() -> PrintPart:
             ("key-person-phone-1", "連絡先①"), ("key-person-phone-2", "連絡先②"),
         )
     ))
+
+
+DISEASE_RECORD_FIELDS = (("name", "病名"), ("onset", "発症時期"))
+DISEASE_RECORD_SOURCES = (("current-diseases", "現病名", "current"),
+                          ("past-diseases", "既往歴", "past"))
+
+
+def diseases_part() -> tuple[PrintPart, ...]:
+    return tuple(
+        PrintPart(key, label, records=(tuple(
+            value_part(field, field_label, external=True) for field, field_label in DISEASE_RECORD_FIELDS
+        ),), record_source=key)
+        for key, label, _kind in DISEASE_RECORD_SOURCES
+    )
 
 
 @dataclass(frozen=True)
@@ -309,7 +327,6 @@ class PrintDocument:
     values: Mapping[str, Any] = field(default_factory=dict)
     identifier: str = ""
     complete_structure: bool = False
-    past_history_note: str = ""
     header_value: str = ""
     callout_value: str = ""
 
@@ -322,10 +339,7 @@ class PrintForm:
     print_title: str = ""
     print_title_field: str = ""
     print_callout_field: str = ""
-    past_history_note_field: str = ""
     show_address: bool = False
-    show_diseases: bool = False
-    show_keyperson: bool = False
     show_writer: bool = False
     show_resident_basic: bool = True
     stylesheets: tuple[str, ...] = ()
@@ -341,10 +355,7 @@ def resolve(
     print_title: str = "",
     print_title_field: str = "",
     print_callout_field: str = "",
-    past_history_note_field: str = "",
     show_address: bool = False,
-    show_diseases: bool = False,
-    show_keyperson: bool = False,
     show_writer: bool = False,
     show_resident_basic: bool = True,
     stylesheets: tuple[str, ...] = (),
@@ -354,13 +365,11 @@ def resolve(
     for role, key in (
         ("印刷タイトル欄", print_title_field),
         ("左上枠欄", print_callout_field),
-        ("既往歴の備考欄", past_history_note_field),
     ):
         if key and key not in all_fields:
             raise ValueError(f"{role}が存在しない項目を参照しています: {schema.key}.{key}")
 
-    reserved = {"written_on", "writer_floor", "writer", print_title_field, print_callout_field,
-                past_history_note_field}
+    reserved = {"written_on", "writer_floor", "writer", print_title_field, print_callout_field}
     if sections is None:
         parts = tuple(value_part(item.key, item.label) for item in schema.fields if item.key not in reserved)
         sections = (group_part("fields", "項目", *parts),) if parts else ()
@@ -395,10 +404,7 @@ def resolve(
         print_title=print_title or schema.title,
         print_title_field=print_title_field,
         print_callout_field=print_callout_field,
-        past_history_note_field=past_history_note_field,
         show_address=show_address,
-        show_diseases=show_diseases,
-        show_keyperson=show_keyperson,
         show_writer=show_writer,
         show_resident_basic=show_resident_basic,
         stylesheets=stylesheets,

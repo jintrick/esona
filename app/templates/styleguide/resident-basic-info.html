@@ -2,7 +2,6 @@
 {% block styleguide_body %}
 {% call ui.panel("report_section（印刷帳票の基本情報）") %}
   <p>看護サマリー・介護サマリー・所定疾患の印刷面で共通して使う、基本情報のまとまりです（画面用の panel は使いません）。</p>
-  {% set sg_basic = {"ptid": 6080, "resident_number": "123", "name": "見本 花子", "kana": "ミホン ハナコ", "birth_date": "1941-04-12", "age": 85, "sex": "女", "care_level": "要介護4", "address": "架空県テスト市1-2-3", "key_person_name": "見本 太郎", "key_person_relationship": "長男", "key_person_phone_1": "090-0000-0001", "key_person_phone_2": "048-0000-0002"} %}
-  {{ ui.report_section(resident_example, sg_basic) }}
+  {{ ui.report_section(resident_example) }}
 {% endcall %}
 {% endblock %}

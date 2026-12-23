@@ -29,7 +29,7 @@
       {{ ui.report_callout(print_doc.callout_value) }}
       {{ ui.report_header(form.print_title, values.get("written_on"), basic.resident_number, value=print_doc.header_value, identifier=form.key) }}
       {% for section in print_doc.parts %}
-        {{ ui.report_section(section, basic) }}
+        {{ ui.report_section(section) }}
       {% endfor %}
       {{ ui.report_footer(form.revised, facility_name(), values.get("writer_floor", ""), values.get("writer", ""), show_writer=form.show_writer, facility_tel=facility_tel(), facility_fax=facility_fax()) }}
     </td></tr></tbody>

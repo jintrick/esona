@@ -282,7 +282,7 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
     """欠損の組み合わせでも、入力値が対応する印刷項目に届く。"""
     import random
     from app.forms.saved_form_copy import copied_print_schema
-    from tests.html_query import print_value_is_visible
+    from tests.html_query import has_no_print_hidden_attribute
 
     pages = []
     basic = {"resident_number": "6080", "name": "架空 太郎", "kana": "カクウ タロウ",
@@ -296,6 +296,7 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
         copy = form.saved_form_copy
         source_fields = FORM_DEFINITIONS[copy.source_form].schema.all_fields if copy and not copy.choice else {}
         mappings = dict(copy.fields) if copy and not copy.choice else {}
+        unit_overrides = {part.value_key for root in form.print_sections or () for part in root.walk() if part.unit}
         for iteration in range(3):
             values = {}
             for name, target in form.schema.all_fields.items():
@@ -322,12 +323,12 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
             assert name.select_one("rb").get_text() == basic["name"]
             assert name.select_one("rt").get_text() == basic["kana"]
             assert name.find_next_sibling().get_text() == "様"
-            assert print_value_is_visible(name)
+            assert has_no_print_hidden_attribute(name)
             for field, expected in (("resident-birth-date", "昭和 15年 1月 1日"),
                                     ("resident-sex", basic["sex"]), ("resident-care-level", basic["care_level"])):
                 value_node = resident.select_one(f'[data-print-id="{field}"] [data-print-role="value"]')
                 assert value_node.get_text() == expected
-                assert print_value_is_visible(value_node)
+                assert has_no_print_hidden_attribute(value_node)
             excluded = {"written_on", "writer_floor", "writer", form.print_title_field}
             if key == "nurse_info":
                 excluded -= {"written_on", "writer_floor", "writer"}
@@ -355,6 +356,11 @@ def test_common_print_pages_with_missing_values_follow_ui_rules():
                     assert rendered.get_text().strip() == "2026/11/5"
                 elif field.kind == "time":
                     assert rendered.get_text().strip() == "9:05"
+                elif field.kind == "number":
+                    assert rendered.get_text().strip() == str(value)
+                    if field.unit and name not in unit_overrides:
+                        unit = rendered.find_next_sibling(attrs={"data-print-role": "unit"})
+                        assert unit is not None and unit.get_text() == field.unit
                 else:
                     assert str(value) in rendered.get_text(), f"{key}.{name} の値が失われました"
             pages.append({"name": f"{key}-print-{iteration}", "html": html_text})

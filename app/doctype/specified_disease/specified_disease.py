@@ -499,6 +499,7 @@ def _period(prefix: str, *, visible_when=None) -> PrintPart:
     )
 
 
+# 遅延日数と点滴日数は期間の算出に使う。宣言を外すと「その他」に自動補完される。
 def _drug(number: int) -> tuple[PrintPart, ...]:
     key = f"drug_{number}"
     return (

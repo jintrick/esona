@@ -4633,10 +4633,10 @@ def test_nursing_print_shows_recorded_values_in_their_fields(client, ptid, clean
         "nyoryo": "1200",
     }
     for key, value in expected.items():
-        from tests.html_query import print_value_is_visible
+        from tests.html_query import has_no_print_hidden_attribute
         value_node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
         assert value_node.get_text(strip=True) == value
-        assert print_value_is_visible(value_node), key
+        assert has_no_print_hidden_attribute(value_node), key
     for key, unit in (("height", "cm"), ("weight", "kg"), ("vital_bt", "℃"),
                       ("vital_bp_systolic", "mmHg"), ("vital_bp_diastolic", "mmHg"),
                       ("vital_p", "回/分"), ("vital_spo2", "％"), ("nyoryo", "ml/日")):
@@ -4646,7 +4646,7 @@ def test_nursing_print_shows_recorded_values_in_their_fields(client, ptid, clean
 def test_nursing_print_shows_food_instructions_and_allergy_statuses(
     client, ptid, cleanup
 ):
-    from tests.html_query import print_value_is_visible
+    from tests.html_query import has_no_print_hidden_attribute
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"),
         ("hoshoku", "15時にヨーグルト"), ("kinshoku", "検査前は禁食"),
@@ -4658,7 +4658,7 @@ def test_nursing_print_shows_food_instructions_and_allergy_statuses(
                           ("allergy_drug", "なし"), ("allergy_food", "なし")):
         node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
         assert node.get_text() == expected
-        assert print_value_is_visible(node)
+        assert has_no_print_hidden_attribute(node)
 
 def test_nursing_print_prints_a_recorded_zero(client, ptid, cleanup):
     keys = (
@@ -4686,7 +4686,7 @@ def test_nursing_print_keeps_unvaccinated_status_without_a_period(client, ptid, 
 
 def test_nursing_print_keeps_separate_fields_and_free_text(client, ptid, cleanup):
     """選択と自由記述の値をそれぞれの項目に保持する。"""
-    from tests.html_query import print_value_is_visible
+    from tests.html_query import has_no_print_hidden_attribute
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("kyuin", "なし"), ("kyuin_count", "3"),
         ("jokuso_part", "仙骨部"), ("jokuso_part", "その他"), ("jokuso_other", "尾骨部"),
@@ -4711,7 +4711,9 @@ def test_nursing_print_keeps_separate_fields_and_free_text(client, ptid, cleanup
     for key, value in expected.items():
         node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
         assert node.get_text(strip=True) == value
-        assert print_value_is_visible(node) is (key != "kyuin_count")
+        assert has_no_print_hidden_attribute(node)
+    assert soup.select_one('[data-print-id="suction"]')["data-print-state"] == "none"
+    assert soup.select_one('[data-print-id="kyuin"]')["data-print-part"] == "presence"
     assert [item.get_text() for item in soup.select('[data-print-id="jokuso_part"] li')] == ["仙骨部", "その他"]
     assert [item.get_text() for item in soup.select('[data-print-id="fukuyaku"] li')] == ["その他"]
 
@@ -4745,7 +4747,7 @@ def test_nursing_print_retains_absent_gastrostomy_and_balloon_details(client, pt
 
 def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client, ptid, cleanup):
     """胃ろう・排便・下剤は内容に応じた見出し、値、薬剤ごとの行で出る。"""
-    from tests.html_query import print_value_is_visible
+    from tests.html_query import has_no_print_hidden_attribute
     page = _printed_nursing(client, ptid, cleanup, [
         ("written_on", "2026-11-19"), ("irou", "あり"), ("irou_made", "2024-01-03"),
         ("irou_asa_name", "メイフロー"), ("irou_asa_kcal", "300"),
@@ -4768,7 +4770,7 @@ def test_nursing_print_renders_gastrostomy_bowel_frequency_and_laxatives(client,
     for key, value in expected.items():
         node = soup.select_one(f'[data-print-id="{key}"] [data-print-role="value"]')
         assert node.get_text(strip=True) == value
-        assert print_value_is_visible(node), key
+        assert has_no_print_hidden_attribute(node), key
 
 def test_nursing_print_keeps_a_laxative_recorded_without_days_or_amount(client, ptid, cleanup):
     """使用の印だけを記録した下剤も、薬の名前を印刷する。"""
@@ -4811,10 +4813,13 @@ def test_care_summary_print_renders_sections_and_multiline_free_text(client, pti
     page = _rendered_report(printed.text)
 
     assert page.sections["食事"] == [("shokuji_kaijo", "一部介助")]
-    assert page.sections["問題行動・その他／リハビリより"] == [
-        ("mondai", "夜間の徘徊あり。"),
-        ("riha", "歩行訓練を継続。"),
-    ]
+    soup = _soup(printed.text)
+    for key, label, value in (("mondai", "問題行動、その他", "夜間の徘徊あり。"),
+                              ("riha", "リハビリより", "歩行訓練を継続。")):
+        section = soup.select_one(f'[data-print-id="section-{key}"]')
+        assert section.select_one(":scope > h2").get_text(strip=True) == label
+        assert section.select_one(":scope > div > [data-print-role=value]").get_text() == value
+        assert section.select_one("dt") is None
     assert page.sections["入浴"] == []
 
 
@@ -6177,6 +6182,7 @@ def test_nursing_print_shows_unchecked_laxatives_with_unchecked_state_selector(c
     for key in ("gezai_pico", "gezai_senno", "gezai_mg", "gezai_zayaku"):
         cells = soup.select(f'[data-print-id="{key}"][data-print-state="unchecked"]')
         assert len(cells) == 1, key
+        assert cells[0]["data-print-part"] == "presence"
         assert cells[0].select_one('[data-print-role="value"]').get_text(strip=True) == "なし"
 
 

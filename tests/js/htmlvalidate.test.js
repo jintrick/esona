@@ -219,6 +219,20 @@ describe("rendered UI lint rules", () => {
     expect(reportFindings.filter((finding) => finding.page === "correct-roles")).toHaveLength(0);
   });
 
+  it("requires unique IDs and row roles on report records", async () => {
+    const report = [
+      '<section data-ui="report_section" data-print-id="s" data-print-state="filled" data-print-role="section">',
+      '<h2>記録</h2><ol>',
+      '<li data-print-role="row"><dl></dl></li>',
+      '<li data-print-role="cell" data-print-id="duplicate"><dl></dl></li>',
+      '<li data-print-role="row" data-print-id="duplicate"><dl></dl></li>',
+      '</ol></section>',
+    ].join("");
+    const findings = await validatePages([{ name: "records", html: pageWith("", report) }]);
+    expect(findings.filter((finding) => finding.message.includes("Report records"))).toHaveLength(2);
+    expect(findings.some((finding) => finding.message.includes('Duplicate data-print-id "duplicate"'))).toBe(true);
+  });
+
   it("reports a character-counted textarea without maxlength", async () => {
     const lines = [
       '<textarea data-count></textarea>',

@@ -275,7 +275,8 @@ export class ResonaUiRule extends Rule {
         for (const list of section.querySelectorAll("ol")) {
           for (const entry of (list.childNodes ?? []).filter((node) => node.nodeType === 1)) {
             const contents = (entry.childNodes ?? []).filter((node) => node.nodeType === 1);
-            if (nodeTagName(entry) !== "li" || contents.length !== 1 || nodeTagName(contents[0]) !== "dl") {
+            if (nodeTagName(entry) !== "li" || contents.length !== 1 || nodeTagName(contents[0]) !== "dl"
+                || attributeValue(entry, "data-print-role") !== "row" || !attributeValue(entry, "data-print-id")) {
               report(this, entry, "Report records must contain a dl in each li");
             }
           }

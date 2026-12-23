@@ -529,10 +529,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         print_title=form.print_title,
         print_title_field=form.print_title_field,
         print_callout_field=form.print_callout_field,
-        past_history_note_field=form.past_history_note_field,
         show_address=form.show_address,
-        show_diseases=form.show_diseases,
-        show_keyperson=form.show_keyperson,
         show_writer=form.show_writer,
         show_resident_basic=form.show_resident_basic,
         stylesheets=form.print_stylesheets,
@@ -2701,8 +2698,8 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
             sample_part("sample-empty", "備考"),
         )),
         sample_part("sample-appointments", "受診予定", state="filled", records=(
-            print_layout.RenderedPrintRecord((sample_part("sample-date-1", "日付", value="12/1", part="date", state="filled"),)),
-            print_layout.RenderedPrintRecord((sample_part("sample-date-2", "日付", value="12/8", part="date", state="filled"),)),
+            print_layout.RenderedPrintRecord("sample-appointments-1", (sample_part("sample-date-1", "日付", value="12/1", part="date", state="filled"),)),
+            print_layout.RenderedPrintRecord("sample-appointments-2", (sample_part("sample-date-2", "日付", value="12/8", part="date", state="filled"),)),
         )),
         sample_part("sample-progress", "経過", value="経過を記載します。", state="filled"),
     )
@@ -2713,7 +2710,7 @@ def _styleguide_context(page: StyleguidePage) -> dict[str, Any]:
         "print_example_values": {"notes": "印刷項目の値"},
         "report_examples": report_examples,
         "resident_example": sample_part("resident", "利用者", state="filled", children=(
-            sample_part("resident-name", "氏名", value="見本 花子", state="filled"),
+            sample_part("resident-name", "氏名", value="見本 花子", ruby="ミホン ハナコ", suffix="様", state="filled"),
             sample_part("resident-birth-date", "生年月日", value="昭和16年4月12日", state="filled"),
             sample_part("resident-age", "年齢", value="85", unit="歳", state="filled"),
             sample_part("resident-sex", "性別", value="女", state="filled"),

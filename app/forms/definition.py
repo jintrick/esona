@@ -12,7 +12,7 @@ from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
 from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintPart
 from app.forms.printing import (
-    display, format_callout_value, format_header_value, render_print_part,
+    format_callout_value, format_header_value, render_print_part,
 )
 
 if TYPE_CHECKING:
@@ -66,7 +66,6 @@ class FormDefinition:
     print_title: str = ""
     print_title_field: str = ""
     print_callout_field: str = ""
-    past_history_note_field: str = ""
     copy_message_title: str = ""
     copy_message_note: str = ""
     copy_message_byte_limit: int | None = None
@@ -87,6 +86,7 @@ class FormDefinition:
     hooks: FormHooks = field(default_factory=FormHooks)
     show_address: bool = False
     show_diseases: bool = False
+    # 退所時情報提供書の既存定義との互換用。共通印刷は部品で指定する。
     show_keyperson: bool = False
     show_writer: bool = False
     show_resident_basic: bool = True
@@ -224,8 +224,6 @@ class FormDefinition:
 
         header_value = format_header_value(form, values)
         callout_value = format_callout_value(form, values)
-        note_key = form.past_history_note_field
-        past_history_note = display(form.all_fields[note_key], values.get(note_key)) if note_key else ""
         parts = tuple(
             render_print_part(part, form.all_fields, print_values, print_provenance or {})
             for part in form.sections
@@ -236,7 +234,6 @@ class FormDefinition:
             values=print_values,
             identifier=self.print_document_identifier,
             complete_structure=self.print_complete_structure,
-            past_history_note=past_history_note,
             header_value=header_value,
             callout_value=callout_value,
         )

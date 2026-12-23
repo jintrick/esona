@@ -411,10 +411,10 @@ def test_common_print_distinguishes_empty_none_unchecked_and_zero():
     assert zero.select_one('[data-print-role="unit"]').get_text() == "回"
 
 
-def test_group_with_only_hidden_values_is_hidden_but_keeps_its_data():
+def test_group_with_only_hidden_values_has_hidden_attribute_and_keeps_data():
     fields = (FieldDefinition("flag", "状態"), FieldDefinition("detail", "内容"))
     parts = (group_part("group", "区分",
-                        value_part("detail", "内容", hidden_when=("flag", "なし"))),)
+                        value_part("detail", "内容", visible_when=lambda values: values.get("flag") != "なし")),)
     page = _printed_page(fields, parts, {"flag": "なし", "detail": "保存済み"})
     group = page.select_one('[data-print-id="group"]')
     assert group["data-print-hidden"] == "true"
@@ -437,9 +437,48 @@ def test_unknown_external_values_are_rejected_even_in_an_empty_record_list():
         _printed_page((), (record,), {})
 
 
+def test_external_ruby_and_suffix_follow_the_part_definition():
+    from app.forms import print_layout
+
+    schema = FormSchema("ruby_probe", "確認", "2026", ())
+    part = print_layout.PrintPart("other-name", "名前", value_key="resident-name", external=True,
+                                  ruby_key="resident-kana", suffix="殿")
+    form = FormDefinition(schema=schema, print_sections=(part,), show_resident_basic=False)
+    resolved = print_layout.resolve(schema, (part,), show_resident_basic=False)
+    document = form.build_print_document(resolved, {}, print_context={
+        "resident-name": "架空 花子", "resident-kana": "カクウ ハナコ",
+    })
+    page = BeautifulSoup(str(main.templates.env.get_template("_ui.html").module.report_section(document.parts[0])),
+                         "html.parser")
+    ruby = page.select_one('[data-print-role="value"]')
+    assert ruby.select_one("rb").get_text() == "架空 花子"
+    assert ruby.select_one("rt").get_text() == "カクウ ハナコ"
+    assert ruby.find_next_sibling().get_text() == "殿"
+    unknown = print_layout.PrintPart("other-name", "名前", value_key="resident-name", external=True,
+                                    ruby_key="unknown-reading")
+    with pytest.raises(ValueError, match="unknown-reading"):
+        form.build_print_document(print_layout.resolve(schema, (unknown,), show_resident_basic=False), {})
+
+
+def test_nursing_disease_records_keep_names_and_onset_values():
+    form = FORM_DEFINITIONS["kango"]
+    request = Request({"type": "http", "app": main.app, "method": "GET", "path": "/", "headers": [],
+                       "query_string": b"", "router": main.app.router, "root_path": "", "scheme": "http",
+                       "server": ("testserver", 80)})
+    diseases = [{"kind": "current", "name": "架空病", "onset_date": "2020-04-01"},
+                {"kind": "past", "name": "架空既往"}]
+    response = main._render_print(request, form, {"id": 1, "ptid": 1}, {},
+                                  {"resident_number": "6080"}, diseases, {})
+    page = BeautifulSoup(response.body, "html.parser")
+    for kind, name, onset in (("current", "架空病", "2020/4"), ("past", "架空既往", "")):
+        row = page.select_one(f'[data-print-id="{kind}-diseases-1"]')
+        assert row.select_one(f'[data-print-id="{kind}-diseases-1-name"] [data-print-role="value"]').get_text() == name
+        assert row.select_one(f'[data-print-id="{kind}-diseases-1-onset"] [data-print-role="value"]').get_text() == onset
+
+
 @pytest.mark.parametrize("one_drug", [False, True])
-def test_unselected_medication_records_with_calculated_periods_are_hidden(one_drug):
-    from tests.html_query import print_value_is_visible
+def test_unselected_medication_records_have_hidden_attributes(one_drug):
+    """投薬区分と各記録に付く HTML 属性を確認する。"""
 
     form = FORM_DEFINITIONS["specified_disease"]
     values = form.prepare_values({"treatment_from": "2024-03-10", "treatment_to": "2024-03-12",
@@ -450,11 +489,11 @@ def test_unselected_medication_records_with_calculated_periods_are_hidden(one_dr
     response = main._render_print(request, form, {"id": 1, "ptid": 1}, values, {}, [], {})
     page = BeautifulSoup(response.body, "html.parser")
     section = page.select_one('[data-print-id="medication"]')
-    records = section.select(":scope > ol > li")
-    assert len(records) == 2
-    assert print_value_is_visible(records[0]) is one_drug
-    assert not print_value_is_visible(records[1])
-    assert print_value_is_visible(section) is one_drug
+    records = [section.select_one(f':scope > ol > li[data-print-id="medication-{n}"]') for n in (1, 2)]
+    assert all(record is not None and record.get("data-print-role") == "row" for record in records)
+    assert records[0].get("data-print-hidden") == (None if one_drug else "true")
+    assert records[1].get("data-print-hidden") == "true"
+    assert section.get("data-print-hidden") == (None if one_drug else "true")
     if one_drug:
         assert records[0].select_one('[data-print-id="drug_1"] [data-print-role="value"]').get_text() == "架空薬"
 
