@@ -5,7 +5,7 @@
   const content = dialog?.querySelector("[data-picker-dialog-content]");
   if (!dialog || !content) return;
   // 読み込みに失敗して showError だけで開いたときも、閉じる操作を requestClose に通す。
-  window.FormWizard?.guardDialog(dialog);
+  const popup = window.DialogContent.attach(dialog);
 
   document.addEventListener("click", async (event) => {
     const button = event.target.closest?.("[data-picker-url]");
@@ -17,10 +17,13 @@
       if (typeof pickerUrl !== "string" || !pickerUrl) {
         throw new Error("利用者の一覧を読み込めませんでした。");
       }
-      const { body } = await window.DialogContent.fetchHtml(pickerUrl);
-      window.DialogContent.show(dialog, content, body);
+      await popup.load(pickerUrl, { initialize: (root) => {
+        window.DataTable?.initialize(root);
+        window.Switcher?.initialize(root);
+        window.ResidentPicker?.initialize(root);
+      } });
     } catch (error) {
-      window.DialogContent.showError(dialog, content, error.message || "利用者の一覧を読み込めませんでした。");
+      popup.showError(error.message || "利用者の一覧を読み込めませんでした。");
     }
   });
 })();

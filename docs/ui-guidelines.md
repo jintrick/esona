@@ -239,31 +239,23 @@ picker = render_resident_choice(
 
 ```jinja
 {{ ui.button("利用者を選ぶ", kind="secondary", attrs='id="open-resident-selection"') }}
-<dialog id="resident-dialog" class="dialog" aria-labelledby="resident-dialog-title">
-  <form method="dialog" class="dialog__bar">
-    <h2 id="resident-dialog-title">利用者を選ぶ</h2>
-    {{ ui.button("閉じる", kind="secondary", type="submit") }}
-  </form>
-  <div id="resident-dialog-body" class="dialog__content">{{ picker }}</div>
-</dialog>
+{% call(slot) ui.dialog("resident-dialog", "利用者を選ぶ") %}
+  {% if slot == "body" %}{{ picker }}{% endif %}
+{% endcall %}
 ```
 
 ```js
-const dialog = document.querySelector("#resident-dialog");
-const host = document.querySelector("#resident-dialog-body");
-document.querySelector("#open-resident-selection").addEventListener("click", () => {
-  dialog.showModal();
-});
-host.addEventListener("resident-selected", ({ detail: ptid }) => {
-  dialog.close();
+const popup = DialogContent.attach(document.getElementById("resident-dialog"));
+popup.content.addEventListener("resident-selected", ({ detail: ptid }) => {
+  popup.close();
   openRecordList(ptid);
 });
-window.ResidentChoice.initialize(host);
+document.getElementById("open-resident-selection").addEventListener("click", () => {
+  popup.show({ title: "利用者を選ぶ", initialize: (root) => ResidentChoice.initialize(root) });
+});
 ```
 
-`openRecordList` は画面側の処理。検索欄には `autofocus` が付き、ダイアログを開くと検索欄にフォーカスする。氏名のボタンには Tab で移り、Enter または Space で選べる。行の余白を押しても選べる。選ぶと整数の内部キー `ptid` が `resident-selected` イベントの `detail` に入り、親へ伝わる。
-
-一覧を後から取得する場合は画面側が取得先とエラー表示を持ち、HTML を挿入した後に同じ `ResidentChoice.initialize(host)` を呼ぶ。初期化の繰り返しで操作が重複することはない。見出し、ダイアログの開閉、選択後の動作は画面側が決める。
+選択された整数の内部キーは `resident-selected` の `detail` に入る。`openRecordList` は画面側の処理。取得した HTML を使う場合は `popup.load(url, { initialize: (root) => ResidentChoice.initialize(root) })` を呼ぶ。
 
 ## 6.2 URLの形（帳票ごとに分ける）
 
@@ -333,18 +325,19 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 別の項目に値があるあいだ入力できない欄は、項目定義の `inactive_when`（相手の項目のキー）で宣言する。動きは `app/static/js/form.js` が共通で行い、帳票ごとにスクリプトを書かない。入力できない欄は薄い灰色で表示される（`/styleguide/form-controls` に見本）。
 - 特定の値のときだけ入力できなくする欄は、`inactive_values` を足す（例: 緊急の受診は予約時間を入力できない）。
 - 別の項目（選択肢）を選ぶまで、以降のまとまりを入力できなくするときは、入力配置の `Group` の `gates`（選ぶ項目のキー）で宣言する。薄く表示され、値は消えず、そのまま送られる。
-- HTML 断片を読み込むポップアップは、`<dialog class="dialog">` に `.dialog__bar`（見出しと「閉じる」）と `.dialog__content`（中身。スクロールする）を置き、`app/static/js/dialog-content.js`（`window.DialogContent`）で読み込んで開く。見た目は `components.css`。カレンダーとホームがこの形。施設業務日誌の「看護処置状況を開く」も同じ形で、日誌のページを離れず、保存すると日誌の人数欄だけを写す（`app/static/js/daily-log-nursing-care.js`）。
-- ポップアップの見出しは、「閉じる」と同じ行に出す（`DialogContent.show` が移す）。
-- 帳票の見出しの帯（帳票名、`header=True` のまとまり、帳票の操作ボタン `data-dialog-action`）は、`_form_body.html` の `data-form-header` に置く。ポップアップでは `DialogContent.show` が「閉じる」のある行へ移し（ボタンは `data-dialog-actions` へ）、全画面ではそのまま帯になる。全画面とポップアップの違いは「閉じる」の有無だけにする。
+- ポップアップの枠は `ui.dialog(id, label)` を置き、`DialogContent.attach(document.getElementById(id))` で操作する。`label` は枠のアクセシブル名。見本は `/styleguide/dialog`。
+- HTML 断片を取得する場合は `await popup.load(url, { initialize: (root) => 初期化(root) })` を呼ぶ。取得した断片の `.page-title` または `.dialog__title` が枠の見出しになる。成功時は本文要素、失敗時は `null` を返し、枠の中に失敗を表示する。
+- 手元の内容は `popup.show({ title: "見出し", content: node, initialize: (root) => 初期化(root) })` で渡す。content はノードか信頼済み HTML 文字列。`<template>` の中身は `template.content.cloneNode(true)` で渡せる。マクロの呼び出しブロックに `{% if slot == "body" %}…{% endif %}` と書いた本文を使う場合は content を省く。開いている枠に別の内容を渡すと中身と見出しが入れ替わる。
+- `popup.content` は本文要素、`popup.element` は標準の dialog。`popup.close()` は確認を通さず閉じる。`popup.requestClose()`、閉じるボタン、Esc は `cancel` イベントを通る。確認が必要な画面は `popup.element` の `cancel` で `preventDefault()` する。閉じた後の処理は `close` に登録する。
+- 帳票の見出しの帯（帳票名、`header=True` のまとまり、帳票の操作ボタン `data-dialog-action`）は、`_form_body.html` の `data-form-header` に置く。カレンダーの画面側で利用者の情報と操作ボタンを枠の帯へ移す。全画面ではそのまま帯になる。
 - 入力を保存せずに閉じる・抜ける操作を「キャンセル」と呼ばない。ポップアップを閉じるのは上の帯の「閉じる」だけで、下のボタン列には閉じるボタンを置かない。「キャンセル」は業務の言葉（「申込キャンセル」など）にだけ使う。
 理由と経緯: docs/adr/0023-no-cancel-label-for-closing.md
-- ダイアログを閉じる操作（閉じるボタン・Esc・`form method="dialog"`）は、`FormWizard.requestClose()`（`app/static/js/wizard.js`。HTML 標準の `requestClose()` と `cancel` イベント）を通す。ボタンごとに `dialog.close()` を呼ばない。閉じる前の確認とフォーカスの戻し方は、`cancel` の処理1か所で行う。保存・削除が完了して閉じるときだけ、`dialog.close()` を直接呼んでよい。
 
 ### 入力画面の区分・まとまり・項目の名前
 
 特定の帳票の入力画面（ウィザードのページ、カレンダーのポップアップ、全画面の入力）の区分・まとまり・項目だけを CSS で指せるように、共通テンプレート（`app/templates/_form_body.html`）で帳票スコープ（`data-print-form`）と要素の名前（`data-print-id`）を付与する。
 
-- **帳票スコープ（`data-print-form`）**: 入力画面全体を `<div data-print-form="<帳票キー>">`（値は `form.key`）で包む。ポップアップで見出し行（`[data-dialog-header]`）が `<dialog>` の `.dialog__bar` へ移動するときも、`DialogContent.show` が `data-print-form` を `<dialog>` へ引き継ぐ。印刷面（`app/templates/print.html`）の `data-print-form` は定義の `print_document_identifier`（`daily-log`・`discharge-info` の2帳票のみ）であり、入力画面の `form.key`（`daily_log`・`discharge_info` など全帳票）とは値が異なる。
+- **帳票スコープ（`data-print-form`）**: 入力画面全体を `<div data-print-form="<帳票キー>">`（値は `form.key`）で包む。ポップアップで見出し行（`[data-dialog-header]`）が `<dialog>` の `.dialog__bar` へ移動するときも、カレンダーの画面側が `data-print-form` を `<dialog>` へ引き継ぐ。印刷面（`app/templates/print.html`）の `data-print-form` は定義の `print_document_identifier`（`daily-log`・`discharge-info` の2帳票のみ）であり、入力画面の `form.key`（`daily_log`・`discharge_info` など全帳票）とは値が異なる。
 - **区分・まとまり・項目の名前（`data-print-id`）**:
   - 区分（`.form-section`）: 定義の `Section.key` をそのまま使う（自動補完区分は `"fields"` / `"other"`）。
   - まとまり（`.field-group`）: 定義の `Group.key` から `group-<Group.key>` を付ける（項目キーとの衝突を避けるため）。

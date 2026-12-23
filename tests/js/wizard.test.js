@@ -17,7 +17,8 @@ async function loadWizardScript() {
 function wizardDialog() {
   document.body.innerHTML = `
     <dialog data-wizard-demo-dialog>
-      <div data-wizard-demo-content>
+      <h2 data-dialog-title></h2>
+      <div class="dialog__content" data-wizard-demo-content>
         <form data-save-form data-wizard data-calendar-form data-wizard-persisted-dirty>
           <label>回答 <input name="answer" value="入力済み"></label>
           <button type="button" data-confirm-moves-focus>別のフォーカス先</button>

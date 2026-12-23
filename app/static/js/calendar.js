@@ -5,12 +5,24 @@
   const grid = document.getElementById("calendar-grid");
   const dialog = document.getElementById("calendar-dialog");
   const dialogContent = document.getElementById("calendar-dialog-content");
+  const popup = window.DialogContent.attach(dialog);
+  window.FormWizard?.guardDialog(dialog);
   let currentMonth = grid.querySelector(".calendar")?.dataset.monthValue;
   const showDeleted = page.querySelector("[data-calendar-show-deleted]");
   let selectedDate = "";
 
-  // 断片の読み込みと、ダイアログへの表示は共有の dialog-content.js（window.DialogContent）。
-  const responseText = (url, options) => window.DialogContent.fetchHtml(url, options);
+  function isSaveConflict(response) {
+    return response.status === 409 && response.headers?.get("X-Save-Conflict") === "1";
+  }
+
+  async function responseText(url, options = {}) {
+    const response = await fetch(url, { credentials: "same-origin", ...options });
+    const body = await response.text();
+    if (!response.ok && response.status !== 422 && !isSaveConflict(response)) {
+      throw new Error(body || "画面を読み込めませんでした。");
+    }
+    return { response, body };
+  }
 
   function applyDeletedVisibility() {
     for (const entry of grid.querySelectorAll("[data-calendar-deleted]")) {
@@ -19,20 +31,30 @@
   }
   showDeleted?.addEventListener("change", applyDeletedVisibility);
 
-  // カレンダーのフォームだけの初期化。一覧表・切り替え・利用者選択・ウィザードの初期化は DialogContent.show が行う。
+  // カレンダーで表示する部品とフォームの初期化。
   function initializeCalendarForm() {
+    window.DataTable?.initialize(dialogContent);
+    window.Switcher?.initialize(dialogContent);
+    window.ResidentPicker?.initialize(dialogContent);
     window.SummaryForm?.initialize(dialogContent);
     window.CopyPanel?.initialize(dialogContent);
     const form = dialogContent.querySelector("form[data-calendar-form]");
     if (!form) return;
     window.SaveForm.initialize(dialogContent);
     window.FormWizard?.initialize(dialogContent);
-    window.FormWizard?.guardDialog(dialog);
     form.addEventListener("submit", submitForm);
   }
 
   function showDialog(html, focus = true) {
-    window.DialogContent.show(dialog, dialogContent, html, { initialize: initializeCalendarForm, focus });
+    popup.show({ content: html, initialize: initializeCalendarForm, focus });
+    const printForm = dialogContent.querySelector("[data-print-form]")?.dataset.printForm;
+    if (printForm) dialog.dataset.printForm = printForm;
+    else delete dialog.dataset.printForm;
+    dialog.querySelector("[data-dialog-info]")?.replaceChildren(...dialogContent.querySelectorAll("[data-dialog-header]"));
+    dialog.querySelector("[data-dialog-actions]")?.replaceChildren(...dialogContent.querySelectorAll("[data-dialog-action]"));
+    for (const bar of dialogContent.querySelectorAll("[data-form-header]")) {
+      if (bar.children.length === 0) bar.remove();
+    }
   }
 
   async function openNewPicker(date) {
@@ -95,7 +117,7 @@
         body: requestBody,
         headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
       });
-      if (response.status === 422 || window.DialogContent.isSaveConflict(response)) {
+      if (response.status === 422 || isSaveConflict(response)) {
         showDialog(body);
         return;
       }
@@ -138,7 +160,7 @@
     const { response, body } = await responseText(button.dataset.calendarDelete, {
       method: "POST", body: bodyData, headers: { "X-Calendar-Dialog": "1", Accept: "application/json" },
     });
-    if (window.DialogContent.isSaveConflict(response)) {
+    if (isSaveConflict(response)) {
       dialogContent.querySelector('[data-ui="save_conflict"]')?.remove();
       dialogContent.insertAdjacentHTML("afterbegin", body);
       dialogContent.scrollTop = 0;
@@ -146,7 +168,7 @@
     }
     if (!response.ok) throw new Error(body || "予定を削除できませんでした。");
     await showMonth(currentMonth);
-    dialog.close();
+    popup.close();
   }
 
   async function printSummary(button) {
@@ -200,7 +222,10 @@
       } else if (deleteButton) await deleteSummary(deleteButton);
       else if (printButton && !printButton.disabled) await printSummary(printButton);
     } catch (error) {
-      window.DialogContent.showError(dialog, dialogContent, error.message);
+      delete dialog.dataset.printForm;
+      dialog.querySelector("[data-dialog-info]")?.replaceChildren();
+      dialog.querySelector("[data-dialog-actions]")?.replaceChildren();
+      popup.showError(error.message);
     }
   });
 

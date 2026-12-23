@@ -32,9 +32,8 @@
 {% if not records %}
 <p class="text-note">この月の日誌はまだありません。</p>
 {% endif %}
-<dialog class="dialog" data-daily-log-dialog aria-labelledby="daily-log-dialog-title">
-  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="daily-log-dialog-title">日誌の日付を選ぶ</h2>{{ ui.button("閉じる", kind="secondary", type="submit", attrs='aria-label="閉じる"') }}</form>
-  <div class="dialog__content">
+{% call(slot) ui.dialog("", "日誌の日付を選ぶ", attrs="data-daily-log-dialog") %}
+  {% if slot == "body" %}
     <p class="text-note">フロア：<span data-daily-log-floor></span></p>
     <form data-daily-log-open>
       <label for="daily-log-date">日付</label>
@@ -45,7 +44,7 @@
       {% call ui.notice("caution") %}この日の日誌はすでにあります。{% endcall %}
       {{ ui.button("日誌を修正する", href="/daily_log/", kind="secondary", attrs="data-daily-log-edit") }}
     </div>
-  </div>
-</dialog>
+  {% endif %}
+{% endcall %}
 <script src="{{ static('js/daily-log-records.js') }}" defer></script>
 {% endblock %}

@@ -10,15 +10,9 @@
   <pre class="sg-code">{% raw %}Toast.show({ kind: "warning", text: "……", id: "admission-cancel" });
 Toast.dismiss("admission-cancel");{% endraw %}</pre>
 {% endcall %}
-<dialog class="dialog" data-toast-demo-dialog aria-label="トーストの見本">
-  <form method="dialog" class="dialog__bar">
-    <h2 class="page-title">トーストの見本</h2>
-    <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
-  </form>
-  <div class="dialog__content">
-    {{ ui.button("このダイアログの中で警告を出す", kind="secondary", attrs='data-toast-demo="in-dialog"') }}
-  </div>
-</dialog>
+{% call(slot) ui.dialog("", "トーストの見本", attrs="data-toast-demo-dialog") %}
+  {% if slot == "body" %}{{ ui.button("このダイアログの中で警告を出す", kind="secondary", attrs='data-toast-demo="in-dialog"') }}{% endif %}
+{% endcall %}
 {% endblock %}
 {% block styleguide_scripts %}
 <script src="{{ static('js/styleguide.js') }}" defer></script>

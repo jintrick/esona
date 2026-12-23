@@ -31,9 +31,6 @@
     {{ ui.button("ページアイコン設定", href="/settings/icons", kind="secondary") }}
   </div>
 {% endcall %}
-<dialog class="dialog dashboard-picker" data-picker-dialog aria-labelledby="picker-dialog-title">
-  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="picker-dialog-title" data-dialog-title></h2><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
-  <div class="dialog__content" id="picker-dialog-content" data-picker-dialog-content></div>
-</dialog>
+{{ ui.dialog("", "利用者を選ぶ", extra_class="dashboard-picker", content_id="picker-dialog-content", attrs="data-picker-dialog", content_attrs="data-picker-dialog-content") }}
 <script src="{{ static('js/dashboard.js') }}" defer></script>
 {% endblock %}

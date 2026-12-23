@@ -22,11 +22,10 @@
   <div id="calendar-grid" aria-live="polite">
     {% include "_calendar_grid.html" %}
   </div>
-  <dialog class="dialog" id="calendar-dialog" aria-label="{{ calendar.title }}の入力">
-    <div class="visually-hidden" data-save-status role="status" aria-live="polite"></div>
-    <form method="dialog" class="dialog__bar"><h2 class="page-title" data-dialog-title></h2><div class="calendar-dialog__bar-info" data-dialog-info></div><div data-dialog-actions></div><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
-    <div class="dialog__content" id="calendar-dialog-content"></div>
-  </dialog>
+  {% call(slot) ui.dialog("calendar-dialog", calendar.title ~ "の入力", content_id="calendar-dialog-content") %}
+  {% if slot == "before_bar" %}<div class="visually-hidden" data-save-status role="status" aria-live="polite"></div>{% endif %}
+  {% if slot == "header" %}<div class="calendar-dialog__bar-info" data-dialog-info></div><div data-dialog-actions></div>{% endif %}
+{% endcall %}
 </div>
 <script src="{{ static('js/calendar.js') }}" defer></script>
 <script src="{{ static('js/form.js') }}" defer></script>

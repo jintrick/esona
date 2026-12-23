@@ -547,3 +547,14 @@
   {% endif %}
 </section>
 {%- endmacro %}
+{% macro dialog(id, label, extra_class="", content_id="", attrs="", content_attrs="", caller=none) %}
+<dialog class="dialog{% if extra_class %} {{ extra_class }}{% endif %}"{% if id %} id="{{ id }}"{% endif %} aria-label="{{ label }}" data-ui="dialog" {{ attrs|safe }}>
+  {% if caller %}{{ caller("before_bar") }}{% endif %}
+  <form method="dialog" class="dialog__bar">
+    <h2 class="page-title" data-dialog-title></h2>
+    {% if caller %}{{ caller("header") }}{% endif %}
+    <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
+  </form>
+  <div class="dialog__content"{% if content_id %} id="{{ content_id }}"{% endif %} {{ content_attrs|safe }}>{% if caller %}{{ caller("body")|trim }}{% endif %}</div>
+</dialog>
+{% endmacro %}

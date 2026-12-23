@@ -44,18 +44,6 @@
     return !form || !isDirty(form) || window.confirm("入力した答えは保存されず失われます。閉じますか？");
   }
 
-  function requestClose(dialog) {
-    if (!dialog?.open) return false;
-    if (typeof dialog.requestClose === "function") {
-      dialog.requestClose();
-      return true;
-    }
-    const event = new Event("cancel", { cancelable: true });
-    dialog.dispatchEvent(event);
-    if (!event.defaultPrevented && dialog.open) dialog.close();
-    return !event.defaultPrevented;
-  }
-
   function guardDialog(dialog) {
     if (!dialog || guardedDialogs.has(dialog)) return;
     guardedDialogs.add(dialog);
@@ -67,17 +55,6 @@
       if (returnFocus?.isConnected && typeof returnFocus.focus === "function") {
         returnFocus.focus({ preventScroll: true });
       }
-    });
-    dialog.addEventListener("click", (event) => {
-      const closeButton = event.target.closest?.("[data-dialog-close]");
-      if (!closeButton || !dialog.contains(closeButton)) return;
-      event.preventDefault();
-      requestClose(dialog);
-    });
-    dialog.addEventListener("submit", (event) => {
-      if (!event.target.matches?.('form[method="dialog"]')) return;
-      event.preventDefault();
-      requestClose(dialog);
     });
   }
 
@@ -93,9 +70,6 @@
       form.addEventListener("input", () => updateDirty(form));
       form.addEventListener("change", () => updateDirty(form));
       updateDirty(form);
-    }
-    for (const dialog of root.querySelectorAll("dialog")) {
-      if (dialog.querySelector("form[data-wizard]")) guardDialog(dialog);
     }
   }
 
@@ -115,7 +89,13 @@
 
   // 見本も、帳票のポップアップと同じく DialogContent で開く（見出しの行へ移す・初期化・閉じる操作の確認）。
   function renderDemoResponse(dialog, content, html) {
-    window.DialogContent.show(dialog, content, html);
+    window.DialogContent.attach(dialog).show({
+      content: html,
+      initialize: (root) => {
+        window.SaveForm?.initialize(root);
+        initialize(root);
+      },
+    });
     focusContent(content);
   }
 
@@ -123,6 +103,7 @@
     const dialog = document.querySelector("[data-wizard-demo-dialog]");
     const content = dialog?.querySelector("[data-wizard-demo-content]");
     if (!dialog || !content) return;
+    const popup = window.DialogContent.attach(dialog);
     guardDialog(dialog);
 
     if (!demoOpenListenerAttached) {
@@ -134,15 +115,12 @@
         const currentDialog = document.querySelector("[data-wizard-demo-dialog]");
         const currentContent = currentDialog?.querySelector("[data-wizard-demo-content]");
         if (!currentDialog || !currentContent) return;
-        try {
-          const response = await fetch(opener.dataset.wizardDemoOpen, { credentials: "same-origin" });
-          const html = await response.text();
-          if (!response.ok) throw new Error(html || "見本を開けませんでした。");
-          renderDemoResponse(currentDialog, currentContent, html);
-        } catch (error) {
-          currentContent.textContent = error.message || "見本を開けませんでした。";
-          if (!currentDialog.open) currentDialog.showModal();
-        }
+        await popup.load(opener.dataset.wizardDemoOpen, {
+          initialize: (root) => {
+            window.SaveForm?.initialize(root);
+            initialize(root);
+          },
+        });
       });
     }
 
@@ -164,7 +142,7 @@
           headers: { Accept: "application/json" },
         });
         const body = await response.text();
-        if (response.status === 422 || window.DialogContent?.isSaveConflict(response)) {
+        if (response.status === 422 || (response.status === 409 && response.headers?.get("X-Save-Conflict") === "1")) {
           delete form.dataset.submitting;
           renderDemoResponse(dialog, content, body);
           return;
@@ -211,7 +189,7 @@
     }
   });
 
-  window.FormWizard = { initialize, prepareSubmit, restore, isDirty, confirmClose, requestClose, guardDialog };
+  window.FormWizard = { initialize, prepareSubmit, restore, isDirty, confirmClose, guardDialog };
   initializeDemoDialog();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => initialize());
   else initialize();

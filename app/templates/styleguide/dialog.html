@@ -1,0 +1,18 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("ポップアップ") %}
+  <p>開いたまま別の内容に切り替えられます。閉じる前の確認はウィザードの見本で試せます。</p>
+  {{ ui.button("手元の内容を開く", kind="secondary", attrs='data-dialog-demo="local"') }}
+  {{ ui.button("取得して開く", kind="secondary", attrs='data-dialog-demo="load"') }}
+  {{ ui.button("取得の失敗を試す", kind="secondary", attrs='data-dialog-demo="error"') }}
+{% endcall %}
+<template id="dialog-demo-body">
+  <label for="dialog-demo-input">メモ</label>
+  <input id="dialog-demo-input" class="input">
+  {{ ui.button("取得した内容に切り替える", kind="secondary", attrs='data-dialog-demo="load"') }}
+</template>
+{{ ui.dialog("dialog-demo", "ポップアップの見本") }}
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}

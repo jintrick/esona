@@ -12,7 +12,7 @@ function dashboardPage() {
       <button type="button" data-picker-url='"/ns_summary/pick"'>看護サマリー</button>
       <dialog data-picker-dialog>
         <form method="dialog"><h2 data-dialog-title></h2><button type="submit">閉じる</button></form>
-        <div data-picker-dialog-content></div>
+        <div class="dialog__content" data-picker-dialog-content></div>
       </dialog>
     </main>`;
   const dialog = document.querySelector("[data-picker-dialog]");
