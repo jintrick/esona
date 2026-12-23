@@ -8,10 +8,7 @@
 {% include "_form_body.html" %}
 {% if nursing_care_url %}
 {# 看護処置状況を開くポップアップ。日誌のフォームの外に置く（保存は断片のフォームが行い、日誌は人数を写すだけ）。 #}
-<dialog class="dialog" data-nursing-care-dialog aria-labelledby="nursing-care-dialog-title">
-  <form method="dialog" class="dialog__bar"><h2 class="page-title" id="nursing-care-dialog-title" data-dialog-title></h2><button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button></form>
-  <div class="dialog__content" id="nursing-care-content" data-nursing-care-content></div>
-</dialog>
+{{ ui.dialog("", "看護処置状況", content_id="nursing-care-content", attrs="data-nursing-care-dialog", content_attrs="data-nursing-care-content") }}
 {% endif %}
 <script src="{{ static('js/form.js') }}" defer></script>
 <script src="{{ static('js/form-page.js') }}" defer></script>

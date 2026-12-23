@@ -17,8 +17,8 @@
   let currentFloor = "";
   let pending = null; // 進行中の問い合わせの AbortController
 
-  // 閉じる操作は FormWizard.requestClose を通す（docs/ui-guidelines.md 6.4）。
-  window.FormWizard?.guardDialog(dialog);
+  // 閉じる操作はポップアップの requestClose を通す（docs/ui-guidelines.md 6.4）。
+  const popup = window.DialogContent.attach(dialog);
 
   function warn(text) {
     window.Toast.show({ kind: "warning", text, id: TOAST_ID });
@@ -59,7 +59,7 @@
     floorLabel.textContent = floor;
     dateInput.value = dateInput.defaultValue;
     hideExists();
-    if (!dialog.open) dialog.showModal();
+    popup.show({ title: "日誌の日付を選ぶ" });
     dateInput.focus();
   });
 
@@ -113,6 +113,6 @@
 
   // 入力画面から「戻る」で、ポップアップが開いたまま復元されたときは閉じる。
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && dialog.open) window.FormWizard?.requestClose(dialog);
+    if (event.persisted && dialog.open) popup.requestClose();
   });
 })();

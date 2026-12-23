@@ -6,7 +6,7 @@
   const content = dialog?.querySelector("[data-nursing-care-content]");
   const logForm = document.querySelector(".summary-editor form[data-save-form]");
   if (!dialog || !content || !logForm) return;
-  window.FormWizard?.guardDialog(dialog);
+  const popup = window.DialogContent.attach(dialog);
 
   const OPEN_FAILED = "看護処置状況を読み込めませんでした。接続を確認して、もう一度開いてください。";
   const NO_FLOOR = "このフロアの看護処置状況は開けません。フロアの設定を確認してください。";
@@ -100,7 +100,7 @@
       uncertain = false;
       applyCounts(counts);
       if (open) {
-        dialog.close();
+        popup.close();
         window.SaveForm.announce();
       }
       return;
@@ -108,7 +108,7 @@
 
     if (response?.status === 409 && response.headers.get("X-Save-Conflict") === "1") {
       if (open) {
-        window.DialogContent.show(dialog, content, body, { initialize: initializeFragment });
+        popup.show({ content: body, initialize: initializeFragment });
         showUncertainNote();
       } else toast("看護処置状況は保存されませんでした。ほかの職員が先に保存しています。開き直して確かめてください。");
       uncertain = false;
@@ -139,21 +139,21 @@
       url = JSON.parse(button.dataset.nursingCareUrl);
       if (typeof url !== "string" || !url) throw new Error("URL");
     } catch {
-      window.DialogContent.showError(dialog, content, OPEN_FAILED);
+      popup.showError(OPEN_FAILED);
       return;
     }
     try {
       const response = await fetch(url, { credentials: "same-origin" });
       const body = await response.text();
       if (response.status === 422) {
-        window.DialogContent.showError(dialog, content, NO_FLOOR);
+        popup.showError(NO_FLOOR);
         return;
       }
       if (!response.ok) throw new Error("open");
-      window.DialogContent.show(dialog, content, body, { initialize: initializeFragment });
+      popup.show({ content: body, initialize: initializeFragment });
       showUncertainNote();
     } catch {
-      window.DialogContent.showError(dialog, content, OPEN_FAILED);
+      popup.showError(OPEN_FAILED);
     }
   }
 
@@ -164,7 +164,7 @@
     open(button);
   });
 
-  // 「閉じる」（form method="dialog"）は guardDialog が扱う。ここでは看護処置状況の保存フォームだけを扱う。
+  // 「閉じる」（form method="dialog"）はポップアップの共通部品が扱う。ここでは看護処置状況の保存フォームだけを扱う。
   // 保存フォームの二重送信や変更のない保存は、save-form.js（document の capture）が先に止めている（defaultPrevented）。
   dialog.addEventListener("submit", (event) => {
     const form = event.target;

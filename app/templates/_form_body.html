@@ -60,7 +60,7 @@
 {%- endmacro %}
 {# 連絡文と予定の操作は、ウィザードでは見直すページにだけ出す（入力の途中のページでは使わない）。 #}
 {% set show_record_panels = not wizard_enabled or wizard_review %}
-{# 見出しの帯。ポップアップでは DialogContent.show が中身を「閉じる」のある行へ移し、全画面ではここがそのまま帯になる。 #}
+{# 見出しの帯。ポップアップでは共通部品が見出しを、カレンダーが利用者情報と操作ボタンを「閉じる」のある行へ移し、全画面ではここがそのまま帯になる。 #}
 <div data-print-form="{{ form.key }}">
 <div class="form-header" data-form-header>
   {{ ui.page_title(form_heading, wizard_page_title if wizard_enabled else ((floor_day.date|ymd ~ " " ~ floor_day.floor ~ " ") if floor_day else "") ~ ("修正" if summary else "新規作成")) }}

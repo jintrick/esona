@@ -5,13 +5,7 @@
   {{ ui.button("新しい入力を始める", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?calendar_dialog=1"') }}
   {{ ui.button("保存済みの値を見直す", kind="secondary", attrs='data-wizard-demo-open="/styleguide/wizard?calendar_dialog=1&source=saved"') }}
 {% endcall %}
-<dialog class="dialog" data-wizard-demo-dialog aria-label="入力ウィザードの見本">
-  <form method="dialog" class="dialog__bar">
-    <h2 class="page-title" data-dialog-title>入力ウィザードの見本</h2>
-    <button type="submit" class="btn btn--secondary" aria-label="閉じる">閉じる</button>
-  </form>
-  <div class="dialog__content" data-wizard-demo-content></div>
-</dialog>
+{{ ui.dialog("", "入力ウィザードの見本", attrs="data-wizard-demo-dialog", content_attrs="data-wizard-demo-content") }}
 {% endblock %}
 {% block styleguide_scripts %}
 <script src="{{ static('js/form.js') }}" defer></script>

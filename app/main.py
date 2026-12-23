@@ -2528,6 +2528,11 @@ async def wizard_demo(request: Request):
     return _wizard_post(request, form, 0, None, data, demo=True)
 
 
+@app.get("/styleguide/dialog-fragment", response_class=HTMLResponse)
+def dialog_demo_fragment(request: Request):
+    return templates.TemplateResponse(request, "styleguide/dialog_fragment.html", {})
+
+
 templates.env.globals["display"] = display
 templates.env.globals["all_day_time_slots"] = ALL_DAY_TIME_SLOTS
 templates.env.globals["facility_name"] = config.facility_name
@@ -2617,6 +2622,7 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("message", "message（入力のエラー・警告の1件）", "共通部品", "styleguide/message.html", _SG_BASE_CSS),
     StyleguidePage("error-summary", "error_summary（保存できなかったときの画面上部のまとめ）", "共通部品", "styleguide/error-summary.html", _SG_BASE_CSS),
     StyleguidePage("toast", "Toast（操作への警告をトーストで出す）", "共通部品", "styleguide/toast.html", _SG_BASE_CSS),
+    StyleguidePage("dialog", "ポップアップ", "共通部品", "styleguide/dialog.html", _SG_BASE_CSS),
     StyleguidePage("badge", "badge（状態の札）", "共通部品", "styleguide/badge.html", _SG_BASE_CSS),
     StyleguidePage("stat", "stat（数値タイル。ダッシュボード用）", "共通部品", "styleguide/stat.html", _SG_BASE_CSS),
     StyleguidePage("panel", "panel（枠つきのまとまり）", "共通部品", "styleguide/panel.html", _SG_BASE_CSS),

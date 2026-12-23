@@ -25,13 +25,13 @@ for (const button of document.querySelectorAll("[data-demo]")) {
 }
 
 const toastDialog = document.querySelector("[data-toast-demo-dialog]");
-if (toastDialog) window.FormWizard.guardDialog(toastDialog);
+const toastPopup = toastDialog ? window.DialogContent.attach(toastDialog) : null;
 
 for (const button of document.querySelectorAll("[data-toast-demo]")) {
   button.addEventListener("click", () => {
     const demo = button.dataset.toastDemo;
     if (demo === "dialog") {
-      toastDialog.showModal();
+      toastPopup.show({ title: "トーストの見本" });
       return;
     }
     window.Toast.show({
@@ -39,5 +39,20 @@ for (const button of document.querySelectorAll("[data-toast-demo]")) {
       text: "警告の例です。閉じるまで消えません。",
       id: { repeat: "sg-toast-repeat", "in-dialog": "sg-toast-dialog" }[demo],
     });
+  });
+}
+
+const demoDialog = document.getElementById("dialog-demo");
+if (demoDialog) {
+  const popup = window.DialogContent.attach(demoDialog);
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-dialog-demo]");
+    if (!button) return;
+    if (button.dataset.dialogDemo === "local") {
+      popup.show({ title: "手元の内容", content: document.getElementById("dialog-demo-body").content.cloneNode(true) });
+    } else {
+      const url = button.dataset.dialogDemo === "load" ? "/styleguide/dialog-fragment" : "/styleguide/dialog-missing";
+      popup.load(url);
+    }
   });
 }

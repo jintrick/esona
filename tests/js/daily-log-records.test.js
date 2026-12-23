@@ -20,7 +20,7 @@ function page({ floors = FLOORS, selected = "２Fフロア" } = {}) {
     <button type="button" data-daily-log-create data-floors='${JSON.stringify(floors)}'>新規作成</button>
     <table class="data-table" id="daily-log-rows"><thead><tr><th>日付</th></tr></thead><tbody></tbody></table>
     <dialog class="dialog" data-daily-log-dialog>
-      <form method="dialog" class="dialog__bar"><h2>日誌の日付を選ぶ</h2><button type="submit">閉じる</button></form>
+      <form method="dialog" class="dialog__bar"><h2 data-dialog-title>日誌の日付を選ぶ</h2><button type="submit">閉じる</button></form>
       <div class="dialog__content">
         <p>フロア：<span data-daily-log-floor></span></p>
         <form data-daily-log-open>
@@ -43,6 +43,7 @@ function page({ floors = FLOORS, selected = "２Fフロア" } = {}) {
 
 async function loadScripts() {
   vi.resetModules();
+  await import("../../app/static/js/dialog-content.js");
   await import("../../app/static/js/toast.js");
   await import("../../app/static/js/wizard.js");
   await import("../../app/static/js/daily-log-records.js");

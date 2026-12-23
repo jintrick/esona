@@ -1,4 +1,4 @@
-{# 施設業務日誌の「看護処置状況を開く」が <dialog> に読み込む断片（DialogContent.show が見出しを「閉じる」の行へ移す）。 #}
+{# 施設業務日誌の「看護処置状況を開く」が <dialog> に読み込む断片（ポップアップの共通部品が見出しを「閉じる」の行へ移す）。 #}
 {% import "_ui.html" as ui %}
 <h2 class="dialog__title">{{ weekday_name }}曜日・{{ floor }} 看護処置状況</h2>
 {% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}

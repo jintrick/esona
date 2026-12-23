@@ -35,7 +35,7 @@ function calendarPage() {
       <button data-calendar-create data-date="2026-11-25">追加</button>
       <h2 data-calendar-month-label>2026年11月</h2>
       <div id="calendar-grid"><div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div></div>
-      <dialog id="calendar-dialog"><div id="calendar-dialog-content"></div></dialog>
+      <dialog id="calendar-dialog"><form method="dialog"><h2 data-dialog-title></h2><div data-dialog-info></div><div data-dialog-actions></div><button type="submit">閉じる</button></form><div class="dialog__content" id="calendar-dialog-content"></div></dialog>
     </main>`;
   const dialog = document.getElementById("calendar-dialog");
   dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
@@ -85,7 +85,7 @@ describe("calendar dialog", () => {
             <a class="calendar-entry__label" href="/calendars/admissions/records/421/99001" data-calendar-edit>[S] 居室 架空利用者</a>
           </div>
         </div>
-        <dialog id="calendar-dialog"><div id="calendar-dialog-content"></div></dialog>
+        <dialog id="calendar-dialog"><form method="dialog"><h2 data-dialog-title></h2><div data-dialog-info></div><div data-dialog-actions></div><button type="submit">閉じる</button></form><div class="dialog__content" id="calendar-dialog-content"></div></dialog>
       </main>`;
     const dialog = document.getElementById("calendar-dialog");
     dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
@@ -384,7 +384,6 @@ describe("calendar dialog", () => {
 
   it("shows the form heading on the same row as the close button", async () => {
     const dialog = calendarPage();
-    dialog.insertAdjacentHTML("afterbegin", '<form method="dialog" class="dialog__bar"><h2 class="page-title" data-dialog-title></h2><div data-dialog-info></div><button type="submit">閉じる</button></form>');
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
       <div><h1 class="page-title">受診予定 <small>修正</small></h1>
       <form data-save-form data-calendar-form action="/visit/421/501?calendar_dialog=1">
