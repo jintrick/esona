@@ -37,7 +37,6 @@ describe("rendered UI lint rules", () => {
       "js/switcher.js",
       "js/kana.js",
       "js/incremental.js",
-      "js/resident-picker.js",
       "js/form-messages.js",
       "js/toast.js",
     ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
@@ -60,7 +59,6 @@ describe("rendered UI lint rules", () => {
       "js/switcher.js",
       "js/kana.js",
       "js/incremental.js",
-      "js/resident-picker.js",
       "js/form-messages.js",
       "js/toast.js",
     ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
@@ -88,7 +86,6 @@ describe("rendered UI lint rules", () => {
       "js/switcher.js",
       "js/kana.js",
       "js/incremental.js",
-      "js/resident-picker.js",
       "js/form-messages.js",
       "js/toast.js",
     ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");
@@ -140,7 +137,6 @@ describe("rendered UI lint rules", () => {
       "js/switcher.js",
       "js/kana.js",
       "js/incremental.js",
-      "js/resident-picker.js",
       "js/form-messages.js",
       "js/toast.js",
     ].map((path) => `<script src="/static/${path}?v=1"></script>`).join("");

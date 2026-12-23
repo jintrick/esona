@@ -193,7 +193,7 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 ```python
 picker = render_resident_choice(request, resident_picker.by_floor)
-# picker をテンプレートに渡す
+# picker をテンプレートに渡す。架空の方を渡す見本だけは people=... を指定する（i-MEDIC を読まない）
 ```
 
 ```js
@@ -202,12 +202,16 @@ popup.content.addEventListener("resident-selected", ({ detail: ptid }) => {
   popup.close();
   openRecordList(ptid);
 });
-popup.show({ title: "利用者を選ぶ", content: picker, initialize: (root) => ResidentChoice.initialize(root) });
+document.getElementById("open-resident-selection").addEventListener("click", () => {
+  popup.load(url, { initialize: (root) => ResidentChoice.initialize(root) });
+});
 ```
+
+`url` は上の Python の例のルート（利用者選択の HTML 断片を返す）。`openRecordList` は画面側の処理。
 
 ### 利用者一覧のページ（`/residents/`）
 
-利用者を見て探すページは、利用者選択ではなく閲覧用の一覧（`ui.resident_picker`）を使う。このマクロは利用者一覧のページ専用で、行は `/residents/{ptid}` へ移る。ポップアップや別の場面には使わない（#295）。
+利用者を見て探すページ（`/residents/`）は、利用者選択ではなく閲覧用の一覧（`picker.html`）で、動きは `static/js/resident-list.js`。このページだけが読み込む。行は `/residents/{ptid}` へ移る。利用者を選ぶ場面には使わない（#295）。
 
 ## 6.2 URLの形（帳票ごとに分ける）
 

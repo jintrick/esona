@@ -3888,7 +3888,7 @@ def test_admission_dialog_displays_bbs_message_from_saved_values_only(client, mo
     assert store.get(summary_id)["field_values"]["notes"] == edited_note
 
 
-def test_resident_picker_preselects_the_operators_floor(client, monkeypatch):
+def test_resident_list_preselects_the_operators_floor(client, monkeypatch):
     """利用者を選ぶ画面の初期選択は、その端末で最後に操作した職員の初期表示フロア。分からなければ「すべて」。"""
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → 「すべて」
     page = client.get("/residents/").text

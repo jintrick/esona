@@ -137,7 +137,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     calendars_admissions = get_page("calendars-admissions", "/calendars/admissions")
     calendars_visits = get_page("calendars-visits", "/calendars/visits")
     get_page("resident-detail", f"/residents/{ptid}")
-    get_page("resident-picker", "/residents/")
+    get_page("resident-list", "/residents/")
     get_page("nursing-records-empty", f"/residents/{ptid}/ns_summary")
     get_page("care-records-empty", f"/residents/{ptid}/cw_summary")
     get_page("disease-records-empty", f"/residents/{ptid}/specified_disease")

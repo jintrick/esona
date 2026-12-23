@@ -1169,9 +1169,10 @@ def calendar_month_fragment(request: Request, calendar_key: str, month: str):
 
 
 def _picker_values(
-    request: Request, people: list[dict[str, Any]], url_ward: str | None = None,
+    request: Request, people: list[dict[str, Any]], url_ward: str | None = None, *, use_operator: bool = True,
 ) -> tuple[list[dict[str, Any]], str]:
-    """利用者選択の病棟一覧と、最初に選ぶフロア（「すべて」は ""）。URL の ward・覚えたフロア・職員の初期表示フロアの順。"""
+    """利用者選択の病棟一覧と、最初に選ぶフロア（「すべて」は ""）。URL の ward・覚えたフロア・職員の初期表示フロアの順。
+    use_operator が偽なら職員の初期表示フロアを読まない（i-MEDIC を読まない見本など）。"""
     wards: list[dict[str, Any]] = []
     for person in people:
         name = person.get("ward_name") or ""
@@ -1183,13 +1184,20 @@ def _picker_values(
             wards.append({"name": name, "count": 1})
     names = [ward["name"] for ward in wards]
     choices: dict[str, tuple[str, ...]] = {"": tuple(names), **{name: (name,) for name in names}}
-    fallback = _operator_ward_match(request, names) or ""
+    fallback = (_operator_ward_match(request, names) if use_operator else None) or ""
     return wards, floor_choice.initial_floor(request, url_ward, choices, fallback)
 
 
-def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=()):
+def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=(), people=None):
+    """利用者選択のコンポーネントを描く。people を渡すと、その人たちを使い、i-MEDIC を読まない（見本）。"""
+    if people is None:
+        floor_values = _picker_values
+    else:
+        def floor_values(request_: Request, listed: list[dict[str, Any]]):
+            return _picker_values(request_, listed, use_operator=False)
     return resident_picker.render(
-        request, choice, templates=templates, floor_values=_picker_values, extra_columns=extra_columns,
+        request, choice, templates=templates, floor_values=floor_values,
+        extra_columns=extra_columns, people=people,
     )
 
 
@@ -1415,7 +1423,7 @@ def delete_calendar_document(
 
 def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str,
             url_ward: str | None = None) -> HTMLResponse:
-    """利用者選択のページ（/residents/）。"""
+    """利用者一覧のページ（/residents/）。利用者を見て探し、その方のページへ進む。"""
     people = importer.fetch_resident_directory()
     wards, default_ward = _picker_values(request, people, url_ward)
     return templates.TemplateResponse(request, "picker.html", {
@@ -2697,6 +2705,23 @@ def styleguide(request: Request):
     })
 
 
+# 利用者選択の見本に使う、架空の方。fetch_resident_directory と同じ項目名。
+_SG_RESIDENTS: list[dict[str, Any]] = [
+    {"ptid": 6080, "resident_number": "123", "name": "見本 太郎", "kana": "ミホン タロウ", "age": 85, "sex": "男",
+     "in_residence": True, "ward_name": "２Fフロア", "room": "201", "bed": "1", "admission_date": "2026-02-23",
+     "discharge_date": None, "registration_date": "2026-02-01"},
+    {"ptid": 6112, "resident_number": "456", "name": "見本 花子", "kana": "ミホン ハナコ", "age": 91, "sex": "女",
+     "in_residence": True, "ward_name": "３Fフロア", "room": "305", "bed": "2", "admission_date": "2025-11-05",
+     "discharge_date": None, "registration_date": "2025-10-20"},
+    {"ptid": 5021, "resident_number": "789", "name": "例示 一郎", "kana": "レイジ イチロウ", "age": 88, "sex": "男",
+     "in_residence": False, "ward_name": None, "room": None, "bed": None, "admission_date": None,
+     "discharge_date": "2026-03-05", "registration_date": "2025-06-10"},
+    {"ptid": 5007, "resident_number": None, "name": "例示 二子", "kana": "レイジ フタコ", "age": 79, "sex": "女",
+     "in_residence": False, "ward_name": None, "room": None, "bed": None, "admission_date": None,
+     "discharge_date": None, "registration_date": "2026-12-01"},
+]
+
+
 @app.get("/styleguide/{key}", response_class=HTMLResponse)
 def styleguide_page(request: Request, key: str):
     """部品ごとの見本ページ。その部品に必要な CSS だけを読み込む。"""
@@ -2705,7 +2730,12 @@ def styleguide_page(request: Request, key: str):
         raise HTTPException(404, "指定された見本ページはありません。")
     context = _styleguide_context(page)
     if key == "resident-picker":
-        # 利用者選択のコンポーネントの見本。2つの選び方を、実際の一覧（開発用DB）で描く。
-        context["sg_floor_picker"] = render_resident_choice(request, resident_picker.by_floor)
-        context["sg_registration_picker"] = render_resident_choice(request, resident_picker.by_registration)
+        # 利用者選択のコンポーネントの見本。架空の方を渡すので、i-MEDIC（開発用DBを含む）を読まない。
+        context["sg_floor_picker"] = render_resident_choice(
+            request, resident_picker.by_floor, people=_SG_RESIDENTS,
+            extra_columns=(resident_picker.ExtraColumn("前回の記載日", {6080: "2026/10/3"}),),
+        )
+        context["sg_registration_picker"] = render_resident_choice(
+            request, resident_picker.by_registration, people=_SG_RESIDENTS,
+        )
     return templates.TemplateResponse(request, page.template, context)

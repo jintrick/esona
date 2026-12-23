@@ -2,13 +2,13 @@
 {% block styleguide_body %}
 {% call ui.panel("resident_picker（利用者選択のコンポーネント）") %}
   <p>利用者を選ぶ場面では、必ずこのコンポーネントを使います。欄に利用者IDかフリガナを打つか、フロアを選んで一覧から選びます。
-     行のどこを押しても選べます。見本は実際の一覧（開発用DBの利用者）を使います。</p>
+     行のどこを押しても選べます。見本は架空の方を渡して描くので、データベースには接続しません。</p>
   <h3>フロアから選ぶ（在所中の方）</h3>
   <div data-sg-resident-choice>{{ sg_floor_picker }}</div>
   <h3>登録の新しい順（在所中でない方）</h3>
   <div data-sg-resident-choice>{{ sg_registration_picker }}</div>
   <p class="text-note" data-sg-selected>行を押すと、ここに選ばれた人の内部キーが出ます。</p>
-  <pre class="sg-code">{% raw %}picker = render_resident_choice(request, resident_picker.by_floor)
+  <pre class="sg-code">{% raw %}picker = render_resident_choice(request, resident_picker.by_floor)  # 実際の画面は台帳を読む
 picker = render_resident_choice(
     request, resident_picker.by_registration,
     extra_columns=(resident_picker.ExtraColumn("前回の記載日", dates_by_ptid),),

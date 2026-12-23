@@ -4,8 +4,10 @@ from __future__ import annotations
 from bs4 import BeautifulSoup
 from starlette.requests import Request
 
-from app import importer, resident_picker
-from app.main import render_resident_choice
+from fastapi.testclient import TestClient
+
+from app import db, importer, resident_picker
+from app.main import app, render_resident_choice
 
 
 def _person(ptid: int, *, in_residence: bool = False, number: str | None = None,
@@ -68,3 +70,24 @@ def test_extra_column_uses_internal_id_and_escapes_values(monkeypatch):
     assert first.get_text() == "<2026/01/02>"
     assert first.find() is None
     assert second.get_text() == ""
+
+
+def test_styleguide_resident_picker_is_drawn_without_reading_the_database(monkeypatch):
+    """見本ページは架空の方を渡して描く。i-MEDIC（開発用DBを含む）にも独自DBにも接続しない。"""
+    connections: list[tuple] = []
+
+    def refuse_connection(*args, **kwargs):
+        connections.append(args)
+        raise AssertionError("見本ページがデータベースに接続しました")
+
+    monkeypatch.setattr(db, "_pool", refuse_connection)
+    monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 職員の初期表示フロアを読む経路も確かめる
+
+    response = TestClient(app).get("/styleguide/resident-picker")
+
+    assert response.status_code == 200
+    assert connections == []
+    wrappers = BeautifulSoup(response.text, "html.parser").select("[data-sg-resident-choice]")
+    assert len(wrappers) == 2                                      # フロアから選ぶ・登録の新しい順
+    for wrapper in wrappers:
+        assert wrapper.select_one('tr[data-ptid="6080"]') is not None
