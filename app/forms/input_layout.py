@@ -60,8 +60,6 @@ class Group:
     hint: str = ""
     # ポップアップでは、見出しの行（「閉じる」と同じ行）に出す。表示だけの項目（計算表示）に限る。
     header: bool = False
-    # この項目がすべて選ばれる（値が入る）までは、これより後のまとまりを入力できなくする。
-    gates: tuple[str, ...] = ()
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
     key: str = ""
@@ -112,7 +110,6 @@ class InputGroup:
     fields: tuple[InputField, ...]
     hint: str = ""
     header: bool = False
-    gated_by: tuple[str, ...] = ()
     visible_when: Callable[[dict[str, Any]], bool] | ValueCondition | None = None
     actions: tuple[FormAction, ...] = ()
     key: str = ""
@@ -178,7 +175,6 @@ def resolve(
         )
     used: set[str] = set()
     resolved_sections: list[InputSection] = []
-    gates: list[str] = []          # ここまでに出てきた、「選ぶまで以降を入力できなくする」項目
     page_keys: set[str] = set()
     page_fields: dict[str, set[str]] = {}
     ordered_pages: list[tuple[str, Group]] = []
@@ -226,7 +222,7 @@ def resolve(
             context_references.append((group.key or group.label, group.context_fields))
             context_keys_by_group[id(group)] = group.context_fields
             groups.append(InputGroup(
-                group.label, tuple(fields), group.hint, group.header, tuple(gates),
+                group.label, tuple(fields), group.hint, group.header,
                 group.visible_when, group.actions, group.key,
                 print_id=f"group-{group.key}" if group.key else "",
             ))
@@ -246,7 +242,6 @@ def resolve(
                 ordered_pages.append((group.key, group))
             elif wizard and not group.header and not input_keys and not fields:
                 raise ValueError(f"ウィザードの表示専用グループに項目がありません: {schema.key}.{group.label}")
-            gates.extend(group.gates)
         resolved_sections.append(InputSection(section.title, tuple(groups), key=section.key))
     missing = [item for item in schema.fields if item.key not in used and item.input_visible]
     if missing and wizard:
@@ -361,11 +356,6 @@ def resolve(
                             and source_key not in allowed_condition_fields):
                         raise ValueError(f"項目表示条件は同じページか前のページの項目だけを参照できます: {schema.key}.{source_key}")
             group_field_keys = page_fields[page_key]
-            for source_key in group.gates:
-                if source_key not in known_fields and source_key not in external_fields:
-                    raise ValueError(f"ゲートが存在しない項目を参照しています: {schema.key}.{source_key}")
-                if field_page.get(source_key) != page_key and source_key not in allowed_condition_fields:
-                    raise ValueError(f"ゲートは同じページの項目だけを参照できます: {schema.key}.{source_key}")
             preceding_fields.update(group_field_keys)
         resolved_review_fields = tuple(review_fields)
     else:

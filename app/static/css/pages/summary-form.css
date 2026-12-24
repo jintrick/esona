@@ -16,7 +16,6 @@
 /* 項目群: 左に見出し、右に項目を横並び */
 .field-group { display: grid; grid-template-columns: var(--width-label) minmax(0, 1fr); border-bottom: var(--border-width-thin) solid var(--color-line-soft); }
 .field-group:last-child { border-bottom: 0; }
-.field-group[inert] { opacity: .45; }
 .field-group > .field-label { padding: var(--space-2-5) var(--space-3); font-weight: 600; background: var(--color-surface-subtle); border-right: var(--border-width-thin) solid var(--color-line-soft); }
 .field-group > .field-label label { font-weight: 600; }
 .field-group__fields { padding: var(--space-2) var(--space-3); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-2-5); align-items: flex-start; }

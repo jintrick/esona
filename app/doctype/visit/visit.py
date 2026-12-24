@@ -75,7 +75,7 @@ INPUT_SECTIONS = (
         Group("日付", (Control("visit_date"), Control("planned_month", short="予定月（受診日が決まっていない場合のみ）")),
               key="date"),
         Group("区分・送迎", (Control("schedule_type"), Control("transport"), Control("public_car_arranged")),
-              gates=("schedule_type", "transport"), key="category-transport"),   # 定期・緊急と送迎方法を選ぶまで、時間以降は入力できない
+              key="category-transport"),
         Group("時間", (Control("departure_time"), Control("appointment_time")), key="time"),
         Group("受診先", (Control("hospital"), Control("department")), key="destination"),
         Group("内容", (Control("visit_reason"),), key="reason"),

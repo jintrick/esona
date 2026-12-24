@@ -242,14 +242,6 @@
       update();
     }
 
-  // A block with data-gated-by stays unavailable (inert, shown faded) until every named field has a value.
-    for (const block of root.querySelectorAll("[data-gated-by]")) {
-      const names = block.dataset.gatedBy.split(" ");
-      const update = () => block.toggleAttribute("inert", !names.every((name) => valueOf(name) !== ""));
-      for (const name of names) watch(name, update);
-      update();
-    }
-
     // A text field with data-empty-warning shows that warning while it is blank. It never blocks saving.
     for (const item of root.querySelectorAll(".form-field[data-empty-warning]")) {
       const input = item.querySelector("input, textarea");

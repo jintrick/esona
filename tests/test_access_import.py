@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import builtins
 import datetime as dt
+import json
 import re
 from pathlib import Path
 import sys
@@ -938,7 +939,7 @@ def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend
     assert page.index('name="transport"') < page.index('name="departure_time"')
 
 
-def test_visit_form_locks_everything_after_the_category_row_until_it_is_chosen_and_urgent_has_no_appointment(monkeypatch):
+def test_urgent_visit_has_no_appointment_time(monkeypatch):
     monkeypatch.setattr(main.db, "init_app_db", lambda: None)
     monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
     monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
@@ -948,10 +949,10 @@ def test_visit_form_locks_everything_after_the_category_row_until_it_is_chosen_a
     with TestClient(main.app) as client:
         page = client.get("/visit/421?calendar_dialog=1").text
 
-    assert page.count('data-gated-by="schedule_type transport"') == 6     # 時間・受診先・内容・同行・補足・記載
-    assert page.index('data-gated-by=') > page.index('name="transport"')  # 区分・送迎の行そのものは、鍵がかからない
-    appointment = page.split('name="appointment_time"')[1].split(">")[0]
-    assert 'data-inactive-when="schedule_type"' in appointment and "data-inactive-values" in appointment
+    from bs4 import BeautifulSoup
+    appointment = BeautifulSoup(page, "html.parser").select_one('[name="appointment_time"]')
+    assert appointment["data-inactive-when"] == "schedule_type"
+    assert json.loads(appointment["data-inactive-values"]) == ["緊急"]
 
 
 def test_visit_input_offers_the_three_transports_and_has_no_writer_floor(monkeypatch):
