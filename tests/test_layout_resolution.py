@@ -319,20 +319,6 @@ def test_wizard_rejects_field_conditions_that_depend_on_later_pages():
         main.input_layout.resolve(schema, sections, wizard=True)
 
 
-def test_wizard_rejects_gates_that_cannot_be_answered_on_the_same_page():
-    schema = FormSchema(
-        key="wizard_gate",
-        title="ゲートの確認",
-        revised="2026年12月",
-        fields=(FieldDefinition("first", "先行"), FieldDefinition("later", "後続")),
-    )
-    sections = (Section("", (
-        Group("先行", (Control("first"),), key="first"),
-        Group("後続", (Control("later"),), gates=("first",), key="later"),
-    )),)
-    with pytest.raises(ValueError):
-        main.input_layout.resolve(schema, sections, wizard=True)
-
 
 
 def _printed_page(fields, parts, values, provenance=None, source_keys=None, *, show_source=True):

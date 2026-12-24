@@ -288,7 +288,6 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 区分の見出しが読む人の役に立たない帳票は、区分の題（`Section` の title）を空にする。見出しを出さず、1つの表に連結される。
 - 別の項目に値があるあいだ入力できない欄は、項目定義の `inactive_when`（相手の項目のキー）で宣言する。動きは `app/static/js/form.js` が共通で行い、帳票ごとにスクリプトを書かない。入力できない欄は薄い灰色で表示される（`/styleguide/form-controls` に見本）。
 - 特定の値のときだけ入力できなくする欄は、`inactive_values` を足す（例: 緊急の受診は予約時間を入力できない）。
-- 別の項目（選択肢）を選ぶまで、以降のまとまりを入力できなくするときは、入力配置の `Group` の `gates`（選ぶ項目のキー）で宣言する。薄く表示され、値は消えず、そのまま送られる。
 - ポップアップの枠は `ui.dialog(id, label)` を置き、`DialogContent.attach(document.getElementById(id))` で操作する。`label` は枠のアクセシブル名。見本は `/styleguide/dialog`。
 - HTML 断片を取得する場合は `await popup.load(url, { initialize: (root) => 初期化(root) })` を呼ぶ。取得した断片の `.page-title` または `.dialog__title` が枠の見出しになる。成功時は本文要素、失敗時は `null` を返し、枠の中に失敗を表示する。
 - 手元の内容は `popup.show({ title: "見出し", content: node, initialize: (root) => 初期化(root) })` で渡す。content はノードか信頼済み HTML 文字列。`<template>` の中身は `template.content.cloneNode(true)` で渡せる。マクロの呼び出しブロックに `{% if slot == "body" %}…{% endif %}` と書いた本文を使う場合は content を省く。開いている枠に別の内容を渡すと中身と見出しが入れ替わる。

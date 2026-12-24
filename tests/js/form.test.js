@@ -232,29 +232,6 @@ describe("form entry interactions", () => {
     expect(select.disabled).toBe(false);
   });
 
-  it("keeps a gated block inert until every gating field has a value, without losing its values", async () => {
-    document.body.innerHTML = `
-      <form>
-        <input type="radio" name="schedule_type" value="定期"><input type="radio" name="schedule_type" value="緊急">
-        <input type="radio" name="transport" value="公用車あり"><input type="radio" name="transport" value="自家用車">
-        <div class="field-group" data-gated-by="schedule_type transport"><input name="hospital" value="既存の病院"></div>
-      </form>`;
-    await loadFormScript();
-    const block = document.querySelector("[data-gated-by]");
-    const choose = (value) => {
-      const radio = document.querySelector(`input[value="${value}"]`);
-      radio.checked = true;
-      radio.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    expect(block.hasAttribute("inert")).toBe(true);
-    expect(new window.FormData(document.querySelector("form")).get("hospital")).toBe("既存の病院");   // 入力できなくても、値は送られる
-
-    choose("定期");
-    expect(block.hasAttribute("inert")).toBe(true);              // 送迎方法がまだ未選択
-    choose("自家用車");
-    expect(block.hasAttribute("inert")).toBe(false);
-  });
-
   it("keeps conditional field groups hidden in the summary form styles", async () => {
     loadSummaryFormStyles();
     document.body.innerHTML = `
