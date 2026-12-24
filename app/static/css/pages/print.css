@@ -166,7 +166,20 @@
 /* margin: 0 でブラウザ既定のURL等ヘッダ・フッタを消し、余白は .print-frame と .report-sheet で確保する。
    画面用と印刷用の違いは背景・影（枠線）・外側の余白だけに留め、画面で見た形そのままに印刷されるようにする。 */
 @page { size: A4; margin: 0; }
+/* .report-sheet の帳票だけ、下の余白を .print-frame ではなく用紙側で取り、そこにページ番号を出す。
+   下の余白だけにすると、ブラウザ既定のURL等が印刷される。ページ番号を出している間は出ない。 */
+@page report-sheet {
+  margin-bottom: var(--space-print-page-inset);
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    padding-right: var(--space-print-page-inset);
+    font-family: var(--font-family);
+    font-size: var(--font-print-label);
+    color: var(--print-ink);
+  }
+}
 @media print {
-  .report-sheet { outline: 0; box-shadow: none; margin: 0; }
+  .report-sheet { page: report-sheet; outline: 0; box-shadow: none; margin: 0; }
+  .print-frame > tfoot .print-pad { height: 0; }
   .print-document { margin: 0; }
 }
