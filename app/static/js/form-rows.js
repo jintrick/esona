@@ -1,0 +1,62 @@
+// 行を追加・削除できる入力欄（window.FormRows）。HTML は ui.form_rows（_ui.html）が出す。全ページ共通で、base.html が読み込む。
+// 使い方と責務は docs/ui-guidelines.md 6.11。
+//
+// 項目名・id・label の番号は、先頭から続くように付け直す。追加と削除のたびに、付け直した後で
+// row-added（detail は足した行）か row-removed（detail は null）を1回知らせる。行の中の部品は初期化しない。
+(() => {
+  const initialized = new WeakSet();
+  const firstControl = "input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])";
+
+  function setUp(root) {
+    if (initialized.has(root)) return;
+    initialized.add(root);
+    const list = root.querySelector("ol");
+    const template = root.querySelector("[data-row-template]");
+    const add = root.querySelector("[data-row-add]");
+    // 「名前-番号」と、その前に f_ や item- などが付いた属性値の、番号の部分
+    const numbered = new RegExp(`^((?:[a-z]+[_-])?${root.dataset.formRows}-)(?:\\d+|__index__)(?=-|$)`);
+
+    function renumber(row, index) {
+      for (const element of [row, ...row.querySelectorAll("*")]) {
+        for (const attribute of element.attributes) {
+          if (attribute.name === "value") continue;
+          const next = attribute.value.replace(numbered, `$1${index}`);
+          if (next !== attribute.value) attribute.value = next;
+        }
+      }
+    }
+
+    function notify(type, detail) {
+      root.dispatchEvent(new window.CustomEvent(type, { bubbles: true, detail }));
+    }
+
+    add.addEventListener("click", () => {
+      const row = document.importNode(template.content, true).firstElementChild;
+      renumber(row, list.children.length);
+      list.append(row);
+      row.querySelector(firstControl)?.focus();
+      notify("row-added", row);
+    });
+
+    list.addEventListener("click", (event) => {
+      const row = event.target.closest("[data-row-remove]")?.closest("[data-row]");
+      if (!row) return;
+      const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      // 前の行から順に替える。替える先の番号は空いているので、ラジオの選択が別の行と混ざらない。
+      Array.from(list.children).forEach(renumber);
+      (neighbor?.querySelector("[data-row-remove]") ?? add).focus();
+      notify("row-removed", null);
+    });
+  }
+
+  function initialize(host = document) {
+    const roots = [
+      ...(host.matches?.("[data-form-rows]") ? [host] : []),
+      ...host.querySelectorAll("[data-form-rows]"),
+    ];
+    for (const root of roots) setUp(root);
+  }
+
+  window.FormRows = { initialize };
+})();

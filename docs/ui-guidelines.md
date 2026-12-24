@@ -401,6 +401,84 @@ Toast.dismiss("admission-cancel");
 - 保存できたことはボタンと読み上げで伝える。成功のトーストや可視の成功文は出さない。全画面は保存後も入力画面に残り、印刷は別の操作で行う。
 - ウィザードの「次へ」「戻る」「完了」と見直しの「変更」は入力を進める操作であり、保存は見直しの「確定して保存する」で行う。
 
+## 6.11 行を追加・削除できる入力欄は「行のコンポーネント」を使う
+
+同じ欄の組を何行も書き、行を追加・削除する所は、`ui.form_rows` を使う。見本は `/styleguide/form-rows`。
+
+### 使い方
+
+渡すのは、名前・1行分の欄の定義・最初に並べる行の3つ。
+
+| 渡すもの | 内容 |
+|---|---|
+| 名前 | 英小文字・数字・`_`。同じ画面の中で重ならないもの。項目名は `名前-番号-欄のキー`（例: `loans-0-item`）になる |
+| 欄の定義 | `FieldDefinition` の並び。欄の幅などを指定するときは `InputField` も渡せる |
+| 最初に並べる行 | `FormRow(値, 誤り)` の並び。値は「欄のキー → 値」、誤りは「欄のキー → 文言の並び」。`FormRow()` は空の行、空の並びは0行 |
+
+```python
+from app.forms.form_rows import FormRow, FormRows
+
+loans = FormRows("loans", LOAN_FIELDS, [FormRow()])
+```
+
+```jinja
+{{ ui.form_rows(loans) }}
+```
+
+```js
+window.FormRows.initialize();   // 画面の中の [data-form-rows] を動かす
+```
+
+- 行の見た目は `css/pages/summary-form.css` にあるので、`page_css` ブロックで読み込む。
+- 後から入れた HTML（ポップアップ）では、`popup.load(url, { initialize: (root) => FormRows.initialize(root) })` とする。同じ所に何度呼んでも、動きは二重に付かない。
+- 画面上部の誤りの一覧は、`ui.error_summary` に「`名前-番号-欄のキー` → 文言の並び」を渡す。行の欄へ移れる。
+
+### 知らせ
+
+追加と削除のたびに、番号を付け直してフォーカスを移した後で、1回知らせる。イベントは `[data-form-rows="名前"]` の要素から出て、親へ伝わる。どのコンポーネントかは `event.target.dataset.formRows` で分かる。
+
+| イベント | `detail` |
+|---|---|
+| `row-added` | 足した行の要素 |
+| `row-removed` | `null` |
+
+行の中の部品は初期化しない。文字数の表示、「その他（自由入力）」、時刻の有効化、「なし」の排他を使うときは、足した行に **1回だけ** `SummaryForm.initialize(event.detail)` を呼ぶ（`js/form.js` を読み込む）。`SummaryForm.initialize` は、同じ要素に2回呼ぶと処理が二重に付く。コンポーネント全体や画面全体に呼び直さない。
+
+```js
+document.querySelector('[data-form-rows="works"]').addEventListener("row-added", (event) => {
+  window.SummaryForm.initialize(event.detail);
+});
+```
+
+### 責務
+
+| | 内容 |
+|---|---|
+| 受け取るもの | 名前、1行分の欄の定義、最初に並べる行の値と誤り |
+| すること | 行と追加用の空の行の HTML を出す。行を追加・削除する。項目名・id・label の番号を付け直す。追加した行の最初の欄へ、削除した後は隣の行の削除ボタン（行が無ければ追加ボタン）へ、フォーカスを移す |
+| 知らせること | 行が増えた・減ったこと |
+| 知らないこと | 欄の意味、利用者選択、行の値を使った計算、送信された値の読み取り・検証・保存、空の行を捨てること、保存していない変更の判定、印刷、どの帳票で使われているか、行の中の部品の初期化 |
+
+### 使う側が書くこと
+
+送信された値は、使う側が読み取り、検証し、保存する。
+
+```python
+numbers = sorted({int(m[1]) for name in form if (m := re.fullmatch(r"loans-(\d+)-\w+", name))})
+rows = [FormRow({field.key: form.get(f"loans-{n}-{field.key}", "") for field in LOAN_FIELDS}) for n in numbers]
+```
+
+- 複数選ぶ欄は `form.getlist` で受け取る。
+- どのチェックも付いていないチェックだけの行は、ブラウザーが何も送らないので、その行が無かったように見える。
+- 保存済みの記録を直す画面では、行を消しただけだと `save-form.js` が変更と判定しないことがある（画面から無くなった欄を比較から外すため）。
+- 誤りのある画面で行を削除しても、画面上部の誤りの一覧は保存したときのまま残り、リンクが別の行を指すことがある。
+
+### 行の中で使えないもの
+
+- ほかの欄の値で変わる指定（`inactive_when`、`time_slot_rule`）は、行の中の別の欄を相手にできない。
+- `Control` の `visible_when`・`actions`・`empty_warning`・`time_suggestion`・`value_suggestion` は働かない。
+- 候補つきの文字欄（`kind="suggest"`）を使う画面は、テンプレートに `suggestions`（空の辞書でよい）を渡し、`{% import "_ui.html" as ui with context %}` と書く。
+
 ## 7. 決まり
 
 リンターで検査するもの:

@@ -45,6 +45,7 @@ from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
 from app.forms.input import bind_input, resolve_layout as _resolved_input_layout, visible_values
 from app.forms import wizard as form_wizard
+from app.forms.form_rows import FormRow, FormRows
 from app.forms.form_schema import ALL_DAY_TIME_SLOTS, FieldDefinition, FormSchema
 from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms.print_layout import PrintNode
@@ -2658,6 +2659,7 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("saved-record-choice", "saved_record_choice（ほかの帳票の記録を選んで写す）", "帳票入力部品", "styleguide/saved-record-choice.html", _SG_FORM_CSS),
     StyleguidePage("source-legend", "source_legend（データの出どころ）", "帳票入力部品", "styleguide/source-legend.html", _SG_FORM_CSS),
     StyleguidePage("imported-value", "取り込んだ値の枠（i-MEDIC から取り込んだ項目）", "帳票入力部品", "styleguide/imported-value.html", _SG_FORM_CSS),
+    StyleguidePage("form-rows", "form_rows（行を追加・削除できる入力欄）", "帳票入力部品", "styleguide/form-rows.html", _SG_FORM_CSS),
     StyleguidePage("form-wizard", "ウィザード（入力ページと見直し）", "ウィザード部品", "styleguide/form-wizard.html", _SG_WIZARD_CSS),
     StyleguidePage("print-node", "print_node（意味構造で組む印刷面）", "印刷部品", "styleguide/print-node.html", _SG_PRINT_CSS),
     StyleguidePage("report-callout", "report_callout（印刷帳票の左上隅の枠つき強調）", "印刷部品", "styleguide/report-callout.html", _SG_PRINT_CSS),
@@ -2769,6 +2771,33 @@ _SG_RESIDENTS: list[dict[str, Any]] = [
 ]
 
 
+def _styleguide_form_rows() -> dict[str, Any]:
+    """行を追加・削除できる入力欄の見本。欄の種類も数も違う2つの例と、同じ欄をポップアップに入れる例。"""
+    loan_fields = (
+        FieldDefinition("item", "品名", maxlen=40),
+        FieldDefinition("quantity", "数量", kind="number", unit="個"),
+        FieldDefinition("lent_on", "貸出日", kind="date"),
+    )
+    work_fields = (
+        FieldDefinition("started_at", "開始時刻", kind="time"),
+        FieldDefinition("place", "場所", kind="choice", options=("花壇", "畑", "温室")),
+        FieldDefinition("tools", "使った道具", kind="multi", options=("じょうろ", "スコップ", "はさみ")),
+        FieldDefinition("watered", "水やりをした", kind="check"),
+        FieldDefinition("note", "様子", kind="textarea", maxlen=200),
+    )
+    work_rows = (FormRow({"place": "花壇", "tools": ["じょうろ"]}), FormRow({"place": "畑"}))
+    error = "数字で入力してください。"
+    return {
+        "sg_loans": FormRows("loans", loan_fields, (
+            FormRow({"item": "車いす", "quantity": "1"}),
+            FormRow({"item": "杖", "quantity": "二"}, {"quantity": [error]}),
+        )),
+        "sg_row_errors": {"loans-1-quantity": [error]},
+        "sg_works": FormRows("works", work_fields, work_rows),
+        "sg_popup_works": FormRows("popup_works", work_fields, work_rows),
+    }
+
+
 @app.get("/styleguide/{key}", response_class=HTMLResponse)
 def styleguide_page(request: Request, key: str):
     """部品ごとの見本ページ。その部品に必要な CSS だけを読み込む。"""
@@ -2785,4 +2814,6 @@ def styleguide_page(request: Request, key: str):
         context["sg_registration_picker"] = render_resident_choice(
             request, resident_picker.by_registration, people=_SG_RESIDENTS,
         )
+    if key == "form-rows":
+        context.update(_styleguide_form_rows())
     return templates.TemplateResponse(request, page.template, context)

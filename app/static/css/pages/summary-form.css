@@ -22,6 +22,10 @@
 .field-group__fields > .field-hint { flex-basis: 100%; }
 .field-group--long-answer .field-group__fields { display: block; }
 
+/* 行を追加・削除できる入力欄（ui.form_rows）。行は項目群と同じ枠で、項目名の列の代わりに右端に削除ボタンを置く。 */
+.form-rows__list { list-style: none; margin: 0; padding: 0; }
+.field-group--row { grid-template-columns: minmax(0, 1fr) auto; }
+
 /* 見出しの帯に出すまとまり。ポップアップ（帯は .dialog__bar）でも全画面（.form-header）でも、項目名を出さず値を詰めて並べる */
 .field-group--header { display: block; border: 0; }
 .field-group--header > .field-label { display: none; }

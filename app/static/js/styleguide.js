@@ -65,3 +65,38 @@ for (const host of document.querySelectorAll("[data-sg-resident-choice]")) {
     if (output) output.textContent = `選ばれた人の内部キー（ptid）: ${event.detail}`;
   });
 }
+
+// 行を追加・削除できる入力欄（form_rows）の見本。受け取った知らせの名前・回数・項目名を出す。
+let rowEventCount = 0;
+function setUpRowsDemo(host) {
+  window.FormRows.initialize(host);
+  const show = (event) => {
+    rowEventCount += 1;
+    const names = [...new Set(Array.from(event.target.querySelectorAll("ol [name]"), (control) => control.name))];
+    const output = document.querySelector("[data-sg-row-events]");
+    if (output) output.textContent = `${event.type}（${rowEventCount}回目、${event.target.dataset.formRows}）: ${names.join(", ")}`;
+  };
+  // 足した行の中の部品は、使う側が、その行に1回だけ初期化する。
+  host.addEventListener("row-added", (event) => {
+    window.SummaryForm.initialize(event.detail);
+    show(event);
+  });
+  host.addEventListener("row-removed", show);
+}
+
+const rowsDialog = document.getElementById("sg-form-rows-dialog");
+if (rowsDialog) {
+  // 最初からある分の欄の初期化は、form.js がページを開いたときに行う。
+  for (const host of document.querySelectorAll("[data-sg-form-rows]")) setUpRowsDemo(host);
+  const popup = window.DialogContent.attach(rowsDialog);
+  document.querySelector("[data-sg-form-rows-open]").addEventListener("click", () => {
+    popup.show({
+      title: "行の入力の見本",
+      content: document.getElementById("sg-form-rows-body").content.cloneNode(true),
+      initialize: (root) => {
+        window.SummaryForm.initialize(root);
+        for (const host of root.querySelectorAll("[data-sg-form-rows]")) setUpRowsDemo(host);
+      },
+    });
+  });
+}
