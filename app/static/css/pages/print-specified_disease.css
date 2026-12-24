@@ -1,1 +1,621 @@
 /* 所定疾患施設療養費対象者報告固有の印刷スタイル。 */
+.report-sheet[data-print-form="specified_disease"] {
+  /* ページ全体のグリッド配置と共通リセット */
+  .print-frame > tbody > tr > td {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: 0;
+  }
+
+  dl,
+  dd,
+  ul,
+  ol {
+    margin: 0;
+    padding: 0;
+  }
+
+  /* 左上の病名囲みとヘッダー */
+  .report-callout {
+    grid-column: 1 / 4;
+    grid-row: 1;
+    align-self: center;
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    text-align: center;
+  }
+
+  .report-header,
+  .report-header__title,
+  .report-meta {
+    display: contents;
+  }
+
+  .report-title {
+    grid-column: 4 / -1;
+    grid-row: 1;
+    align-self: center;
+    padding-left: var(--space-3);
+    text-align: center;
+    letter-spacing: 0.08em;
+  }
+
+  .report-header__value {
+    grid-column: 1 / 9;
+    grid-row: 3;
+    align-self: end;
+    margin-top: var(--space-4);
+    padding-bottom: var(--space-0-5);
+    font-size: var(--font-print-label);
+    font-weight: 400;
+
+    &::before {
+      content: "対象報告書（";
+    }
+
+    &::after {
+      content: "）";
+    }
+  }
+
+  [data-print-id="specified_disease-report-written-date"] {
+    display: none;
+  }
+
+  :where([data-print-id="specified_disease-report-resident-id"]) {
+    grid-column: 1 / 3;
+    grid-row: 4;
+    align-self: end;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    margin-top: var(--space-4);
+    padding: 0 var(--space-1) var(--space-0-5);
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+
+    .report-meta__label {
+      font-size: var(--font-print-sm);
+      font-weight: 700;
+    }
+
+    .report-meta__value {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-value);
+    }
+  }
+
+  /* 利用者情報 */
+  [data-print-id="resident"] {
+    grid-column: 3 / -1;
+    grid-row: 4;
+    align-self: end;
+    margin-top: var(--space-4);
+    padding-bottom: var(--space-0-5);
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+
+    > .section-heading {
+      display: none;
+    }
+
+    > dl {
+      grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+      align-items: baseline;
+      column-gap: 0;
+    }
+
+    dt {
+      font-size: var(--font-print-discharge-10-5);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    dd {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-md);
+    }
+
+    [data-print-id="resident-name"] > dd {
+      font-size: var(--font-print-heading);
+    }
+
+    [data-print-id="resident-birth-date"] {
+      width: auto;
+      margin-left: var(--space-2);
+    }
+
+    [data-print-id="resident-age"] {
+      grid-column: 3;
+      width: auto;
+      justify-self: start;
+
+      > dt {
+        display: none;
+      }
+
+      > dd {
+        display: inline-flex;
+        align-items: baseline;
+
+        &::before {
+          content: "（";
+        }
+
+        &::after {
+          content: "）";
+        }
+      }
+
+      [data-print-role="unit"] {
+        font-size: var(--font-md);
+      }
+    }
+
+    [data-print-id="resident-sex"] {
+      grid-column: 4;
+      margin-left: var(--space-2);
+    }
+
+    [data-print-id="resident-care-level"] {
+      grid-column: 5;
+      margin-left: var(--space-2);
+    }
+  }
+
+  :where([data-print-id="resident"] > dl > div) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+  }
+
+  .print-frame > tbody > tr > td:not(:has([data-print-id="specified_disease-report-resident-id"]:not([data-print-state="empty"], [data-print-hidden="true"]))) [data-print-id="resident"] {
+    grid-column-start: 1;
+  }
+
+  /* 算定要件 */
+  [data-print-id="section-billing-requirements"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-top: var(--space-3);
+
+    > .section-heading {
+      display: none;
+    }
+
+    ul {
+      list-style: none;
+      font-size: var(--font-print-discharge-10-5);
+      line-height: 1.45;
+    }
+
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-0-5);
+      margin-bottom: var(--space-1);
+
+      &::before {
+        content: "・";
+        flex-shrink: 0;
+      }
+    }
+  }
+
+  /* 診断・治療（医師名は上段、病名・診断日・治療期間は下段） */
+  :where([data-print-id="diagnosis-and-treatment"], [data-print-id="diagnosis-and-treatment"] > dl) {
+    display: contents;
+  }
+
+  [data-print-id="diagnosis-and-treatment"] > .section-heading {
+    display: none;
+  }
+
+  :where([data-print-id="doctor_name"]) {
+    grid-column: 9 / -1;
+    grid-row: 3;
+    align-self: end;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+    padding: 0 var(--space-2) var(--space-0-5);
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+
+    > dt {
+      font-size: var(--font-print-sm);
+      white-space: nowrap;
+    }
+
+    > dd {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-heading);
+    }
+  }
+
+  :where([data-print-id="disease_name"], [data-print-id="diagnosis_date"], [data-print-id="treatment-period"]) {
+    grid-row: 5;
+    align-self: end;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+    padding: 0 var(--space-2) var(--space-0-5) var(--space-1);
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+
+    > dt {
+      font-size: var(--font-print-sm);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    > dd {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-lg);
+    }
+  }
+
+  [data-print-id="disease_name"] {
+    grid-column: 1 / 4;
+
+    > dd {
+      font-size: var(--font-print-heading);
+    }
+  }
+
+  [data-print-id="diagnosis_date"] {
+    grid-column: 4 / 7;
+  }
+
+  [data-print-id="treatment-period"] {
+    grid-column: 7 / -1;
+
+    > dd > dl {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: baseline;
+      gap: var(--space-1);
+    }
+
+    :is([data-print-id="treatment_from"], [data-print-id="treatment_to"]) > dt {
+      display: none;
+    }
+
+    [data-print-role="value"] {
+      white-space: nowrap;
+    }
+
+    &:has([data-print-id="treatment_from"]:not([data-print-state="empty"], [data-print-hidden="true"])) [data-print-id="treatment_to"]::before {
+      content: "～";
+      margin-right: var(--space-1);
+    }
+  }
+
+  :where([data-print-id="treatment_to"], [data-print-part="end"]) {
+    display: flex;
+    align-items: baseline;
+  }
+
+  .print-frame > tbody > tr > td:not(:has([data-print-id="disease_name"]:not([data-print-state="empty"], [data-print-hidden="true"]))) [data-print-id="diagnosis_date"] {
+    grid-column-start: 1;
+  }
+
+  .print-frame > tbody > tr > td:not(:has([data-print-id="diagnosis_date"]:not([data-print-state="empty"], [data-print-hidden="true"]))) [data-print-id="disease_name"] {
+    grid-column-end: 7;
+  }
+
+  .print-frame > tbody > tr > td:not(:has([data-print-id="treatment-period"]:not([data-print-state="empty"], [data-print-hidden="true"]))) [data-print-id="diagnosis_date"] {
+    grid-column-end: -1;
+  }
+
+  /* 治療内容（見出しと4つの表の共通枠） */
+  [data-print-id="treatment-content"] {
+    grid-column: 1 / -1;
+    margin-top: var(--space-4);
+
+    > .section-heading {
+      display: inline-block;
+      width: auto;
+      margin: 0 0 var(--space-2);
+      padding: 0 var(--space-4) var(--space-0-5) var(--space-2);
+      border-top: 0;
+      border-bottom: var(--border-width-thin) solid var(--print-ink);
+      font-size: var(--font-print-label);
+    }
+
+    > dl {
+      display: grid;
+      gap: var(--space-3);
+    }
+  }
+
+  :where([data-print-id="medication"], [data-print-id="tests"], [data-print-id="infusions"], [data-print-id="procedures"]) {
+    display: grid;
+    grid-template-columns: 4.5em minmax(0, 1fr);
+    border: var(--border-width-thin) solid var(--print-ink);
+
+    > dt {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-2) var(--space-1);
+      border-right: var(--border-width-thin) solid var(--print-ink);
+      font-size: var(--font-print-label);
+      font-weight: 700;
+      text-align: center;
+    }
+  }
+
+  /* 期間パーツ共通（投薬・点滴） */
+  :where([data-print-part="period"]) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1-5);
+    white-space: nowrap;
+
+    > dt {
+      font-size: var(--font-print-sm);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    > dd {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-md);
+
+      > dl {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+    }
+
+    :is([data-print-part="start"], [data-print-part="end"]) > dt {
+      display: none;
+    }
+
+    [data-print-role="value"] {
+      white-space: nowrap;
+    }
+
+    &:has([data-print-part="start"]:not([data-print-state="empty"], [data-print-hidden="true"])) [data-print-part="end"]::before {
+      content: "～";
+      margin-right: var(--space-1);
+    }
+  }
+
+  /* 投薬 */
+  [data-print-id="medication"] {
+    > dd > ol {
+      list-style: none;
+      margin-bottom: calc(-1 * var(--border-width-thin));
+    }
+
+    li {
+      border-bottom: var(--border-width-thin) dotted var(--print-muted);
+
+      > dl {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: baseline;
+        gap: var(--space-1) var(--space-2-5);
+        padding: var(--space-1-5) var(--space-2);
+      }
+    }
+
+    :is([data-print-part="drug"], [data-print-part="days"]) > dt {
+      display: none;
+    }
+
+    :is([data-print-part="drug"], [data-print-part="days"]) > dd {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-md);
+    }
+
+    [data-print-part="days"] {
+      white-space: nowrap;
+
+      > dd::before {
+        content: "（";
+      }
+
+      > dd::after {
+        content: "）";
+      }
+    }
+  }
+
+  /* 検査・処置の共通行レイアウト */
+  :is([data-print-id="tests"], [data-print-id="procedures"]) > dd > dl {
+    margin-bottom: calc(-1 * var(--border-width-thin));
+  }
+
+  :where([data-print-id="tests"] > dd > dl > div, [data-print-id="procedures"] > dd > dl > div) {
+    display: grid;
+    grid-template-columns: 11em minmax(0, 1fr);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+
+    > dt {
+      display: flex;
+      align-items: center;
+      padding: var(--space-1-5) var(--space-2);
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      font-size: var(--font-print-sm);
+      font-weight: 700;
+    }
+
+    > dd {
+      padding: var(--space-1-5) var(--space-2);
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-md);
+    }
+  }
+
+  /* 検査 */
+  [data-print-id="tests"] {
+    [data-print-id="urine-examination"] > dd > dl {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-4);
+    }
+
+    :is([data-print-id="blood_test_note"], [data-print-id="other_test_note"]) > dt {
+      display: none;
+    }
+  }
+
+  :where([data-print-id="urine-examination"] > dd > dl > div) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-0-5);
+
+    > dt {
+      font-family: var(--font-family);
+      font-size: var(--font-print-label);
+    }
+
+    > dd::before {
+      content: "（";
+      margin-right: var(--space-0-5);
+    }
+
+    > dd::after {
+      content: "）";
+      margin-left: var(--space-0-5);
+    }
+  }
+
+  /* 点滴 */
+  [data-print-id="infusions"] {
+    > dd > ul {
+      list-style: none;
+    }
+
+    > dd > dl {
+      margin-bottom: calc(-1 * var(--border-width-thin));
+    }
+
+    &:not(:has([data-print-id="treatment-other_infusion"]:not([data-print-state="empty"], [data-print-hidden="true"]))) > dd > ul {
+      margin-bottom: calc(-1 * var(--border-width-thin));
+    }
+
+    :is(li[data-print-part="infusion"] > h3, [data-print-id="treatment-other_infusion"] > dt) {
+      display: flex;
+      align-items: center;
+      margin: 0;
+      padding: var(--space-1-5) var(--space-2);
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      font-size: var(--font-print-sm);
+      font-weight: 700;
+    }
+
+    li[data-print-part="infusion"] > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3);
+      padding: var(--space-1-5) var(--space-2);
+    }
+
+    [data-print-part="period"] {
+      margin-left: auto;
+    }
+
+    :is([data-print-part="amount"], [data-print-id="unasyn_times"], [data-print-id="other_infusion_note"]) > dt {
+      display: none;
+    }
+
+    :is([data-print-part="amount"], [data-print-id="unasyn_times"]) > dd,
+    [data-print-id="treatment-other_infusion"] > dd {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-md);
+    }
+
+    [data-print-id="treatment-other_infusion"] > dd {
+      padding: var(--space-1-5) var(--space-2);
+    }
+  }
+
+  :where([data-print-id="infusions"] li[data-print-part="infusion"], [data-print-id="treatment-other_infusion"]) {
+    display: grid;
+    grid-template-columns: 13.5em minmax(0, 1fr);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+  }
+
+  /* 処置 */
+  [data-print-id="procedures"] {
+    [data-print-id="treatment-oxygen"] > dd > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-4);
+    }
+
+    [data-print-id="treatment-nebulizer"] > dd > dl {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-1) var(--space-3);
+    }
+
+    :is([data-print-id="oxygen_flow"], [data-print-id="nebulizer_times"], [data-print-id="nebulizer_days"], [data-print-id="other_procedure_note"]) > dt {
+      display: none;
+    }
+
+    [data-print-id="nebulizer_times"] {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    [data-print-id="nebulizer_days"] {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    [data-print-id="nebulizer_saline"] {
+      grid-column: 1;
+    }
+
+    [data-print-id="nebulizer_bisolvon"] {
+      grid-column: 2;
+    }
+
+    [data-print-id="nebulizer_benetolin"] {
+      grid-column: 3;
+    }
+  }
+
+  :where([data-print-id="oxygen_device"]) {
+    display: flex;
+    align-items: baseline;
+
+    > dt {
+      font-family: var(--font-family);
+      font-size: var(--font-print-sm);
+
+      &::after {
+        content: "：";
+      }
+    }
+  }
+
+  :where([data-print-id="nebulizer_saline"], [data-print-id="nebulizer_bisolvon"], [data-print-id="nebulizer_benetolin"]) {
+    grid-row: 2;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+
+    > dt {
+      font-family: var(--font-family);
+      font-size: var(--font-print-sm);
+    }
+  }
+
+  /* フッター */
+  .report-footer {
+    grid-column: 1 / -1;
+    margin-top: var(--space-4);
+    padding-top: 0;
+    border-top: 0;
+    font-size: var(--font-print-sm);
+  }
+}
