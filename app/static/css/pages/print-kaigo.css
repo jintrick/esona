@@ -1,1 +1,452 @@
 /* 介護サマリー固有の印刷スタイル。 */
+
+.report-sheet[data-print-form="kaigo"] {
+  font-family: var(--font-family);
+  font-size: var(--font-print-discharge-9-5);
+  line-height: 1.35;
+
+  /* 共通リセットと基本タイポグラフィ */
+  dl, dd, ul, ol, h3 {
+    margin: 0;
+    padding: 0;
+  }
+
+  ul, ol {
+    list-style: none;
+  }
+
+  dt, h3 {
+    font-size: var(--font-print-discharge-9);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  [data-print-role="value"],
+  [data-print-role="suffix"] {
+    font-family: var(--font-family-print-value);
+    font-size: var(--font-print);
+  }
+
+  [data-print-role="unit"] {
+    font-size: var(--font-print-discharge-8-5);
+  }
+
+  .report-section {
+    margin-top: 0;
+    padding: var(--space-1) var(--space-2);
+    border-inline: var(--border-width-thin) solid var(--print-ink);
+    break-inside: avoid;
+  }
+
+  .report-section > .section-heading {
+    width: fit-content;
+    margin: 0 0 var(--space-0-5);
+    padding: var(--space-0-25) var(--space-1-5);
+    border: var(--border-width-thin) solid var(--print-ink);
+    font-size: var(--font-print-discharge-9-5);
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  /* ヘッダー */
+  .report-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-0-5);
+    margin-bottom: var(--space-0-5);
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .report-header__title {
+    justify-content: center;
+  }
+
+  .report-title {
+    font-size: var(--font-xl);
+    letter-spacing: 0.15em;
+  }
+
+  .report-meta {
+    justify-content: space-between;
+    width: 100%;
+    font-size: var(--font-print-discharge-10-5);
+  }
+
+  [data-print-id="kaigo-report-resident-id"] {
+    order: -1;
+  }
+
+  [data-print-id="kaigo-report-meta"] [data-print-role="value"] {
+    font-family: var(--font-family);
+    font-size: var(--font-print-discharge-10-5);
+  }
+
+  /* 利用者 */
+  [data-print-id="resident"] {
+    padding: 0;
+    border-block: var(--border-width-thin) solid var(--print-ink);
+
+    > .section-heading {
+      display: none;
+    }
+
+    > dl {
+      grid-template-columns: minmax(0, 42fr) auto minmax(0, 22fr) minmax(0, 18fr) minmax(0, 32fr);
+      align-items: stretch;
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+      padding: var(--space-1) var(--space-2);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="resident-name"],
+    [data-print-id="resident-birth-date"],
+    [data-print-id="resident-age"],
+    [data-print-id="resident-sex"],
+    [data-print-id="resident-care-level"] {
+      border-top: 0;
+    }
+
+    [data-print-id="resident-birth-date"],
+    [data-print-id="resident-sex"],
+    [data-print-id="resident-care-level"],
+    [data-print-id="resident-address"] {
+      border-left: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="resident-name"] {
+      grid-column: 1;
+      grid-row: 1 / 3;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0;
+
+      [data-print-role="value"],
+      [data-print-role="suffix"] {
+        font-size: var(--font-lg);
+      }
+
+      rt {
+        font-family: var(--font-family);
+        font-size: var(--font-print-discharge-8);
+      }
+    }
+
+    [data-print-id="resident-birth-date"] {
+      grid-column: 2;
+      grid-row: 1;
+      width: auto;
+      padding-right: var(--space-0-5);
+    }
+
+    [data-print-id="resident-age"] {
+      grid-column: 3;
+      grid-row: 1;
+      width: auto;
+      justify-self: stretch;
+      padding-left: var(--space-0-5);
+
+      > dt {
+        display: none;
+      }
+
+      > dd::before {
+        content: "(";
+      }
+
+      > dd::after {
+        content: ")";
+      }
+    }
+
+    [data-print-id="resident-sex"] {
+      grid-column: 4;
+      grid-row: 1;
+    }
+
+    [data-print-id="resident-care-level"] {
+      grid-column: 5;
+      grid-row: 1;
+    }
+
+    [data-print-id="resident-address"] {
+      grid-column: 2 / 6;
+      grid-row: 2;
+    }
+  }
+
+  /* 食事・口腔ケア・入浴・移動・起居移乗・更衣・睡眠の共通レイアウト */
+  :is([data-print-id="meals"],
+    [data-print-id="oral-care"],
+    [data-print-id="bathing"],
+    [data-print-id="mobility"],
+    [data-print-id="bed-and-transfer"],
+    [data-print-id="dressing"],
+    [data-print-id="sleep"]) {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3-5);
+      padding-inline: var(--space-2);
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+  }
+
+  /* 各セクションの備考行（外枠にぶつからない点線で区切る） */
+  :is([data-print-id="shokuji_note"],
+    [data-print-id="koku_note"],
+    [data-print-id="nyuyoku_note"],
+    [data-print-id="ido_note"],
+    [data-print-id="kikyo_note"],
+    [data-print-id="koi_note"],
+    [data-print-id="suimin_note"]) {
+    flex-basis: 100%;
+    padding-top: var(--space-1);
+    border-top: var(--border-width-thin) dotted var(--print-ink);
+  }
+
+  /* 口腔ケア */
+  [data-print-id="oral-care"] {
+    [data-print-id="dentures"] {
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-1);
+      }
+
+      > dd dt {
+        display: none;
+      }
+
+      [data-print-id="gishi_pos"] {
+        > dd::before {
+          content: "(";
+        }
+
+        > dd::after {
+          content: ")";
+        }
+
+        :where(& ul, & li) {
+          display: inline;
+        }
+
+        li:not(:last-child)::after {
+          content: "・";
+        }
+      }
+    }
+  }
+
+  /* 排せつ */
+  [data-print-id="excretion"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3-5);
+      padding-inline: var(--space-2);
+      border-top: 0;
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+
+    ul[data-print-part="wear-period"] {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+      margin-top: var(--space-1);
+      padding: var(--space-1) var(--space-2) 0;
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    :where(& li[data-print-part="wear-period"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+    }
+
+    li[data-print-part="wear-period"]:not(:last-child) {
+      padding-bottom: var(--space-1);
+      border-bottom: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    li[data-print-part="wear-period"] {
+      > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-3);
+        flex: 1;
+      }
+
+      :where(& > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1-5);
+      }
+    }
+
+    [data-print-part="clothing"] {
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-2);
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+
+      [data-print-part="kind"] > dt {
+        display: none;
+      }
+    }
+
+    :is([data-print-part="kind"], [data-print-part="method"]) {
+      :where(& ul, & li) {
+        display: inline;
+      }
+
+      li:not(:last-child)::after {
+        content: "、";
+      }
+    }
+
+    [data-print-id="haisetsu_note"] {
+      flex-basis: 100%;
+      margin-top: var(--space-1);
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+  }
+
+  /* 移動 */
+  [data-print-id="mobility"] {
+    [data-print-id="mobility-method"],
+    [data-print-id="mobility-aids"] {
+      flex-basis: 100%;
+
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-2-5);
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+    }
+
+    [data-print-id="mobility-aids"] {
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="ido_how"] > dt,
+    [data-print-id="hojogu"] > dt,
+    [data-print-id="hojogu_other"] > dt {
+      display: none;
+    }
+
+    :is([data-print-id="ido_how"], [data-print-id="hojogu"]) {
+      :where(& ul, & li) {
+        display: inline;
+      }
+
+      li:not(:last-child)::after {
+        content: "、";
+      }
+    }
+
+    [data-print-id="hojogu_other"] {
+      > dd::before {
+        content: "(";
+      }
+
+      > dd::after {
+        content: ")";
+      }
+    }
+  }
+
+  /* 身体状況 */
+  [data-print-id="physical-condition"] {
+    ul[data-print-part="condition"] {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-0-5);
+      padding-inline: var(--space-2);
+    }
+
+    :where(& li[data-print-part="condition"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+    }
+
+    li[data-print-part="condition"]:not(:last-child) {
+      padding-bottom: var(--space-0-5);
+      border-bottom: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    li[data-print-part="condition"] {
+      > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-2);
+      }
+
+      dt {
+        display: none;
+      }
+    }
+  }
+
+  /* 問題行動、その他・リハビリより */
+  :is([data-print-id="section-mondai"],
+    [data-print-id="section-riha"]) > div {
+    padding-left: var(--space-3);
+  }
+
+  /* フッター */
+  .report-footer {
+    margin-top: 0;
+    padding-top: var(--space-1);
+    font-size: var(--font-print-discharge-10-5);
+
+    [data-print-role="value"],
+    [data-print-role="suffix"] {
+      font-family: var(--font-family);
+      font-size: var(--font-print-discharge-10-5);
+    }
+
+    [data-print-id="report-writer"] {
+      margin-left: auto;
+    }
+  }
+}
