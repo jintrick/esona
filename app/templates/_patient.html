@@ -1,7 +1,7 @@
 {# i-MEDIC から取得した基本情報と病名（入力画面用）。入力はできない。 #}
 <section class="panel">
   <table class="kv-table">
-    <tr><th class="field-label">ID</th><td class="field-value">{{ basic.resident_number or "" }}</td><th class="field-label">氏名</th><td class="field-value"><span class="resident-kana">{{ basic.kana or "" }}</span><br><span class="resident-name">{{ basic.name or "" }}　様</span></td>
+    <tr><th class="field-label">ID</th><td class="field-value">{{ basic.resident_number or "" }}</td><th class="field-label">氏名</th><td class="field-value">{{ basic.kana or "" }}<br>{{ basic.name or "" }}　様</td>
         <th class="field-label">性別</th><td class="field-value">{{ basic.sex or "" }}</td></tr>
     <tr><th class="field-label">生年月日</th><td class="field-value" colspan="3">{{ basic.birth_date|wareki }}{% if basic.age is not none %}（{{ basic.age }}歳）{% endif %}</td>
         <th class="field-label">要介護度</th><td class="field-value">{{ basic.care_level or "" }}</td></tr>
