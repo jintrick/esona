@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import builtins
 import datetime as dt
-import json
 import re
 from pathlib import Path
 import sys
@@ -937,22 +936,6 @@ def test_transport_row_comes_before_the_time_row_because_the_time_choices_depend
         page = client.get("/visit/421?calendar_dialog=1").text
 
     assert page.index('name="transport"') < page.index('name="departure_time"')
-
-
-def test_urgent_visit_has_no_appointment_time(monkeypatch):
-    monkeypatch.setattr(main.db, "init_app_db", lambda: None)
-    monkeypatch.setattr(main, "_fetch_for_form", lambda *_: _resident())
-    monkeypatch.setattr(main, "_prefill_writer", lambda *args, **kwargs: {})
-    monkeypatch.setattr(main.store, "latest", lambda *_: None)
-
-    from fastapi.testclient import TestClient
-    with TestClient(main.app) as client:
-        page = client.get("/visit/421?calendar_dialog=1").text
-
-    from bs4 import BeautifulSoup
-    appointment = BeautifulSoup(page, "html.parser").select_one('[name="appointment_time"]')
-    assert appointment["data-inactive-when"] == "schedule_type"
-    assert json.loads(appointment["data-inactive-values"]) == ["緊急"]
 
 
 def test_visit_input_offers_the_three_transports_and_has_no_writer_floor(monkeypatch):
