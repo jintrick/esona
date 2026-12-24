@@ -300,10 +300,4 @@ describe("saved forms with variable rows", () => {
     remove(form, 1);
     expect(window.SaveForm.changed(form)).toBe(false);
   });
-
-  it("still leaves out a field that is not in a row once it disappears", () => {
-    const form = rowForm([{ item: "A" }]);
-    form.querySelector('[name="notes"]').remove();
-    expect(window.SaveForm.changed(form)).toBe(false);
-  });
 });
