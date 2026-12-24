@@ -29,6 +29,8 @@ form.nursing-care-form {
   font-size: var(--font-sm);
   font-weight: 600;
   border-bottom: var(--border-width-medium) solid var(--color-line);
+  /* 見出し行を固定している間、罫線は本文と一緒に流れるので、下の線を影で描く */
+  box-shadow: inset 0 calc(-1 * var(--border-width-medium)) 0 var(--color-line);
   vertical-align: bottom;
 }
 
