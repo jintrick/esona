@@ -14,8 +14,8 @@ from app.forms.access_migration import AccessColumn, AccessMigration, AccessRows
 from app.forms.definition import FormDefinition
 from app.forms.input import bind_input
 from app.forms.form_schema import FieldDefinition, FormSchema
-from app.forms.input_layout import Control, Group, Section
-from app.forms.print_layout import rows_part, value_part
+from app.forms.input_layout import Control, Group, Section, ValueCondition
+from app.forms.print_layout import PrintNode, resolve as resolve_print_layout, rows_part, value_part
 from app.importer import Imported
 from tests.html_query import field_value
 
@@ -53,15 +53,28 @@ LOAN = FormDefinition(
 )
 
 
+LENDING = FieldDefinition("lending", "貸出あり", "check")
+# 可変行のまとまりに表示条件を付けた版。
+CONDITIONAL_LOAN = replace(
+    LOAN,
+    schema=replace(SCHEMA, fields=(*SCHEMA.fields, LENDING)),
+    input_sections=(Section("貸出", (
+        Group("貸出あり", (Control("lending"),), key="lending"),
+        Group("貸出", (Control("loans"),), key="loans", visible_when=ValueCondition((("lending", (True,)),))),
+    ), key="loans"),),
+)
+
+
 @pytest.fixture
-def client(monkeypatch):
-    register_form_definitions((LOAN,))
+def client(monkeypatch, request):
+    loan = getattr(request, "param", LOAN)
+    register_form_definitions((loan,))
     empty = Imported(basic={}, diseases=[], items={})
     monkeypatch.setattr(main.importer, "fetch", lambda _: empty)
     monkeypatch.setattr(main.store, "latest", lambda *args: None)
     monkeypatch.setattr(main, "_operator", lambda request: None)
     for mapping, key, value in (
-        (FORM_DEFINITIONS, LOAN.key, LOAN), (FORMS, LOAN.key, SCHEMA),
+        (FORM_DEFINITIONS, LOAN.key, loan), (FORMS, LOAN.key, loan.schema),
         (FORM_SLUGS, LOAN.slug, LOAN.key), (SLUG_OF, LOAN.key, LOAN.slug),
     ):
         monkeypatch.setitem(mapping, key, value)
@@ -78,12 +91,12 @@ def client(monkeypatch):
 
 def test_rows_are_read_in_number_order_and_blank_rows_are_dropped():
     data = FormData([
-        ("loans-10-item", "三脚"), ("loans-2-item", "   "), ("loans-2-quantity", ""),
+        ("loans-10-item", "三脚"), ("loans-2-item", "延長コード"), ("loans-1-item", "   "), ("loans-1-quantity", ""),
         ("loans-0-quantity", "0"),
     ])
     bound = bind_input(LOAN, data)
     assert not bound.errors
-    assert [(row["item"], row["quantity"]) for row in bound.values["loans"]] == [(None, 0), ("三脚", None)]
+    assert [(row["item"], row["quantity"]) for row in bound.values["loans"]] == [(None, 0), ("延長コード", None), ("三脚", None)]
 
 
 def test_errors_point_at_the_row_left_after_blank_rows_are_dropped():
@@ -123,6 +136,34 @@ def test_new_form_saves_reopens_and_prints_rows(client):
     printed = client.get(main.summary_url(LOAN.key, 101, summary_id, "print")).text
     for text in ("三脚", "延長コード", "ケース"):
         assert text in printed
+
+
+@pytest.mark.parametrize("client", [CONDITIONAL_LOAN], indirect=True)
+def test_rows_follow_the_display_condition_of_their_group(client):
+    url = main.summary_url(LOAN.key, 101)
+
+    def rows_group(response):
+        page = BeautifulSoup(response.text, "html.parser")
+        return page.select_one('[data-form-rows="loans"]').find_parent(class_="field-group")
+
+    hidden = rows_group(client.get(url))
+    assert hidden.has_attr("hidden") and "lending" in hidden["data-visible-when"]
+    shown = rows_group(client.post(url, data={"lending": "1", "loans-0-quantity": "二"}))
+    assert not shown.has_attr("hidden")
+
+
+def test_printed_multiple_choices_of_a_row_are_separate_elements(client):
+    printable = replace(LOAN, print_sections=(), print_structure=(
+        PrintNode("row", rows_key="loans", identifier="loan-{row}",
+                  children=(PrintNode("value", value_key="accessories"),)),
+    ))
+    form = resolve_print_layout(SCHEMA, ())
+    document = printable.build_print_document(form, {"loans": [{"accessories": ["充電器", "ケース"]}]})
+    html = "".join(str(main.templates.env.get_template("_ui.html").module.print_node(node, document.values))
+                   for node in document.structure)
+    page = BeautifulSoup(html, "html.parser")
+    assert [item.get_text(strip=True) for item in page.select(".print-option")] == ["充電器", "ケース"]
+    assert "、" not in page.get_text()
 
 
 def test_access_column_groups_become_rows_without_the_empty_ones():

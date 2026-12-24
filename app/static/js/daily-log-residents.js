@@ -7,6 +7,7 @@
   const popup = window.DialogContent.attach(dialog);
   let target = null;   // 選んだ人を入れる行。行の番号は削除で付け直されるので、要素で覚える。
   let latest = 0;
+  let loading = false;
 
   function addButton(row) {
     const input = row.querySelector('[name$="-resident"]');
@@ -33,14 +34,20 @@
 
   form.querySelectorAll("[data-form-rows] [data-row]").forEach(addButton);
   form.addEventListener("row-added", (event) => addButton(event.detail));
-  form.addEventListener("click", (event) => {
+  form.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-pick-resident]");
-    if (!button) return;
+    // 読み込み中に受け付けると、遅れた応答で一覧が開き直し、後に押した行に入る。
+    if (!button || loading) return;
     target = button.closest("[data-row]");
     latest += 1;
-    popup.load(dialog.dataset.pickerUrl, {
-      title: "利用者を選ぶ", initialize: (root) => window.ResidentChoice.initialize(root),
-    });
+    loading = true;
+    try {
+      await popup.load(dialog.dataset.pickerUrl, {
+        title: "利用者を選ぶ", initialize: (root) => window.ResidentChoice.initialize(root),
+      });
+    } finally {
+      loading = false;
+    }
   });
 
   popup.content.addEventListener("resident-selected", async ({ detail: ptid }) => {

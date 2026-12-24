@@ -60,6 +60,20 @@ describe("choosing a resident for a row", () => {
     expect(document.querySelector("dialog").open).toBe(false);
   });
 
+  it("ignores another row while the list is loading, and accepts again after a failed load", async () => {
+    document.querySelector("[data-row-add]").click();
+    let finish;
+    window.fetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const buttons = document.querySelectorAll("[data-pick-resident]");
+    buttons[0].click();
+    buttons[1].click();
+    expect(window.fetch).toHaveBeenCalledTimes(1);
+    finish({ ok: false, text: async () => "読み込めません。" });
+    await flush();
+    await pickInRow(1);
+    expect([value("visit-0-resident"), value("visit-1-resident")]).toEqual(["", "架空利用者"]);
+  });
+
   it("changes nothing and keeps the list open when the lookup fails", async () => {
     answer = { ok: false, status: 503 };
     await pickInRow(0);

@@ -11,7 +11,7 @@ from typing import Any, Mapping
 
 from app.forms.print_layout import (
     DISEASE_RECORD_FIELDS, DISEASE_RECORD_SOURCES, PrintField as Field, PrintForm, PrintPart,
-    NamedPrintList, PrintNode, RenderedNamedPrintList, RenderedPrintPart, RenderedPrintRecord,
+    NamedPrintList, PrintChoice, PrintNode, RenderedNamedPrintList, RenderedPrintPart, RenderedPrintRecord,
 )
 from app.forms.provenance import format_source_for_field
 
@@ -252,15 +252,20 @@ def expand_rows(
             row = rows[index] if index < len(rows) else {}
             prefix = f"{node.rows_key}-{index}-"
             for item in definition.row_fields:
-                text = field_text(item, row)
-                row_values[prefix + item.key] = "、".join(text) if isinstance(text, tuple) else text
+                row_values[prefix + item.key] = field_text(item, row)
                 row_values[f"{prefix}{item.key}.raw"] = row.get(item.key)
             result.append(_bind_row(node, index + 1, prefix, row))
     return tuple(result)
 
 
 def _bind_row(node: PrintNode, number: int, prefix: str, row: Mapping[str, Any]) -> PrintNode:
-    """1行分の節。参照先をその行の値にし、when と state には行の値を重ねて渡す。"""
+    """1行分の節。参照先をその行の値にし、when と state には行の値を重ねて渡す。
+
+    複数選択の値を指す節は、選ばれた値だけの選択肢の節にし、値を1つずつ別の要素で出す。
+    """
+    selected = row.get(node.value_key)
+    if not node.choices and isinstance(selected, (list, tuple)):
+        node = replace(node, choices=tuple(PrintChoice(value, value) for value in selected), choice_display="selected")
     suffix = ".raw" if node.choices else ""
     when, state = node.when, node.state
     return replace(
