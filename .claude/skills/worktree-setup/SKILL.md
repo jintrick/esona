@@ -44,4 +44,7 @@ PR がマージされたら、元のフォルダで実行する。GitHub での�
 git pull --ff-only origin dev
 git worktree remove .claude\worktrees\<ブランチ名>
 git branch -d <ブランチ名>
+git push origin --delete <ブランチ名>
 ```
+
+最後の行は、GitHub に残ったブランチを消す。マージしても自動では消えない。消してよいかは聞かない。ただし、消す前に `git fetch origin` と `git merge-base --is-ancestor origin/<ブランチ名> origin/dev` を実行し、終了コードが 0（全部のコミットが `dev` に入っている）であることを確かめる。`git branch -d` の成功は、マージ済みの証拠にならない。0 でなければ消さずに、状態を伝える。
