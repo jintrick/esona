@@ -1,1 +1,983 @@
 /* 看護サマリー固有の印刷スタイル。 */
+
+.report-sheet[data-print-form="kango"] {
+  font-family: var(--font-family);
+  font-size: var(--font-print-discharge-9-5);
+  line-height: 1.35;
+
+  /* 共通リセットと基本タイポグラフィ */
+  dl, dd, ul, ol, h3 {
+    margin: 0;
+    padding: 0;
+  }
+
+  ul, ol {
+    list-style: none;
+  }
+
+  dt, h3 {
+    font-size: var(--font-print-discharge-9);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  [data-print-role="value"],
+  [data-print-role="suffix"] {
+    font-family: var(--font-family-print-value);
+    font-size: var(--font-print);
+  }
+
+  [data-print-role="unit"] {
+    font-size: var(--font-print-discharge-8-5);
+  }
+
+  .report-section {
+    margin-top: 0;
+    padding: var(--space-1) var(--space-2);
+    border-inline: var(--border-width-thin) solid var(--print-ink);
+    break-inside: avoid;
+  }
+
+  .report-section > .section-heading,
+  [data-print-id="current-diseases"] > dt,
+  [data-print-id="past-diseases"] > dt {
+    width: fit-content;
+    margin: 0 0 var(--space-0-5);
+    padding: var(--space-0-25) var(--space-1-5);
+    border: var(--border-width-thin) solid var(--print-ink);
+    font-size: var(--font-print-discharge-9-5);
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  /* ヘッダー */
+  .report-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-0-5);
+    margin-bottom: var(--space-0-5);
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .report-header__title {
+    justify-content: center;
+  }
+
+  .report-title {
+    font-size: var(--font-xl);
+    letter-spacing: 0.15em;
+  }
+
+  .report-meta {
+    justify-content: space-between;
+    width: 100%;
+    font-size: var(--font-print-discharge-10-5);
+  }
+
+  [data-print-id="kango-report-resident-id"] {
+    order: -1;
+  }
+
+  [data-print-id="kango-report-meta"] [data-print-role="value"] {
+    font-family: var(--font-family);
+    font-size: var(--font-print-discharge-10-5);
+  }
+
+  /* 利用者 */
+  [data-print-id="resident"] {
+    padding: 0;
+    border-inline: 0;
+
+    > .section-heading {
+      display: none;
+    }
+
+    > dl {
+      grid-template-columns: minmax(0, 42fr) auto minmax(0, 22fr) minmax(0, 18fr) minmax(0, 32fr);
+      grid-template-rows: auto auto auto auto;
+      align-items: stretch;
+
+      &::before {
+        content: "";
+        grid-column: 1 / -1;
+        grid-row: 2 / -1;
+        border: var(--border-width-thin) solid var(--print-ink);
+        pointer-events: none;
+      }
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+      padding: var(--space-1) var(--space-2);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="stay-period"] {
+      grid-column: 1 / -1;
+      grid-row: 1;
+      justify-content: flex-end;
+      gap: var(--space-1);
+      padding: 0 0 var(--space-0-5);
+      border-top: 0;
+      font-size: var(--font-print-discharge-10-5);
+
+      > dt {
+        font-size: var(--font-print-discharge-10-5);
+        font-weight: 400;
+      }
+
+      [data-print-role="value"] {
+        font-family: var(--font-family);
+        font-size: var(--font-print-discharge-10-5);
+      }
+
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+
+      > dd dt {
+        display: none;
+      }
+
+      [data-print-id="stay_from"] > dd::after {
+        content: " ～";
+      }
+    }
+
+    [data-print-id="resident-name"],
+    [data-print-id="resident-birth-date"],
+    [data-print-id="resident-age"],
+    [data-print-id="resident-sex"],
+    [data-print-id="resident-care-level"] {
+      border-top: 0;
+    }
+
+    [data-print-id="resident-birth-date"],
+    [data-print-id="resident-sex"],
+    [data-print-id="resident-care-level"],
+    [data-print-id="resident-address"] {
+      border-left: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="resident-name"] {
+      grid-column: 1;
+      grid-row: 2 / 4;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0;
+
+      [data-print-role="value"],
+      [data-print-role="suffix"] {
+        font-size: var(--font-lg);
+      }
+
+      rt {
+        font-family: var(--font-family);
+        font-size: var(--font-print-discharge-8);
+      }
+    }
+
+    [data-print-id="resident-birth-date"] {
+      grid-column: 2;
+      grid-row: 2;
+      width: auto;
+      padding-right: var(--space-0-5);
+    }
+
+    [data-print-id="resident-age"] {
+      grid-column: 3;
+      grid-row: 2;
+      width: auto;
+      justify-self: stretch;
+      padding-left: var(--space-0-5);
+
+      > dt {
+        display: none;
+      }
+
+      > dd::before {
+        content: "(";
+      }
+
+      > dd::after {
+        content: ")";
+      }
+    }
+
+    [data-print-id="resident-sex"] {
+      grid-column: 4;
+      grid-row: 2;
+    }
+
+    [data-print-id="resident-care-level"] {
+      grid-column: 5;
+      grid-row: 2;
+    }
+
+    [data-print-id="resident-address"] {
+      grid-column: 2 / 6;
+      grid-row: 3;
+    }
+
+    [data-print-id="key-person"] {
+      grid-row: 4;
+      flex-wrap: wrap;
+      gap: var(--space-0-5) var(--space-1);
+
+      > dd,
+      > dd > dl {
+        display: contents;
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+
+      [data-print-id="key-person-name"] > dt,
+      [data-print-id="key-person-relationship"] > dt {
+        display: none;
+      }
+
+      [data-print-id="key-person-relationship"] {
+        > dd::before {
+          content: "(";
+        }
+
+        > dd::after {
+          content: ")";
+        }
+      }
+
+      :is([data-print-id="key-person-phone-1"], [data-print-id="key-person-phone-2"]) {
+        margin-left: var(--space-3);
+      }
+    }
+  }
+
+  /* 傷病 */
+  [data-print-id="illnesses"] {
+    padding: 0;
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+
+    > .section-heading {
+      display: none;
+    }
+
+    [data-print-id="current-diseases"],
+    [data-print-id="past-diseases"] {
+      padding: var(--space-1) var(--space-2);
+    }
+
+    :is([data-print-id="current-diseases"], [data-print-id="past-diseases"]) {
+      > dd {
+        padding-left: var(--space-3);
+      }
+
+      :where(& li, & li > dl, & li > dl > div, & li > dl > div > dd) {
+        display: inline;
+      }
+
+      li dt {
+        display: none;
+      }
+
+      [data-print-part="onset"] > dd::before {
+        content: "(";
+      }
+
+      [data-print-part="onset"] > dd::after {
+        content: ")";
+      }
+
+      li:not(:last-child)::after {
+        content: "、";
+      }
+    }
+
+    :where(& [data-print-id="kiou_note"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+      padding: var(--space-0-5) var(--space-2) var(--space-1) var(--space-4);
+    }
+  }
+
+  /* 感染症・アレルギー */
+  :is([data-print-id="infections"], [data-print-id="allergies"]) {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-0-5) var(--space-4);
+      padding-left: var(--space-2);
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1);
+    }
+  }
+
+  [data-print-id="infections"] {
+    :where(& > dl > div) {
+      gap: 0;
+    }
+
+    dt {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print);
+      font-weight: 400;
+    }
+
+    dd::before {
+      content: "(";
+    }
+
+    dd::after {
+      content: ")";
+    }
+  }
+
+  /* 心身の状態 */
+  [data-print-id="physical-mental-condition"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3-5);
+      padding-left: var(--space-2);
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+
+    [data-print-id="hasegawa"] {
+      > dd > dl {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+
+      > dd dt {
+        display: none;
+      }
+
+      [data-print-id="hdsr_date"] > dd::before {
+        content: "(";
+      }
+
+      [data-print-id="hdsr_date"] > dd::after {
+        content: ")";
+      }
+    }
+  }
+
+  /* ワクチン */
+  [data-print-id="vaccines"] {
+    ul[data-print-part="vaccine"] {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-1) var(--space-3);
+      padding-left: var(--space-2);
+    }
+
+    :where(& li[data-print-part="vaccine"]) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-0-5) var(--space-1-5);
+    }
+
+    li[data-print-part="vaccine"] {
+      > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-1);
+      }
+
+      dt {
+        display: none;
+      }
+
+      [data-print-part="timing"] > dd::before {
+        content: "(";
+      }
+
+      [data-print-part="timing"] > dd::after {
+        content: ")";
+      }
+    }
+
+    > dl {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    :where(& [data-print-id="vac_note"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+      margin: var(--space-1) var(--space-2) 0;
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+  }
+
+  /* 入所中の経過・備考・家族指導 */
+  [data-print-id="section-keika"] {
+    break-inside: auto;
+
+    > .section-heading {
+      break-after: avoid;
+    }
+  }
+
+  :is([data-print-id="section-keika"],
+    [data-print-id="section-biko"],
+    [data-print-id="section-kazoku_shido"]) > div {
+    padding-left: var(--space-3);
+  }
+
+  /* 次回受診予定 */
+  [data-print-id="next-visits"] {
+    > ol {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-0-5);
+      padding-inline: var(--space-2);
+    }
+
+    li:not(:last-child) {
+      padding-bottom: var(--space-0-5);
+      border-bottom: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    li > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-0-5) var(--space-2-5);
+    }
+
+    li dt {
+      display: none;
+    }
+  }
+
+  /* 最終バイタル */
+  [data-print-id="latest-vitals"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-1-5);
+      padding-left: var(--space-3);
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1);
+    }
+
+    :is([data-print-id="blood-pressure"],
+      [data-print-id="vital_p"],
+      [data-print-id="vital_spo2"]) {
+      margin-left: var(--space-2);
+    }
+
+    [data-print-id="vital_date"] {
+      order: 1;
+      margin-left: auto;
+    }
+
+    [data-print-id="vital_time"] {
+      order: 2;
+
+      > dt {
+        display: none;
+      }
+    }
+
+    [data-print-id="blood-pressure"] {
+      > dd > dl {
+        display: flex;
+        align-items: baseline;
+      }
+
+      > dd dt,
+      [data-print-id="vital_bp_systolic"] [data-print-role="unit"] {
+        display: none;
+      }
+
+      [data-print-id="vital_bp_diastolic"] > dd::before {
+        content: "/";
+      }
+    }
+  }
+
+  /* 処置 */
+  [data-print-id="treatments"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-4);
+      padding-inline: var(--space-2);
+    }
+
+    :where(& [data-print-id="suction"], & [data-print-id="pressure-ulcer"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+
+    :is([data-print-id="suction"], [data-print-id="pressure-ulcer"]) {
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-1);
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+    }
+
+    [data-print-id="kyuin_count"] {
+      margin-left: var(--space-1-5);
+    }
+
+    [data-print-id="kyuin"] > dt,
+    [data-print-id="jokuso_other"] > dt {
+      display: none;
+    }
+
+    [data-print-id="jokuso_part"] {
+      :where(& ul, & li) {
+        display: inline;
+      }
+
+      li:not(:last-child)::after {
+        content: "、";
+      }
+    }
+
+    [data-print-id="jokuso_other"] {
+      > dd::before {
+        content: "(";
+      }
+
+      > dd::after {
+        content: ")";
+      }
+    }
+
+    [data-print-id="shochi"] {
+      flex-basis: 100%;
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+
+      > dt {
+        margin-bottom: var(--space-0-5);
+      }
+
+      > dd {
+        padding-left: var(--space-2);
+      }
+    }
+  }
+
+  /* 食事 */
+  [data-print-id="meals"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3-5);
+      padding-inline: var(--space-2);
+    }
+
+    :where(& > dl > div) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+
+    :is([data-print-id="diet-1"],
+      [data-print-id="staple-food"],
+      [data-print-id="side-dish"],
+      [data-print-id="intake"]) {
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-1-5);
+      }
+
+      > dd dt {
+        display: none;
+      }
+    }
+
+    :is([data-print-id="shushoku_other"], [data-print-id="fukushoku_other"]) {
+      > dd::before {
+        content: "(";
+      }
+
+      > dd::after {
+        content: ")";
+      }
+    }
+
+    [data-print-id="shokuji_note"] {
+      flex-basis: 100%;
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+  }
+
+  /* 服薬方法 */
+  [data-print-id="medication-method"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-0-5) var(--space-1-5);
+      padding-left: var(--space-2);
+    }
+
+    dt {
+      display: none;
+    }
+
+    [data-print-id="fukuyaku"] {
+      :where(& ul, & li) {
+        display: inline;
+      }
+
+      li:not(:last-child)::after {
+        content: "、";
+      }
+    }
+
+    [data-print-id="fukuyaku_other"] {
+      > dd::before {
+        content: "(";
+      }
+
+      > dd::after {
+        content: ")";
+      }
+    }
+  }
+
+  /* 胃ろう */
+  [data-print-id="gastrostomy"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3);
+      padding-inline: var(--space-2);
+    }
+
+    :where(& [data-print-id="irou"],
+      & [data-print-id="irou_made"],
+      & [data-print-id="gastrostomy-catheter"],
+      & [data-print-id="gastrostomy-exchange"],
+      & [data-print-id="irou_note"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+
+    [data-print-id="gastrostomy-catheter"] {
+      > dt,
+      [data-print-id="irou_type"] > dt,
+      [data-print-id="irou_fix"] > dt {
+        display: none;
+      }
+
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-2-5);
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+    }
+
+    [data-print-id="nutrition"],
+    [data-print-id="gastrostomy-exchange"],
+    [data-print-id="irou_note"] {
+      flex-basis: 100%;
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="nutrition"] > dt {
+      display: none;
+    }
+
+    ul[data-print-part="infusion-time"] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-1) var(--space-3);
+    }
+
+    [data-print-id="nutrition-yu"],
+    [data-print-id="nutrition-min"] {
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    :where(& li[data-print-part="infusion-time"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+
+    li[data-print-part="infusion-time"] {
+      > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-1-5);
+      }
+
+      :where(& > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-0-5);
+      }
+
+      :is([data-print-part="nutrition"],
+        [data-print-part="amount"],
+        [data-print-part="packs"]) > dt {
+        display: none;
+      }
+
+      [data-print-part="packs"]::before {
+        content: "×";
+        font-size: var(--font-print-discharge-8-5);
+      }
+    }
+
+    [data-print-id="gastrostomy-exchange"] {
+      > dt {
+        display: none;
+      }
+
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-3-5);
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1-5);
+      }
+
+      [data-print-id="irou_changed"] {
+        order: -1;
+      }
+    }
+
+
+  }
+
+  /* 排せつ */
+  [data-print-id="excretion"] {
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-1) var(--space-3-5);
+      padding-inline: var(--space-2);
+    }
+
+    :where(& [data-print-id="urinary-catheter"],
+      & [data-print-id="bowel-frequency"],
+      & [data-print-id="last-bowel-movement"],
+      & [data-print-id="laxatives"],
+      & [data-print-id="haisetsu_note"]) {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-1-5);
+    }
+
+    [data-print-id="urinary-catheter"],
+    [data-print-id="laxatives"],
+    [data-print-id="haisetsu_note"] {
+      flex-basis: 100%;
+    }
+
+    [data-print-id="urinary-catheter"] {
+      padding-bottom: var(--space-1);
+      border-bottom: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="laxatives"],
+    [data-print-id="haisetsu_note"] {
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) dotted var(--print-ink);
+    }
+
+    [data-print-id="urinary-catheter"] {
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-3);
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+
+      [data-print-id="balloon"] > dt {
+        display: none;
+      }
+    }
+
+    [data-print-id="bowel-frequency"] {
+      > dd > dl {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+
+      > dd dt {
+        display: none;
+      }
+
+      [data-print-id="haiben_days"] > dd::after {
+        content: "に";
+        font-size: var(--font-print-discharge-8-5);
+      }
+    }
+
+    [data-print-id="last-bowel-movement"] {
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-2-5);
+      }
+
+      :where(& > dd > dl > div) {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1);
+      }
+
+      [data-print-id="haiben_last"] > dt {
+        display: none;
+      }
+    }
+
+    [data-print-id="laxatives"] {
+      :where(& > dd,
+        & ul[data-print-part="laxative"],
+        & li[data-print-part="laxative"],
+        & li[data-print-part="laxative"] > h3,
+        & li[data-print-part="laxative"] > dl,
+        & li[data-print-part="laxative"] > dl > div,
+        & li[data-print-part="laxative"] > dl > div > dd,
+        & > dd > dl,
+        & [data-print-id="gezai_other"],
+        & [data-print-id="gezai_other"] > dd) {
+        display: inline;
+      }
+
+      li[data-print-part="laxative"] > h3 {
+        font-family: var(--font-family-print-value);
+        font-size: var(--font-print);
+        font-weight: 400;
+      }
+
+      [data-print-part="presence"],
+      li[data-print-part="laxative"] dt,
+      [data-print-id="gezai_other"] > dt {
+        display: none;
+      }
+
+      [data-print-part="days"] > dd::before {
+        content: "(－";
+      }
+
+      [data-print-part="days"] > dd::after {
+        content: ")";
+      }
+
+      li[data-print-state="filled"]:has(~ li[data-print-state="filled"])::after {
+        content: "、";
+      }
+
+      > dd:has(li[data-print-state="filled"]) [data-print-id="gezai_other"]::before {
+        content: "、";
+      }
+    }
+  }
+
+  /* 添付書類 */
+  [data-print-id="section-tenpu"] {
+    > div {
+      padding-left: var(--space-2);
+    }
+
+    :where(& ul, & li) {
+      display: inline;
+    }
+
+    li:not(:last-child)::after {
+      content: " / ";
+    }
+  }
+
+  /* フッター */
+  .report-footer {
+    margin-top: 0;
+    padding-top: var(--space-1);
+    font-size: var(--font-print-discharge-10-5);
+
+    [data-print-role="value"],
+    [data-print-role="suffix"] {
+      font-family: var(--font-family);
+      font-size: var(--font-print-discharge-10-5);
+    }
+
+    [data-print-id="report-writer"] {
+      margin-left: auto;
+    }
+  }
+}
