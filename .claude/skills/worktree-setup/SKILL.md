@@ -1,11 +1,11 @@
 ---
 name: worktree-setup
-description: ブランチを作ってコードや文書を直すとき、git worktree を使うとき、worktree でテストやリントが失敗したときは、ブランチの作成・編集の前に必ず使う。元のフォルダのブランチを切り替えずに、テストとリントを実行できる worktree を作り、終わったら片付ける。gh-maestro のワーカーの worktree には使わない。
+description: ブランチを作ってコードや文書を直すとき、git worktree を使うとき、worktree でテストやリントが失敗したときは、ブランチの作成・編集の前に必ず使う。元のフォルダのブランチを切り替えずに、テストとリントを実行できる worktree を作り、終わったら片付ける。gh-maestro のワーカーの worktree には使わない。スキル（`.claude/skills/`）だけを変えるときも使わない。worktree・ブランチ・PR を作らず、元のフォルダの `dev` で直し、コミットして push する。
 ---
 
 # worktree を作り、テストとリントを実行できる状態にしてから直す
 
-元のフォルダ（`dev`）は gh-maestro も使う。元のフォルダで `git switch`・編集・コミットをしない。
+元のフォルダ（`dev`）は gh-maestro も使う。元のフォルダで `git switch`・編集・コミットをしない。例外は、スキル（`.claude/skills/`）だけの変更。worktree・ブランチ・PR を作らず、元のフォルダの `dev` で直し、そのファイルだけをコミットして push する。
 
 ## 作る
 
