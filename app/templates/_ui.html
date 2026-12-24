@@ -458,3 +458,32 @@
   <div class="dialog__content"{% if content_id %} id="{{ content_id }}"{% endif %} {{ content_attrs|safe }}>{% if caller %}{{ caller("body")|trim }}{% endif %}</div>
 </dialog>
 {% endmacro %}
+
+{# 行を追加・削除できる入力欄（docs/ui-guidelines.md 6.11）。rows は app/forms/form_rows.py の FormRows。
+   動きは static/js/form-rows.js。画面で FormRows.initialize() を呼ぶ。行の欄の見た目は pages/summary-form.css。
+   form_row は1行分で、form_rows の中で使う。 #}
+{% macro form_row(row) -%}
+<li class="field-group field-group--row" data-ui="form_row" data-row data-print-id="group-{{ row.key }}">
+  <div class="field-group__fields">
+    {% for f in row.fields %}
+    {#- ラジオと複数選択は、欄全体を指す id が無いので、枠を項目名と結ぶ。 #}
+    {% set grouped = f.kind == "multi" or (f.kind == "choice" and not f.compact_choice and not f.allow_custom_choice) %}
+    <div class="form-field kind-{{ f.kind }}{% if f.errors %} has-error{% endif %}" id="item-{{ f.key }}" data-key="{{ f.key }}" data-print-id="{{ f.key }}"{% if grouped %} role="group" aria-labelledby="label_{{ f.key }}"{% endif %}>
+      {% if grouped or f.kind == "calculated" %}<span class="field-label" id="label_{{ f.key }}">{{ f.short or f.label }}</span>
+      {% elif f.kind != "check" %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
+      <div class="form-field__controls">{{ field_control(f, f.value) }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="field-group__action">{{ button("この行を削除", kind="small", attrs="data-row-remove") }}</div>
+  <div class="field-group__messages">{% for f in row.fields %}{% for text in f.errors %}{{ message("error", text, label=f.label) }}{% endfor %}{% endfor %}</div>
+</li>
+{%- endmacro %}
+
+{% macro form_rows(rows) -%}
+<div data-ui="form_rows" data-form-rows="{{ rows.name }}">
+  <ol class="form-rows__list">{% for row in rows.numbered %}{{ form_row(row) }}{% endfor %}</ol>
+  <template data-row-template>{{ form_row(rows.blank) }}</template>
+  {{ button("行を追加", kind="secondary", attrs="data-row-add") }}
+</div>
+{%- endmacro %}

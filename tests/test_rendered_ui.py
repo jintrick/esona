@@ -68,6 +68,19 @@ def test_styleguide_toast_examples_work_on_the_rendered_page(client):
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
+def test_styleguide_form_rows_examples_work_on_the_rendered_page(client):
+    response = client.get("/styleguide/form-rows")
+    assert response.status_code == 200
+
+    result = subprocess.run(
+        ["node", "tests/js/run-form-rows.js"],
+        cwd=ROOT, input=response.text, text=True, encoding="utf-8",
+        capture_output=True, check=False, timeout=20,
+    )
+
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
 def test_daily_log_list_create_dialog_works_on_the_rendered_page(client, monkeypatch):
     monkeypatch.setenv("DAILY_LOG_FLOORS", '{"２Fフロア": ["２Fフロア"], "３Fフロア": ["３Fフロア"]}')
     response = client.get("/daily_log/", params={"month": "2026-09"})

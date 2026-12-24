@@ -1,0 +1,25 @@
+{% extends "styleguide/_layout.html" %}
+{% import "_ui.html" as ui %}
+{% block styleguide_body %}
+{% call ui.panel("form_rows（行を追加・削除できる入力欄）") %}
+  <p>使う側は、名前・1行分の欄の定義・最初に並べる行を渡します。使い方と責務は <code>docs/ui-guidelines.md</code> の 6.11 です。
+     下の例は、渡すものが違うだけで、同じ部品です。</p>
+  {{ ui.error_summary(sg_row_errors) }}
+  <h3>3つの欄（2行目に誤りがある）</h3>
+  <div data-sg-form-rows>{{ ui.form_rows(sg_loans) }}</div>
+  <h3>5つの欄（最初に2行）</h3>
+  <div data-sg-form-rows>{{ ui.form_rows(sg_works) }}</div>
+  <h3>後から入れた HTML（ポップアップ）</h3>
+  {{ ui.button("ポップアップで開く", kind="secondary", attrs="data-sg-form-rows-open") }}
+  {{ ui.dialog("sg-form-rows-dialog", "行の入力の見本") }}
+  <template id="sg-form-rows-body"><div data-sg-form-rows>{{ ui.form_rows(sg_popup_works) }}</div></template>
+  <p class="text-note" data-sg-row-events>行を追加・削除すると、ここに知らせの内容が出ます。</p>
+  <pre class="sg-code">{% raw %}rows = FormRows("loans", LOAN_FIELDS, [FormRow()])   # Python
+{{ ui.form_rows(rows) }}                               {# テンプレート #}
+window.FormRows.initialize();                          // JavaScript{% endraw %}</pre>
+{% endcall %}
+{% endblock %}
+{% block styleguide_scripts %}
+<script src="{{ static('js/form.js') }}" defer></script>
+<script src="{{ static('js/styleguide.js') }}" defer></script>
+{% endblock %}
