@@ -230,7 +230,7 @@ describe("visit form with a saved time outside the choices or an urgent visit", 
       <input type="radio" name="transport" value="自家用車" checked>
       <input type="radio" name="schedule_type" value="定期">
       <input type="radio" name="schedule_type" value="緊急" checked>
-      <select name="appointment_time" data-inactive-when="schedule_type" data-inactive-values='["緊急"]' disabled>
+      <select name="appointment_time" data-inactive-when="schedule_type" data-inactive-values='["緊急"]'>
         <option value="">--:--</option>
         <option value="10:00" selected>10:00</option>
       </select>
