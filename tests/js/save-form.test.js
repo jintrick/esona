@@ -179,3 +179,79 @@ describe("visit form opened from the calendar and from the full screen", () => {
     expect(window.SaveForm.allowOutput(form)).toBe(false);
   });
 });
+
+describe("visit form with a saved time outside the choices or an urgent visit", () => {
+  const orders = {
+    popup: (root) => { window.SummaryForm.initialize(root); window.SaveForm.initialize(root); },
+    full: (root) => { window.SaveForm.initialize(root); window.SummaryForm.initialize(root); },
+  };
+  const fire = (element) => {
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const open = (order, html) => {
+    document.body.innerHTML = html;
+    const form = document.querySelector("form");
+    orders[order](document);
+    return form;
+  };
+
+  beforeAll(async () => {
+    await import("../../app/static/js/form.js");
+  });
+
+  // 保存済みの出発時間 06:00 は、選択肢（08:30・09:00）に無い。ブラウザーは初期化の前に空欄を復元している。
+  const outOfRangeHtml = `
+    <form data-save-form data-calendar-form>
+      <select name="departure_time" data-slots-rule='{"field":"transport","byValue":{},"default":["08:30","09:00"]}'>
+        <option value="">--:--</option>
+        <option value="08:30">8:30</option>
+        <option value="09:00">9:00</option>
+        <option value="06:00" selected>6:00</option>
+      </select>
+      <input type="radio" name="transport" value="自家用車" checked>
+      <button type="submit" data-save-button>保存する</button>
+    </form>`;
+
+  it.each(["popup", "full"])("rejects output when a saved out-of-range time was restored as blank (%s)", (order) => {
+    document.body.innerHTML = outOfRangeHtml;
+    document.querySelector('[name="departure_time"]').value = "";
+    const form = document.querySelector("form");
+    orders[order](document);
+    expect(window.SaveForm.allowOutput(form)).toBe(false);
+    expect(window.Toast.show).toHaveBeenCalledOnce();
+  });
+
+  // 緊急の予定: 受診日があるので予定月は無効、緊急なので予約時間は無効。保存済みの予約時間は残っている。
+  const urgentHtml = (visitDate) => `
+    <form data-save-form data-calendar-form>
+      <input type="date" name="visit_date" value="${visitDate}">
+      <input type="month" name="planned_month" value="2026-12" data-inactive-when="visit_date">
+      <input type="radio" name="transport" value="自家用車" checked>
+      <input type="radio" name="schedule_type" value="定期">
+      <input type="radio" name="schedule_type" value="緊急" checked>
+      <select name="appointment_time" data-inactive-when="schedule_type" data-inactive-values='["緊急"]' disabled>
+        <option value="">--:--</option>
+        <option value="10:00" selected>10:00</option>
+      </select>
+      <button type="submit" data-save-button>保存する</button>
+    </form>`;
+
+  it.each(["popup", "full"])("allows printing an urgent visit opened unchanged (%s)", (order) => {
+    const form = open(order, urgentHtml("2026-12-02"));
+    expect(form.querySelector("[data-save-button]").disabled).toBe(true);
+    expect(window.SaveForm.allowOutput(form)).toBe(true);
+    expect(window.Toast.show).not.toHaveBeenCalled();
+  });
+
+  it.each(["popup", "full"])("allows printing an urgent visit after a change is saved (%s)", (order) => {
+    const form = open(order, urgentHtml("2026-12-02"));
+    const date = form.querySelector('[name="visit_date"]');
+    date.value = "2026-12-03";
+    fire(date);
+    expect(window.SaveForm.allowOutput(form)).toBe(false);
+    // 保存したあとは、保存した値を既定値にして開き直す（保存後の画面と同じ）。
+    const saved = open(order, urgentHtml("2026-12-03"));
+    expect(window.SaveForm.allowOutput(saved)).toBe(true);
+  });
+});

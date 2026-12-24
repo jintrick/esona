@@ -133,6 +133,11 @@
         const keep = current && (slots.includes(current) || !clear);
         const options = [["", "--:--"], ...slots.map((time) => [time, label(time)])];
         if (keep && !slots.includes(current)) options.push([current, label(current)]);
+        // 開いたときだけ、保存済みの値を選択肢に残す。ブラウザーが未保存の別の値（空欄など）を復元していても、
+        // 保存済みの値を既定値として持ち続け、未保存の変更を比べられるようにするため。
+        if (!clear && savedValue && !slots.includes(savedValue) && savedValue !== current) {
+          options.push([savedValue, label(savedValue)]);
+        }
         select.replaceChildren(...options.map(([value, text]) => {
           const option = document.createElement("option");
           option.value = value;
