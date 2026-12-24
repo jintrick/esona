@@ -28,10 +28,7 @@ form[data-switch-submit] .choices {
   justify-content: center;
 }
 
-/* --- パネルと保存ボタン --- */
-.panel {
-  overflow-x: auto;
-}
+/* --- パネル（overflow を指定しない。指定すると、表の見出し行がページのスクロールに対して固定されなくなる） --- */
 
 /* 曜日とフロアは上の切り替えで分かるので、見出しは画面に出さない。読み上げでは使えるよう display: none にしない（base.css の .visually-hidden と同じ指定） */
 .panel__title {
