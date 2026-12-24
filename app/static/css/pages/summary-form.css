@@ -24,7 +24,25 @@
 
 /* 行を追加・削除できる入力欄（ui.form_rows）。行は項目群と同じ枠で、項目名の列の代わりに右端に削除ボタンを置く。 */
 .form-rows__list { list-style: none; margin: 0; padding: 0; }
+/* 追加ボタンが最後の1件の枠の中に見えないよう、件と件の間と同じ線で区切る。1件も無ければ引かない。 */
+.form-rows__list:has(> li) { border-bottom: var(--border-width-thin) solid var(--color-line-soft); }
 .field-group--row { grid-template-columns: minmax(0, 1fr) auto; }
+/* 帳票の中では、行が自分の余白を持つので、行の並びを入れる枠の余白を無くす。追加ボタンは、行の中の欄と左端をそろえる。 */
+.field-group__fields:has(> .form-field [data-form-rows]) { display: block; padding: 0; }
+.form-field:has([data-form-rows]) { padding: 0; border: 0; }
+.form-field__controls:has(> [data-form-rows]) { display: block; }
+.form-field [data-row-add] { margin: var(--space-2) calc(var(--space-3) + var(--space-2) + var(--border-width-thin)); }
+
+/* 施設業務日誌の可変行は、「定期/臨時」などの選択だけで1行にする。受診状況は、その下を「居室・利用者名」
+   「受診医療機関・診療科」「結果」の3行に分ける。::after は「居室・利用者名」の後の改行。行の間は項目の余白だけで空ける。 */
+:is([data-form-rows="visit"], [data-form-rows="outing"], [data-form-rows="transfer"]) .form-field[data-key$="-kind"] { flex-basis: 100%; }
+:is([data-form-rows="visit"], [data-form-rows="outing"], [data-form-rows="transfer"]) .field-group__fields { row-gap: 0; }
+[data-form-rows="visit"] .field-group__fields::after { content: ""; flex-basis: 100%; order: 1; }
+[data-form-rows="visit"] .form-field:is([data-key$="-hospital"], [data-key$="-department"], [data-key$="-result"]) { order: 2; }
+[data-form-rows="visit"] .form-field[data-key$="-result"] { flex-basis: 100%; }
+/* 受診医療機関は、画面が狭いときに縮めて、診療科と同じ行に収める */
+[data-form-rows="visit"] .form-field[data-key$="-hospital"] { flex: 1 1 10em; max-width: 18em; }
+[data-form-rows="visit"] .form-field[data-key$="-hospital"] :is(.with-unit, .input) { width: 100%; }
 
 /* 見出しの帯に出すまとまり。ポップアップ（帯は .dialog__bar）でも全画面（.form-header）でも、項目名を出さず値を詰めて並べる */
 .field-group--header { display: block; border: 0; }
@@ -70,6 +88,8 @@
 /* 入力内容の確認: 「変更」はいちばん右の列に置く。値の無い項目も同じ高さにし、複数行の値は改行どおりに出す。 */
 [data-wizard-review] > section.field-group { grid-template-columns: var(--width-label) minmax(0, 1fr) auto; }
 .field-group__action { align-self: center; padding: var(--space-1) var(--space-2); }
+/* 1件が何行にもなるので、削除は縦の中央でなく右上に置く */
+.field-group--row > .field-group__action { align-self: start; }
 [data-wizard-review] .calculated-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-wizard-review] .calculated-value:empty::before { content: "\00a0"; }
 

@@ -298,7 +298,7 @@
   {% elif f.kind == "number" %}
     <span class="with-unit" data-ui="field_control"><input type="text" inputmode="decimal" class="input input--num" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v if v is not none else '' }}"{% if inactive %} disabled{% endif %}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
   {% else %}
-    <span class="with-unit" data-ui="field_control"><input type="text" class="input input--{{ {'s': 'short', 'm': 'medium', 'l': 'long'}.get(f.size, 'long') }}" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or '' }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %}{% if inactive %} disabled{% endif %}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+    <span class="with-unit" data-ui="field_control"><input type="text" class="input input--{{ {'xs': 'xshort', 's': 'short', 'm': 'medium', 'l': 'long'}.get(f.size, 'long') }}" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or '' }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %}{% if inactive %} disabled{% endif %}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
   {% endif %}
 {%- endmacro %}
 
@@ -475,7 +475,7 @@
     </div>
     {% endfor %}
   </div>
-  <div class="field-group__action">{{ button("この行を削除", kind="small", attrs="data-row-remove") }}</div>
+  <div class="field-group__action">{{ button("削除", kind="small", attrs="data-row-remove") }}</div>
   <div class="field-group__messages">{% for f in row.fields %}{% for text in f.errors %}{{ message("error", text, label=f.label) }}{% endfor %}{% endfor %}</div>
 </li>
 {%- endmacro %}
@@ -484,6 +484,6 @@
 <div data-ui="form_rows" data-form-rows="{{ rows.name }}">
   <ol class="form-rows__list">{% for row in rows.numbered %}{{ form_row(row) }}{% endfor %}</ol>
   <template data-row-template>{{ form_row(rows.blank) }}</template>
-  {{ button("行を追加", kind="secondary", attrs="data-row-add") }}
+  {{ button("追加", kind="secondary", attrs="data-row-add") }}
 </div>
 {%- endmacro %}
