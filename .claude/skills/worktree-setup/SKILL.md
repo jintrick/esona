@@ -36,6 +36,10 @@ npm run lint
 - 失敗したら、コードを疑う前に、上の3つがそろっているかを確かめる。
 - リントの成否は終了コードで判断する。出力の末尾だけを見ると、Python の失敗を見落とす。
 
+## スキルだけを直したとき
+
+`.claude/skills/` だけの変更は PR にしない。worktree でコミットし、`git push origin HEAD:dev` で `dev` に直接入れる。拒否されたら `git fetch origin` と `git rebase origin/dev` をしてからやり直し、`--force` は付けない。
+
 ## 片付ける
 
 PR がマージされたら、元のフォルダで実行する。GitHub でのマージは手元の `dev` に入らないので、先に pull する。pull が止まったら、マージやリベースをせず、`dev` の状態を伝える。コミットしていない変更があると `git worktree remove` は止まる。そのときは `--force` を付けず、中身を確かめる。
@@ -44,4 +48,7 @@ PR がマージされたら、元のフォルダで実行する。GitHub での�
 git pull --ff-only origin dev
 git worktree remove .claude\worktrees\<ブランチ名>
 git branch -d <ブランチ名>
+git push origin --delete <ブランチ名>
 ```
+
+最後の行は、GitHub に残ったブランチを消す。マージしても自動では消えない。消してよいかは聞かない。ただし、消す前に `git fetch origin` と `git merge-base --is-ancestor origin/<ブランチ名> origin/dev` を実行し、終了コードが 0（全部のコミットが `dev` に入っている）であることを確かめる。`git branch -d` の成功は、マージ済みの証拠にならない。0 でなければ消さずに、状態を伝える。
