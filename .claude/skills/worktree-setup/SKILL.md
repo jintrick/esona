@@ -36,10 +36,6 @@ npm run lint
 - 失敗したら、コードを疑う前に、上の3つがそろっているかを確かめる。
 - リントの成否は終了コードで判断する。出力の末尾だけを見ると、Python の失敗を見落とす。
 
-## スキルだけを直したとき
-
-`.claude/skills/` だけの変更は PR にしない。worktree でコミットし、`git push origin HEAD:dev` で `dev` に直接入れる。拒否されたら `git fetch origin` と `git rebase origin/dev` をしてからやり直し、`--force` は付けない。
-
 ## 片付ける
 
 PR がマージされたら、元のフォルダで実行する。GitHub でのマージは手元の `dev` に入らないので、先に pull する。pull が止まったら、マージやリベースをせず、`dev` の状態を伝える。コミットしていない変更があると `git worktree remove` は止まる。そのときは `--force` を付けず、中身を確かめる。
