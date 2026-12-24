@@ -35,6 +35,8 @@ from app.forms.access_migration import (
     AccessMigration,
 )
 from app.forms.definition import FormDefinition
+from app.forms.form_schema import FieldDefinition, parse_row_error_key
+from app.forms.row_values import empty_row, is_blank_row
 from app.forms.records import restore_calculated_fields, snapshot
 from app.value_parsing import parse_date_text, parse_number_value
 
@@ -102,6 +104,8 @@ def _read_specs(
                 raise RuntimeError(
                     f"{migration.primary_table}の対応表に帳票の項目「{source.unknown_field}」がありません。"
                 )
+        for source in (item for group in migration.row_groups for row in group.rows for item in row):
+            required_by_table[_source_table(migration, source)].add(source.column)
         for group in migration.choice_groups:
             required_by_table[migration.primary_table].update(
                 column for column, _value in group.checks
@@ -350,11 +354,10 @@ def _local_timestamp(raw: Any, label: str, *, required: bool) -> dt.datetime | N
 
 
 def _convert_column(
-    form: FormDefinition,
+    field: FieldDefinition,
     source: Any,
     raw: Any,
 ) -> tuple[Any, tuple[str, Any] | None]:
-    field = form.schema.all_fields[source.field]
     label = source.label or field.label or source.column
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         if source.required:
@@ -616,7 +619,7 @@ def normalize_row(
         row = source_row if table_name == migration.primary_table else related_rows.get(table_name)
         raw = row.get(source.column) if row is not None else None
         try:
-            value, additional = _convert_column(form, source, raw)
+            value, additional = _convert_column(form.schema.all_fields[source.field], source, raw)
         except RowRejected:
             if source.required or not (migration.clear_unreadable_optional or source.invalid_time_label):
                 raise
@@ -630,6 +633,36 @@ def normalize_row(
         if additional is not None:
             extra_field, extra_value = additional
             values[extra_field] = extra_value
+
+    row_columns: dict[str, list[dict[str, str]]] = {}
+    for row_group in migration.row_groups:
+        definition = form.schema.all_fields[row_group.field]
+        rows: list[dict[str, Any]] = []
+        columns_of_rows: list[dict[str, str]] = []
+        for sources in row_group.rows:
+            converted = empty_row(definition)
+            columns: dict[str, str] = {}
+            for source in sources:
+                table_name = _source_table(migration, source)
+                row = source_row if table_name == migration.primary_table else related_rows.get(table_name)
+                raw = row.get(source.column) if row is not None else None
+                columns[source.field] = source.column
+                try:
+                    value, additional = _convert_column(definition.row_field(source.field), source, raw)
+                except RowRejected:
+                    if source.required or not (migration.clear_unreadable_optional or source.invalid_time_label):
+                        raise
+                    warnings[f"{source.invalid_time_label or source.column}を読めず空にした"] += 1
+                    continue
+                if value is not None:
+                    converted[source.field] = value
+                if additional is not None:
+                    converted[additional[0]] = additional[1]
+            if not is_blank_row(converted):
+                rows.append(converted)
+                columns_of_rows.append(columns)
+        values[row_group.field] = rows
+        row_columns[row_group.field] = columns_of_rows
 
     for group in migration.choice_groups:
         value, additional, invalid_columns, multi_checked = _choice_group_value(
@@ -722,11 +755,22 @@ def normalize_row(
             raise RowRejected(reason or migration.validation_fallback_reason)
         source_labels = {source.field: source.column for source in migration.columns}
         source_labels.update({group.field: group.summary_column or group.field for group in migration.choice_groups})
+        cleared_rows: set[str] = set()
         for field_key in error_fields:
             if field_key in values:
                 values[field_key] = None
                 label = source_labels.get(field_key, field_key)
                 warnings[f"{label}を読めず空にした"] += 1
+                continue
+            parsed = parse_row_error_key(field_key)
+            if parsed is None or parsed[0] not in row_columns:
+                continue
+            name, index, sub_key = parsed
+            values[name][index][sub_key] = empty_row(form.schema.all_fields[name])[sub_key]
+            warnings[f"{row_columns[name][index].get(sub_key, field_key)}を読めず空にした"] += 1
+            cleared_rows.add(name)
+        for name in cleared_rows:
+            values[name] = [row for row in values[name] if not is_blank_row(row)]
         errors = form.validate(values, include_input=False)
         if errors:
             reason_map = dict(migration.validation_reasons)
@@ -1125,7 +1169,7 @@ def _build_saved_rows(
                 "recorded_on": recorded_on,
                 "source_label": migration.source_label or f"Access {migration.primary_table}",
                 "date_kind": "記録日",
-                "status": "empty" if value is None else "present",
+                "status": "empty" if value is None or (field.kind == "rows" and not value) else "present",
                 "note": "",
             }
         saved_snapshot = (

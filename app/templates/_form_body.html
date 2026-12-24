@@ -26,17 +26,18 @@
   {% set visibility = namespace(missing=false) %}
   {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
   <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}{% if g.header %} field-group--header{% endif %}"{% if g.print_id %} data-print-id="{{ g.print_id }}"{% endif %}{% if g.header %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if not wizard_enabled and g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if not wizard_enabled and g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
-    <div class="field-label">{% if single %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
+    <div class="field-label">{% if single and fields[0].kind != "rows" %}<label for="f_{{ fields[0].key }}">{{ g.label }}</label>{% else %}{{ g.label }}{% endif %}</div>
     <div class="field-group__fields">
       {% for f in fields %}
       {% set v = values.get(f.key) %}
       {% set src = origin.get(f.key) %}
       {% set field_visibility = namespace(missing=false) %}
       {% for key in f.visibility_values %}{% if key not in rendered_field_keys %}{% set field_visibility.missing = true %}{% endif %}{% endfor %}
-      <div class="form-field kind-{{ f.kind }}{% if f.key in errors_by_field %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" data-print-id="{{ 'header-' ~ f.key if g.header else f.key }}" id="item-{{ f.key }}"{% if f.empty_warning %} data-empty-warning="{{ f.empty_warning }}"{% endif %}{% if wizard_enabled and f.visible_when and f.visibility_values %} data-visible-when="{{ f.visibility_values|tojson|forceescape }}"{% if field_visibility.missing %} data-server-visible{% endif %}{% if not f.visible_when(values) %} hidden{% endif %}{% endif %}>
+      <div class="form-field{% if f.kind != "rows" %} kind-{{ f.kind }}{% endif %}{% if f.key in errors_by_field %} has-error{% endif %}{% if f.key in inactive_fields %} form-field--inactive{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" data-print-id="{{ 'header-' ~ f.key if g.header else f.key ~ '-rows' if f.kind == 'rows' else f.key }}" id="item-{{ f.key }}"{% if f.kind == "rows" %} role="group" aria-label="{{ f.label }}"{% endif %}{% if f.empty_warning %} data-empty-warning="{{ f.empty_warning }}"{% endif %}{% if wizard_enabled and f.visible_when and f.visibility_values %} data-visible-when="{{ f.visibility_values|tojson|forceescape }}"{% if field_visibility.missing %} data-server-visible{% endif %}{% if not f.visible_when(values) %} hidden{% endif %}{% endif %}>
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
-          {{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}
+          {#- 可変行は、行の中の欄と誤りを ui.form_rows が出す。 #}
+          {% if f.kind == "rows" %}{{ ui.form_rows(row_sets[f.key]) }}{% else %}{{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}{% endif %}
           {% for action in f.actions %}{{ render_action(action, values, ui, wizard_enabled, rendered_field_keys) }}{% endfor %}
           {% if src == 'prev' %}{{ ui.button("確認", kind="small", attrs='data-confirm title="前回の値のままでよければ押してください"') }}{% endif %}
         </div>
@@ -99,7 +100,7 @@
 {% endif %}
 
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
-{% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
+{% if errors %}<div data-error-notice>{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}</div>{% endif %}
 {{ ui.error_summary(errors, labels) }}
 {% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}
 {% if saved_form_copy_notice %}{% call ui.notice("info") %}{{ saved_form_copy_notice }}{% endcall %}{% endif %}

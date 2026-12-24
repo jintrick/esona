@@ -141,6 +141,12 @@ def _load_sample(key: str, form: FormDefinition) -> dict[str, Any]:
         for field in form.schema.fields
         if field.kind != "calculated" and (field.key not in fields or fields[field.key] is None)
     ]
+    missing_fields += [
+        f"{field.key}.{item.key}"
+        for field in form.schema.fields if field.kind == "rows"
+        for row in fields.get(field.key) or ({},)
+        for item in field.row_fields if row.get(item.key) is None
+    ]
     if missing_fields:
         raise ValueError(f"[{key}] 値の無い入力項目があります: {', '.join(missing_fields)}")
 
@@ -156,26 +162,32 @@ def _apply_facility_env(facility: dict[str, Any]) -> None:
 
 def _post_payload(form: FormDefinition, fields: dict[str, Any]) -> dict[str, Any]:
     payload: dict[str, Any] = {}
-    for field in form.schema.fields:
-        if field.kind == "calculated":
-            continue
-        value = fields[field.key]
-        if field.kind == "check":
-            if bool(value):
-                payload[field.key] = "1"
-            continue
-        if field.kind == "multi":
+
+    def add(name: str, field: Any, value: Any) -> None:
+        if field.kind == "rows":
             if not isinstance(value, list):
-                raise ValueError(f"[{form.key}] {field.key} は配列で指定してください")
-            payload[field.key] = [str(item) for item in value]
-            continue
-        if field.kind == "time" and field.time_toggle_label:
+                raise ValueError(f"[{form.key}] {name} は配列で指定してください")
+            for index, row in enumerate(value):
+                for item in field.row_fields:
+                    add(f"{name}-{index}-{item.key}", item, row[item.key])
+        elif field.kind == "check":
+            if bool(value):
+                payload[name] = "1"
+        elif field.kind == "multi":
+            if not isinstance(value, list):
+                raise ValueError(f"[{form.key}] {name} は配列で指定してください")
+            payload[name] = [str(item) for item in value]
+        elif field.kind == "time" and field.time_toggle_label:
             text = str(value)
             if text:
-                payload[f"{field.key}_enabled"] = "1"
-                payload[field.key] = text
-            continue
-        payload[field.key] = str(value)
+                payload[f"{name}_enabled"] = "1"
+                payload[name] = text
+        else:
+            payload[name] = str(value)
+
+    for field in form.schema.fields:
+        if field.kind != "calculated":
+            add(field.key, field, fields[field.key])
     return payload
 
 

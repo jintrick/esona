@@ -1,0 +1,7 @@
+{% extends "form.html" %}
+{% block form_extras %}
+{% import "_ui.html" as ui with context %}
+{# 可変行の利用者名の欄に入れるボタンと、利用者選択を開くポップアップ（static/js/daily-log-residents.js）。 #}
+<template data-resident-button>{{ ui.button("利用者を選ぶ", kind="small", attrs="data-pick-resident") }}</template>
+{{ ui.dialog("", "利用者を選ぶ", attrs='data-resident-dialog data-picker-url="/daily_log/residents?floor=' ~ (floor_day.floor|urlencode) ~ '"') }}
+{% endblock %}

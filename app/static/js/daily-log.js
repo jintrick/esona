@@ -4,7 +4,6 @@
   const form = document.querySelector(".summary-editor form");
   if (!form) return;
 
-  const ROWS = 5;
   const WEIGHTS = [["care_level1", 1], ["care_level2", 4], ["care_level3", 9], ["care_level4", 16], ["care_level5", 25]];
   const field = (key) => form.querySelector(`[name="${key}"]`);
   const number = (key) => {
@@ -22,11 +21,9 @@
     if (total === null || staff === null || staff === 0) return "";
     return String(Math.round((total * 10) / staff + 1e-9) / 10);
   };
-  const count = (prefix, kind) => {
-    let found = 0;
-    for (let row = 1; row <= ROWS; row += 1) if (form.querySelector(`[name="${prefix}_${row}_kind"]:checked`)?.value === kind) found += 1;
-    return String(found);
-  };
+  // 可変行のうち、区分がその値の行の数。
+  const count = (rows, kind) => String(Array.from(form.querySelectorAll(`[data-form-rows="${rows}"] [name$="-kind"]:checked`))
+    .filter((input) => input.value === kind).length);
 
   const recalculate = () => {
     const levels = WEIGHTS.map(([key]) => number(key));
@@ -43,5 +40,7 @@
 
   form.addEventListener("input", recalculate);
   form.addEventListener("change", recalculate);
+  form.addEventListener("row-added", recalculate);
+  form.addEventListener("row-removed", recalculate);
   recalculate();
 })();

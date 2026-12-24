@@ -81,8 +81,8 @@ def test_care_weighted_total_and_per_staff_round_half_up():
 
 
 def test_visit_and_outing_counts_come_from_the_kind_columns():
-    result = daily_log.calculate({"visit_1_kind": "定期", "visit_2_kind": "臨時", "visit_3_kind": "臨時",
-                                  "outing_1_kind": "外泊"})
+    result = daily_log.calculate({"visit": [{"kind": "定期"}, {"kind": "臨時"}, {"kind": "臨時"}],
+                                  "outing": [{"kind": "外泊"}]})
     assert (result["visit_regular_count"], result["visit_temporary_count"]) == (1, 2)
     assert (result["outing_count"], result["overnight_count"]) == (0, 1)
 
@@ -244,7 +244,7 @@ def test_migration_moves_valid_rows_once_and_rejects_the_rest(monkeypatch):
         ("新館１Fフロア", 1), ("２Fフロア", 1), ("３Fフロア", 1), ("３Fフロア", 5)]
     first = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
     assert first["field_values"]["total"] == 47
-    assert first["field_values"]["visit_1_kind"] == "定期"
+    assert first["field_values"]["visit"][0]["kind"] == "定期"
     assert first["field_values"]["nurse_staff"] == 1.5                           # 小数のスタッフ数も残る
     assert first["field_values"]["nurse_per_staff"] == 42                        # 7×9=63 を 1.5 で割る
     assert first["field_values"]["written_on"] == DAY.isoformat()
@@ -323,7 +323,7 @@ def test_population_heading_and_value_rows_have_the_same_cells(client):
 def test_side_by_side_parts_are_separate_groups_in_one_section(client):
     document = _print_document(client, {
         "recreation": "架空の行事", "dementia_none": "37", "nurse_staff": "3",
-        "outing_1_room": "201", "transfer_1_room": "305",
+        "outing-0-room": "201", "transfer-0-room": "305",
     })
 
     def group_of(text):
@@ -339,8 +339,8 @@ def test_side_by_side_parts_are_separate_groups_in_one_section(client):
 
 
 def test_counts_are_not_printed(client):
-    data = {f"visit_{n}_kind": "臨時" for n in range(1, 5)}
-    data |= {f"outing_{n}_kind": "外泊" for n in range(1, 4)}
+    data = {f"visit-{n}-kind": "臨時" for n in range(4)}
+    data |= {f"outing-{n}-kind": "外泊" for n in range(3)}
     document = _print_document(client, data)
     values = [v.get_text(strip=True) for v in document.select(".print-value")]
     assert "臨時" in values and "外泊" in values
@@ -521,3 +521,82 @@ def test_broken_floor_setting_does_not_stop_a_saved_record_from_opening(client, 
     monkeypatch.setenv("DAILY_LOG_FLOORS", "{")
     assert client.get(f"/daily_log/{created}").status_code == 200
     assert client.get(f"/daily_log/{created}/print").status_code == 200
+
+
+# --- 可変行 -------------------------------------------------------------------
+
+def _page(response):
+    return BeautifulSoup(response.text, "html.parser")
+
+
+def test_new_log_starts_with_one_blank_row_in_each_part(client):
+    page = _page(client.get("/daily_log/new", params={"floor": "２Fフロア", "date": DAY.isoformat()}))
+    for name in ("visit", "outing", "transfer"):
+        assert len(page.select(f'[data-form-rows="{name}"] > ol > li')) == 1
+
+
+def test_rows_beyond_five_are_saved_in_order_and_counted(client):
+    data = {}
+    for number, name in enumerate(["一", "二", "三", "空", "四", "五", "六", "七"]):
+        if name != "空":
+            data[f"visit-{number}-resident"] = name
+    data["visit-7-kind"] = "定期"
+    summary_id = _create(client, data=data)
+    values = store.get(summary_id)["field_values"]
+    assert [row["resident"] for row in values["visit"]] == ["一", "二", "三", "四", "五", "六", "七"]
+    assert values["visit_regular_count"] == 1
+    page = _page(client.get(f"/daily_log/{summary_id}"))
+    assert _input_value(str(page), "visit-6-resident") == "七"
+    printed = client.get(f"/daily_log/{summary_id}/print").text
+    assert all(f">{name}<" in printed for name in ("一", "五", "六", "七"))
+
+
+def test_print_keeps_five_frames_for_a_short_part(client):
+    document = _print_document(client, {"visit-0-resident": "架空利用者"})
+    assert len(document.select('[data-print-id^="visit-row-"]')) == 5
+
+
+def _directory(*people):
+    return [{"ptid": ptid, "resident_number": str(ptid), "name": name, "kana": "", "age": 80, "sex": "女",
+             "in_residence": in_residence, "ward_name": ward, "room": room, "bed": "1",
+             "admission_date": None, "discharge_date": None, "registration_date": None}
+            for ptid, name, ward, room, in_residence in people]
+
+
+PEOPLE = _directory(
+    (1, "新館一", "新館１Fフロア", "101", True), (2, "新館二", "新館２Fフロア", "201", True),
+    (3, "二階", "２Fフロア", "205", True), (4, "退所者", None, "", False),
+)
+
+
+def test_resident_picker_starts_on_the_first_ward_of_the_log_floor(client, monkeypatch):
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: PEOPLE)
+    page = _page(client.get("/daily_log/residents", params={"floor": "新館フロア"}))
+    checked = page.select_one('[role="radiogroup"] input[checked]')
+    assert checked["value"] == "新館１Fフロア"
+    assert {radio["value"] for radio in page.select('[role="radiogroup"] input')} >= {"新館２Fフロア", "２Fフロア"}
+    assert {row["data-ptid"] for row in page.select("tbody tr")} == {"1", "2", "3", "4"}
+
+
+def test_resident_lookup_gives_the_room_only_while_in_residence(client, monkeypatch):
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: PEOPLE)
+    assert client.get("/daily_log/residents/2").json() == {"name": "新館二", "room": "201"}
+    assert client.get("/daily_log/residents/4").json() == {"name": "退所者", "room": ""}
+    assert client.get("/daily_log/residents/99").status_code == 404
+
+
+def test_migrated_rows_can_be_edited_and_printed(client, monkeypatch):
+    row = _access_row(1, "２Fフロア", dt.datetime(2026, 9, 1), **{
+        "受診状況_1_利用者": "移行一", "受診状況_3_利用者": "移行三", "受診状況_3_定期臨時": "臨時"})
+    monkeypatch.setattr(access_reader, "read_tables", lambda _p, specs, **_k: [[row] for _ in specs])
+    assert access_migration.run(Path("fictional.mdb"), forms=[FORM_DEFINITIONS[FORM_KEY]]) == 0
+    record = store.by_floor_day(FORM_KEY, "２Fフロア", DAY)
+    assert [item["resident"] for item in record["field_values"]["visit"]] == ["移行一", "移行三"]
+    edit = client.get(f"/daily_log/{record['id']}")
+    assert _input_value(edit.text, "visit-1-resident") == "移行三"
+    saved = client.post(f"/daily_log/{record['id']}", follow_redirects=False, data={
+        "_save_version": str(record["version"]), "visit-0-resident": "移行一", "visit-1-resident": "直した人",
+        "visit-1-kind": "臨時"})
+    assert saved.status_code == 303, saved.text
+    printed = client.get(f"/daily_log/{record['id']}/print").text
+    assert ">移行一<" in printed and ">直した人<" in printed

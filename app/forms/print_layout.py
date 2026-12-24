@@ -133,6 +133,11 @@ def named_print_list(part: str, *items: PrintPart) -> NamedPrintList:
     return NamedPrintList(part, items)
 
 
+def rows_part(key: str, label: str, *parts: PrintPart) -> PrintPart:
+    """可変行 key を、行の数だけ parts を繰り返して出す部品。parts の value_key は行の欄のキー。"""
+    return PrintPart(key, label, records=(parts,), record_source=key)
+
+
 def resident_part(*extra: PrintPart, show_address: bool = False) -> PrintPart:
     identity = (
         value_part("resident-name", "氏名", external=True, ruby_key="resident-kana", suffix="様"),
@@ -200,6 +205,11 @@ class PrintNode:
     value_prefix: str = ""
     value_suffix: str = ""
     state: Callable[[Mapping[str, Any]], str] | None = None
+    # 可変行の項目キー。指定した節は行の数だけ繰り返し（printing.expand_rows）、中の value_key は行の欄のキーになる。
+    # identifier の `{row}` は 1 からの行番号になる。
+    rows_key: str = ""
+    # 行が足りなければ、空の行でこの数まで補う。
+    minimum_rows: int = 0
 
     def selects(self, values: Mapping[str, Any], choice: PrintChoice) -> bool:
         """Check a scalar or multi-select value using the same shared renderer path."""
@@ -207,6 +217,18 @@ class PrintNode:
         if isinstance(selected, (list, tuple, set)):
             return choice.value in selected
         return selected == choice.value
+
+
+def _field_node(definition: FieldDefinition) -> PrintNode:
+    """項目の種類に合う、既定の印刷の節。"""
+    key = definition.key
+    if definition.kind in ("choice", "multi"):
+        choices = tuple(PrintChoice(value, value) for value in definition.options)
+        return PrintNode("choices", label=definition.label, value_key=key, choices=choices)
+    if definition.kind == "check":
+        return PrintNode("choices", label=definition.label, value_key=key,
+                         choices=(PrintChoice(True, definition.label),))
+    return PrintNode("value", label=definition.label, value_key=key)
 
 
 def print_structure_from_fields(
@@ -229,16 +251,13 @@ def print_structure_from_fields(
             if key not in schema.all_fields:
                 raise ValueError(f"印刷配置が存在しない項目を参照しています: {schema.key}.{key}")
             definition = schema.all_fields[key]
-            if definition.kind in ("choice", "multi"):
-                choices = tuple(PrintChoice(value, value) for value in definition.options)
-                children.append(PrintNode("choices", label=definition.label, value_key=key, choices=choices))
-            elif definition.kind == "check":
-                children.append(PrintNode(
-                    "choices", label=definition.label, value_key=key,
-                    choices=(PrintChoice(True, definition.label),),
-                ))
+            if definition.kind == "rows":
+                children.append(PrintNode("row", identifier=f"{key}-row-{{row}}", rows_key=key, children=tuple(
+                    PrintNode("cell", identifier=f"{key}-{{row}}-{item.key}", children=(_field_node(item),))
+                    for item in definition.row_fields
+                )))
             else:
-                children.append(PrintNode("value", label=definition.label, value_key=key))
+                children.append(_field_node(definition))
         children.extend(additional.get(title, ()))
         result.append(PrintNode("section", label=title, children=tuple(children)))
     return tuple(result)
@@ -401,14 +420,40 @@ def resolve(
             raise ValueError(f"{role}が存在しない項目を参照しています: {schema.key}.{key}")
 
     reserved = {"written_on", "writer_floor", "writer", print_title_field, print_callout_field}
+    row_definitions = {item.key: item for item in schema.fields if item.kind == "rows"}
+
+    def default_part(item: FieldDefinition) -> PrintPart:
+        if item.kind == "rows":
+            return rows_part(item.key, item.label, *(value_part(sub.key, sub.label) for sub in item.row_fields))
+        return value_part(item.key, item.label)
+
+    def outer_parts(parts: Sequence[PrintPart]):
+        """parts の中の部品を順にたどる。可変行の中の部品は、行の欄を指すので含めない。"""
+        for part in parts:
+            yield part
+            if part.record_source in row_definitions:
+                continue
+            for child in part.children:
+                yield from outer_parts(child.items if isinstance(child, NamedPrintList) else (child,))
+            for record in part.records or ():
+                yield from outer_parts(record)
+
     if sections is None:
-        parts = tuple(value_part(item.key, item.label) for item in schema.fields if item.key not in reserved)
+        parts = tuple(default_part(item) for item in schema.fields if item.key not in reserved)
         sections = (group_part("fields", "項目", *parts),) if parts else ()
     if sections and show_resident_basic and not any(part.key == "resident" for part in sections):
         sections = (resident_part(), *sections)
 
     def check_parts(parts: Sequence[PrintPart]) -> None:
-        for part in (item for root in parts for item in root.walk()):
+        for part in outer_parts(parts):
+            if part.record_source in row_definitions:
+                row_field_keys = {sub.key for sub in row_definitions[part.record_source].row_fields}
+                for item in (node for child in part.records[0] for node in child.walk()):
+                    if item.value_key and item.value_key not in row_field_keys:
+                        raise ValueError(
+                            f"印刷配置が存在しない行の欄を参照しています: "
+                            f"{schema.key}.{part.record_source}.{item.value_key}"
+                        )
             if part.value_key and not part.external and part.value_key not in all_fields:
                 raise ValueError(f"印刷配置が存在しない項目を参照しています: {schema.key}.{part.value_key}")
             if part.state_key and part.state_key not in all_fields:
@@ -418,14 +463,16 @@ def resolve(
     if sections:
         def declared_keys(parts: Sequence[PrintPart]) -> set[str]:
             result: set[str] = set()
-            for part in (item for root in parts for item in root.walk()):
+            for part in outer_parts(parts):
+                if part.record_source in row_definitions:
+                    result.add(part.record_source)
                 result.add(part.key)
                 if not part.external:
                     result.add(part.value_key)
             return result
 
         declared = declared_keys(sections) | reserved
-        missing = tuple(value_part(item.key, item.label) for item in schema.fields if item.key not in declared)
+        missing = tuple(default_part(item) for item in schema.fields if item.key not in declared)
         if missing:
             sections += (group_part("other", "その他", *missing),)
     return PrintForm(

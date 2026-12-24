@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const text = (key) => document.querySelector(`[data-calculated="${key}"]`).textContent;
 const type = (name, value) => {
@@ -7,6 +7,17 @@ const type = (name, value) => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
+const kindRow = (name, kinds, index) => `<li data-row>${kinds.map((kind) =>
+  `<input type="radio" name="${name}-${index}-kind" value="${kind}">`).join("")}<button type="button" data-row-remove>削除</button></li>`;
+const kindRows = (name, kinds, count) => `<div data-form-rows="${name}">
+  <ol>${Array.from({ length: count }, (_, index) => kindRow(name, kinds, index)).join("")}</ol>
+  <template data-row-template>${kindRow(name, kinds, "__index__")}</template>
+  <button type="button" data-row-add>追加</button></div>`;
+
+beforeAll(async () => {
+  await import("../../app/static/js/form-rows.js");
+});
+
 beforeEach(async () => {
   vi.resetModules();
   const outputs = ["care_weighted_total", "nurse_per_staff", "care_per_staff", "visit_regular_count",
@@ -14,10 +25,11 @@ beforeEach(async () => {
   document.body.innerHTML = `<div class="summary-editor"><form>
     ${[1, 2, 3, 4, 5].map((n) => `<input name="care_level${n}">`).join("")}
     <input name="nurse_staff"><input name="care_staff">
-    ${[1, 2].map((n) => `<input type="radio" name="visit_${n}_kind" value="定期"><input type="radio" name="visit_${n}_kind" value="臨時">`).join("")}
-    <input type="radio" name="outing_1_kind" value="外出"><input type="radio" name="outing_1_kind" value="外泊">
+    ${kindRows("visit", ["定期", "臨時"], 6)}
+    ${kindRows("outing", ["外出", "外泊"], 1)}
     ${outputs.map((key) => `<span data-calculated="${key}"></span>`).join("")}
   </form></div>`;
+  window.FormRows.initialize();
   await import("../../app/static/js/daily-log.js");
 });
 
@@ -42,12 +54,18 @@ describe("daily log calculated fields", () => {
       element.checked = true;
       element.dispatchEvent(new Event("change", { bubbles: true }));
     };
-    select("visit_1_kind", "定期");
-    select("visit_2_kind", "臨時");
-    select("outing_1_kind", "外泊");
+    select("visit-0-kind", "定期");
+    select("visit-5-kind", "臨時");
+    select("outing-0-kind", "外泊");
     expect(text("visit_regular_count")).toBe("1");
     expect(text("visit_temporary_count")).toBe("1");
     expect(text("outing_count")).toBe("0");
     expect(text("overnight_count")).toBe("1");
+
+    document.querySelector('[data-form-rows="visit"] [data-row-add]').click();
+    select("visit-6-kind", "臨時");
+    expect(text("visit_temporary_count")).toBe("2");
+    document.querySelector('[data-form-rows="visit"] [data-row-remove]').click();
+    expect([text("visit_regular_count"), text("visit_temporary_count")]).toEqual(["0", "2"]);
   });
 });

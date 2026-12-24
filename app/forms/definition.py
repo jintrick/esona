@@ -6,13 +6,13 @@ import datetime as dt
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
-from app.forms.form_schema import FormSchema
+from app.forms.form_schema import FormSchema, row_error_key
 from app.forms.errors import FormErrors
 from app.forms.access_migration import AccessMigration
 from app.forms.input_layout import Section
 from app.forms.print_layout import PrintDocument, PrintForm, PrintNode, PrintPart
 from app.forms.printing import (
-    format_callout_value, format_header_value, render_print_part,
+    expand_rows, format_callout_value, format_header_value, render_print_part,
 )
 
 if TYPE_CHECKING:
@@ -91,6 +91,8 @@ class FormDefinition:
     show_resident_basic: bool = True
     input_note: str = ""
     input_scripts: tuple[str, ...] = ()
+    # 全画面の入力画面のテンプレート。帳票専用の部品を足すときは、form.html を継承したものを指定する。
+    input_template: str = "form.html"
     print_stylesheets: tuple[str, ...] = ()
     current_basic_fields: tuple[str, ...] = ()
     fetch_import: Callable[[int], Any] | None = None
@@ -135,19 +137,17 @@ class FormDefinition:
             errors.extend(_as_form_errors(self.hooks.validate(values)))
         if include_input:
             for item in self.schema.fields:
-                if item.kind == "multi" and item.exclusive_options:
-                    picked = list(dict.fromkeys(values.get(item.key) or ()))
-                    conflicting = [option for option in picked if option in item.exclusive_options]
-                    if conflicting and len(picked) > 1:
-                        errors.add_error(
-                            item.key,
-                            f"「{'」「'.join(conflicting)}」とほかの選択肢は同時に選べません。",
-                        )
+                if item.kind == "multi":
+                    _check_exclusive(errors, item.key, item, values.get(item.key))
+                elif item.kind == "rows":
+                    for index, row in enumerate(values.get(item.key) or ()):
+                        for sub in item.row_fields:
+                            if sub.kind == "multi":
+                                _check_exclusive(errors, row_error_key(item.key, index, sub.key), sub, row.get(sub.key))
             if self.hooks.validate_input is not None:
                 errors.extend(_as_form_errors(self.hooks.validate_input(values)))
         for key in errors.field_errors:
-            field_definition = self.schema.all_fields.get(key)
-            if field_definition is None:
+            if self.schema.field_for_error(key) is None:
                 raise ValueError(f"検証エラーが存在しない項目を参照しています: {self.key}.{key}")
         return errors
 
@@ -214,6 +214,10 @@ class FormDefinition:
         if form.sections:
             print_values["_print_external_keys"] = set(external_values)
 
+        row_values: dict[str, Any] = {}
+        structure = expand_rows(self.print_structure, self.schema.all_fields, values, row_values)
+        print_values.update(row_values)
+
         def visible_nodes(nodes: tuple[PrintNode, ...]) -> tuple[PrintNode, ...]:
             return tuple(
                 replace(node, children=visible_nodes(node.children))
@@ -229,13 +233,22 @@ class FormDefinition:
         )
         return PrintDocument(
             parts=parts,
-            structure=visible_nodes(self.print_structure),
+            structure=visible_nodes(structure),
             values=print_values,
             identifier=self.print_document_identifier,
             complete_structure=self.print_complete_structure,
             header_value=header_value,
             callout_value=callout_value,
         )
+
+
+def _check_exclusive(errors: FormErrors, key: str, item: Any, value: Any) -> None:
+    if not item.exclusive_options:
+        return
+    picked = list(dict.fromkeys(value or ()))
+    conflicting = [option for option in picked if option in item.exclusive_options]
+    if conflicting and len(picked) > 1:
+        errors.add_error(key, f"「{'」「'.join(conflicting)}」とほかの選択肢は同時に選べません。")
 
 
 def _as_form_errors(result: FormErrors | dict[str, str]) -> FormErrors:

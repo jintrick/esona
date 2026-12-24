@@ -1,5 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { formRows } from "./variable-rows.fixture.js";
+
 beforeAll(async () => {
   await import("../../app/static/js/save-form.js");
 });
@@ -253,5 +255,49 @@ describe("visit form with a saved time outside the choices or an urgent visit", 
     // 保存したあとは、保存した値を既定値にして開き直す（保存後の画面と同じ）。
     const saved = open(order, urgentHtml("2026-12-03"));
     expect(window.SaveForm.allowOutput(saved)).toBe(true);
+  });
+});
+
+describe("saved forms with variable rows", () => {
+  beforeAll(async () => {
+    await import("../../app/static/js/form-rows.js");
+  });
+
+  function rowForm(rows) {
+    document.body.innerHTML = `<form data-save-form><input name="notes" value="original">${formRows("loans", rows)}
+      <button type="submit" data-save-button>save</button></form>`;
+    window.FormRows.initialize();
+    window.SaveForm.initialize();
+    return document.querySelector("form");
+  }
+
+  const remove = (form, index) => form.querySelectorAll("[data-row-remove]")[index].click();
+  const add = (form) => form.querySelector("[data-row-add]").click();
+  const type = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  it.each([0, 1])("treats removing a written row (index %i) as a change", (index) => {
+    const form = rowForm([{ item: "A" }, { item: "B" }]);
+    remove(form, index);
+    expect(window.SaveForm.changed(form)).toBe(true);
+  });
+
+  it("does not treat adding or removing blank rows as a change", () => {
+    const form = rowForm([{ item: "A" }, {}]);
+    add(form);
+    expect(window.SaveForm.changed(form)).toBe(false);
+    remove(form, 1);
+    expect(window.SaveForm.changed(form)).toBe(false);
+  });
+
+  it("follows what is written in an added row", () => {
+    const form = rowForm([{ item: "A" }]);
+    add(form);
+    type(form.querySelector('[name="loans-1-item"]'), "B");
+    expect(window.SaveForm.changed(form)).toBe(true);
+    remove(form, 1);
+    expect(window.SaveForm.changed(form)).toBe(false);
   });
 });
