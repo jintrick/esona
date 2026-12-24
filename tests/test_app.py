@@ -4389,7 +4389,7 @@ def test_specified_disease_print_shows_disease_callout_and_medication_pairs(clie
 
     assert page.callout == "帯状疱疹"
     assert ("disease_name", "帯状疱疹") in page.sections["診断・治療"]
-    drugs = page.sections["投薬"]
+    drugs = page.sections["治療内容"]
     assert ("drug_1", "バラシクロビル錠５００ｍｇ") in drugs
     assert ("drug_1_period_from", "2024/3/11") in drugs
     assert ("drug_1_period_to", "2024/3/13") in drugs
@@ -4423,13 +4423,13 @@ def test_specified_disease_print_renders_blood_multiline_other_notes_and_selecte
         "other_procedure_note": "吸引処置",
     })
 
-    tests = page.sections["検査"]
+    tests = page.sections["治療内容"]
     assert ("urine_blood", "＋") in tests and ("urine_protein", "＋＋") in tests
     assert "urine_leukocyte" not in dict(tests)
     assert ("blood_test_note", "WBC 12000\nCRP 5.2") in tests
     assert ("other_test_note", "胸部X線撮影") in tests
-    assert ("other_infusion_note", "維持輸液 500ml") in page.sections["点滴"]
-    assert ("other_procedure_note", "吸引処置") in page.sections["処置"]
+    assert ("other_infusion_note", "維持輸液 500ml") in page.sections["治療内容"]
+    assert ("other_procedure_note", "吸引処置") in page.sections["治療内容"]
 
 
 def test_specified_disease_print_shows_blood_status_and_omits_empty_others(client, ptid, cleanup):
@@ -4445,14 +4445,14 @@ def test_specified_disease_print_shows_blood_status_and_omits_empty_others(clien
     })
 
     assert page.callout == ""
-    tests = dict(page.sections["検査"])
+    tests = dict(page.sections["治療内容"])
     assert tests.get("blood_test") == "実施"
     for key in ("urine_blood", "urine_leukocyte", "urine_protein", "other_test", "other_test_note"):
         assert key not in tests
-    assert "other_infusion_used" not in dict(page.sections["点滴"])
-    assert "other_infusion_note" not in dict(page.sections["点滴"])
-    assert "other_procedure_used" not in dict(page.sections["処置"])
-    assert "other_procedure_note" not in dict(page.sections["処置"])
+    assert "other_infusion_used" not in dict(page.sections["治療内容"])
+    assert "other_infusion_note" not in dict(page.sections["治療内容"])
+    assert "other_procedure_used" not in dict(page.sections["治療内容"])
+    assert "other_procedure_note" not in dict(page.sections["治療内容"])
 
 
 def test_specified_disease_print_treats_amounts_left_blank_as_empty(client, ptid, cleanup):
@@ -4470,7 +4470,7 @@ def test_specified_disease_print_treats_amounts_left_blank_as_empty(client, ptid
         **{key: "" for key in blank},
     })
 
-    printed = {key for section in ("点滴", "処置") for key, _ in page.sections[section]}
+    printed = {key for key, _ in page.sections["治療内容"]}
     assert not printed & set(blank)
     assert {"oxygen_used", "nebulizer_used"} <= printed
 
