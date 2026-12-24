@@ -2,10 +2,13 @@
   const forms = new WeakMap();
   const ignored = new Set(["_save_version", "_provenance_state", "_wizard_id", "_external_summary_id", "weekday", "floor", "resident", "version"]);
 
-  function snapshot(form, defaults) {
+  // 無効な項目を含めるかどうかは includeDisabled で決める。基準は初期化した時点の既定値を、無効な項目も含めて持つ。
+  // 比べるときは、基準から「今は無効な項目」を外す。読み込みのあとで無効になる項目（受診予定の予定月など）が、
+  // 職員の変更として扱われないようにするため。
+  function snapshot(form, defaults, includeDisabled = false) {
     const values = [];
     for (const field of form.elements) {
-      if (!field.name || field.disabled || (field.type === "hidden" && ignored.has(field.name)) || ["submit", "button", "reset", "image"].includes(field.type)) continue;
+      if (!field.name || (field.disabled && !includeDisabled) || (field.type === "hidden" && ignored.has(field.name)) || ["submit", "button", "reset", "image"].includes(field.type)) continue;
       if (field.type === "file") {
         if (!defaults && field.files?.length) values.push([field.name, Array.from(field.files, (file) => `${file.name}:${file.size}:${file.lastModified}`).join(",")]);
       } else if (field.type === "checkbox" || field.type === "radio") {
@@ -21,12 +24,23 @@
         values.push([field.name, defaults ? field.defaultValue : field.value]);
       }
     }
-    return JSON.stringify(values);
+    return values;
+  }
+
+  // 今有効な項目の名前だけを残した基準。無効な項目は、基準と現在値の両方から外す。
+  function baselineNow(form, state) {
+    const enabled = new Set();
+    for (const field of form.elements) {
+      if (field.name && !field.disabled) enabled.add(field.name);
+    }
+    return JSON.stringify(state.baseline.filter(([name]) => enabled.has(name)));
   }
 
   function changed(form) {
     const state = forms.get(form);
-    return !!state && (form.hasAttribute("data-wizard-persisted-dirty") || snapshot(form, false) !== state.baseline);
+    if (!state) return false;
+    if (form.hasAttribute("data-wizard-persisted-dirty")) return true;
+    return JSON.stringify(snapshot(form, false)) !== baselineNow(form, state);
   }
 
   function update(form) {
@@ -48,7 +62,7 @@
       if (forms.has(form)) continue;
       const button = form.querySelector("[data-save-button]");
       forms.set(form, {
-        baseline: snapshot(form, true),
+        baseline: snapshot(form, true, true),
         isNew: form.hasAttribute("data-save-new"),
         retry: form.hasAttribute("data-save-error"),
         submitting: false,

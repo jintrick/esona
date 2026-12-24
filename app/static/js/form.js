@@ -122,10 +122,14 @@
       const rule = JSON.parse(select.dataset.slotsRule);
       const radios = Array.from(root.querySelectorAll(`input[name="${rule.field}"]`));
       const label = (time) => (time.startsWith("0") ? time.slice(1) : time);
+      // 保存済みの値は、サーバーが描いた selected の属性から読み、作り直した選択肢にも同じ既定値として残す。
+      // 作り直すと既定値が消え、保存済みの値が職員の変更として扱われてしまうため（save-form.js が比べる）。
+      let savedValue = null;
       const apply = (clear) => {
         const checked = radios.find((radio) => radio.checked)?.value ?? "";
         const slots = rule.byValue[checked] ?? rule.default;
         const current = select.value;
+        if (savedValue === null) savedValue = select.querySelector("option[selected]")?.value ?? "";
         const keep = current && (slots.includes(current) || !clear);
         const options = [["", "--:--"], ...slots.map((time) => [time, label(time)])];
         if (keep && !slots.includes(current)) options.push([current, label(current)]);
@@ -133,6 +137,7 @@
           const option = document.createElement("option");
           option.value = value;
           option.textContent = text;
+          option.defaultSelected = value === savedValue;
           return option;
         }));
         select.value = keep ? current : "";
