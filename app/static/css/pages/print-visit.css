@@ -1,101 +1,614 @@
-/* 受診予定固有の印刷スタイル。 */
-[data-print-id="visit-document"] {
-  box-sizing: border-box;
-  width: var(--print-page-width);
-  height: var(--page-height-a4);
-  padding: var(--space-print-page-inset);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-sheet);
-}
+/* 受診予定（送迎票・受診票）の印刷スタイル */
+[data-print-document]:has([data-print-id="visit-document"]) {
+  /* 共通ヘッダー・フッターを隠す */
+  .report-header,
+  .report-footer {
+    display: none;
+  }
 
-[data-print-id="transport-date-and-transport"],
-[data-print-id="appointment-date-and-transport"],
-[data-print-id="transport-wheelchair-row"],
-[data-print-id="appointment-wheelchair-row"],
-[data-print-id="transport-remarks-group"],
-[data-print-id="appointment-remarks-group"],
-[data-print-id="transport-remarks-heading-row"],
-[data-print-id="appointment-remarks-heading-row"] {
-  display: contents;
-}
+  /* 用紙全体 */
+  [data-print-id="visit-document"] {
+    box-sizing: border-box;
+    width: var(--print-page-width);
+    min-height: var(--page-height-a4);
+    padding: calc(var(--space-print-page-inset) * 1.5) calc(var(--space-print-page-inset) * 2);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sheet);
+    color: var(--print-ink);
+    font-family: var(--font-family);
+    font-size: var(--font-print-label);
+    line-height: 1.35;
+    print-color-adjust: exact;
+  }
 
-[data-print-id="visit-document"] {
-  display: grid;
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-[data-print-id="visit-transport-ticket"],
-[data-print-id="visit-appointment-sheet"] {
-  display: grid;
-  align-content: start;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-1) var(--space-2);
-  border: var(--border-width-thin) solid var(--print-ink);
-  padding: var(--space-2);
-}
-[data-print-id="transport-heading-row"],
-[data-print-id="appointment-heading-row"] { grid-column: 1 / -1; }
-[data-print-id="transport-visit-date"],
-[data-print-id="appointment-visit-date"],
-[data-print-id="transport-transport-options"],
-[data-print-id="appointment-transport-options"],
-[data-print-id="transport-visit-times"],
-[data-print-id="appointment-visit-times"],
-[data-print-id="transport-visit-resident"],
-[data-print-id="appointment-visit-resident"],
-[data-print-id="transport-wheelchair-options"],
-[data-print-id="appointment-wheelchair-options"],
-[data-print-id="transport-visit-hospital"],
-[data-print-id="appointment-visit-hospital"],
-[data-print-id="visit-writer"],
-[data-print-id="driver-section"],
-[data-print-id="document-checklist"],
-[data-print-id="vital-signs"] { grid-column: 1 / -1; }
-[data-print-id="transport-visit-date"],
-[data-print-id="appointment-visit-date"],
-[data-print-id="transport-transport-options"],
-[data-print-id="appointment-transport-options"],
-[data-print-id="transport-visit-times"],
-[data-print-id="appointment-visit-times"],
-[data-print-id="transport-visit-resident"],
-[data-print-id="appointment-visit-resident"],
-[data-print-id="transport-wheelchair-options"],
-[data-print-id="appointment-wheelchair-options"],
-[data-print-id="transport-visit-hospital"],
-[data-print-id="appointment-visit-hospital"],
-[data-print-id="visit-writer"],
-[data-print-id="driver-section"],
-[data-print-id="vital-signs"] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-}
-[data-print-id="transport-remarks-heading"],
-[data-print-id="appointment-remarks-heading"] { grid-column: 1 / -1; border-top: var(--border-width-thin) solid var(--print-ink); }
-[data-print-id="transport-remarks"],
-[data-print-id="appointment-remarks"] { grid-column: 1 / -1; min-height: 18mm; white-space: pre-wrap; }
-[data-print-id="visit-ticket-record"] { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-[data-print-id="visit-written-date"],
-[data-print-id="visit-written-by"],
-[data-print-id="visit-received-date"],
-[data-print-id="visit-received-by"] { border: var(--border-width-thin) solid var(--print-ink); padding: var(--space-1); }
-[data-print-id="document-checklist"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-[data-print-id="social-worker-and-submission-row"],
-[data-print-id="document-preparation-and-outside-row"],
-[data-print-id="meal-reservation-and-stop-row"] { display: contents; }
-[data-print-id="appointment-resident-name"] { display: flex; align-items: baseline; gap: var(--space-1); }
-[data-print-id$="-resident-name"] > [data-print-id$="-resident-name-value"] > .print-value { font-size: var(--font-print-name); font-weight: 700; }
-[data-print-id$="-resident-name-honorific"] > .print-value { white-space: nowrap; }
-[data-print-id="meal-stop"] { display: inline-flex; align-items: baseline; gap: var(--space-1); }
-[data-print-id="pre-visit-vitals"],
-[data-print-id="return-vitals"] { display: flex; align-items: baseline; gap: var(--space-2); }
+  /* 送迎票・受診票の共通グリッド */
+  [data-print-id="visit-transport-ticket"],
+  [data-print-id="visit-appointment-sheet"] {
+    display: grid;
+    grid-template-columns: minmax(0, 56fr) minmax(0, 24fr) minmax(0, 20fr);
+    align-content: start;
+  }
 
-[data-print-id="visit-document"] [data-print-role="section"],
-[data-print-id="visit-document"] [data-print-role="group"],
-[data-print-id="visit-document"] [data-print-role="row"],
-[data-print-id="visit-document"] [data-print-role="cell"] { min-width: 0; }
+  /* 送迎票と受診票の間の一点鎖線 */
+  [data-print-id="visit-transport-ticket"]::after {
+    content: "";
+    grid-column: 1 / -1;
+    height: var(--border-width-thin);
+    margin: var(--space-4-5) 0 var(--space-3-5);
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--print-ink) 0 14px,
+      var(--color-surface) 14px 18px,
+      var(--print-ink) 18px 21px,
+      var(--color-surface) 21px 25px
+    );
+  }
 
-@media print {
-  [data-print-id="visit-document"] { box-shadow: none; }
+  /* 見出し行（送迎票・受診票） */
+  [data-print-id="transport-heading-row"],
+  [data-print-id="appointment-heading-row"] {
+    grid-column: 1 / -1;
+    margin-bottom: var(--space-1-5);
+    font-size: var(--font-print-heading);
+    line-height: 1.25;
+  }
+
+  /* 上の表：日付と送迎手段（親を透過してグリッド配置） */
+  [data-print-id="transport-date-and-transport"],
+  [data-print-id="appointment-date-and-transport"],
+  [data-print-id="transport-wheelchair-row"],
+  [data-print-id="appointment-wheelchair-row"] {
+    display: contents;
+  }
+
+  /* 上の表：1行目 日付 */
+  [data-print-id="transport-visit-date"],
+  [data-print-id="appointment-visit-date"] {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 9mm;
+    border-top: var(--border-width-thin) solid var(--print-ink);
+    border-left: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+
+    > [data-print-role="text"]:first-child {
+      flex: 0 0 31mm;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      margin-right: var(--space-3);
+      letter-spacing: 2.2em;
+      text-indent: 2.2em;
+    }
+
+    > [data-print-role="value"] {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-heading);
+      line-height: 1.1;
+    }
+
+    > [data-print-role="unit"] {
+      font-size: var(--font-print-label);
+      margin: 0 var(--space-2-5) 0 var(--space-1);
+    }
+  }
+
+  /* 上の表：送迎手段（日付・出発時間の2行を縦にまたぐ） */
+  [data-print-id="transport-transport-options"],
+  [data-print-id="appointment-transport-options"] {
+    grid-column: 3;
+    grid-row: 2 / span 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-1-5);
+    border-top: var(--border-width-thin) solid var(--print-ink);
+    border-right: var(--border-width-thin) solid var(--print-ink);
+    border-left: var(--border-width-thin) dotted var(--print-muted);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+    font-size: var(--font-print-sm);
+    line-height: 1.25;
+  }
+
+  /* 上の表：2行目 出発時間・予約時間 */
+  [data-print-id="transport-visit-times"],
+  [data-print-id="appointment-visit-times"] {
+    grid-column: 1 / 3;
+    grid-row: 3;
+    display: grid;
+    grid-template-columns: minmax(0, 59fr) minmax(0, 41fr);
+    min-height: 9mm;
+    border-left: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+  }
+
+  [data-print-id="transport-departure-time"],
+  [data-print-id="appointment-departure-time"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+
+    > [data-print-role="text"] {
+      flex: 0 0 31mm;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      margin-right: var(--space-3);
+      letter-spacing: 0.25em;
+      text-indent: 0.25em;
+    }
+
+    > [data-print-role="value"] {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-heading);
+      line-height: 1.1;
+    }
+
+    > [data-print-role="unit"] {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-value);
+      margin: 0 var(--space-2) 0 var(--space-1);
+    }
+  }
+
+  [data-print-id="transport-appointment-time"],
+  [data-print-id="appointment-appointment-time"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    border-left: var(--border-width-thin) dotted var(--print-muted);
+
+    > [data-print-role="text"] {
+      flex: 0 0 21mm;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      margin-right: var(--space-2);
+      font-size: var(--font-print-sm);
+      letter-spacing: 0.2em;
+      text-indent: 0.2em;
+    }
+
+    > [data-print-role="value"] {
+      font-size: var(--font-md);
+      line-height: 1.1;
+    }
+
+    > [data-print-role="unit"] {
+      font-size: var(--font-print-label);
+      margin: 0 var(--space-1);
+    }
+  }
+
+  /* 上の表：3行目 利用者氏名・ID・階 */
+  [data-print-id="transport-visit-resident"],
+  [data-print-id="appointment-visit-resident"] {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    display: grid;
+    grid-template-columns: minmax(0, 60fr) minmax(0, 20fr) minmax(0, 20fr);
+    min-height: 9.5mm;
+    border-left: var(--border-width-thin) solid var(--print-ink);
+    border-right: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+  }
+
+  [data-print-id="transport-resident-name"],
+  [data-print-id="appointment-resident-name"] {
+    display: flex;
+    align-items: center;
+
+    > .print-label {
+      flex: 0 0 31mm;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      margin-right: var(--space-3);
+    }
+
+    .print-value {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-name);
+      line-height: 1.15;
+    }
+  }
+
+  [data-print-id="transport-resident-name"] > .print-value::after {
+    content: "様";
+    margin-left: var(--space-2);
+  }
+
+  [data-print-id="appointment-resident-name-honorific"] {
+    margin-left: var(--space-2);
+    flex-shrink: 0;
+  }
+
+  [data-print-id="transport-resident-id"],
+  [data-print-id="appointment-resident-id"] {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-0-5) var(--space-2);
+
+    > .print-label {
+      align-self: flex-start;
+      font-size: var(--font-print);
+    }
+
+    > .print-value {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-name);
+      line-height: 1.15;
+    }
+  }
+
+  [data-print-id="transport-resident-floor"],
+  [data-print-id="appointment-resident-floor"] {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: var(--space-0-5);
+    padding: var(--space-0-5) var(--space-2);
+    border-left: var(--border-width-thin) dotted var(--print-muted);
+
+    > [data-print-role="value"] {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-name);
+      line-height: 1.15;
+    }
+
+    > [data-print-role="unit"] {
+      font-family: var(--font-family-print-value);
+      font-size: var(--font-print-value);
+    }
+  }
+
+  /* 上の表：4行目 車椅子 */
+  [data-print-id="transport-wheelchair-options"],
+  [data-print-id="appointment-wheelchair-options"] {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-4);
+    min-height: 7mm;
+    padding-right: var(--space-2);
+    border-left: var(--border-width-thin) solid var(--print-ink);
+    border-right: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+
+    > .print-label {
+      flex: 0 0 31mm;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      letter-spacing: 0.7em;
+      text-indent: 0.7em;
+    }
+  }
+
+  /* 上の表：5行目 病院名・科 */
+  [data-print-id="transport-visit-hospital"],
+  [data-print-id="appointment-visit-hospital"] {
+    grid-column: 1 / -1;
+    grid-row: 6;
+    display: grid;
+    grid-template-columns: minmax(0, 73fr) minmax(0, 27fr);
+    min-height: 7mm;
+    border-left: var(--border-width-thin) solid var(--print-ink);
+    border-right: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: var(--border-width-thin) dotted var(--print-muted);
+  }
+
+  [data-print-id="appointment-visit-hospital"] {
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="transport-hospital-name"],
+  [data-print-id="appointment-hospital-name"] {
+    display: flex;
+    align-items: center;
+
+    > .print-label {
+      flex: 0 0 31mm;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: var(--border-width-thin) dotted var(--print-muted);
+      letter-spacing: 0.7em;
+      text-indent: 0.7em;
+    }
+
+    > .print-value {
+      flex: 1;
+      padding: var(--space-1) var(--space-3);
+      font-size: var(--font-md);
+    }
+  }
+
+  [data-print-id="transport-department-name"],
+  [data-print-id="appointment-department-name"] {
+    display: flex;
+    align-items: center;
+    border-left: var(--border-width-thin) dotted var(--print-muted);
+
+    > .print-label {
+      flex-shrink: 0;
+      padding: var(--space-1) var(--space-1-5);
+      font-size: var(--font-print-sm);
+    }
+
+    > .print-value {
+      flex: 1;
+      padding: var(--space-1) var(--space-2);
+      text-align: center;
+      font-size: var(--font-md);
+    }
+  }
+
+  /* 送迎票：運転者 */
+  [data-print-id="driver-section"] {
+    grid-column: 1 / -1;
+    grid-row: 7;
+    display: grid;
+    grid-template-columns: 31mm minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
+    min-height: 6.5mm;
+    border-left: var(--border-width-thin) solid var(--print-ink);
+    border-right: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="driver-label"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-right: var(--border-width-thin) dotted var(--print-muted);
+    letter-spacing: 0.7em;
+    text-indent: 0.7em;
+  }
+
+  [data-print-id="driver-departure"],
+  [data-print-id="driver-return"] {
+    padding: var(--space-0-5) var(--space-1-5);
+    border-right: var(--border-width-thin) dotted var(--print-muted);
+    font-size: var(--font-print-sm);
+  }
+
+  /* 備考（送迎票・受診票共通の内部構造） */
+  [data-print-id="transport-remarks-group"] {
+    grid-column: 1 / -1;
+    grid-row: 8;
+    min-height: 27mm;
+    padding: var(--space-1) var(--space-2) var(--space-2);
+    border-left: var(--border-width-thin) solid var(--print-ink);
+    border-right: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="appointment-remarks-group"] {
+    grid-column: 2 / 4;
+    grid-row: 7;
+    min-height: 36mm;
+    padding: var(--space-1) var(--space-2) var(--space-2);
+    border-left: var(--border-width-thin) solid var(--print-muted);
+    border-right: var(--border-width-thin) solid var(--print-muted);
+    border-bottom: var(--border-width-thin) solid var(--print-muted);
+  }
+
+  [data-print-id="transport-remarks-heading"],
+  [data-print-id="appointment-remarks-heading"] {
+    font-size: var(--font-print-label);
+    letter-spacing: 0.35em;
+  }
+
+  [data-print-id="transport-remarks"],
+  [data-print-id="appointment-remarks"] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0-5);
+    padding: var(--space-1) var(--space-1) 0 var(--space-3);
+  }
+
+  [data-print-id="transport-remarks-family-meeting-place"],
+  [data-print-id="appointment-remarks-family-meeting-place"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+  }
+
+  /* 記入日・記入者・受取日・受取者（送迎票・受診票共通セル） */
+  [data-print-id="visit-ticket-record"] {
+    grid-column: 1 / -1;
+    grid-row: 9;
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--space-3);
+  }
+
+  [data-print-id="visit-writer"] {
+    grid-column: 2 / 4;
+    grid-row: 8;
+    display: flex;
+    justify-content: flex-end;
+    align-self: start;
+    margin-top: calc(-1 * var(--border-width-thin));
+  }
+
+  [data-print-id="visit-written-date"],
+  [data-print-id="visit-written-by"],
+  [data-print-id="visit-received-date"],
+  [data-print-id="visit-received-by"],
+  [data-print-id="written-date"],
+  [data-print-id="writer-name"] {
+    display: flex;
+    flex-direction: column;
+    width: 17mm;
+    border: var(--border-width-thin) solid var(--print-muted);
+
+    > .print-label {
+      padding: var(--space-0-25) var(--space-1);
+      border-bottom: var(--border-width-thin) solid var(--print-muted);
+      text-align: center;
+      font-size: var(--font-print-daily-log-10-5);
+      line-height: 1.2;
+    }
+
+    > .print-value {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 9.5mm;
+      padding: var(--space-0-5) var(--space-0-75);
+      text-align: center;
+      line-height: 1.2;
+    }
+  }
+
+  [data-print-id="visit-written-by"],
+  [data-print-id="visit-received-by"],
+  [data-print-id="writer-name"] {
+    margin-left: calc(-1 * var(--border-width-thin));
+  }
+
+  [data-print-id="visit-received-date"] {
+    margin-left: var(--space-3);
+  }
+
+  [data-print-id="visit-written-date"] > .print-value,
+  [data-print-id="written-date"] > .print-value {
+    font-size: var(--font-md);
+  }
+
+  [data-print-id="visit-written-by"] > .print-value,
+  [data-print-id="writer-name"] > .print-value {
+    font-size: var(--font-print-daily-log-10-5);
+  }
+
+  /* 受診票：書類確認欄（下半分左） */
+  [data-print-id="document-checklist"] {
+    grid-column: 1;
+    grid-row: 7 / span 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2-5) var(--space-2) var(--space-1) var(--space-2);
+    font-size: var(--font-print-label);
+    line-height: 1.25;
+  }
+
+  [data-print-id="provider-information-letter-row"],
+  [data-print-id="nursing-information-letter-row"],
+  [data-print-id="social-worker-and-submission-row"],
+  [data-print-id="family-contact-row"],
+  [data-print-id="prescription-copy-row"],
+  [data-print-id="document-preparation-and-outside-row"],
+  [data-print-id="meal-reservation-and-stop-row"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-4);
+  }
+
+  [data-print-id="provider-information-letter"],
+  [data-print-id="nursing-information-letter"] {
+    min-width: 48mm;
+  }
+
+  [data-print-id="document-preparation"] {
+    min-width: 24mm;
+  }
+
+  [data-print-id="meal-reservation-and-stop-row"] {
+    gap: var(--space-1) var(--space-2);
+  }
+
+  [data-print-id="meal-stop"] {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+  }
+
+  /* 受診票：バイタルサイン（受診前V/S・帰所時V/S） */
+  [data-print-id="vital-signs"] {
+    grid-column: 1 / -1;
+    grid-row: 9;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    padding: 0 var(--space-5);
+    margin-top: var(--space-4);
+  }
+
+  [data-print-id="pre-visit-vitals"],
+  [data-print-id="return-vitals"] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2-5);
+    padding: var(--space-3-5) var(--space-2-5) var(--space-2);
+    border: var(--border-width-thin) solid var(--print-muted);
+    font-size: var(--font-print-sm);
+
+    > .print-label {
+      position: absolute;
+      top: 0;
+      left: var(--space-3);
+      transform: translateY(-50%);
+      padding: 0 var(--space-1);
+      background: var(--color-surface);
+      font-size: var(--font-print-label);
+      font-weight: 400;
+      line-height: 1.1;
+    }
+  }
+
+  [data-print-id="pre-visit-vitals-row-1"],
+  [data-print-id="return-vitals-row-1"],
+  [data-print-id="pre-visit-vitals-row-2"],
+  [data-print-id="return-vitals-row-2"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 1.45fr);
+    gap: var(--space-2);
+    align-items: baseline;
+  }
+
+  [data-print-id="pre-visit-temperature"],
+  [data-print-id="return-temperature"],
+  [data-print-id="pre-visit-blood-pressure"],
+  [data-print-id="return-blood-pressure"],
+  [data-print-id="pre-visit-oxygen-saturation"],
+  [data-print-id="return-oxygen-saturation"] {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+
+    > [data-print-role="unit"] {
+      font-size: var(--font-print-discharge-9-5);
+    }
+  }
+
+  @media print {
+    [data-print-id="visit-document"] {
+      box-shadow: none;
+    }
+  }
 }
