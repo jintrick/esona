@@ -467,7 +467,7 @@ def test_unselected_medication_records_have_hidden_attributes(one_drug):
     response = main._render_print(request, form, {"id": 1, "ptid": 1}, values, {}, [], {})
     page = BeautifulSoup(response.body, "html.parser")
     section = page.select_one('[data-print-id="medication"]')
-    records = [section.select_one(f':scope > ol > li[data-print-id="medication-{n}"]') for n in (1, 2)]
+    records = [section.select_one(f':scope > dd > ol > li[data-print-id="medication-{n}"]') for n in (1, 2)]
     assert all(record is not None and record.get("data-print-role") == "row" for record in records)
     assert records[0].get("data-print-hidden") == (None if one_drug else "true")
     assert records[1].get("data-print-hidden") == "true"
