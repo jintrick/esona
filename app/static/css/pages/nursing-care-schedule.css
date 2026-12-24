@@ -33,6 +33,19 @@ form[data-switch-submit] .choices {
   overflow-x: auto;
 }
 
+/* 曜日とフロアは上の切り替えで分かるので、見出しは画面に出さない。読み上げでは使えるよう display: none にしない（base.css の .visually-hidden と同じ指定） */
+.panel__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* 画面幅が狭いときは見出しと曜日切り替えの重なりを防ぐ */
 @media (max-width: 900px) {
   .page-title {
