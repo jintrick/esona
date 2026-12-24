@@ -197,6 +197,16 @@ def _group(key: str, label: str, *keys: str) -> Group:
     return Group(label, _controls(*keys), key=key)
 
 
+# 可変行の欄の幅。書いていない欄は既定の幅。
+_ROW_SIZES = {"room": "xs", "resident": "s", "hospital": "m", "department": "s"}
+
+
+def _row_columns(row_fields: tuple[FieldDefinition, ...]) -> tuple[Control, ...]:
+    return tuple(Control(field.key, size=_ROW_SIZES.get(field.key, "")) for field in row_fields)
+
+
+_ROW_COLUMNS = {prefix: _row_columns(row_fields) for prefix, _, row_fields in ROW_TABLES}
+
 INPUT_LAYOUT = (
     Section("責任者", (_group("managers", "責任者", "manager_care", "manager_nursing"),), key="managers"),
     Section("入所者数・要介護度", (
@@ -222,7 +232,7 @@ INPUT_LAYOUT = (
     Section("レクリエーション・行事・その他", (_group("recreation", "レクリエーション・行事・その他", "recreation"),), key="recreation-section"),
     *(
         Section(title, (
-            Group(title, (Control(prefix),), key=f"{prefix}-rows"),
+            Group(title, (Control(prefix, columns=_ROW_COLUMNS[prefix]),), key=f"{prefix}-rows"),
             *((_group(f"{prefix}-counts", "件数", *counts),) if counts else ()),
         ), key=prefix)
         for prefix, title, counts in (

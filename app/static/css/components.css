@@ -183,6 +183,7 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 /* --- 入力欄 --- */
 .input { font: inherit; padding: var(--space-1) var(--space-1-5); border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-sm); background: var(--color-surface); }
 .input:disabled { background: var(--color-surface-alt); color: var(--color-muted); cursor: not-allowed; }
+.input--xshort { width: 5em; }
 .input--short { width: 9em; }
 .input--medium { width: 16em; }
 .input--long { width: 30em; max-width: 100%; }
