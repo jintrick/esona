@@ -36,6 +36,18 @@ class AccessColumn:
 
 
 @dataclass(frozen=True)
+class AccessRows:
+    """Access の列の組を、可変行の1行ずつにする。
+
+    field は帳票の可変行の項目。rows の1要素が1行分で、各 AccessColumn の field は行の欄のキー。
+    何も値が無い組は行にしない。
+    """
+
+    field: str
+    rows: tuple[tuple[AccessColumn, ...], ...]
+
+
+@dataclass(frozen=True)
 class AccessChoiceGroup:
     """Build a form choice from legacy checkbox columns using shared rules."""
 
@@ -126,6 +138,7 @@ class AccessMigration:
     split_columns: tuple[AccessSplitColumn, ...] = ()
     time_parts: tuple[AccessTimeParts, ...] = ()
     disease_groups: tuple[AccessDiseaseGroup, ...] = ()
+    row_groups: tuple[AccessRows, ...] = ()
     exclusions: tuple[AccessExclusion, ...] = ()
     joins: tuple[AccessJoin, ...] = ()
     duplicate_rule: AccessDuplicateRule = AccessDuplicateRule(fields=("access_id",))
@@ -157,6 +170,13 @@ class AccessMigration:
         columns.extend(
             source.column
             for source in self.columns
+            if (source.table or self.primary_table) == self.primary_table
+        )
+        columns.extend(
+            source.column
+            for group in self.row_groups
+            for row in group.rows
+            for source in row
             if (source.table or self.primary_table) == self.primary_table
         )
         for group in self.choice_groups:

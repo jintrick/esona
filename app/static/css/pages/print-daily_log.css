@@ -430,11 +430,7 @@
    ============================================================================ */
 [data-print-form="daily-log"] :is(
   [data-print-id="visit-columns"],
-  [data-print-id="visit-row-1"],
-  [data-print-id="visit-row-2"],
-  [data-print-id="visit-row-3"],
-  [data-print-id="visit-row-4"],
-  [data-print-id="visit-row-5"]
+  [data-print-id^="visit-row-"]
 ) {
   grid-template-columns: 4fr 5fr 6fr 9fr 6fr 15fr;
 }
@@ -449,26 +445,14 @@
 
 [data-print-form="daily-log"] :is(
   [data-print-id="visit-column-kind"],
-  [data-print-id="visit-1-kind"],
-  [data-print-id="visit-2-kind"],
-  [data-print-id="visit-3-kind"],
-  [data-print-id="visit-4-kind"],
-  [data-print-id="visit-5-kind"]
+  [data-print-id^="visit-"][data-print-id$="-kind"]
 ) {
   border-left: var(--border-width-thin) solid var(--print-ink);
 }
 
 [data-print-form="daily-log"] :is(
-  [data-print-id="visit-1-kind"],
-  [data-print-id="visit-2-kind"],
-  [data-print-id="visit-3-kind"],
-  [data-print-id="visit-4-kind"],
-  [data-print-id="visit-5-kind"],
-  [data-print-id="visit-1-room"],
-  [data-print-id="visit-2-room"],
-  [data-print-id="visit-3-room"],
-  [data-print-id="visit-4-room"],
-  [data-print-id="visit-5-room"]
+  [data-print-id^="visit-"][data-print-id$="-kind"],
+  [data-print-id^="visit-"][data-print-id$="-room"]
 ) {
   text-align: center;
 }
@@ -484,22 +468,14 @@
 
 [data-print-form="daily-log"] :is(
   [data-print-id="outing-columns"],
-  [data-print-id="outing-row-1"],
-  [data-print-id="outing-row-2"],
-  [data-print-id="outing-row-3"],
-  [data-print-id="outing-row-4"],
-  [data-print-id="outing-row-5"]
+  [data-print-id^="outing-row-"]
 ) {
   grid-template-columns: 4fr 5fr 6fr 10fr;
 }
 
 [data-print-form="daily-log"] :is(
   [data-print-id="transfer-columns"],
-  [data-print-id="transfer-row-1"],
-  [data-print-id="transfer-row-2"],
-  [data-print-id="transfer-row-3"],
-  [data-print-id="transfer-row-4"],
-  [data-print-id="transfer-row-5"]
+  [data-print-id^="transfer-row-"]
 ) {
   grid-template-columns: 4fr 5fr 6fr 5fr;
 }
@@ -517,42 +493,18 @@
 
 [data-print-form="daily-log"] :is(
   [data-print-id="outing-column-kind"],
-  [data-print-id="outing-1-kind"],
-  [data-print-id="outing-2-kind"],
-  [data-print-id="outing-3-kind"],
-  [data-print-id="outing-4-kind"],
-  [data-print-id="outing-5-kind"],
+  [data-print-id^="outing-"][data-print-id$="-kind"],
   [data-print-id="transfer-column-kind"],
-  [data-print-id="transfer-1-kind"],
-  [data-print-id="transfer-2-kind"],
-  [data-print-id="transfer-3-kind"],
-  [data-print-id="transfer-4-kind"],
-  [data-print-id="transfer-5-kind"]
+  [data-print-id^="transfer-"][data-print-id$="-kind"]
 ) {
   border-left: var(--border-width-thin) solid var(--print-ink);
 }
 
 [data-print-form="daily-log"] :is(
-  [data-print-id="outing-1-kind"],
-  [data-print-id="outing-2-kind"],
-  [data-print-id="outing-3-kind"],
-  [data-print-id="outing-4-kind"],
-  [data-print-id="outing-5-kind"],
-  [data-print-id="outing-1-room"],
-  [data-print-id="outing-2-room"],
-  [data-print-id="outing-3-room"],
-  [data-print-id="outing-4-room"],
-  [data-print-id="outing-5-room"],
-  [data-print-id="transfer-1-kind"],
-  [data-print-id="transfer-2-kind"],
-  [data-print-id="transfer-3-kind"],
-  [data-print-id="transfer-4-kind"],
-  [data-print-id="transfer-5-kind"],
-  [data-print-id="transfer-1-room"],
-  [data-print-id="transfer-2-room"],
-  [data-print-id="transfer-3-room"],
-  [data-print-id="transfer-4-room"],
-  [data-print-id="transfer-5-room"]
+  [data-print-id^="outing-"][data-print-id$="-kind"],
+  [data-print-id^="outing-"][data-print-id$="-room"],
+  [data-print-id^="transfer-"][data-print-id$="-kind"],
+  [data-print-id^="transfer-"][data-print-id$="-room"]
 ) {
   text-align: center;
 }
@@ -612,23 +564,11 @@
   [data-print-id="burden-columns"],
   [data-print-id="burden-values"],
   [data-print-id="visit-columns"],
-  [data-print-id="visit-row-1"],
-  [data-print-id="visit-row-2"],
-  [data-print-id="visit-row-3"],
-  [data-print-id="visit-row-4"],
-  [data-print-id="visit-row-5"],
+  [data-print-id^="visit-row-"],
   [data-print-id="outing-columns"],
-  [data-print-id="outing-row-1"],
-  [data-print-id="outing-row-2"],
-  [data-print-id="outing-row-3"],
-  [data-print-id="outing-row-4"],
-  [data-print-id="outing-row-5"],
+  [data-print-id^="outing-row-"],
   [data-print-id="transfer-columns"],
-  [data-print-id="transfer-row-1"],
-  [data-print-id="transfer-row-2"],
-  [data-print-id="transfer-row-3"],
-  [data-print-id="transfer-row-4"],
-  [data-print-id="transfer-row-5"],
+  [data-print-id^="transfer-row-"],
   [data-print-id="procedure-row-1"],
   [data-print-id="procedure-row-2"],
   [data-print-id="procedure-row-3"]
@@ -648,23 +588,11 @@
   [data-print-id="burden-columns"],
   [data-print-id="burden-values"],
   [data-print-id="visit-columns"],
-  [data-print-id="visit-row-1"],
-  [data-print-id="visit-row-2"],
-  [data-print-id="visit-row-3"],
-  [data-print-id="visit-row-4"],
-  [data-print-id="visit-row-5"],
+  [data-print-id^="visit-row-"],
   [data-print-id="outing-columns"],
-  [data-print-id="outing-row-1"],
-  [data-print-id="outing-row-2"],
-  [data-print-id="outing-row-3"],
-  [data-print-id="outing-row-4"],
-  [data-print-id="outing-row-5"],
+  [data-print-id^="outing-row-"],
   [data-print-id="transfer-columns"],
-  [data-print-id="transfer-row-1"],
-  [data-print-id="transfer-row-2"],
-  [data-print-id="transfer-row-3"],
-  [data-print-id="transfer-row-4"],
-  [data-print-id="transfer-row-5"],
+  [data-print-id^="transfer-row-"],
   [data-print-id="procedure-row-1"],
   [data-print-id="procedure-row-2"],
   [data-print-id="procedure-row-3"]
@@ -680,23 +608,11 @@
   [data-print-id="burden-care-per-staff-heading"],
   [data-print-id="burden-care-per-staff"],
   [data-print-id="visit-column-result"],
-  [data-print-id="visit-1-result"],
-  [data-print-id="visit-2-result"],
-  [data-print-id="visit-3-result"],
-  [data-print-id="visit-4-result"],
-  [data-print-id="visit-5-result"],
+  [data-print-id^="visit-"][data-print-id$="-result"],
   [data-print-id="outing-column-period"],
-  [data-print-id="outing-1-period"],
-  [data-print-id="outing-2-period"],
-  [data-print-id="outing-3-period"],
-  [data-print-id="outing-4-period"],
-  [data-print-id="outing-5-period"],
+  [data-print-id^="outing-"][data-print-id$="-period"],
   [data-print-id="transfer-column-destination"],
-  [data-print-id="transfer-1-destination"],
-  [data-print-id="transfer-2-destination"],
-  [data-print-id="transfer-3-destination"],
-  [data-print-id="transfer-4-destination"],
-  [data-print-id="transfer-5-destination"],
+  [data-print-id^="transfer-"][data-print-id$="-destination"],
   [data-print-id="procedure-1-5"],
   [data-print-id="procedure-2-5"],
   [data-print-id="procedure-3-5"]
@@ -711,20 +627,11 @@
   [data-print-id="dementia-columns"],
   [data-print-id="burden-columns"],
   [data-print-id="visit-columns"],
-  [data-print-id="visit-row-1"],
-  [data-print-id="visit-row-2"],
-  [data-print-id="visit-row-3"],
-  [data-print-id="visit-row-4"],
+  [data-print-id^="visit-row-"]:not(:last-child),
   [data-print-id="outing-columns"],
-  [data-print-id="outing-row-1"],
-  [data-print-id="outing-row-2"],
-  [data-print-id="outing-row-3"],
-  [data-print-id="outing-row-4"],
+  [data-print-id^="outing-row-"]:not(:last-child),
   [data-print-id="transfer-columns"],
-  [data-print-id="transfer-row-1"],
-  [data-print-id="transfer-row-2"],
-  [data-print-id="transfer-row-3"],
-  [data-print-id="transfer-row-4"],
+  [data-print-id^="transfer-row-"]:not(:last-child),
   [data-print-id="procedure-row-1"],
   [data-print-id="procedure-row-2"]
 ) > [data-print-role="cell"] {
@@ -740,4 +647,14 @@
   padding: var(--space-0-5) 0 0;
   text-align: right;
   font-size: var(--font-print-sm);
+}
+
+/* 可変行が増えて2ページ目に続くとき: 行の途中で改ページせず、どのページにも上下の余白を付ける（@page の余白は0）。 */
+[data-print-form="daily-log"] {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+[data-print-form="daily-log"] [data-print-role="row"] {
+  break-inside: avoid;
 }

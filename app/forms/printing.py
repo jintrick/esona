@@ -11,7 +11,7 @@ from typing import Any, Mapping
 
 from app.forms.print_layout import (
     DISEASE_RECORD_FIELDS, DISEASE_RECORD_SOURCES, PrintField as Field, PrintForm, PrintPart,
-    NamedPrintList, RenderedNamedPrintList, RenderedPrintPart, RenderedPrintRecord,
+    NamedPrintList, PrintNode, RenderedNamedPrintList, RenderedPrintPart, RenderedPrintRecord,
 )
 from app.forms.provenance import format_source_for_field
 
@@ -234,6 +234,52 @@ def _provenance_placeholder(item: Mapping[str, Any]) -> str:
     }.get(item.get("status"), "")
 
 
+def expand_rows(
+    nodes: tuple[PrintNode, ...], fields: Mapping[str, Any], values: Mapping[str, Any], row_values: dict[str, Any],
+) -> tuple[PrintNode, ...]:
+    """rows_key を持つ節を行の数だけ繰り返す。各行の欄の値は、行ごとの名前で row_values に入れる。
+
+    選択肢の印（choices）には保存した値を、それ以外には印刷の文字（field_text）を使う。
+    """
+    result: list[PrintNode] = []
+    for node in nodes:
+        if not node.rows_key:
+            result.append(replace(node, children=expand_rows(node.children, fields, values, row_values)))
+            continue
+        definition = fields[node.rows_key]
+        rows = values.get(node.rows_key) or ()
+        for index in range(max(len(rows), node.minimum_rows)):
+            row = rows[index] if index < len(rows) else {}
+            prefix = f"{node.rows_key}-{index}-"
+            for item in definition.row_fields:
+                text = field_text(item, row)
+                row_values[prefix + item.key] = "、".join(text) if isinstance(text, tuple) else text
+                row_values[f"{prefix}{item.key}.raw"] = row.get(item.key)
+            result.append(_bind_row(node, index + 1, prefix, row))
+    return tuple(result)
+
+
+def _bind_row(node: PrintNode, number: int, prefix: str, row: Mapping[str, Any]) -> PrintNode:
+    """1行分の節。参照先をその行の値にし、when と state には行の値を重ねて渡す。"""
+    suffix = ".raw" if node.choices else ""
+    when, state = node.when, node.state
+    return replace(
+        node,
+        rows_key="",
+        minimum_rows=0,
+        identifier=node.identifier.replace("{row}", str(number)),
+        value_key=f"{prefix}{node.value_key}{suffix}" if node.value_key else "",
+        choices=tuple(
+            replace(choice, detail=replace(choice.detail, value_key=prefix + choice.detail.value_key))
+            if choice.detail else choice
+            for choice in node.choices
+        ),
+        when=None if when is None else lambda values: when({**values, **row}),
+        state=None if state is None else lambda values: state({**values, **row}),
+        children=tuple(_bind_row(child, number, prefix, row) for child in node.children),
+    )
+
+
 def render_print_part(
     part: PrintPart,
     fields: Mapping[str, Field],
@@ -243,7 +289,8 @@ def render_print_part(
     """Resolve one named part without dropping empty or conditionally hidden values."""
     hidden = (
         (part.visible_when is not None and not part.visible_when(values))
-        or (part.value_key in values.get("_print_hidden_fields", ()) and not part.show_when_input_hidden)
+        or ((part.value_key or part.record_source) in values.get("_print_hidden_fields", ())
+            and not part.show_when_input_hidden)
     )
     common = {"key": part.key, "label": part.label, "part": part.part, "hidden": hidden}
     if part.children:
@@ -273,7 +320,22 @@ def render_print_part(
         result = RenderedPrintPart(**common, children=children, state=state)
         return replace(result, hidden=not result.has_content)
     if part.records is not None:
-        if part.record_source:
+        source_field = fields.get(part.record_source)
+        if source_field is not None and source_field.kind == "rows":
+            row_fields = {item.key: Field(item) for item in source_field.row_fields}
+            records = tuple(
+                RenderedPrintRecord(f"{part.key}-{index}", tuple(
+                    replace(
+                        render_print_part(child, row_fields, {
+                            **row, "_print_external_keys": values.get("_print_external_keys", set()),
+                        }, {}),
+                        key=f"{part.key}-{index}-{child.key}", part=child.part or child.key,
+                    )
+                    for child in part.records[0]
+                ))
+                for index, row in enumerate(values.get(part.record_source) or (), 1)
+            )
+        elif part.record_source:
             record_fields = {key: {field for field, _label in DISEASE_RECORD_FIELDS}
                              for key, _label, _kind in DISEASE_RECORD_SOURCES}
             if part.record_source not in record_fields or part.record_source not in values:

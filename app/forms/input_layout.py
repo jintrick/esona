@@ -51,6 +51,8 @@ class Control:
     actions: tuple[FormAction, ...] = ()
     # 文字の入力欄が空のときに出す警告。保存は止めない。空なら出さない。
     empty_warning: str = ""
+    # 可変行（kind="rows"）の、行の中の欄の並びと幅。省くと row_fields の順に既定の見た目。
+    columns: tuple[Control, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ class InputField:
     value_suggestion: Callable[[dict[str, Any]], str | None] | None = None
     actions: tuple[FormAction, ...] = ()
     empty_warning: str = ""
+    columns: tuple[InputField, ...] = ()
 
     @property
     def visibility_values(self) -> dict[str, tuple[Any, ...]]:
@@ -173,6 +176,27 @@ def resolve(
                 key="fields",
             ),
         )
+    def row_columns(definition: FieldDefinition, control: Control) -> tuple[InputField, ...]:
+        if definition.kind != "rows":
+            if control.columns:
+                raise ValueError(f"columns は可変行にだけ指定できます: {schema.key}.{control.key}")
+            return ()
+        controls = control.columns or tuple(Control(item.key) for item in definition.row_fields)
+        if sorted(item.key for item in controls) != sorted(item.key for item in definition.row_fields):
+            raise ValueError(f"columns には行の欄を1回ずつ指定してください: {schema.key}.{control.key}")
+        result = []
+        for item in controls:
+            sub = definition.row_field(item.key)
+            if (item.visible_when or item.actions or item.empty_warning or item.time_suggestion
+                    or item.value_suggestion or item.columns):
+                raise ValueError(f"可変行の欄には使えない指定です: {schema.key}.{control.key}.{item.key}")
+            option_groups = tuple(
+                (title, tuple(sub.options[i] for i in indices)) for title, indices in item.option_groups
+            )
+            result.append(InputField(sub, item.short, item.size, option_groups,
+                                     compact_choice=item.compact_choice))
+        return tuple(result)
+
     used: set[str] = set()
     resolved_sections: list[InputSection] = []
     page_keys: set[str] = set()
@@ -210,12 +234,15 @@ def resolve(
                     (title, tuple(definition.options[i] for i in indices))
                     for title, indices in control.option_groups
                 )
+                if definition.kind == "rows" and len(group.fields) != 1:
+                    raise ValueError(f"可変行は1つのまとまりに単独で置いてください: {schema.key}.{control.key}")
                 fields.append(
                     InputField(
                         definition, control.short, control.size, option_groups,
                         compact_choice=control.compact_choice, time_suggestion=control.time_suggestion,
                         visible_when=control.visible_when, value_suggestion=control.value_suggestion,
                         actions=control.actions, empty_warning=control.empty_warning,
+                        columns=row_columns(definition, control),
                     )
                 )
                 resolved_fields[control.key] = fields[-1]
@@ -256,7 +283,7 @@ def resolve(
                 tuple(
                     InputGroup(
                         item.label,
-                        (InputField(item, "", "", ()),),
+                        (InputField(item, "", "", (), columns=row_columns(item, Control(item.key))),),
                         key=item.key,
                         print_id=f"group-{item.key}",
                     )

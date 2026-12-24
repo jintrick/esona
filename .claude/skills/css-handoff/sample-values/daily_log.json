@@ -95,76 +95,112 @@
     "dementia_3b": "5",
     "dementia_4": "6",
     "dementia_m": "7",
-    "visit_1_kind": "定期",
-    "visit_1_room": "見本visit_1_room",
-    "visit_1_resident": "見本visit_1_resident",
-    "visit_1_hospital": "見本visit_1_hospital",
-    "visit_1_department": "見本visit_1_department",
-    "visit_1_result": "見本visit_1_result",
-    "visit_2_kind": "定期",
-    "visit_2_room": "見本visit_2_room",
-    "visit_2_resident": "見本visit_2_resident",
-    "visit_2_hospital": "見本visit_2_hospital",
-    "visit_2_department": "見本visit_2_department",
-    "visit_2_result": "見本visit_2_result",
-    "visit_3_kind": "定期",
-    "visit_3_room": "見本visit_3_room",
-    "visit_3_resident": "見本visit_3_resident",
-    "visit_3_hospital": "見本visit_3_hospital",
-    "visit_3_department": "見本visit_3_department",
-    "visit_3_result": "見本visit_3_result",
-    "visit_4_kind": "定期",
-    "visit_4_room": "見本visit_4_room",
-    "visit_4_resident": "見本visit_4_resident",
-    "visit_4_hospital": "見本visit_4_hospital",
-    "visit_4_department": "見本visit_4_department",
-    "visit_4_result": "見本visit_4_result",
-    "visit_5_kind": "定期",
-    "visit_5_room": "見本visit_5_room",
-    "visit_5_resident": "見本visit_5_resident",
-    "visit_5_hospital": "見本visit_5_hospital",
-    "visit_5_department": "見本visit_5_department",
-    "visit_5_result": "見本visit_5_result",
-    "outing_1_kind": "外出",
-    "outing_1_room": "見本outing_1_room",
-    "outing_1_resident": "見本outing_1_resident",
-    "outing_1_period": "見本outing_1_period",
-    "outing_2_kind": "外出",
-    "outing_2_room": "見本outing_2_room",
-    "outing_2_resident": "見本outing_2_resident",
-    "outing_2_period": "見本outing_2_period",
-    "outing_3_kind": "外出",
-    "outing_3_room": "見本outing_3_room",
-    "outing_3_resident": "見本outing_3_resident",
-    "outing_3_period": "見本outing_3_period",
-    "outing_4_kind": "外出",
-    "outing_4_room": "見本outing_4_room",
-    "outing_4_resident": "見本outing_4_resident",
-    "outing_4_period": "見本outing_4_period",
-    "outing_5_kind": "外出",
-    "outing_5_room": "見本outing_5_room",
-    "outing_5_resident": "見本outing_5_resident",
-    "outing_5_period": "見本outing_5_period",
-    "transfer_1_kind": "転入",
-    "transfer_1_room": "見本transfer_1_room",
-    "transfer_1_resident": "見本transfer_1_resident",
-    "transfer_1_destination": "見本transfer_1_destination",
-    "transfer_2_kind": "転入",
-    "transfer_2_room": "見本transfer_2_room",
-    "transfer_2_resident": "見本transfer_2_resident",
-    "transfer_2_destination": "見本transfer_2_destination",
-    "transfer_3_kind": "転入",
-    "transfer_3_room": "見本transfer_3_room",
-    "transfer_3_resident": "見本transfer_3_resident",
-    "transfer_3_destination": "見本transfer_3_destination",
-    "transfer_4_kind": "転入",
-    "transfer_4_room": "見本transfer_4_room",
-    "transfer_4_resident": "見本transfer_4_resident",
-    "transfer_4_destination": "見本transfer_4_destination",
-    "transfer_5_kind": "転入",
-    "transfer_5_room": "見本transfer_5_room",
-    "transfer_5_resident": "見本transfer_5_resident",
-    "transfer_5_destination": "見本transfer_5_destination",
+    "visit": [
+      {
+        "kind": "定期",
+        "room": "見本visit_1_room",
+        "resident": "見本visit_1_resident",
+        "hospital": "見本visit_1_hospital",
+        "department": "見本visit_1_department",
+        "result": "見本visit_1_result"
+      },
+      {
+        "kind": "定期",
+        "room": "見本visit_2_room",
+        "resident": "見本visit_2_resident",
+        "hospital": "見本visit_2_hospital",
+        "department": "見本visit_2_department",
+        "result": "見本visit_2_result"
+      },
+      {
+        "kind": "定期",
+        "room": "見本visit_3_room",
+        "resident": "見本visit_3_resident",
+        "hospital": "見本visit_3_hospital",
+        "department": "見本visit_3_department",
+        "result": "見本visit_3_result"
+      },
+      {
+        "kind": "定期",
+        "room": "見本visit_4_room",
+        "resident": "見本visit_4_resident",
+        "hospital": "見本visit_4_hospital",
+        "department": "見本visit_4_department",
+        "result": "見本visit_4_result"
+      },
+      {
+        "kind": "定期",
+        "room": "見本visit_5_room",
+        "resident": "見本visit_5_resident",
+        "hospital": "見本visit_5_hospital",
+        "department": "見本visit_5_department",
+        "result": "見本visit_5_result"
+      }
+    ],
+    "outing": [
+      {
+        "kind": "外出",
+        "room": "見本outing_1_room",
+        "resident": "見本outing_1_resident",
+        "period": "見本outing_1_period"
+      },
+      {
+        "kind": "外出",
+        "room": "見本outing_2_room",
+        "resident": "見本outing_2_resident",
+        "period": "見本outing_2_period"
+      },
+      {
+        "kind": "外出",
+        "room": "見本outing_3_room",
+        "resident": "見本outing_3_resident",
+        "period": "見本outing_3_period"
+      },
+      {
+        "kind": "外出",
+        "room": "見本outing_4_room",
+        "resident": "見本outing_4_resident",
+        "period": "見本outing_4_period"
+      },
+      {
+        "kind": "外出",
+        "room": "見本outing_5_room",
+        "resident": "見本outing_5_resident",
+        "period": "見本outing_5_period"
+      }
+    ],
+    "transfer": [
+      {
+        "kind": "転入",
+        "room": "見本transfer_1_room",
+        "resident": "見本transfer_1_resident",
+        "destination": "見本transfer_1_destination"
+      },
+      {
+        "kind": "転入",
+        "room": "見本transfer_2_room",
+        "resident": "見本transfer_2_resident",
+        "destination": "見本transfer_2_destination"
+      },
+      {
+        "kind": "転入",
+        "room": "見本transfer_3_room",
+        "resident": "見本transfer_3_resident",
+        "destination": "見本transfer_3_destination"
+      },
+      {
+        "kind": "転入",
+        "room": "見本transfer_4_room",
+        "resident": "見本transfer_4_resident",
+        "destination": "見本transfer_4_destination"
+      },
+      {
+        "kind": "転入",
+        "room": "見本transfer_5_room",
+        "resident": "見本transfer_5_resident",
+        "destination": "見本transfer_5_destination"
+      }
+    ],
     "procedure_1": "4",
     "procedure_2": "5",
     "procedure_3": "6",

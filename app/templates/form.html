@@ -10,6 +10,7 @@
 {# 看護処置状況を開くポップアップ。日誌のフォームの外に置く（保存は断片のフォームが行い、日誌は人数を写すだけ）。 #}
 {{ ui.dialog("", "看護処置状況", content_id="nursing-care-content", attrs="data-nursing-care-dialog", content_attrs="data-nursing-care-content") }}
 {% endif %}
+{% block form_extras %}{% endblock %}
 <script src="{{ static('js/form.js') }}" defer></script>
 <script src="{{ static('js/form-page.js') }}" defer></script>
 {% for script in form.scripts %}<script src="{{ static(script) }}" defer></script>{% endfor %}

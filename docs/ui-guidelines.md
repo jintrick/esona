@@ -237,6 +237,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/daily_log/?month=YYYY-MM&floor=` | 施設業務日誌の月ごとの一覧。`floor` は選んだフロア（空は「すべて」）。「新規作成」は、切り替えで選んでいるフロアの日付を選ぶポップアップ（`daily-log-records.js`）を開く |
 | `/daily_log/open?floor=&date=` | そのフロア・日付の日誌の有無と行き先を返す（JSON。ページではない）。ポップアップが次へ進む前に使う |
 | `/daily_log/new?floor=&date=` | 新規作成（その日のその階の在所の人数を取り込む） |
+| `/daily_log/residents?floor=` と `/daily_log/residents/{ptid}` | 可変行の「利用者を選ぶ」が読み込む利用者選択の断片と、選んだ人の氏名・居室（JSON。ページではない） |
 | `/daily_log/{サマリーID}` と `/daily_log/{サマリーID}/print` | 修正と表示・印刷（フロアと日付の帳票。利用者の帳票の URL は使わない） |
 | `/nursing-care-schedule/?weekday=&floor=&dialog=1` | 施設業務日誌の「看護処置状況を開く」が読む断片（ページではない）。保存すると、そのフロアの処置ごとの人数（JSON）を返す |
 
@@ -459,9 +460,24 @@ document.querySelector('[data-form-rows="works"]').addEventListener("row-added",
 | 知らせること | 行が増えた・減ったこと |
 | 知らないこと | 欄の意味、利用者選択、行の値を使った計算、送信された値の読み取り・検証・保存、空の行を捨てること、保存していない変更の判定、印刷、どの帳票で使われているか、行の中の部品の初期化 |
 
+### 帳票で使う
+
+帳票では、下の「使う側が書くこと」は共通の仕組みが行う。帳票の定義に書くのは次だけ。
+
+| 書く所 | 内容 |
+|---|---|
+| 項目 | `FieldDefinition(キー, 項目名, "rows", row_fields=(1行分の欄, ...))`。値は行の辞書の並びで保存し、何も書いていない行は保存しない |
+| 入力の配置 | `Control(キー)` を、まとまりに単独で置く。欄の幅などは `columns=(Control(欄のキー, ...), ...)`（全部の欄を1回ずつ） |
+| 印刷の配置 | `PrintNode` は `rows_key=キー`（`minimum_rows` で空の枠の数、`identifier` の `{row}` は1からの行番号）。`PrintPart` は `rows_part(キー, 名前, 行の欄の部品...)` |
+| Access の対応表 | `AccessMigration.row_groups` の `AccessRows(キー, rows=(1行分の AccessColumn の組, ...))` |
+
+- `validate` フックで行の欄に誤りを付けるときのキーは `row_error_key(キー, 行番号, 欄のキー)`。
+- 段階入力（ウィザード）、前回の文章としての引き継ぎ、ほかの帳票からの写しには使えない（起動時に断る）。
+- 画面では、保存していない変更の判定（`save-form.js`）と画面上部の誤りの一覧（`error-summary.js`）が行の増減に合わせて動き、足した行の部品は `form.js` が初期化する。
+
 ### 使う側が書くこと
 
-送信された値は、使う側が読み取り、検証し、保存する。
+帳票でない画面では、送信された値は、使う側が読み取り、検証し、保存する。
 
 ```python
 numbers = sorted({int(m[1]) for name in form if (m := re.fullmatch(r"loans-(\d+)-\w+", name))})
@@ -470,8 +486,8 @@ rows = [FormRow({field.key: form.get(f"loans-{n}-{field.key}", "") for field in 
 
 - 複数選ぶ欄は `form.getlist` で受け取る。
 - どのチェックも付いていないチェックだけの行は、ブラウザーが何も送らないので、その行が無かったように見える。
-- 保存済みの記録を直す画面では、行を消しただけだと `save-form.js` が変更と判定しないことがある（画面から無くなった欄を比較から外すため）。
-- 誤りのある画面で行を削除しても、画面上部の誤りの一覧は保存したときのまま残り、リンクが別の行を指すことがある。
+- 保存済みの記録を直す画面で行の削除を変更と判定させるには、`form` を `data-save-form` にする（`save-form.js`）。
+- 誤りのある画面で行を削除しても、画面上部の誤りの一覧は保存したときのまま残り、リンクが別の行を指すことがある（`error-summary.js` が追従するのは帳票の画面だけ）。
 
 ### 行の中で使えないもの
 

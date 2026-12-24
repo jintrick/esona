@@ -1,5 +1,19 @@
 (() => {
+  // 帳票の可変行。行を動かすのは form-rows.js、足した行の部品の初期化と、誤りの一覧の追従はここでつなぐ。
+  // 見本ページ（styleguide.js が自分でつなぐ）と二重にならないよう、帳票のフォームの中だけを扱う。
+  function initializeRows(root) {
+    for (const form of root.querySelectorAll("form[data-save-form]")) {
+      const rows = form.querySelectorAll("[data-form-rows]");
+      for (const element of rows) {
+        window.FormRows.initialize(element);
+        element.addEventListener("row-added", (event) => initialize(event.detail));
+      }
+    }
+    window.ErrorSummary?.initialize(root);
+  }
+
   function initialize(root = document) {
+    initializeRows(root);
     for (const select of root.querySelectorAll("[data-custom-choice]")) {
       const input = select.nextElementSibling;
       select.addEventListener("change", () => {
@@ -84,8 +98,10 @@
         item.querySelector("[data-confirm]")?.remove();
         updateRemaining();
       };
-      item.addEventListener("input", clear, { once: true });
-      item.addEventListener("change", clear, { once: true });
+      // 可変行は、行の追加と削除でも確認したことにする。
+      for (const type of ["input", "change", "row-added", "row-removed"]) {
+        item.addEventListener(type, clear, { once: true });
+      }
       item.querySelector("[data-confirm]")?.addEventListener("click", clear);
     }
     updateRemaining();

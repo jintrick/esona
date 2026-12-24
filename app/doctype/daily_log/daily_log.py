@@ -1,7 +1,7 @@
 """施設業務日誌（1フロア・1日分）。記録は利用者ではなく「フロアと日付」ごとに1件（ADR 0022）。
 
 i-MEDIC から数えられる人数は取り込み値として入り、職員が直せる。看護処置等の人数は、看護処置状況の
-割り当てから新規作成のときに入る（ADR 0020）。受診状況・外出外泊・転入転出の明細は、職員が入力する（#68 で取り込む）。
+割り当てから新規作成のときに入る（ADR 0020）。受診状況・外出外泊・転入転出は、職員が可変行に入力する（#68 で取り込む）。
 """
 from __future__ import annotations
 
@@ -20,7 +20,8 @@ from app.forms.printing import format_print_date
 from app.nursing_care_schedule import PROCEDURES
 
 FORM_KEY = "daily_log"
-ROWS = 5
+# 印刷の様式にある行の枠の数。入力の行数には上限が無い。
+PRINT_ROWS = 5
 
 # 人数の欄: (項目キー = sql/daily_log_counts.sql の列名, 項目名)
 COUNT_FIELDS = (
@@ -43,19 +44,24 @@ LABELS = dict(COUNT_FIELDS)
 
 STAFF_FIELDS = ("nurse_staff", "care_staff")
 PROCEDURE_KEYS = {number: f"procedure_{number}" for number in PROCEDURES}
-VISIT_COLUMNS = (
-    ("kind", "定期/臨時"), ("room", "居室"), ("resident", "利用者名"),
-    ("hospital", "受診医療機関"), ("department", "診療科"), ("result", "結果"),
-)
-OUTING_COLUMNS = (("kind", "外出/外泊"), ("room", "居室"), ("resident", "利用者名"), ("period", "期間"))
-TRANSFER_COLUMNS = (("kind", "転入/転出"), ("room", "居室"), ("resident", "利用者名"), ("destination", "転入・転出先"))
 VISIT_KINDS = ("定期", "臨時")
 OUTING_KINDS = ("外出", "外泊")
 TRANSFER_KINDS = ("転入", "転出")
-DETAIL_TABLES = (
-    ("visit", "受診状況", VISIT_COLUMNS, VISIT_KINDS),
-    ("outing", "外出・外泊", OUTING_COLUMNS, OUTING_KINDS),
-    ("transfer", "転入・転出", TRANSFER_COLUMNS, TRANSFER_KINDS),
+
+
+def _row_fields(kind_label: str, kinds: tuple[str, ...], *columns: tuple[str, str]) -> tuple[FieldDefinition, ...]:
+    return (
+        FieldDefinition("kind", kind_label, "choice", options=kinds),
+        *(FieldDefinition(key, label, maxlen=255) for key, label in (("room", "居室"), ("resident", "利用者名"), *columns)),
+    )
+
+
+# 可変行の区分: (項目キー, 区分名, 1行分の欄)
+ROW_TABLES = (
+    ("visit", "受診状況", _row_fields("定期/臨時", VISIT_KINDS,
+                                     ("hospital", "受診医療機関"), ("department", "診療科"), ("result", "結果"))),
+    ("outing", "外出・外泊", _row_fields("外出/外泊", OUTING_KINDS, ("period", "期間"))),
+    ("transfer", "転入・転出", _row_fields("転入/転出", TRANSFER_KINDS, ("destination", "転入・転出先"))),
 )
 CALCULATED_KEYS = (
     "care_weighted_total", "nurse_per_staff", "care_per_staff",
@@ -78,16 +84,7 @@ FIELDS: tuple[FieldDefinition, ...] = (
     FieldDefinition("visit_temporary_count", "受診 臨時の件数", "calculated"),
     FieldDefinition("outing_count", "外出の件数", "calculated"),
     FieldDefinition("overnight_count", "外泊の件数", "calculated"),
-    *(
-        FieldDefinition(
-            f"{prefix}_{row}_{column}", f"{title} {row} {label}",
-            "choice" if column == "kind" else "text",
-            options=kinds if column == "kind" else (), maxlen=None if column == "kind" else 255,
-        )
-        for prefix, title, columns, kinds in DETAIL_TABLES
-        for row in range(1, ROWS + 1)
-        for column, label in columns
-    ),
+    *(FieldDefinition(prefix, title, "rows", row_fields=row_fields) for prefix, title, row_fields in ROW_TABLES),
     *(
         FieldDefinition(PROCEDURE_KEYS[number], f"看護処置 {name}", "number", unit="名")
         for number, name in PROCEDURES.items()
@@ -133,7 +130,7 @@ def calculate(values: dict[str, Any]) -> dict[str, Any]:
         ("visit_regular_count", "visit", "定期"), ("visit_temporary_count", "visit", "臨時"),
         ("outing_count", "outing", "外出"), ("overnight_count", "outing", "外泊"),
     ):
-        result[key] = sum(values.get(f"{prefix}_{row}_kind") == kind for row in range(1, ROWS + 1))
+        result[key] = sum(row.get("kind") == kind for row in values.get(prefix) or ())
     return result
 
 
@@ -225,19 +222,13 @@ INPUT_LAYOUT = (
     Section("レクリエーション・行事・その他", (_group("recreation", "レクリエーション・行事・その他", "recreation"),), key="recreation-section"),
     *(
         Section(title, (
-            *(
-                Group(f"{row}", tuple(
-                    Control(f"{prefix}_{row}_{column}", short=label)
-                    for column, label in columns
-                ), key=f"{prefix}-{row}")
-                for row in range(1, ROWS + 1)
-            ),
+            Group(title, (Control(prefix),), key=f"{prefix}-rows"),
             *((_group(f"{prefix}-counts", "件数", *counts),) if counts else ()),
         ), key=prefix)
-        for prefix, title, columns, counts in (
-            ("visit", "受診状況", VISIT_COLUMNS, ("visit_regular_count", "visit_temporary_count")),
-            ("outing", "外出・外泊", OUTING_COLUMNS, ("outing_count", "overnight_count")),
-            ("transfer", "転入・転出", TRANSFER_COLUMNS, ()),
+        for prefix, title, counts in (
+            ("visit", "受診状況", ("visit_regular_count", "visit_temporary_count")),
+            ("outing", "外出・外泊", ("outing_count", "overnight_count")),
+            ("transfer", "転入・転出", ()),
         )
     ),
     Section("看護処置等", (_group("procedures", "看護処置等", *PROCEDURE_KEYS.values()),), key="procedures"),
@@ -283,16 +274,15 @@ def _heading_row(identifier: str, text: str) -> PrintNode:
     return _row(f"{identifier}-heading", _text(f"{identifier}-heading-cell", text))
 
 
-def _detail_rows(prefix: str, title: str, columns: tuple[tuple[str, str], ...]) -> tuple[PrintNode, ...]:
+def _variable_rows(prefix: str) -> tuple[PrintNode, ...]:
+    """区分の見出し・欄の名前・行。行は様式の枠の数まで空で補い、超える分は下に伸びる。"""
+    title, row_fields = next((title, fields) for key, title, fields in ROW_TABLES if key == prefix)
     return (
         _heading_row(prefix, title),
-        _row(f"{prefix}-columns", *(_text(f"{prefix}-column-{column}", label) for column, label in columns)),
-        *(
-            _row(f"{prefix}-row-{number}", *(
-                _value_cell(f"{prefix}-{number}-{column}", f"{prefix}_{number}_{column}") for column, _label in columns
-            ))
-            for number in range(1, ROWS + 1)
-        ),
+        _row(f"{prefix}-columns", *(_text(f"{prefix}-column-{f.key}", f.label) for f in row_fields)),
+        PrintNode("row", identifier=f"{prefix}-row-{{row}}", rows_key=prefix, minimum_rows=PRINT_ROWS, children=tuple(
+            _value_cell(f"{prefix}-{{row}}-{f.key}", f.key) for f in row_fields
+        )),
     )
 
 
@@ -397,12 +387,12 @@ PRINT_STRUCTURE = (
             )),
         )),
         PrintNode("section", identifier="visit-section",
-                  children=_detail_rows("visit", "受診状況", VISIT_COLUMNS)),
+                  children=_variable_rows("visit")),
         PrintNode("section", identifier="outing-transfer", children=(
             PrintNode("group", identifier="outing",
-                      children=_detail_rows("outing", "外出・外泊", OUTING_COLUMNS)),
+                      children=_variable_rows("outing")),
             PrintNode("group", identifier="transfer",
-                      children=_detail_rows("transfer", "転入・転出", TRANSFER_COLUMNS)),
+                      children=_variable_rows("transfer")),
         )),
         PrintNode("section", identifier="procedures", children=(
             _heading_row("procedures", "看護処置等"),
@@ -444,7 +434,8 @@ FORM = FormDefinition(
         prepare_values=with_calculated,
         print_extras=print_extras,
     ),
-    input_scripts=("js/daily-log.js", "js/daily-log-nursing-care.js"),
+    input_scripts=("js/daily-log.js", "js/daily-log-nursing-care.js", "js/daily-log-residents.js"),
+    input_template="daily_log_form.html",
     fetch_floor_day_import=fetch_import,
     fetch_floor_day_defaults=fetch_procedure_defaults,
     access_migration=ACCESS_MIGRATION,

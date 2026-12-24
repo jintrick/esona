@@ -46,7 +46,8 @@ from app.forms.errors import FormErrors
 from app.forms.input import bind_input, resolve_layout as _resolved_input_layout, visible_values
 from app.forms import wizard as form_wizard
 from app.forms.form_rows import FormRow, FormRows
-from app.forms.form_schema import ALL_DAY_TIME_SLOTS, FieldDefinition, FormSchema
+from app.forms.row_values import input_rows
+from app.forms.form_schema import ALL_DAY_TIME_SLOTS, FieldDefinition, FormSchema, parse_row_error_key
 from app.forms.input_layout import Control, Group, Section, ValueCondition
 from app.forms.print_layout import PrintNode
 from app.forms.provenance import format_source_for_field
@@ -213,6 +214,17 @@ def _empty_value(field: FieldDefinition, value: Any) -> bool:
     return value is None or value == "" or value == []
 
 
+def _error_labels(form: FormDefinition, errors: FormErrors) -> dict[str, str]:
+    """誤りのまとめに出す項目名。可変行の欄は「項目名 欄名」（画面に行番号は出ないので付けない）。"""
+    labels = {key: f.label for key, f in form.schema.all_fields.items()}
+    for key in errors.field_errors:
+        parsed = parse_row_error_key(key)
+        definition = form.schema.field_for_error(key)
+        if parsed and definition and definition.kind == "rows":
+            labels[key] = f"{definition.label} {definition.row_field(parsed[2]).label}"
+    return labels
+
+
 def _preserve_unknown_checks(
     form: FormDefinition,
     values: dict[str, Any],
@@ -246,15 +258,21 @@ def _matching_provenance(
     def comparable(field, value):
         if field.kind == "check":
             return bool(value)
-        if field.kind == "multi":
+        if field.kind in ("multi", "rows"):
             return list(value or [])
         return None if value == "" else value
+
+    # 可変行の欄の誤りは、その可変行の項目の誤りとする。
+    error_fields = {
+        definition.key for key in errors.field_errors
+        if (definition := form.schema.field_for_error(key)) is not None
+    }
 
     for field in form.fields:
         entry = state.get(field.key)
         if not isinstance(entry, dict) or not isinstance(entry.get("provenance"), dict):
             continue
-        if field.key in errors.field_errors:
+        if field.key in error_fields:
             provenance[field.key] = entry["provenance"]
             continue
         submitted = values.get(field.key, False if field.kind == "check" else None)
@@ -425,7 +443,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     copy_message_view = form.build_copy_message_view(
         copy_values, external_state, has_saved_record=summary is not None,
     )
-    template_name = "form_fragment.html" if calendar_dialog else "form.html"
+    template_name = "form_fragment.html" if calendar_dialog else form.input_template
     form_action = ""
     if calendar_dialog:
         form_action_path = request.url.path if wizard_state and wizard_state.get("demo") else (
@@ -450,7 +468,12 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "provenance_state": _provenance_state(form, values, provenance, provenance_baseline),
         "saved_form_copy_notice": saved_form_copy.saved_form_copy_notice(form, provenance, FORM_DEFINITIONS),
         "saved_record_choice": saved_record_choice,
-        "labels": {key: f.label for key, f in form.schema.all_fields.items()},   # 誤りのまとめに出す項目名
+        "labels": _error_labels(form, errors),
+        # 可変行の項目ごとの、ui.form_rows に渡す行。
+        "row_sets": {
+            key: input_rows(key, field.columns, rendered_values.get(key), errors.field_errors)
+            for key, field in resolved_form.all_fields.items() if field.kind == "rows"
+        },
         "suggestions": {}, "suggestion_maps": {},
         "calendar_dialog": calendar_dialog, "calendar_key": calendar_key,
         "form_action": form_action,
@@ -2445,6 +2468,47 @@ async def daily_log_create(request: Request, floor: str | None = None, date: str
     return await _create_form_record(
         request, _daily_log_form(), None, floor_day=_daily_log_target(floor, date),
     )
+
+
+def _daily_log_ward_values(floor: str):
+    """日誌のフロアから始める病棟の選び方。覚えた病棟がそのフロアのものならそれ、違えばフロアの先頭の病棟。
+
+    設定に無いフロアは、同じ名前の病棟があればそれを、無ければ「すべて」を選ぶ。
+    """
+    def floor_values(request: Request, people: list[dict[str, Any]]):
+        wards, _ = _picker_values(request, people, use_operator=False)
+        names = [ward["name"] for ward in wards]
+        own = [name for name in config.daily_log_floors().get(floor, (floor,)) if name in names]
+        saved = floor_choice.remembered(request)
+        return wards, saved if saved in own else own[0] if own else ""
+
+    return floor_values
+
+
+@app.get("/daily_log/residents", response_class=HTMLResponse)
+def daily_log_residents(request: Request, floor: str = ""):
+    """日誌の行に入れる利用者を選ぶ一覧（ポップアップに読み込む断片）。"""
+    try:
+        html = resident_picker.render(
+            request, resident_picker.by_floor, templates=templates, floor_values=_daily_log_ward_values(floor),
+        )
+    except psycopg2.Error:
+        return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
+    return HTMLResponse(html)
+
+
+@app.get("/daily_log/residents/{ptid}")
+def daily_log_resident(ptid: int):
+    """選んだ人の氏名と居室（JSON）。在所中でなければ居室は空。前の居室が残ると別の人の居室になるため。"""
+    try:
+        people = importer.fetch_resident_directory()
+    except psycopg2.Error:
+        return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
+    person = next((item for item in people if item["ptid"] == ptid), None)
+    if person is None:
+        raise HTTPException(404, "利用者が見つかりません。")
+    room = str(person["room"] or "") if person["in_residence"] else ""
+    return JSONResponse({"name": person["name"] or "", "room": room})
 
 
 @app.get("/daily_log/{summary_id}", response_class=HTMLResponse)

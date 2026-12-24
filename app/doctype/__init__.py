@@ -12,6 +12,7 @@ from app.doctype.discharge_contact.discharge_contact import FORM as DISCHARGE_CO
 from app.doctype.nurse_info.nurse_info import FORM as NURSE_INFO_FORM
 from app.doctype.daily_log.daily_log import FORM as DAILY_LOG_FORM
 from app.forms.input_layout import resolve as resolve_input_layout
+from app.forms.row_values import validate_row_forms
 from app.forms.saved_form_copy import validate_saved_form_copies
 
 
@@ -36,6 +37,7 @@ def register_form_definitions(forms):
                 wizard_review_fields=form.wizard_review_fields,
             )
         definitions[form.key] = form
+    validate_row_forms(definitions)
     validate_saved_form_copies(definitions)
     return definitions
 

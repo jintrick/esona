@@ -10,7 +10,9 @@ from typing import Any
 
 from app.forms.definition import FormDefinition
 from app.forms.errors import FormErrors
+from app.forms.form_schema import FormSchema
 from app.forms.input_layout import InputForm, resolve
+from app.forms.row_values import has_rows, read_rows
 
 
 @dataclass
@@ -135,6 +137,16 @@ def bind_input(
         if key in excluded:
             values[key] = _empty_value(definition.kind)
             continue
+        if definition.kind == "rows":
+            if has_rows(definition, data):
+                submitted_keys.add(key)
+            rows, row_errors, display_rows = read_rows(definition, data, _read_value)
+            for error_key, message in row_errors:
+                errors.add_error(error_key, message)
+            if row_errors and retain_invalid_for_display:
+                invalid_values[key] = display_rows
+            values[key] = rows
+            continue
         submitted = _field_was_submitted(key, definition, data)
         if submitted:
             submitted_keys.add(key)
@@ -170,7 +182,7 @@ def bind_input(
             else:
                 values[key] = external_values.get(key, prepared_values[key])
 
-    filtered_errors = _visible_errors(errors, visible)
+    filtered_errors = _visible_errors(errors, visible, form.schema)
     if include_validation:
         validation_values = dict(values)
         for key in hidden:
@@ -181,7 +193,7 @@ def bind_input(
         for key in visible:
             if key in values and validation_values.get(key) != values[key]:
                 values[key] = validation_values[key]
-        filtered_errors.extend(_visible_errors(validation_errors, visible))
+        filtered_errors.extend(_visible_errors(validation_errors, visible, form.schema))
 
     invalid_values = {key: value for key, value in invalid_values.items() if key in visible}
     return BoundInput(values, filtered_errors, invalid_values, trusted_provenance)
@@ -240,10 +252,11 @@ def _read_value(definition, data) -> tuple[Any, str | None, Any, bool]:
     return raw, None, None, False
 
 
-def _visible_errors(errors: FormErrors, visible: set[str]) -> FormErrors:
+def _visible_errors(errors: FormErrors, visible: set[str], schema: FormSchema) -> FormErrors:
     filtered = FormErrors()
     for key, messages in errors.field_errors.items():
-        if key in visible:
+        definition = schema.field_for_error(key)
+        if definition is not None and definition.key in visible:
             filtered.field_errors[key] = list(messages)
     filtered.non_field_errors.extend(errors.non_field_errors)
     return filtered
@@ -258,7 +271,7 @@ def _field_was_submitted(key: str, definition, data) -> bool:
 
 
 def _empty_value(kind: str) -> Any:
-    if kind == "multi":
+    if kind in ("multi", "rows"):
         return []
     if kind == "check":
         return False

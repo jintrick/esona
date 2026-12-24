@@ -27,20 +27,49 @@
     return values;
   }
 
-  // 今有効な項目の名前だけを残した基準。無効な項目は、基準と現在値の両方から外す。
-  function baselineNow(form, state) {
-    const enabled = new Set();
-    for (const field of form.elements) {
-      if (field.name && !field.disabled) enabled.add(field.name);
+  // 可変行（ui.form_rows）の名前。
+  function rowNames(form) {
+    return Array.from(form.querySelectorAll("[data-form-rows]"), (element) => element.dataset.formRows);
+  }
+
+  // 可変行の、何も書いていない行を除いて番号を詰める。サーバーが空の行を捨てるのと同じ規則で比べるため。
+  function withoutBlankRows(entries, names) {
+    if (names.length === 0) return entries;
+    const pattern = new RegExp(`^(${names.join("|")})-(\\d+)-(.*)$`);
+    const parsed = entries.map(([name, value]) => ({ name, value, match: pattern.exec(name) }));
+    const written = new Map(names.map((name) => [name, new Set()]));
+    for (const { match, value } of parsed) {
+      if (match && String(value).trim() !== "") written.get(match[1]).add(Number(match[2]));
     }
-    return JSON.stringify(state.baseline.filter(([name]) => enabled.has(name)));
+    const order = new Map(names.map((name) => [name, [...written.get(name)].sort((a, b) => a - b)]));
+    return parsed.flatMap(({ name, value, match }) => {
+      if (!match) return [[name, value]];
+      const index = order.get(match[1]).indexOf(Number(match[2]));
+      return index < 0 ? [] : [[`${match[1]}-${index}-${match[3]}`, value]];
+    });
+  }
+
+  // 今有効な項目の名前だけを残した基準。無効な項目は、基準と現在値の両方から外す。
+  // 可変行の欄だけは、画面から無くなっても基準に残す（行を削除したことを変更とするため）。
+  function baselineNow(form, state, names) {
+    const enabled = new Set();
+    const present = new Set();
+    for (const field of form.elements) {
+      if (!field.name) continue;
+      present.add(field.name);
+      if (!field.disabled) enabled.add(field.name);
+    }
+    const removedRow = (name) => !present.has(name) && names.some((rows) => name.startsWith(`${rows}-`));
+    return state.baseline.filter(([name]) => enabled.has(name) || removedRow(name));
   }
 
   function changed(form) {
     const state = forms.get(form);
     if (!state) return false;
     if (form.hasAttribute("data-wizard-persisted-dirty")) return true;
-    return JSON.stringify(snapshot(form, false)) !== baselineNow(form, state);
+    const names = rowNames(form);
+    return JSON.stringify(withoutBlankRows(snapshot(form, false), names))
+      !== JSON.stringify(withoutBlankRows(baselineNow(form, state, names), names));
   }
 
   function update(form) {
@@ -71,6 +100,8 @@
       });
       form.addEventListener("input", () => update(form));
       form.addEventListener("change", () => update(form));
+      form.addEventListener("row-added", () => update(form));
+      form.addEventListener("row-removed", () => update(form));
       form.addEventListener("reset", () => setTimeout(() => update(form), 0));
       update(form);
     }

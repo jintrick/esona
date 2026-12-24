@@ -23,6 +23,31 @@
 {% macro render_group(g, fields) -%}
   {#- 定義に項目が2つ以上あるまとまりは、1つだけ見えるときも項目名を出す。 #}
   {% set single = fields|length == 1 and g.fields|length == 1 %}
+  {#- 可変行は、まとまりに単独で置く。行の中の欄と誤りは ui.form_rows が出し、ここは項目全体の分だけを出す。 #}
+  {% if fields and fields[0].kind == 'rows' %}
+  {% set f = fields[0] %}
+  {% set src = origin.get(f.key) %}
+  <div class="field-group"{% if g.print_id %} data-print-id="{{ g.print_id }}"{% endif %}>
+    <div class="field-label">{{ g.label }}</div>
+    <div class="field-group__fields">
+      <div class="form-field kind-rows{% if f.key in errors_by_field %} has-error{% endif %}{% if src == 'imedic' %} imported{% elif src == 'prev' %} carried{% endif %}" data-key="{{ f.key }}" data-print-id="{{ f.key }}" id="item-{{ f.key }}" role="group" aria-label="{{ f.label }}">
+        <div class="form-field__controls">
+          {{ ui.form_rows(row_sets[f.key]) }}
+          {% if src == 'prev' %}{{ ui.button("確認", kind="small", attrs='data-confirm title="前回の値のままでよければ押してください"') }}{% endif %}
+        </div>
+        {% if f.key in refs %}<span class="source-reference">{{ refs[f.key] }}</span>{% endif %}
+      </div>
+      {% if g.hint %}<span class="field-hint">{{ g.hint }}</span>{% endif %}
+      {% for action in g.actions %}{{ render_action(action, values, ui, wizard_enabled, rendered_field_keys) }}{% endfor %}
+    </div>
+    {% if f.key in errors_by_field or f.key in warnings %}
+    <div class="field-group__messages">
+      {% for message in errors_by_field.get(f.key, []) %}{{ ui.message("error", message, label=f.label) }}{% endfor %}
+      {% if f.key in warnings %}{{ ui.message("warning", warnings[f.key], label=f.label) }}{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% else %}
   {% set visibility = namespace(missing=false) %}
   {% for key in g.visibility_values %}{% if key not in rendered_field_keys %}{% set visibility.missing = true %}{% endif %}{% endfor %}
   <div class="field-group{% if single and fields[0].kind == 'textarea' %} field-group--long-answer{% endif %}{% if g.header %} field-group--header{% endif %}"{% if g.print_id %} data-print-id="{{ g.print_id }}"{% endif %}{% if g.header %} data-dialog-header=""{% endif %}{% if wizard_enabled and wizard_current_page and g == wizard_current_page.group %} data-wizard-page="{{ wizard_current_page.key }}"{% endif %}{% if not wizard_enabled and g.visibility_values %} data-visible-when="{{ g.visibility_values|tojson|forceescape }}"{% endif %}{% if not wizard_enabled and g.visible_when and not g.visible_when(values) %} hidden{% endif %}>
@@ -57,6 +82,7 @@
     </div>
     {% endif %}
   </div>
+  {% endif %}
 {%- endmacro %}
 {# 連絡文と予定の操作は、ウィザードでは見直すページにだけ出す（入力の途中のページでは使わない）。 #}
 {% set show_record_panels = not wizard_enabled or wizard_review %}
@@ -99,7 +125,7 @@
 {% endif %}
 
 {% if form.note and not calendar_dialog %}<p class="text-note">{{ form.note }}</p>{% endif %}
-{% if errors %}{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}{% endif %}
+{% if errors %}<div data-error-notice>{% call ui.notice("danger") %}入力内容に誤りがあります。赤い表示の項目を直してください。{% endcall %}</div>{% endif %}
 {{ ui.error_summary(errors, labels) }}
 {% if save_conflict_url %}{{ ui.save_conflict(save_conflict_url, save_version_missing) }}{% endif %}
 {% if saved_form_copy_notice %}{% call ui.notice("info") %}{{ saved_form_copy_notice }}{% endcall %}{% endif %}

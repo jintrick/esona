@@ -7,6 +7,7 @@ JSON Schema / UI Schema の責務分離にならい、項目の型・選択肢�
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 
@@ -18,6 +19,22 @@ def time_slots(start: str, end: str, step_minutes: int) -> tuple[str, ...]:
 
 
 ALL_DAY_TIME_SLOTS = time_slots("00:00", "23:59", 1)
+
+# 可変行（kind="rows"）の項目キーと、行の欄のキーに使える文字。送信名と誤りのキーを
+# `項目キー-行番号-欄のキー` にするため、区切りの "-" を含めない。
+_ROW_KEY = re.compile(r"[a-z0-9_]+")
+_ROW_ERROR_KEY = re.compile(r"([a-z0-9_]+)-(\d+)-([a-z0-9_]+)")
+
+
+def row_error_key(name: str, index: int, field_key: str) -> str:
+    """可変行の1つの欄を指すキー。誤りのキーと、送信名・画面の id に使う。"""
+    return f"{name}-{index}-{field_key}"
+
+
+def parse_row_error_key(key: str) -> tuple[str, int, str] | None:
+    """row_error_key で作ったキーを (項目キー, 行番号, 欄のキー) に分ける。そうでなければ None。"""
+    match = _ROW_ERROR_KEY.fullmatch(key)
+    return (match[1], int(match[2]), match[3]) if match else None
 
 
 @dataclass(frozen=True)
@@ -61,8 +78,11 @@ class FieldDefinition:
     exclusive_options: tuple[str, ...] = ()
     # 選択値は保持したまま、入力画面で別の文言を表示する。
     option_labels: tuple[tuple[str, str], ...] = ()
+    # 可変行（kind="rows"）の1行分の欄。値は、行の辞書（欄のキー → 値）の並びになる。
+    row_fields: tuple[FieldDefinition, ...] = ()
 
     def __post_init__(self) -> None:
+        self._check_row_fields()
         if self.option_labels and self.kind not in {"choice", "multi"}:
             raise ValueError(f"option_labels は kind='choice' または 'multi' でのみ指定できます: {self.key}")
         label_values = [value for value, _label in self.option_labels]
@@ -83,6 +103,27 @@ class FieldDefinition:
                 f"exclusive_options が options にありません: {self.key} ({', '.join(missing)})"
             )
 
+    def _check_row_fields(self) -> None:
+        if self.kind != "rows":
+            if self.row_fields:
+                raise ValueError(f"row_fields は kind='rows' でのみ指定できます: {self.key}")
+            return
+        if not self.row_fields:
+            raise ValueError(f"kind='rows' には row_fields が必要です: {self.key}")
+        keys = [item.key for item in self.row_fields]
+        for key in (self.key, *keys):
+            if not _ROW_KEY.fullmatch(key):
+                raise ValueError(f"可変行のキーは英小文字・数字・_ だけにしてください: {self.key}.{key}")
+        if len(keys) != len(set(keys)):
+            raise ValueError(f"行の欄のキーが重複しています: {self.key}")
+        for item in self.row_fields:
+            # 行の中の部品は行のコンポーネントが初期化しないので、画面の動きが要る指定は使えない。
+            if item.kind in ("rows", "calculated") or item.inactive_when or item.time_slot_rule:
+                raise ValueError(f"可変行の中では使えない指定です: {self.key}.{item.key}")
+
+    def row_field(self, key: str) -> FieldDefinition | None:
+        return next((item for item in self.row_fields if item.key == key), None)
+
     def option_label(self, value: str) -> str:
         return dict(self.option_labels).get(value, value)
 
@@ -102,5 +143,17 @@ class FormSchema:
                 raise ValueError(f"項目キーが重複しています: {self.key}.{item.key}")
             by_key[item.key] = item
         object.__setattr__(self, "all_fields", by_key)
+
+    def field_for_error(self, key: str) -> FieldDefinition | None:
+        """誤りのキーが指す項目。可変行の欄のキー（`visit-0-room`）は、可変行の項目を返す。"""
+        if key in self.all_fields:
+            return self.all_fields[key]
+        parsed = parse_row_error_key(key)
+        if parsed is None:
+            return None
+        item = self.all_fields.get(parsed[0])
+        if item is None or item.row_field(parsed[2]) is None:
+            return None
+        return item
 
 

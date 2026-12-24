@@ -10,6 +10,7 @@ from app.forms.access_migration import (
     AccessDuplicateRule,
     AccessLookup,
     AccessMigration,
+    AccessRows,
     AccessTable,
 )
 
@@ -36,7 +37,7 @@ _PROCEDURE_COLUMNS = {
     1: "点滴", 2: "褥瘡処置", 3: "皮膚剥離処置", 4: "胃ろう", 5: "腎膀胱瘻", 6: "インシュリン", 7: "血糖チェック",
     8: "人工肛門", 9: "酸素吸入", 10: "吸引", 11: "ペースメーカー", 12: "骨折治療中", 13: "尿道カテーテル留置",
 }
-_DETAIL_COLUMNS = {
+_ROW_COLUMNS = {
     "visit": ("受診状況", {"kind": "定期臨時", "room": "居室", "resident": "利用者",
                          "hospital": "受診医療機関", "department": "診療科", "result": "結果"}),
     "outing": ("外出外泊", {"kind": "外出外泊", "room": "居室", "resident": "利用者", "period": "期間"}),
@@ -62,18 +63,26 @@ _COLUMNS = (
     *(AccessColumn(column, key, converter="number") for key, column in _COUNT_COLUMNS.items()),
     *(AccessColumn(f"看護処置等_{name}", f"procedure_{number}", converter="number")
       for number, name in _PROCEDURE_COLUMNS.items()),
-    *(
-        AccessColumn(
-            f"{access_prefix}_{row}_{column}", f"{prefix}_{row}_{field}",
-            converter="choice" if field == "kind" else "text", unknown_choice="clear",
-            choice_containing=_KIND_FIXES["kind"][prefix] if field == "kind" else (),
-        )
-        for prefix, (access_prefix, columns) in _DETAIL_COLUMNS.items()
-        for row in range(1, 6)
-        for field, column in columns.items()
-    ),
 )
-_SOURCE_COLUMNS = tuple(dict.fromkeys(("レポートID", *(column.column for column in _COLUMNS))))
+# Access は区分ごとに5組の列を持つ。
+_ROW_GROUPS = tuple(
+    AccessRows(prefix, rows=tuple(
+        tuple(
+            AccessColumn(
+                f"{access_prefix}_{row}_{column}", field,
+                converter="choice" if field == "kind" else "text", unknown_choice="clear",
+                choice_containing=_KIND_FIXES["kind"][prefix] if field == "kind" else (),
+            )
+            for field, column in columns.items()
+        )
+        for row in range(1, 6)
+    ))
+    for prefix, (access_prefix, columns) in _ROW_COLUMNS.items()
+)
+_SOURCE_COLUMNS = tuple(dict.fromkeys((
+    "レポートID", *(column.column for column in _COLUMNS),
+    *(column.column for group in _ROW_GROUPS for row in group.rows for column in row),
+)))
 
 ACCESS_MIGRATION = AccessMigration(
     primary_table="日次レポート",
@@ -82,6 +91,7 @@ ACCESS_MIGRATION = AccessMigration(
     access_id_type="integer",
     tables=(AccessTable("日次レポート", _SOURCE_COLUMNS, _SOURCE_COLUMNS),),
     columns=_COLUMNS,
+    row_groups=_ROW_GROUPS,
     duplicate_rule=AccessDuplicateRule(
         fields=("floor", "log_date"), mode="reject_all", reason="同じフロア・同じ日付が複数ある",
     ),
