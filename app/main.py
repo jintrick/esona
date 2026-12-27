@@ -32,6 +32,7 @@ from app import (
     page_icons,
     resident_picker,
     store,
+    weight_list,
 )
 from app.calendars import (
     CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month, month_navigation, next_month_start,
@@ -1466,6 +1467,28 @@ def pick_resident(request: Request, ward: str | None = None):
     """利用者を選ぶ。選ぶと、その方のページ（サマリーの履歴）へ進む。ward はフロアの URL 指定（無ければ覚えたフロア）。"""
     return _picker(request, title="利用者を選ぶ", crumb="利用者一覧", lead="選ぶと、その方のサマリーの履歴を開きます",
                    href_base="/residents/", url_ward=ward)
+
+
+@app.get("/weights/", response_class=HTMLResponse)
+def weight_list_page(request: Request, ward: str | None = None):
+    """体重推移表。在所者の最新の体重と前回との差を、1人1行で並べる。開くたびに i-MEDIC から読み、結果は保持しない。"""
+    unreadable = False
+    people: list[dict[str, Any]] = []
+    measurements: dict[int, dict[str, Any]] = {}
+    try:
+        people = importer.fetch_resident_directory()
+        measurements = importer.fetch_body_measurements([p["ptid"] for p in people if p["in_residence"]])
+    except psycopg2.Error:
+        logger.exception("体重推移表の i-MEDIC の読み取りに失敗しました")
+        unreadable = True
+    wards, default_ward = _picker_values(request, people, ward, use_operator=not unreadable)
+    rows = weight_list.build_rows(people, measurements)
+    options = [{"value": "", "label": "すべて", "count": len(rows)}]
+    options += [{"value": w["name"], "label": w["name"], "count": w["count"]} for w in wards]
+    return templates.TemplateResponse(request, "weight_list.html", {
+        "rows": rows, "options": options, "default_ward": default_ward, "unreadable": unreadable,
+        "as_of": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y/%m/%d %H:%M"),
+    }, status_code=503 if unreadable else 200)
 
 
 def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | None, blank: bool,
