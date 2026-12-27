@@ -22,6 +22,7 @@
 
 - 利用者基本情報: `tbl_ptinf`
 - 身長・体重: `etbl3_eiyo_ass_d`（栄養アセスメント）とバイタル入力。栄養アセスメントの体重は施設管理からの転記（`docs/summary_field_mapping.md` 7章・15章）。`mtbl_ptinf_sub` は全件0で使えない。
+- バイタル入力 `tbl_result` は削除を `del_flg=1` で表す。体重（900000008）・身長（900000007）とも削除済みの行がある。取り込みでは削除済みを除く（`sql/weight_list.sql`）。
 - 家族・キーパーソン: `ktbl_ptprofile` と続柄マスタ `ktbl_zokugara_m`
 - 要介護認定: `ktbl_pthkninf` の `st_date`・`end_date` が有効期間、`sakjokbn='1'` が取消。開発用 `imedic_dev` の `public.ktbl_pthkninf` 列定義で確認した（2026-12-03）。
 - 病棟・居室・ベッド: `tbl_bedj` と `tbl_byoutou_m`・`tbl_room_m`・`tbl_bed_m`。在所中は番兵の未来日付で表される。

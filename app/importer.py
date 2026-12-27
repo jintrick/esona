@@ -589,6 +589,41 @@ def fetch_resident_directory() -> list[dict[str, Any]]:
     } for row in rows]
 
 
+def _decimal(value: Any) -> Decimal | None:
+    if _is_missing(value):
+        return None
+    try:
+        return Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+
+
+def fetch_body_measurements(ptids: list[int]) -> dict[int, dict[str, Any]]:
+    """体重推移表の一覧用。利用者ごとの最新の体重・前回の体重・身長を、開くたびに i-MEDIC から読む。
+
+    体重は 900000008 のみ（栄養アセスメントの体重は施設管理からの転記のため使わない）。
+    身長は栄養アセスメントとバイタル入力のうち新しい方。結果は保持しない。
+    """
+    if not ptids:
+        return {}
+    weight_min, weight_max = NUMBER_LIMITS[ImportKey.WEIGHT]
+    height_min, height_max = NUMBER_LIMITS[ImportKey.HEIGHT]
+    rows = db.imedic_query(
+        "weight_list.sql", ptids=list(ptids),
+        weight_min=weight_min, weight_max=weight_max,
+        height_min=height_min, height_max=height_max,
+    )
+    return {
+        _int(row.get("ptid")): {
+            "weight": _decimal(row.get("weight_kg")),
+            "weight_date": _date_str(row.get("weight_date")),
+            "previous_weight": _decimal(row.get("previous_weight")),
+            "height": _decimal(row.get("height")),
+        }
+        for row in rows
+    }
+
+
 def _fetch_basic_row(
     ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
     age_as_of_date: dt.date | None = None,
