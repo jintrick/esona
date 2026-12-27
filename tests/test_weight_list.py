@@ -137,6 +137,9 @@ def test_build_rows_leaves_empty_cells_without_measurements_and_single_record():
     assert rows[0]["diff"] == "" and rows[0]["change"] == ""
     assert rows[0]["bmi"] == ""
 
+    no_id = weight_list.build_rows([{**_person(6), "resident_number": None}], {})[0]
+    assert no_id["resident_number"] == "", "利用者IDが得られない人は、IDの欄を空にする"
+
     empty = weight_list.build_rows([_person(6)], {})[0]
     assert empty["weight"] == "" and empty["weight_date"] == "" and empty["diff"] == "" and empty["bmi"] == ""
 
@@ -170,6 +173,7 @@ def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings
         def field(row, name):
             return row.select_one(f'[data-field="{name}"]')
 
+        assert field(rows["1001"], "id").get_text() == "1001", "利用者IDは、その人の行に出る"
         assert field(rows["1001"], "weight").get_text() == "50.0"
         assert field(rows["1001"], "diff").get_text() == "+1.0"
         assert field(rows["1001"], "bmi").get_text() == "19.53"
