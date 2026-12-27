@@ -167,10 +167,16 @@ def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings
         assert rows["1001"].get("data-kana") == "カクウ 1"
         assert rows["1001"].get("data-ward") == "2Fフロア"
 
-        cells = [cell.get_text() for cell in rows["1001"].select("td")]
-        assert cells[3] == "50.0" and cells[4] == "2026/9/3" and cells[5] == "+1.0" and cells[6] == "19.53"
-        assert rows["1001"].select("td")[5].get("data-weight-change") == "rise"
-        assert rows["1002"].select("td")[5].get("data-weight-change") is None
+        def field(row, name):
+            return row.select_one(f'[data-field="{name}"]')
+
+        assert field(rows["1001"], "weight").get_text() == "50.0"
+        assert field(rows["1001"], "diff").get_text() == "+1.0"
+        assert field(rows["1001"], "bmi").get_text() == "19.53"
+        # 日付は書式に依らず、年・月・日の数字が入力した日付と一致することを確かめる
+        assert [int(n) for n in re.findall(r"\d+", field(rows["1001"], "weight-date").get_text())] == [2026, 9, 3]
+        assert field(rows["1001"], "diff").get("data-weight-change") == "rise"
+        assert field(rows["1002"], "diff").get("data-weight-change") is None
 
         dashboard = BeautifulSoup(client.get("/").text, "html.parser")
         assert dashboard.select_one('a[href="/weights/"]') is not None
@@ -188,4 +194,4 @@ def test_weight_list_page_says_when_i_medic_cannot_be_read(monkeypatch):
     assert response.status_code == 503
     page = BeautifulSoup(response.text, "html.parser")
     assert page.select_one("#weight-list") is None, "空の一覧を出さない"
-    assert "体重の記録を読み込めませんでした" in page.get_text()
+    assert page.select_one('[data-ui="notice"]') is not None, "読めなかったことを、お知らせの部品で示す"

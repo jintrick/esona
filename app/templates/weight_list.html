@@ -25,13 +25,13 @@
     {% for r in rows %}
       <tr data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="1"
           {%- if default_ward and r.ward != default_ward %} hidden{% endif %}>
-        <td data-sort-value="{{ r.kana }}">{{ r.name }}</td>
-        <td>{{ r.room_bed }}</td>
-        <td>{{ r.sex }}</td>
-        <td class="num" data-sort-value="{{ r.weight }}">{{ r.weight }}</td>
-        <td data-sort-value="{{ r.weight_date }}">{{ r.weight_date|ymd }}</td>
-        <td class="num" data-sort-value="{{ r.diff }}"{% if r.change %} data-weight-change="{{ r.change }}"{% endif %}>{{ r.diff }}</td>
-        <td class="num" data-sort-value="{{ r.bmi }}">{{ r.bmi }}</td>
+        <td data-field="name" data-sort-value="{{ r.kana }}">{{ r.name }}</td>
+        <td data-field="room">{{ r.room_bed }}</td>
+        <td data-field="sex">{{ r.sex }}</td>
+        <td class="num" data-field="weight" data-sort-value="{{ r.weight }}">{{ r.weight }}</td>
+        <td data-field="weight-date" data-sort-value="{{ r.weight_date }}">{{ r.weight_date|ymd }}</td>
+        <td class="num" data-field="diff" data-sort-value="{{ r.diff }}"{% if r.change %} data-weight-change="{{ r.change }}"{% endif %}>{{ r.diff }}</td>
+        <td class="num" data-field="bmi" data-sort-value="{{ r.bmi }}">{{ r.bmi }}</td>
       </tr>
     {% endfor %}
     </tbody>
