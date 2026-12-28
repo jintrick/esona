@@ -647,7 +647,7 @@ def _digits(text: str) -> list[str]:
 
 
 def test_one_month_shows_only_the_records_inside_it_with_their_values(print_readings):
-    """1か月の期間には、期間内の記録だけを、その値（前回の値は期間より前の記録を含む）と差つきで表示する。"""
+    """1か月の期間には、期間内の記録だけを、体重と差つきで表示する。最初の行の差は、期間より前の記録との差とする。"""
     readings, _ = print_readings
     readings[1] = [
         {"date": "2026-08-10", "weight": Decimal("51.0")},   # 1か月より前（表示しない）
@@ -656,20 +656,21 @@ def test_one_month_shows_only_the_records_inside_it_with_their_values(print_read
     ]
 
     def rows(page):
+        def text(row, name):
+            return row.select_one(f'[data-print-id$="-{name}"]').get_text(strip=True)
         return [
-            (_digits(cells[0].get_text()), cells[1].get_text(strip=True), _digits(cells[2].get_text()),
-             cells[3].get_text(strip=True), cells[4].get_text(strip=True))
-            for cells in (row.select("td") for row in page.select("section.weight-print-card table.weight-history tbody tr"))
+            (_digits(text(row, "date")), text(row, "weight"), text(row, "diff"))
+            for row in page.select("section.weight-print-card table.weight-history tbody tr")
         ]
 
     with TestClient(main.app) as client:
         _, one_month = _print_page(client, kind="individual", ptids="1", period="1m")
         _, everything = _print_page(client, kind="individual", ptids="1", period="all")
     assert rows(one_month) == [
-        (["2026", "8", "12"], "52.5", ["2026", "8", "10"], "51.0", "+1.5"),
-        (["2026", "9", "10"], "50.0", ["2026", "8", "12"], "52.5", "-2.5"),
+        (["2026", "8", "12"], "52.5", "+1.5"),
+        (["2026", "9", "10"], "50.0", "-2.5"),
     ]
-    assert rows(everything)[0] == (["2026", "8", "10"], "51.0", [], "", ""), "全期間には最初の記録も表示する"
+    assert rows(everything)[0] == (["2026", "8", "10"], "51.0", ""), "全期間には最初の記録も表示する"
     assert len(rows(everything)) == 3
 
 
