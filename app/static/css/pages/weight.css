@@ -30,4 +30,7 @@
 [data-weight-print-kind] { padding-inline: var(--space-0-25); }   /* 枠の左右の線が、用紙の余白との境界で欠けないようにする */
 .weight-card__actions { margin: var(--space-2) 0; }
 .weight-print-card { break-inside: avoid; margin-bottom: var(--space-3); }
-.weight-print-card__title { font-size: var(--font-md); }
+.weight-print-card__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); font-size: var(--font-md); }
+.weight-print-card__name { display: inline-flex; align-items: baseline; gap: var(--space-1); }
+.weight-print-card__title .weight-card__room { margin-left: 0; }
+[data-weight-print-kind="individual"] .weight-print-card__name { font-size: var(--font-print-name); }
