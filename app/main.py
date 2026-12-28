@@ -29,6 +29,7 @@ from app import (
     daycare_absence,
     db,
     home_groups,
+    rehab_transport,
     home_items,
     importer,
     nursing_care_schedule,
@@ -707,6 +708,110 @@ async def save_home_groups(request: Request):
     )
 
 
+_REHAB_TRANSPORT_FIELD = re.compile(r"transports-(\d+)-\w+")
+_REHAB_TRANSPORT_FIELDS = (
+    FieldDefinition(
+        "weekday", "曜日", "choice",
+        options=tuple(str(number) for number in nursing_care_schedule.WEEKDAYS),
+        option_labels=tuple((str(number), f"{name}曜日") for number, name in nursing_care_schedule.WEEKDAYS.items()),
+    ),
+    FieldDefinition("departure_time", "出発時刻", "time"),
+    FieldDefinition("purpose", "目的", "choice", options=rehab_transport.PURPOSES),
+    FieldDefinition("resident_text", "利用者の欄に表示する文"),
+)
+
+
+def _render_settings_rehab_transport(
+    request: Request, *, version: int | str | None, rows: list[FormRow],
+    errors: dict[str, list[str]] | None = None, save_conflict: bool = False, status_code: int = 200,
+) -> HTMLResponse:
+    """rows・errors は、保存できなかったときに送られた内容を残すためのもの。"""
+    errors = errors or {}
+    labels = {field.key: field.label for field in _REHAB_TRANSPORT_FIELDS}
+    return templates.TemplateResponse(
+        request, "settings_rehab_transport.html", {
+            "transport_rows": FormRows(
+                "transports", _REHAB_TRANSPORT_FIELDS, tuple(rows), hidden_keys=("saved",), restorable=True,
+            ),
+            "errors": errors,
+            "labels": {key: labels[key.rsplit("-", 1)[1]] for key in errors},
+            "save_version": version,
+            "save_conflict": save_conflict,
+            "save_version_missing": _parse_save_version(version) is None,
+        },
+        status_code=status_code,
+        headers=_SAVE_CONFLICT_HEADER if save_conflict else None,
+    )
+
+
+@app.get("/settings/rehab-transport", response_class=HTMLResponse)
+def settings_rehab_transport(request: Request):
+    version, settings = rehab_transport.read_settings()
+    rows = [
+        FormRow({
+            "saved": "1", "weekday": str(item.weekday), "departure_time": item.departure_time.strftime("%H:%M"),
+            "purpose": item.purpose, "resident_text": item.resident_text,
+        })
+        for item in settings
+    ]
+    return _render_settings_rehab_transport(request, version=version, rows=rows)
+
+
+def _parse_departure_time(text: str) -> dt.time | None:
+    if not re.fullmatch(r"[0-9]{2}:[0-9]{2}", text):
+        return None
+    try:
+        return dt.time.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+@app.post("/settings/rehab-transport", response_class=HTMLResponse)
+async def save_rehab_transport(request: Request):
+    """リハ送迎の設定を、まとめて保存する。"""
+    form = await request.form()
+    numbers = sorted({int(match[1]) for name in form if (match := _REHAB_TRANSPORT_FIELD.fullmatch(name))})
+    rows: list[FormRow] = []
+    submitted: list[rehab_transport.RehabTransport] = []
+    errors: dict[str, list[str]] = {}
+    for number in numbers:
+        values = {
+            key: str(form.get(f"transports-{number}-{key}", "")).strip()
+            for key in ("saved", *(field.key for field in _REHAB_TRANSPORT_FIELDS))
+        }
+        if not any(values.values()):
+            continue          # 追加しただけで何も入れていない行
+        weekday = next((day for day in nursing_care_schedule.WEEKDAYS if str(day) == values["weekday"]), None)
+        departure_time = _parse_departure_time(values["departure_time"])
+        row_errors = {}
+        if weekday is None:
+            row_errors["weekday"] = ["曜日を選択してください。"]
+        if departure_time is None:
+            row_errors["departure_time"] = ["出発時刻を選択してください。"]
+        if values["purpose"] not in rehab_transport.PURPOSES:
+            row_errors["purpose"] = ["目的を選択してください。"]
+        errors.update({f"transports-{len(rows)}-{key}": messages for key, messages in row_errors.items()})
+        rows.append(FormRow(values, row_errors))
+        if not row_errors:
+            submitted.append(rehab_transport.RehabTransport(
+                weekday, departure_time, values["purpose"], values["resident_text"] or None,
+            ))
+    raw_version = str(form.get("_save_version", ""))
+    status_code = 422
+    if not errors:
+        try:
+            rehab_transport.save_settings(submitted, expected_version=_parse_save_version(raw_version))
+        except SaveConflict:
+            status_code = 409
+        else:
+            return RedirectResponse("/settings/rehab-transport#saved", status_code=303)
+    # フォームは送られた内容を表示する。版も送られたものを残し、再送で上書きさせない。
+    return _render_settings_rehab_transport(
+        request, version=raw_version, rows=rows, errors=errors,
+        save_conflict=status_code == 409, status_code=status_code,
+    )
+
+
 @app.get("/residents/{ptid}", response_class=HTMLResponse)
 def resident(request: Request, ptid: int):
     try:
@@ -1179,15 +1284,15 @@ def _calendar_data(
 
 
 
-def _transport_entry_url(entry: transport_schedule.TransportEntry) -> str:
+def _transport_entry_url(record: transport_schedule.TransportRecord) -> str:
     """予定の元の帳票を開く URL。i-MEDIC の予定に結び付く帳票は、そのカレンダーの経路で開く。"""
     calendar_key = next((
         key for key, definition in CALENDARS.items()
-        if isinstance(definition, ImedicCalendarDefinition) and definition.form_key == entry.form_key
+        if isinstance(definition, ImedicCalendarDefinition) and definition.form_key == record.form_key
     ), None)
     if calendar_key is None:
-        return summary_url(entry.form_key, entry.ptid, entry.summary_id)
-    return calendar_record_url(calendar_key, entry.ptid, entry.external_record_id)
+        return summary_url(record.form_key, record.ptid, record.summary_id)
+    return calendar_record_url(calendar_key, record.ptid, record.external_record_id)
 
 
 def _days_data(definition: DaysCalendarDefinition, start_text: str | None) -> dict[str, Any]:
@@ -1201,7 +1306,10 @@ def _days_data(definition: DaysCalendarDefinition, start_text: str | None) -> di
             "date": day,
             "weekday": format_print_date(day.isoformat(), "weekday"),
             "is_today": day == today,
-            "entries": [{"entry": entry, "url": _transport_entry_url(entry)} for entry in entries],
+            "entries": [
+                {"entry": entry, "url": _transport_entry_url(entry.record) if entry.record else None}
+                for entry in entries
+            ],
         }
         for day, entries in transport_schedule.read_days(start, definition.day_count)
     ]

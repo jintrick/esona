@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 beforeAll(async () => {
   await import("../../app/static/js/form-rows.js");
   await import("../../app/static/js/toast.js");
-  await import("../../app/static/js/settings-home-groups.js");
+  await import("../../app/static/js/settings-rows.js");
 });
 
 afterEach(() => {
@@ -21,7 +21,7 @@ describe("removing a group", () => {
   const remove = (index) => document.querySelectorAll("ol [data-row-remove]")[index].click();
 
   function page() {
-    document.body.innerHTML = `<form data-home-group-form><div data-form-rows="groups" data-row-restorable>
+    document.body.innerHTML = `<form data-settings-rows data-row-label-fields="name" data-row-label-empty="名前の無いグループ"><div data-form-rows="groups" data-row-restorable>
       <ol>${row(0, "1", "入所")}${row(1, "2", "通所")}</ol>
       <template data-row-template>${row("__index__", "", "")}</template>
       <button type="button" data-row-add>追加</button></div></form>`;
@@ -61,6 +61,28 @@ describe("removing a group", () => {
     expect(toasts()).toHaveLength(2);
     submit();
     expect(toasts()).toHaveLength(0);
+  });
+
+  it("names a row from its chosen options, and restoring keeps the choices", () => {
+    const transport = (index, weekday, time) => `<li data-row>
+      <input type="hidden" name="transports-${index}-saved" value="1">
+      <label><input type="radio" name="transports-${index}-weekday" value="3"${weekday === "3" ? " checked" : ""}><span>水曜日</span></label>
+      <label><input type="radio" name="transports-${index}-weekday" value="5"${weekday === "5" ? " checked" : ""}><span>金曜日</span></label>
+      <select name="transports-${index}-departure_time"><option value="">--:--</option><option value="${time}" selected>${time}</option></select>
+      <button type="button" data-row-remove>削除</button></li>`;
+    document.body.innerHTML = `<form data-settings-rows data-row-label-fields="weekday departure_time" data-row-label-empty="未入力">
+      <div data-form-rows="transports" data-row-restorable>
+      <ol>${transport(0, "5", "9:05")}${transport(1, "3", "15:00")}</ol>
+      <template data-row-template>${transport("__index__", "", "")}</template>
+      <button type="button" data-row-add>追加</button></div></form>`;
+    window.FormRows.initialize();
+    vi.useFakeTimers();
+    remove(0);
+    vi.advanceTimersByTime(1000);
+    expect(toasts()[0].textContent).toContain("金曜日 9:05");
+    toasts()[0].querySelector(".toast__action").click();
+    expect([...document.querySelectorAll('input[type="radio"]:checked')].map((input) => input.value)).toEqual(["5", "3"]);
+    vi.useRealTimers();
   });
 
   it("says nothing when an empty row is removed", () => {

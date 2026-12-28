@@ -71,6 +71,7 @@
 | 体重推移表の印刷（`/weights/print`） | esona › 体重推移表 › 印刷 |
 | デイケア休み連絡（`/daycare-absence/`） | esona › デイケア休み連絡 |
 | グループの設定（`/settings/home-groups`） | esona › グループの設定 |
+| リハ送迎の設定（`/settings/rehab-transport`） | esona › リハ送迎の設定 |
 | ページアイコン設定（`/settings/icons`） | esona › ページアイコン設定 |
 | 利用者のページ | esona › 利用者一覧 › [ID + 利用者名] |
 | 利用者ごとの帳票の一覧 | esona › 利用者一覧 › [ID + 利用者名] › [帳票名] |
@@ -244,6 +245,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/` | 最後に表示したグループのページへ移動する。記憶が無い場合と、記憶したグループが削除されている場合は、グループを選ぶページ |
 | `/home/<グループの番号>` | ホーム（グループのタブごとの、各画面への入口）。番号は名前を変更しても変わらない。無い番号は `/` へ移動する。`/home/0` はシステム課で、全項目を表示する |
 | `/settings/home-groups` | グループの設定。ホームのグループと、グループごとに表示する項目を変更する（保存は `POST /settings/home-groups`、ADR 0021 の版で競合を扱う） |
+| `/settings/rehab-transport` | リハ送迎の設定。送迎予定表に毎週表示するリハ送迎の曜日・出発時刻・目的・利用者の欄の文を変更する（保存は `POST /settings/rehab-transport`、ADR 0021 の版で競合を扱う） |
 | `/settings/icons` | ページアイコン設定 |
 | `/calendars/` | カレンダーの一覧 → 各カレンダー（`/calendars/{キー}`）へ |
 | `/calendars/{キー}` | カレンダー。表示する月・日付は URL に含めず、開くたびに今月・今日から表示する（docs/adr/0010）。表示の切り替えは、月のカレンダーは `/calendars/{キー}/month?month=YYYY-MM`、送迎予定表は `/calendars/transport/days?start=YYYY-MM-DD`（省略時は今日。今日より前は 400）の HTML 断片を読み込む（ページではない） |

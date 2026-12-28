@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}リハ送迎の設定{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("リハ送迎の設定", none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title("リハ送迎の設定") }}
+{% if save_conflict %}{{ ui.save_conflict("/settings/rehab-transport", save_version_missing) }}{% endif %}
+{% call ui.panel("毎週のリハ送迎") %}
+<div data-error-scope>
+{{ ui.error_summary(errors, labels) }}
+{# autocomplete="off": 読み込み直したときに、ブラウザーが前の入力を別の行の欄へ戻さないようにする。 #}
+<form method="post" action="/settings/rehab-transport" autocomplete="off" data-settings-rows data-row-label-fields="weekday departure_time purpose" data-row-label-empty="未入力のリハ送迎" data-save-form{% if errors or save_conflict %} data-save-error{% endif %}>
+  <input type="hidden" name="_save_version" value="{{ save_version if save_version is not none else '' }}">
+  {{ ui.form_rows(transport_rows) }}
+  {{ ui.save_button() }}
+</form>
+</div>
+{% endcall %}
+<script src="{{ static('js/settings-rows.js') }}" defer></script>
+{% endblock %}

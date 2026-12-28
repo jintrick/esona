@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from app import config, db, importer, store
+from app import config, db, importer, rehab_transport, store
 from app.calendars import japan_today
 from app.doctype import FORM_DEFINITIONS
 from app.main import STYLEGUIDE_PAGES, _render_print, app, summary_url
@@ -148,6 +148,15 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     pages.append({"name": "dashboard-picker-dialog",
                   "html": _insert_into_empty_element(dashboard, "picker-dialog-content", picker.text)})
     get_page("settings-home-groups", "/settings/home-groups")
+    get_page("settings-rehab-transport", "/settings/rehab-transport")
+    # リハ送迎の設定を保存できなかった画面（422・409）
+    for name, data, status in (
+        ("rehab-transport-error", {"transports-0-saved": "1"}, 422),
+        ("rehab-transport-conflict", {"_save_version": "0"}, 409),
+    ):
+        response = client.post("/settings/rehab-transport", data=data)
+        assert response.status_code == status
+        pages.append({"name": name, "html": response.text})
     # 項目が無いグループと、グループの設定を保存できなかった画面（422・409）
     with db.app_cursor() as cur:
         cur.execute("INSERT INTO home_group (name, position) "
@@ -299,7 +308,16 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     monkeypatch.setattr(importer, "fetch_transport_schedules", lambda *_: {(ptid, "990360"): {
         "is_short_stay": True, "admission_date": transport_today + dt.timedelta(days=1), "discharge_date": None,
     }})
-    get_page("calendars-transport", "/calendars/transport")
+    # リンクの無いリハ送迎の行も出るように、今日の曜日の設定を一時的に保存する
+    rehab_version, rehab_saved = rehab_transport.read_settings()
+    rehab_transport.save_settings(
+        [rehab_transport.RehabTransport(transport_today.isoweekday(), dt.time(9, 30), "リハ迎え", "架空の文")],
+        expected_version=rehab_version,
+    )
+    try:
+        get_page("calendars-transport", "/calendars/transport")
+    finally:
+        rehab_transport.save_settings(rehab_saved, expected_version=rehab_transport.read_settings()[0])
 
     invalid = client.post(
         summary_url("kango", ptid),
