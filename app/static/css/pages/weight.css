@@ -34,3 +34,17 @@
 .weight-print-card__name { display: inline-flex; align-items: baseline; gap: var(--space-1); }
 .weight-print-card__title .weight-card__room { margin-left: 0; }
 [data-weight-print-kind="individual"] .weight-print-card__name { font-size: var(--font-print-name); }
+
+/* 全体印刷: 横に2名ずつ並べ、利用者ごとに枠で区切る。 */
+[data-weight-print-kind="all"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+
+  .weight-print-card { margin-bottom: 0; padding: var(--space-2); border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-md); }
+  .weight-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .weight-facts__item { padding: var(--space-1) var(--space-2); }
+  .weight-print-card__title { margin: 0; }
+  .weight-history { width: 100%; font-size: var(--font-sm); }
+  .weight-history :is(th, td) { padding: var(--space-0-5) var(--space-2); }
+}
