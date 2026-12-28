@@ -17,11 +17,11 @@
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-diff">
     <dt data-print-role="label">差</dt>
-    <dd class="weight-facts__value" data-weight-change="{{ latest.change }}" data-print-role="cell" data-print-id="{{ prefix }}-diff-value"><span data-print-role="value">{{ latest.diff }}</span>{% if latest.diff %}<span data-print-role="unit">kg</span>{% endif %}</dd>
+    <dd data-weight-change="{{ latest.change }}" data-print-role="cell" data-print-id="{{ prefix }}-diff-value"><span class="weight-facts__value" data-print-role="value">{{ latest.diff }}</span>{% if latest.diff %}<span data-print-role="unit">kg</span>{% endif %}</dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-bmi">
     <dt data-print-role="label">BMI</dt>
-    <dd class="weight-facts__value" data-print-role="cell" data-print-id="{{ prefix }}-bmi-value"><span data-print-role="value">{{ latest.bmi }}</span></dd>
+    <dd data-print-role="cell" data-print-id="{{ prefix }}-bmi-value"><span class="weight-facts__value" data-print-role="value">{{ latest.bmi }}</span></dd>
   </div>
 </dl>
 {%- endmacro %}
