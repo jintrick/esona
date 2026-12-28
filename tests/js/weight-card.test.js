@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function listPage() {
+  document.body.innerHTML = `
+    <main>
+      <table class="data-table" id="weight-list"><tbody>
+        <tr data-weight-url="/weights/1"><td data-field="name"><button type="button" class="weight-list__name">架空 1</button></td></tr>
+        <tr data-weight-url="/weights/2"><td data-field="name"><button type="button" class="weight-list__name">架空 2</button></td></tr>
+      </tbody></table>
+      <dialog id="weight-dialog" aria-label="体重の推移">
+        <div class="dialog__bar"><h2 class="page-title" data-dialog-title></h2>
+          <form method="dialog"><button type="submit">閉じる</button></form></div>
+        <div class="dialog__content" id="weight-card-content"></div>
+      </dialog>
+    </main>`;
+  const dialog = document.getElementById("weight-dialog");
+  dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
+  dialog.close = vi.fn(() => dialog.removeAttribute("open"));
+  return dialog;
+}
+
+function cardHtml(name) {
+  return `
+    <h2 class="dialog__title">${name}</h2>
+    <div class="weight-range"><span role="radiogroup">
+      <label><input type="radio" name="weight-range" value="1m" checked><span>1か月</span></label>
+      <label><input type="radio" name="weight-range" value="6m"><span>6か月</span></label>
+    </span></div>
+    <section data-weight-period="1m"><table class="data-table"><tbody><tr><td>1m</td></tr></tbody></table></section>
+    <section data-weight-period="6m" hidden><table class="data-table"><tbody><tr><td>6m</td></tr></tbody></table></section>`;
+}
+
+async function loadScripts() {
+  vi.resetModules();
+  await import("../../app/static/js/dialog-content.js");
+  await import("../../app/static/js/weight-card.js");
+}
+
+function okResponse(html) {
+  return { ok: true, status: 200, text: async () => html };
+}
+
+describe("weight card dialog", () => {
+  it("opens the card of the pressed row from its name button", async () => {
+    const dialog = listPage();
+    const fetchMock = vi.fn().mockResolvedValue(okResponse(cardHtml("架空 1")));
+    vi.stubGlobal("fetch", fetchMock);
+    await loadScripts();
+
+    document.querySelector(".weight-list__name").click();
+    await vi.waitFor(() => expect(dialog.open).toBe(true));
+
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/weights/1");
+    expect(dialog.querySelector("[data-dialog-title]").textContent).toContain("架空 1");
+    expect(dialog.querySelector(".dialog__title")).toBeNull();
+  });
+
+  it("keeps the chosen period for the next card and resets to one month on a new page", async () => {
+    const dialog = listPage();
+    const content = dialog.querySelector("#weight-card-content");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(cardHtml("架空"))));
+    await loadScripts();
+
+    document.querySelectorAll("tr[data-weight-url]")[0].click();
+    await vi.waitFor(() => expect(dialog.open).toBe(true));
+    const sixMonths = content.querySelector('input[value="6m"]');
+    sixMonths.checked = true;
+    sixMonths.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(false);
+    expect(content.querySelector('[data-weight-period="1m"]').hidden).toBe(true);
+
+    dialog.removeAttribute("open");
+    document.querySelectorAll("tr[data-weight-url]")[1].click();
+    await vi.waitFor(() => expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(false));
+    expect(content.querySelector('[data-weight-period="1m"]').hidden).toBe(true);
+  });
+
+  it("shows the failure inside the open dialog and still opens another row afterwards", async () => {
+    const dialog = listPage();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, text: async () => "体重の記録を読み込めませんでした。" })
+      .mockResolvedValueOnce(okResponse(cardHtml("架空 2")));
+    vi.stubGlobal("fetch", fetchMock);
+    await loadScripts();
+
+    document.querySelectorAll("tr[data-weight-url]")[0].click();
+    await vi.waitFor(() => expect(dialog.querySelector("#weight-card-content").textContent)
+      .toContain("読み込めませんでした"));
+
+    dialog.removeAttribute("open");
+    document.querySelectorAll("tr[data-weight-url]")[1].click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(String(fetchMock.mock.calls[1][0])).toBe("/weights/2");
+  });
+
+  it("ignores a second row while the first card is still loading", async () => {
+    listPage();
+    let finish;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    const fetchMock = vi.fn(() => pending);
+    vi.stubGlobal("fetch", fetchMock);
+    await loadScripts();
+
+    const [first, second] = document.querySelectorAll("tr[data-weight-url]");
+    first.click();
+    second.click();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    finish(okResponse(cardHtml("架空 1")));
+    await vi.waitFor(() => expect(document.getElementById("weight-dialog").querySelector("[data-dialog-title]").textContent).toContain("架空 1"));
+  });
+});

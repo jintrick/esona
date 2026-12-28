@@ -624,6 +624,23 @@ def fetch_body_measurements(ptids: list[int]) -> dict[int, dict[str, Any]]:
     }
 
 
+def fetch_weight_history(ptid: int) -> list[dict[str, Any]]:
+    """体重推移表のカード用。1人分の体重の全記録を、測定日の古い順に読む。結果は保持しない。
+
+    返す値: {"date": "YYYY-MM-DD", "weight": Decimal}。範囲と除外の決まりは weight_list.sql と同じ。
+    """
+    weight_min, weight_max = NUMBER_LIMITS[ImportKey.WEIGHT]
+    rows = db.imedic_query("weight_history.sql", ptid=int(ptid), weight_min=weight_min, weight_max=weight_max)
+    history: list[dict[str, Any]] = []
+    for row in rows:
+        date = _date_str(row.get("measured_on"))
+        weight = _decimal(row.get("weight_kg"))
+        if date is None or weight is None:
+            continue
+        history.append({"date": date, "weight": weight})
+    return history
+
+
 def _fetch_basic_row(
     ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
     age_as_of_date: dt.date | None = None,

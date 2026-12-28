@@ -32,6 +32,7 @@ LEFT JOIN LATERAL (
     WHERE r.ptid = p.ptid
       AND r.kensaid::text = '900000008'
       AND r.del_flg IS DISTINCT FROM 1
+      AND r.jissiymd IS NOT NULL
       AND CASE WHEN r.result ~ '^[0-9]+(\.[0-9]+)?$' THEN r.result::numeric BETWEEN :weight_min AND :weight_max ELSE false END
     ORDER BY r.jissiymd DESC, r.jissitime DESC NULLS LAST, r.seq DESC
     LIMIT 1
@@ -42,6 +43,7 @@ LEFT JOIN LATERAL (
     WHERE r.ptid = p.ptid
       AND r.kensaid::text = '900000008'
       AND r.del_flg IS DISTINCT FROM 1
+      AND r.jissiymd IS NOT NULL
       AND CASE WHEN r.result ~ '^[0-9]+(\.[0-9]+)?$' THEN r.result::numeric BETWEEN :weight_min AND :weight_max ELSE false END
     ORDER BY r.jissiymd DESC, r.jissitime DESC NULLS LAST, r.seq DESC
     LIMIT 1 OFFSET 1

@@ -151,7 +151,12 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     calendars_visits = get_page("calendars-visits", "/calendars/visits")
     get_page("resident-detail", f"/residents/{ptid}")
     get_page("resident-list", "/residents/")
-    get_page("weight-list", "/weights/")
+    weight_list = get_page("weight-list", "/weights/")
+    # 体重推移表のポップアップにカードの断片を入れた状態も検査する（ptid は利用者の名簿にある人）
+    weight_card = client.get(f"/weights/{ptid}")
+    assert weight_card.status_code == 200
+    pages.append({"name": "weight-list-card-dialog",
+                  "html": _insert_into_empty_element(weight_list, "weight-card-content", weight_card.text)})
     get_page("nursing-records-empty", f"/residents/{ptid}/ns_summary")
     get_page("care-records-empty", f"/residents/{ptid}/cw_summary")
     get_page("disease-records-empty", f"/residents/{ptid}/specified_disease")

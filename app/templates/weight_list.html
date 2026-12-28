@@ -4,6 +4,7 @@
    値は開くたびに i-MEDIC から読む（app/main.py の weight_list_page）。 #}
 {% block title %}体重推移表{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("体重推移表", none)]) }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
 {% block main %}
 {{ ui.page_title("体重推移表", "在所者の最新の体重と、前回との差") }}
 <p class="text-note" data-weight-as-of>現在 {{ as_of }}</p>
@@ -23,10 +24,10 @@
     </tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="1"
+      <tr data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="1" data-weight-url="/weights/{{ r.ptid }}"
           {%- if default_ward and r.ward != default_ward %} hidden{% endif %}>
         <td class="num" data-field="id">{{ r.resident_number }}</td>
-        <td data-field="name" data-sort-value="{{ r.kana }}">{{ r.name }}</td>
+        <td data-field="name" data-sort-value="{{ r.kana }}"><button type="button" class="weight-list__name">{{ r.name }}</button></td>
         <td data-field="room">{{ r.room_bed }}</td>
         <td data-field="sex">{{ r.sex }}</td>
         <td class="num" data-field="weight" data-sort-value="{{ r.weight }}">{{ r.weight }}</td>
@@ -38,6 +39,9 @@
     </tbody>
   </table>
 </div>
+{# 行を押すと、その人の体重の推移のカードをポップアップで開く（/weights/{ptid}）。動きは weight-card.js。 #}
+{{ ui.dialog("weight-dialog", "体重の推移", content_id="weight-card-content") }}
 <script src="{{ static('js/resident-list.js') }}" defer></script>
+<script src="{{ static('js/weight-card.js') }}" defer></script>
 {% endif %}
 {% endblock %}

@@ -1,0 +1,22 @@
+/* 体重推移表（一覧とカード）だけで使う見た目。読み込みは weight_list.html と、一覧のページの page_css。 */
+
+.weight-list__name { background: none; border: 0; color: var(--color-accent); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
+
+.weight-card__room { font-size: var(--font-sm); color: var(--color-muted); font-weight: 400; }
+.weight-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
+.weight-facts__item dt { font-size: var(--font-sm); color: var(--color-muted); }
+.weight-facts__item dd { margin: 0; }
+.weight-facts__value { font-weight: 700; font-size: var(--font-md); }
+.weight-facts [data-weight-change="rise"], .weight-history [data-weight-change="rise"] { color: var(--color-danger); }
+.weight-facts [data-weight-change="fall"], .weight-history [data-weight-change="fall"] { color: var(--color-accent); }
+
+.weight-range { margin: var(--space-2) 0; }
+.weight-period[hidden] { display: none; }
+.weight-chart { display: block; width: 100%; max-width: 40rem; height: auto; margin-bottom: var(--space-2); }
+.weight-chart__axis { stroke: var(--color-line); stroke-width: 1; }
+.weight-chart__base { stroke: var(--color-line); stroke-width: 1; stroke-dasharray: 4 4; }
+.weight-chart__value, .weight-chart__date { font-size: var(--font-sm); font-weight: 700; fill: var(--color-ink); }
+.weight-chart__date { text-anchor: middle; }
+.weight-chart__line { stroke: var(--color-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.weight-chart__point { fill: var(--color-muted); r: 3.5px; }
+.weight-chart__point--latest { fill: var(--color-accent); r: 5px; }
