@@ -20,3 +20,9 @@
 .weight-chart__line { stroke: var(--color-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .weight-chart__point { fill: var(--color-muted); r: 3.5px; }
 .weight-chart__point--latest { fill: var(--color-accent); r: 5px; }
+
+/* 印刷用のページ（weight_print.html）。操作の帯は no-print で紙に出さない。 */
+@page { size: A4 portrait; }
+.weight-card__actions { margin: var(--space-2) 0; }
+.weight-print-card { break-inside: avoid; margin-bottom: var(--space-3); }
+.weight-print-card__title { font-size: var(--font-md); }

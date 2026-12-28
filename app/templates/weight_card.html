@@ -1,53 +1,18 @@
 {% import "_ui.html" as ui %}
+{% import "_weight_parts.html" as parts %}
 {# 体重推移表のカード（HTML 断片。ページではない）。ポップアップの共通部品が見出しを「閉じる」の行へ移す。
-   期間の切り替えは static/js/weight-card.js が、表示する期間を選ぶ。 #}
+   期間の切り替えは static/js/weight-card.js が、表示する期間を選ぶ。印刷は、選んだ期間で印刷用のページを開く。 #}
 <h2 class="dialog__title">{{ ui.resident_label(person.resident_number, person.name) }}{% if room_bed %} <span class="weight-card__room">{{ room_bed }}</span>{% endif %}</h2>
+<div class="weight-card__actions no-print">{{ ui.button("印刷", kind="secondary", attrs='data-weight-print="%d"' % person.ptid) }}</div>
 {% if not card.latest %}
 <p class="text-note">体重の記録がありません。</p>
 {% else %}
-{% set latest = card.latest %}
-<dl class="weight-facts">
-  <div class="weight-facts__item"><dt>最新</dt><dd>{{ latest.date|ymd }} <span class="weight-facts__value">{{ latest.weight }}</span> kg</dd></div>
-  <div class="weight-facts__item"><dt>前回</dt><dd>{% if latest.previous_date %}{{ latest.previous_date|ymd }} <span class="weight-facts__value">{{ latest.previous_weight }}</span> kg{% endif %}</dd></div>
-  <div class="weight-facts__item"><dt>差</dt><dd class="weight-facts__value" data-weight-change="{{ latest.change }}">{{ latest.diff }}{% if latest.diff %} kg{% endif %}</dd></div>
-  <div class="weight-facts__item"><dt>BMI</dt><dd class="weight-facts__value">{{ latest.bmi }}</dd></div>
-</dl>
+{{ parts.facts(card.latest) }}
 <div class="weight-range">{{ ui.switcher("weight-range", card.ranges, selected="1m", label="期間") }}</div>
 {% for period in card.periods %}
 <section class="weight-period" data-weight-period="{{ period.key }}"{% if period.key != "1m" %} hidden{% endif %}>
-  {% if period.chart %}
-  {% set chart = period.chart %}
-  <svg class="weight-chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ person.name }}の体重推移（{{ period.label }}）">
-    <line class="weight-chart__axis" x1="{{ chart.axis_left }}" y1="{{ chart.axis_top }}" x2="{{ chart.axis_left }}" y2="{{ chart.axis_bottom }}"/>
-    <line class="weight-chart__axis" x1="{{ chart.axis_left }}" y1="{{ chart.axis_bottom }}" x2="{{ chart.axis_right }}" y2="{{ chart.axis_bottom }}"/>
-    <line class="weight-chart__base" x1="{{ chart.axis_left }}" y1="{{ chart.base_y }}" x2="{{ chart.axis_right }}" y2="{{ chart.base_y }}"/>
-    <text class="weight-chart__value" x="6" y="{{ chart.top_y }}">{{ chart.top_value }}</text>
-    <text class="weight-chart__value" x="6" y="{{ chart.base_y }}">{{ chart.base_value }}</text>
-    <text class="weight-chart__value" x="6" y="{{ chart.bottom_y }}">{{ chart.bottom_value }}</text>
-    <polyline class="weight-chart__line" fill="none" points="{{ chart.polyline }}"/>
-    {% for p in chart.points %}
-    <circle class="weight-chart__point{% if p.selected %} weight-chart__point--latest{% endif %}" cx="{{ p.x }}" cy="{{ p.y }}"><title>{{ p.title }}</title></circle>
-    {% if p.label %}<text class="weight-chart__date" x="{{ p.x }}" y="{{ chart.height - 12 }}">{{ p.label }}</text>{% endif %}
-    {% endfor %}
-  </svg>
-  {% endif %}
-  <table class="data-table weight-history">
-    <thead><tr><th>日付</th><th class="num">体重(kg)</th><th>前回日付</th><th class="num">前回体重(kg)</th><th class="num">差(kg)</th><th class="num">BMI</th></tr></thead>
-    <tbody>
-    {% for r in period.rows %}
-      <tr>
-        <td data-sort-value="{{ r.date }}">{{ r.date|ymd }}</td>
-        <td class="num">{{ r.weight }}</td>
-        <td data-sort-value="{{ r.previous_date }}">{{ r.previous_date|ymd }}</td>
-        <td class="num">{{ r.previous_weight }}</td>
-        <td class="num" data-weight-change="{{ r.change }}">{{ r.diff }}</td>
-        <td class="num">{{ r.bmi }}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="6">{{ period.label }}内に測定記録はありません</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  {% if period.chart %}{{ parts.chart(period.chart, period.label, person.name) }}{% endif %}
+  {{ parts.history(period.rows, period.label) }}
 </section>
 {% endfor %}
 {% endif %}

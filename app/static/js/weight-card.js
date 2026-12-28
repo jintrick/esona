@@ -34,6 +34,14 @@
     applyRange(content);
   });
 
+  // 「印刷」は、いま選んでいる期間で、その人だけの印刷用のページを開く（ページは移るが、一覧の状態は戻ったときに保たれる）。
+  content.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-weight-print]');
+    if (!button) return;
+    window.location.href = '/weights/print?kind=individual&ptids=' + encodeURIComponent(button.dataset.weightPrint)
+      + '&period=' + encodeURIComponent(range);
+  });
+
   table.tBodies[0].addEventListener('click', async (event) => {
     if (event.target.closest('a')) return;
     const row = event.target.closest('tr[data-weight-url]');

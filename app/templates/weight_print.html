@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "_weight_parts.html" as parts %}
+{# 体重推移表の印刷用のページ。個別（1人）・全体（フロアの全員。履歴の表は8行ごとに分ける）・簡易全体（グラフと履歴なし）。
+   開くたびに i-MEDIC から読む。操作の部品は no-print で紙に出さない。 #}
+{% block title %}体重推移表 印刷{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("体重推移表", "/weights/"), ("印刷", none)]) }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
+{% block main %}
+{% if unreadable %}
+  {% call ui.notice("danger") %}体重の記録を読み込めませんでした。接続を確認して、もう一度開いてください。{% endcall %}
+{% else %}
+{% call ui.toolbar(print=false) %}
+  {{ ui.button("印刷", attrs='onclick="window.print()"') }}
+  {% if kind != "summary" %}
+  <form method="get" action="/weights/print" data-switch-submit>
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="ptids" value="{{ ptids }}">
+    {{ ui.switcher("period", ranges, selected=period_key, label="期間") }}
+  </form>
+  {% endif %}
+{% endcall %}
+{% for card in cards %}
+<section class="weight-print-card" data-weight-print-card="{{ card.ptid }}">
+  <h2 class="weight-print-card__title">{{ ui.resident_label(card.resident_number, card.name) }}{% if card.room_bed %} <span class="weight-card__room">{{ card.room_bed }}</span>{% endif %}{% if card.stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</h2>
+  {% if card.latest %}
+    {{ parts.facts(card.latest) }}
+    {% if kind != "summary" and card.period.chart %}{{ parts.chart(card.period.chart, card.period.label, card.name) }}{% endif %}
+    {% if kind == "individual" %}
+      {{ parts.history(card.period.rows, card.period.label, false) }}
+    {% elif kind == "all" %}
+      {% for rows in card.table_chunks %}{{ parts.history(rows, card.period.label, false) }}{% else %}{{ parts.history([], card.period.label, false) }}{% endfor %}
+    {% endif %}
+  {% else %}
+    <p class="text-note">体重の記録がありません。</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

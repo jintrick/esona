@@ -502,3 +502,146 @@ def test_weight_card_says_when_i_medic_cannot_be_read(monkeypatch):
         response = client.get("/weights/1")
     assert response.status_code == 503
     assert response.text.strip(), "失敗を伝える本文が空でない"
+
+
+def test_weight_histories_read_several_residents_at_once_and_match_raw_records_in_imedic_dev():
+    """複数の利用者の全記録を1回の問い合わせで読み、利用者ごとに生の行から作った期待値と比べる。記録の無い人はキーを持たない。"""
+    assert config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:  # noqa: TID251
+        cur.execute(
+            "SELECT ptid FROM tbl_result WHERE kensaid::text = '900000008' "
+            "GROUP BY ptid ORDER BY COUNT(*) DESC, ptid LIMIT 3"
+        )
+        busiest = [int(row["ptid"]) for row in cur.fetchall()]
+    assert len(busiest) == 3
+    absent = -1
+    histories = importer.fetch_weight_histories([*busiest, absent])
+    assert set(histories) == set(busiest), "記録の無い人はキーを持たない"
+    for ptid in busiest:
+        assert [(r["date"], r["weight"]) for r in histories[ptid]] == _expected_history(ptid), ptid
+    assert importer.fetch_weight_histories([]) == {}
+
+
+@pytest.fixture()
+def print_readings(card_readings, monkeypatch):
+    """印刷の読み取りを、架空の値にそろえる。1人分の体重は card_readings と同じ（利用者1だけ記録がある）。"""
+    readings, _ = card_readings
+    calls: list[list[int]] = []
+
+    def histories(ptids):
+        calls.append(list(ptids))
+        return {p: [dict(r) for r in readings[p]] for p in ptids if readings.get(p)}
+
+    monkeypatch.setattr(importer, "fetch_weight_histories", histories)
+    monkeypatch.setattr(main, "japan_today", lambda: dt.date(2026, 9, 12))
+    return readings, calls
+
+
+def _print_page(client, **params):
+    response = client.get("/weights/print", params=params)
+    return response, BeautifulSoup(response.text, "html.parser")
+
+
+def test_print_individual_shows_selected_period_for_one_resident_and_reads_once(print_readings):
+    _, calls = print_readings
+    with TestClient(main.app) as client:
+        response, page = _print_page(client, kind="individual", ptids="1")
+        assert response.status_code == 200
+        assert calls == [[1]], "体重は1回の問い合わせで読む"
+        sections = page.select("section.weight-print-card")
+        assert [s["data-weight-print-card"] for s in sections] == ["1"]
+        section = sections[0]
+        assert "1001" in section.get_text() and "架空 1" in section.get_text(), "利用者IDと氏名を出す"
+        assert section.select_one(".weight-facts") is not None and section.select_one("svg") is not None
+        assert len(section.select("table.weight-history tbody tr")) == 2, "既定の期間（1か月）の行"
+        assert len(section.select("table.weight-history")) == 1
+        checked = page.select_one('input[name="period"][checked]')
+        assert checked is not None and checked["value"] == "1m", "既定の期間の切り替えは1か月"
+
+
+def test_print_period_changes_the_rows_and_the_selected_range(print_readings):
+    with TestClient(main.app) as client:
+        _, page = _print_page(client, kind="individual", ptids="1", period="all")
+        rows = page.select_one("section.weight-print-card table.weight-history tbody").select("tr")
+        assert len(rows) == 3, "全期間は記録の3件すべて"
+        checked = page.select_one('input[name="period"][checked]')
+        assert checked is not None and checked["value"] == "all", "切り替えの選択も期間と一致する"
+
+
+def test_print_all_splits_the_history_into_tables_of_eight_rows(print_readings):
+    readings, _ = print_readings
+    readings[1] = [{"date": f"2026-08-{day:02d}", "weight": Decimal("50.0")} for day in range(1, 10)]
+    with TestClient(main.app) as client:
+        _, page = _print_page(client, kind="all", ptids="1,2", period="all")
+        sections = page.select("section.weight-print-card")
+        assert [s["data-weight-print-card"] for s in sections] == ["1", "2"], "渡された順に並ぶ"
+        tables = sections[0].select("table.weight-history")
+        assert [len(t.select("tbody tr")) for t in tables] == [8, 1], "9件は8行と1行の2つの表"
+        assert all(t.select_one("thead") is not None for t in tables), "分けた表には見出し行を付ける"
+        assert sections[1].select_one("p.text-note") is not None, "記録の無い人は、その旨を示す"
+        assert sections[1].select_one("table") is None and sections[1].select_one("svg") is None
+
+
+def test_print_summary_has_no_chart_no_history_and_no_period_switch(print_readings):
+    with TestClient(main.app) as client:
+        _, page = _print_page(client, kind="summary", ptids="1,2")
+        assert page.select("section.weight-print-card") and page.select("svg") == []
+        assert page.select("table") == []
+        assert page.select_one('input[name="period"]') is None, "期間の切り替えを出さない"
+        assert page.select_one('form[data-switch-submit]') is None
+
+
+def test_print_removes_duplicate_residents_keeping_the_first(print_readings):
+    with TestClient(main.app) as client:
+        _, page = _print_page(client, kind="summary", ptids="1,2,1")
+        assert [s["data-weight-print-card"] for s in page.select("section.weight-print-card")] == ["1", "2"]
+
+
+def test_print_marks_stale_in_residence_residents_for_all_kinds(print_readings, monkeypatch):
+    readings, _ = print_readings
+    monkeypatch.setattr(main, "japan_today", lambda: dt.date(2026, 10, 20))
+    readings[2] = [{"date": "2026-10-15", "weight": Decimal("45.0")}]   # 新しい測定 → 札は付かない
+    readings[3] = [{"date": "2026-03-01", "weight": Decimal("52.0")}]   # 退所した人の古い測定 → 札は付かない
+    with TestClient(main.app) as client:
+        for kind in ("individual", "all", "summary"):
+            params = {"kind": kind, "ptids": "1,2,3"}
+            _, page = _print_page(client, **params)
+            cards = {s["data-weight-print-card"]: s for s in page.select("section.weight-print-card")}
+            assert cards["1"].select_one(".badge") is not None and "1か月以上前" in cards["1"].get_text(), kind
+            assert "1か月以上前" not in cards["2"].get_text(), kind
+            assert "1か月以上前" not in cards["3"].get_text(), kind
+
+
+def test_print_says_when_i_medic_cannot_be_read(monkeypatch):
+    def unreachable(*_args, **_kwargs):
+        raise psycopg2.OperationalError("接続できません")
+
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [_person(1)])
+    monkeypatch.setattr(importer, "fetch_weight_histories", unreachable)
+    with TestClient(main.app) as client:
+        response, page = _print_page(client, kind="all", ptids="1")
+    assert response.status_code == 503
+    assert page.select_one('[data-ui="notice"]') is not None
+    assert page.select("section.weight-print-card") == [], "読めないときは印刷用のページのカードを出さない"
+
+
+def test_print_rejects_bad_requests_and_unknown_residents(print_readings):
+    with TestClient(main.app) as client:
+        assert client.get("/weights/print", params={"kind": "x", "ptids": "1"}).status_code == 400
+        assert client.get("/weights/print", params={"kind": "all", "ptids": "1", "period": "2w"}).status_code == 400
+        assert client.get("/weights/print", params={"kind": "all", "ptids": "a"}).status_code == 400
+        assert client.get("/weights/print", params={"kind": "all", "ptids": ""}).status_code == 400
+        assert client.get("/weights/print", params={"kind": "all", "ptids": "999"}).status_code == 404
+
+
+def test_card_and_list_offer_print_actions_with_the_resident_id(print_readings):
+    with TestClient(main.app) as client:
+        for ptid in ("1", "2"):
+            card = BeautifulSoup(client.get(f"/weights/{ptid}").text, "html.parser")
+            button = card.select_one(f"[data-weight-print='{ptid}']")
+            assert button is not None, "記録が無い人のカードにも印刷を出す"
+            assert button.get_text(strip=True) == "印刷"
+        listing = BeautifulSoup(client.get("/weights/").text, "html.parser")
+        assert listing.select_one('[data-weight-print-list="all"]') is not None
+        assert listing.select_one('[data-weight-print-list="summary"]') is not None
+        assert all(row.get("data-ptid") for row in listing.select("#weight-list tbody tr"))

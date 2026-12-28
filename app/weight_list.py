@@ -69,7 +69,7 @@ def _one_month_before(today: dt.date) -> dt.date:
     return dt.date(year, month, min(today.day, calendar.monthrange(year, month)[1]))
 
 
-def _stale(measured_on: str, today: dt.date) -> bool:
+def is_stale(measured_on: str, today: dt.date) -> bool:
     """測定日が1か月以上前（1か月前の同じ日を含む）なら True。測定日が無ければ False。"""
     if not measured_on:
         return False
@@ -110,7 +110,7 @@ def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, M
             "sex": person.get("sex") or "",
             "weight": str(weight_1) if weight_1 is not None else "",
             "weight_date": measured.get("weight_date") or "",
-            "stale": _stale(measured.get("weight_date") or "", today),
+            "stale": is_stale(measured.get("weight_date") or "", today),
             "diff": _diff_text(diff),
             "diff_size": str(abs(diff)) if diff is not None else "",
             "change": _change(diff),
@@ -265,3 +265,41 @@ def build_card(history: Sequence[Mapping[str, Any]], height: Decimal | None) -> 
         "ranges": [{"value": k, "label": v} for k, v in PERIODS],
         "periods": periods,
     }
+
+
+PERIOD_KEYS: tuple[str, ...] = tuple(key for key, _ in PERIODS)
+PRINT_KINDS: tuple[str, ...] = ("individual", "all", "summary")
+# 全体印刷で、履歴の表を分ける行数（1つの表の行数）。
+PRINT_TABLE_ROWS = 8
+
+
+def print_cards(people: Sequence[Mapping[str, Any]], histories: Mapping[int, Sequence[Mapping[str, Any]]],
+                heights: Mapping[int, Decimal | None], *, period: str, today: dt.date) -> list[dict[str, Any]]:
+    """印刷用の1人分のカードを、渡された順に作る（ポップアップのカードと同じ build_card の結果を使う）。
+
+    people    : 印刷する人（fetch_resident_directory の行）。渡された順に並ぶ。
+    histories : fetch_weight_histories の結果。記録の無い人はキーが無い。
+    heights   : 最新の身長（fetch_body_measurements の height）。
+    period    : 選んだ期間（PERIOD_KEYS のどれか）。
+    返す値: ptid・利用者ID・氏名・居室・在所中か・1か月以上前か・最新・選んだ期間（rows・chart）・履歴の表を分けた行の並び。
+    """
+    cards: list[dict[str, Any]] = []
+    for person in people:
+        ptid = person["ptid"]
+        card = build_card(histories.get(ptid, []), heights.get(ptid))
+        latest = card["latest"]
+        selected = next(p for p in card["periods"] if p["key"] == period)
+        rows = selected["rows"]
+        cards.append({
+            "ptid": ptid,
+            "resident_number": person.get("resident_number") or "",
+            "name": person.get("name") or "",
+            "room_bed": _room_bed(person),
+            "in_residence": bool(person["in_residence"]),
+            "stale": bool(person["in_residence"] and latest is not None and is_stale(latest["date"], today)),
+            "latest": latest,
+            "ranges": card["ranges"],
+            "period": selected,
+            "table_chunks": [rows[i:i + PRINT_TABLE_ROWS] for i in range(0, len(rows), PRINT_TABLE_ROWS)],
+        })
+    return cards

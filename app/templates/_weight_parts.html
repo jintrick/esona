@@ -1,0 +1,48 @@
+{# 体重推移表の部品。カード（weight_card.html）と印刷（weight_print.html）が同じものを使う。
+   見た目は static/css/pages/weight.css。ここには、出す項目・並び・まとまりだけを書く。 #}
+
+{% macro facts(latest) -%}
+<dl class="weight-facts">
+  <div class="weight-facts__item"><dt>最新</dt><dd>{{ latest.date|ymd }} <span class="weight-facts__value">{{ latest.weight }}</span> kg</dd></div>
+  <div class="weight-facts__item"><dt>前回</dt><dd>{% if latest.previous_date %}{{ latest.previous_date|ymd }} <span class="weight-facts__value">{{ latest.previous_weight }}</span> kg{% endif %}</dd></div>
+  <div class="weight-facts__item"><dt>差</dt><dd class="weight-facts__value" data-weight-change="{{ latest.change }}">{{ latest.diff }}{% if latest.diff %} kg{% endif %}</dd></div>
+  <div class="weight-facts__item"><dt>BMI</dt><dd class="weight-facts__value">{{ latest.bmi }}</dd></div>
+</dl>
+{%- endmacro %}
+
+{% macro chart(chart, period_label, name) -%}
+<svg class="weight-chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ name }}の体重推移（{{ period_label }}）">
+  <line class="weight-chart__axis" x1="{{ chart.axis_left }}" y1="{{ chart.axis_top }}" x2="{{ chart.axis_left }}" y2="{{ chart.axis_bottom }}"/>
+  <line class="weight-chart__axis" x1="{{ chart.axis_left }}" y1="{{ chart.axis_bottom }}" x2="{{ chart.axis_right }}" y2="{{ chart.axis_bottom }}"/>
+  <line class="weight-chart__base" x1="{{ chart.axis_left }}" y1="{{ chart.base_y }}" x2="{{ chart.axis_right }}" y2="{{ chart.base_y }}"/>
+  <text class="weight-chart__value" x="6" y="{{ chart.top_y }}">{{ chart.top_value }}</text>
+  <text class="weight-chart__value" x="6" y="{{ chart.base_y }}">{{ chart.base_value }}</text>
+  <text class="weight-chart__value" x="6" y="{{ chart.bottom_y }}">{{ chart.bottom_value }}</text>
+  <polyline class="weight-chart__line" fill="none" points="{{ chart.polyline }}"/>
+  {% for p in chart.points %}
+  <circle class="weight-chart__point{% if p.selected %} weight-chart__point--latest{% endif %}" cx="{{ p.x }}" cy="{{ p.y }}"><title>{{ p.title }}</title></circle>
+  {% if p.label %}<text class="weight-chart__date" x="{{ p.x }}" y="{{ chart.height - 12 }}">{{ p.label }}</text>{% endif %}
+  {% endfor %}
+</svg>
+{%- endmacro %}
+
+{# 履歴の表。rows が空なら、期間内に記録が無いことを1行で示す。sortable を偽にすると並べ替えの見出しを出さない（印刷）。 #}
+{% macro history(rows, period_label, sortable=true) -%}
+<table class="data-table weight-history"{% if not sortable %} data-sort="off"{% endif %}>
+  <thead><tr><th>日付</th><th class="num">体重(kg)</th><th>前回日付</th><th class="num">前回体重(kg)</th><th class="num">差(kg)</th><th class="num">BMI</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td data-sort-value="{{ r.date }}">{{ r.date|ymd }}</td>
+      <td class="num">{{ r.weight }}</td>
+      <td data-sort-value="{{ r.previous_date }}">{{ r.previous_date|ymd }}</td>
+      <td class="num">{{ r.previous_weight }}</td>
+      <td class="num" data-weight-change="{{ r.change }}">{{ r.diff }}</td>
+      <td class="num">{{ r.bmi }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6">{{ period_label }}内に測定記録はありません</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{%- endmacro %}
