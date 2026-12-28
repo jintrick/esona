@@ -33,16 +33,16 @@
 
 1. `app/main.py` にルートを足す。
 2. テンプレートは `base.html` を継承し、先頭で `{% import "_ui.html" as ui %}` とする。
-3. パンくずは `ui.crumbs`（`crumbs` ブロックの中）、見出しは `ui.page_title`、ボタンは `ui.button`、枠は `ui.panel`、お知らせは `ui.notice`、状態の札は `ui.badge`、数値は `ui.stat`、表は `data-table` / `kv-table`、一覧の表示対象の切り替えは `ui.switcher`、保存済みの帳票の記録の表は `ui.summary_table` を使う。
+3. パンくずは `ui.crumbs`（`crumbs` ブロックの中）、見出しは `ui.page_title`、ボタンは `ui.button`、枠は `ui.panel`、お知らせは `ui.notice`、状態の札は `ui.badge`、数値は `ui.stat`、パスの違うページの切り替えは `ui.tabs`、表は `data-table` / `kv-table`、一覧の表示対象の切り替えは `ui.switcher`、保存済みの帳票の記録の表は `ui.summary_table` を使う。
 4. そのページだけの見た目が必要なら `pages/<ページ名>.css` を作り、`page_css` ブロックで読み込む。色や文字サイズは定義の変数を使う。
 5. 2つ目のページでも使うことになった見た目は、`components.css` へ移し、マクロと見本に載せる。
 
 ```jinja
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
-{% block title %}ホーム{% endblock %}
+{% block title %}在所状況{% endblock %}
 {% block main %}
-{{ ui.page_title("ホーム", "本日の状況") }}
+{{ ui.page_title("在所状況", "本日の状況") }}
 <div class="stat-grid">
   {{ ui.stat("在所者", 193, "名", "定員 201名") }}
   {{ ui.stat("空床", 8, "床") }}
@@ -65,11 +65,13 @@
 
 | 画面 | パンくず |
 |---|---|
-| ホーム（`/`） | esona（現在位置） |
+| ホーム（`/`・`/home/<グループの番号>`） | esona（現在位置） |
 | 利用者一覧（`/residents/`） | esona › 利用者一覧 |
 | 体重推移表（`/weights/`） | esona › 体重推移表 |
 | 体重推移表の印刷（`/weights/print`） | esona › 体重推移表 › 印刷 |
 | デイケア休み連絡（`/daycare-absence/`） | esona › デイケア休み連絡 |
+| グループの設定（`/settings/home-groups`） | esona › グループの設定 |
+| ページアイコン設定（`/settings/icons`） | esona › ページアイコン設定 |
 | 利用者のページ | esona › 利用者一覧 › [ID + 利用者名] |
 | 利用者ごとの帳票の一覧 | esona › 利用者一覧 › [ID + 利用者名] › [帳票名] |
 | 帳票の入力・印刷 | esona › 利用者一覧 › [ID + 利用者名] › [帳票名] › [記載日。新規なら「新規作成」] |
@@ -188,6 +190,12 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 利用者を打って探す欄（`ui.incremental_input`）の対象は、どの画面でも退所した人を含むすべての利用者にする。フロアの切り替えや、打っていないときの一覧は、画面ごとに在所中の人を出す（利用者一覧・体重推移表とも）。退所した人は薄い文字で出し、居室の欄に退所日を出す。
 
+## 6.01 ホームのグループ
+
+- ホームに表示する項目の一覧は `app/home_items.py` にある。画面を足してホームに入口を置くときは、ここに項目を足す（カレンダーと帳票は、登録すれば自動で加わる）。項目のキーは独自データ用DBに保存されるので、変えない・使い回さない。
+- 足した項目はシステム課には自動で表示され、ほかのグループには、「グループの設定」のページ（`/settings/home-groups`）で選んだときに表示される。
+- 最後に表示したタブは、ブラウザーの Cookie（`esona_home_group`）に覚える。書くのは `static/js/home-group.js` だけで、サーバーは読むだけ。
+
 ## 6.1 利用者を選ぶ場面は「利用者選択のコンポーネント」を使う
 
 利用者を選ぶ場面は、すべて `app/resident_picker.py` のコンポーネントを使う。ホームの帳票のボタン、受診予定の「予定を追加」、入所SSカレンダーの「待機者を登録」、今後の画面も同じ。
@@ -233,7 +241,10 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 
 | URL | 画面 |
 |---|---|
-| `/` | ホーム（各画面への入口） |
+| `/` | 最後に表示したグループのページへ移動する。記憶が無い場合と、記憶したグループが削除されている場合は、グループを選ぶページ |
+| `/home/<グループの番号>` | ホーム（グループのタブごとの、各画面への入口）。番号は名前を変更しても変わらない。無い番号は `/` へ移動する。`/home/0` はシステム課で、全項目を表示する |
+| `/settings/home-groups` | グループの設定。ホームのグループと、グループごとに表示する項目を変更する（保存は `POST /settings/home-groups`、ADR 0021 の版で競合を扱う） |
+| `/settings/icons` | ページアイコン設定 |
 | `/calendars/` | カレンダーの一覧 → 各カレンダー（`/calendars/{キー}`）へ |
 | `/residents/?ward=` | 利用者の一覧を見る → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
 | `/residents/{ptid}` | その方のサマリーの履歴 |
@@ -387,17 +398,20 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - HTML のチェックボックスは、チェックが付いた欄しか送らない。送られなかったことを「外した」とみなせるのは、IDが送られた行についてだけ。画面を開いたあとに加わった行は、画面に無かったので、保存で変えない。
 - 送られた行のうち、保存の時点で対象から外れた行（退所・転出など）も変えない。
 
-## 6.9 操作への警告はトーストで出す
+## 6.9 操作への警告と、取り消せる操作の知らせはトーストで出す
 
-項目に結び付かない、操作の結果への警告（例: 押した操作が今はできない）は、画面の端に重ねて出すトーストで知らせる。同じ操作を繰り返しても、もう一度出たことが分かる。部品は `app/static/js/toast.js` の `window.Toast`（`base.html` が全ページで読み込む）、見本は `/styleguide/toast`。
+項目に結び付かない、操作の結果への警告（例: 押した操作が今はできない）と、取り消せる操作をしたことの知らせ（例: グループを削除した）は、画面の端に重ねて出すトーストで知らせる。同じ操作を繰り返しても、もう一度出たことが分かる。部品は `app/static/js/toast.js` の `window.Toast`（`base.html` が全ページで読み込む）、見本は `/styleguide/toast`。
 
 ```js
 Toast.show({ kind: "warning", text: "……", id: "admission-cancel" });
 Toast.dismiss("admission-cancel");
+Toast.show({ kind: "info", text: "……", action: { label: "元に戻す", onSelect: restore } });
 ```
 
 - 同じ通知には同じ `id` を渡す。積み重ならず、回数を出して読み上げ直す。`id` を省くと、毎回別の通知になる。
-- 今ある種類は警告（`warning`、黄・⚠）だけ。自動では消えず、閉じるボタンか `Toast.dismiss` で閉じる。
+- 種類は、警告（`warning`、黄・⚠）と知らせ（`info`、青・ℹ）。どちらも自動では消えず、閉じるボタンか `Toast.dismiss` で閉じる。
+- `action`（`label` と `onSelect`）を渡すと、操作のボタンが付く。押すと、通知を閉じてから `onSelect` を1回呼ぶ。
+- 知らせは、取り消せる操作の結果を伝えるときに使う。保存の成功には使わない（6.10）。
 - 開いているダイアログの中でも同じように呼ぶ。置き場所は部品が決める。フォーカスは移らない。
 - 保存していない内容があるときの印刷と連絡文のクリップボードへのコピーは、ボタンを押したときに警告し、操作を止める。
 - 種類を足すときは、`toast.js` の種類の表と `components.css` に足す。呼び出し側やテンプレートに種類ごとの処理を書かない。
@@ -428,6 +442,14 @@ Toast.dismiss("admission-cancel");
 | 欄の定義 | `FieldDefinition` の並び。欄の幅などを指定するときは `InputField` も渡せる |
 | 最初に並べる行 | `FormRow(値, 誤り)` の並び。値は「欄のキー → 値」、誤りは「欄のキー → 文言の並び」。`FormRow()` は空の行、空の並びは0行 |
 
+省略できる指定は次の2つ。
+
+| 指定 | 内容 |
+|---|---|
+| `hidden_keys` | 行に持たせる hidden の欄のキー（保存先の番号など）。値は `FormRow` の値から取り、項目名は `名前-番号-キー` |
+| `movable=True` | 行に「上へ」「下へ」を置き、隣の行と入れ替えられるようにする |
+| `restorable=True` | 削除の知らせで、行を戻す `restore()` を渡す。取り除いた要素そのものを、削除した場所へ戻す。戻した行の部品は初期化済みなので、`row-restored` で初期化し直さない |
+
 ```python
 from app.forms.form_rows import FormRow, FormRows
 
@@ -448,12 +470,14 @@ window.FormRows.initialize();   // 画面の中の [data-form-rows] を動かす
 
 ### 知らせ
 
-追加と削除のたびに、番号を付け直してフォーカスを移した後で、1回知らせる。イベントは `[data-form-rows="名前"]` の要素から出て、親へ伝わる。どのコンポーネントかは `event.target.dataset.formRows` で分かる。
+追加・削除・並べ替え・復元のたびに、番号を付け直した後で、1回知らせる。イベントは `[data-form-rows="名前"]` の要素から出て、親へ伝わる。どのコンポーネントかは `event.target.dataset.formRows` で分かる。
 
 | イベント | `detail` |
 |---|---|
 | `row-added` | 足した行の要素 |
-| `row-removed` | `null` |
+| `row-removed` | `null`。`restorable` の指定があるときは `{ row, restore }` |
+| `row-restored` | 戻した行の要素 |
+| `row-moved` | 動かした行の要素 |
 
 行の中の部品は初期化しない。文字数の表示、「その他（自由入力）」、時刻の有効化、「なし」の排他を使うときは、足した行に **1回だけ** `SummaryForm.initialize(event.detail)` を呼ぶ（`js/form.js` を読み込む）。`SummaryForm.initialize` は、同じ要素に2回呼ぶと処理が二重に付く。コンポーネント全体や画面全体に呼び直さない。
 
@@ -468,8 +492,8 @@ document.querySelector('[data-form-rows="works"]').addEventListener("row-added",
 | | 内容 |
 |---|---|
 | 受け取るもの | 名前、1行分の欄の定義、最初に並べる行の値と誤り |
-| すること | 行と追加用の空の行の HTML を出す。行を追加・削除する。項目名・id・label の番号を付け直す。追加した行の最初の欄へ、削除した後は隣の行の削除ボタン（行が無ければ追加ボタン）へ、フォーカスを移す |
-| 知らせること | 行が増えた・減ったこと |
+| すること | 行と追加用の空の行の HTML を出す。行を追加・削除する（`movable` なら並べ替えもする）。項目名・id・label の番号を付け直す。追加した行の最初の欄へ、削除した後は隣の行の削除ボタン（行が無ければ追加ボタン）へ、フォーカスを移す |
+| 知らせること | 行が増えた・減った・動いた・戻ったこと |
 | 知らないこと | 欄の意味、利用者選択、行の値を使った計算、送信された値の読み取り・検証・保存、空の行を捨てること、保存していない変更の判定、印刷、どの帳票で使われているか、行の中の部品の初期化 |
 
 ### 帳票で使う
@@ -499,7 +523,7 @@ rows = [FormRow({field.key: form.get(f"loans-{n}-{field.key}", "") for field in 
 - 複数選ぶ欄は `form.getlist` で受け取る。
 - どのチェックも付いていないチェックだけの行は、ブラウザーが何も送らないので、その行が無かったように見える。
 - 保存済みの記録を直す画面で行の削除を変更と判定させるには、`form` を `data-save-form` にする（`save-form.js`）。
-- 誤りのある画面で行を削除しても、画面上部の誤りの一覧は保存したときのまま残り、リンクが別の行を指すことがある（`error-summary.js` が追従するのは帳票の画面だけ）。
+- 画面上部の誤りの一覧を行の削除・復元・並べ替えに合わせるには、一覧とフォームを `data-error-scope` を付けた要素で囲み、`ErrorSummary.initialize()` を呼ぶ（帳票の画面は指定が要らない）。
 
 ### 行の中で使えないもの
 

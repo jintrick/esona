@@ -179,6 +179,14 @@
 <div class="toolbar{% if not print %} no-print{% endif %}" data-ui="toolbar">{{ caller() }}</div>
 {%- endmacro %}
 
+{# 同じ階層のページを切り替えるリンクの一覧。items: [(文言, href), ...]、current: いまいるページの href。 #}
+{% macro tabs(label, items, current) -%}
+<nav aria-label="{{ label }}" data-ui="tabs"><ul>
+  {% for text, href in items %}<li><a href="{{ href }}"{% if href == current %} aria-current="page"{% endif %}>{{ text }}</a></li>
+  {% endfor %}
+</ul></nav>
+{%- endmacro %}
+
 {# 枠つきのまとまり。title を渡すと見出し帯が付く。{% call ui.panel("見出し") %}...{% endcall %} #}
 {% macro panel(title="", icon_name="") -%}
 <section class="panel" data-ui="panel">{% if title %}<h2 class="panel__title">{% if icon_name %}{{ icon(icon_name) }} {% endif %}{{ title }}</h2>{% endif %}{{ caller() }}</section>
@@ -464,6 +472,7 @@
    form_row は1行分で、form_rows の中で使う。 #}
 {% macro form_row(row) -%}
 <li class="field-group field-group--row" data-ui="form_row" data-row data-print-id="group-{{ row.key }}">
+  {%- for name, value in row.hidden %}<input type="hidden" name="{{ name }}" value="{{ value if value is not none else '' }}">{% endfor %}
   <div class="field-group__fields">
     {% for f in row.fields %}
     {#- ラジオと複数選択は、欄全体を指す id が無いので、枠を項目名と結ぶ。 #}
@@ -475,13 +484,15 @@
     </div>
     {% endfor %}
   </div>
-  <div class="field-group__action">{{ button("削除", kind="small", attrs="data-row-remove") }}</div>
+  <div class="field-group__action">
+    {%- if row.movable %}{{ button("上へ", kind="small", attrs='data-row-move="up"') }}{{ button("下へ", kind="small", attrs='data-row-move="down"') }}{% endif -%}
+    {{ button("削除", kind="small", attrs="data-row-remove") }}</div>
   <div class="field-group__messages">{% for f in row.fields %}{% for text in f.errors %}{{ message("error", text, label=f.label) }}{% endfor %}{% endfor %}</div>
 </li>
 {%- endmacro %}
 
 {% macro form_rows(rows) -%}
-<div data-ui="form_rows" data-form-rows="{{ rows.name }}">
+<div data-ui="form_rows" data-form-rows="{{ rows.name }}"{% if rows.restorable %} data-row-restorable{% endif %}>
   <ol class="form-rows__list">{% for row in rows.numbered %}{{ form_row(row) }}{% endfor %}</ol>
   <template data-row-template>{{ form_row(rows.blank) }}</template>
   {{ button("追加", kind="secondary", attrs="data-row-add") }}

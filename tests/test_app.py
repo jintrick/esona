@@ -1082,21 +1082,6 @@ def test_floor_is_prefilled_only_on_new(client, ptid, cleanup, monkeypatch):
     assert f'name="writer_floor" value="{floor}" checked' not in edit
 
 
-def test_dashboard_links_to_every_entry_page(client):
-    page = client.get("/").text
-    for href in ("/calendars/visits", "/residents/"):
-        assert f'href="{href}"' in page
-    # 帳票のボタンは、ページを移らずに利用者選択のポップアップを開く
-    picker_urls = {
-        json.loads(button["data-picker-url"])
-        for button in _soup(page).select("button[data-picker-url]")
-    }
-    for url in ("/ns_summary/pick", "/cw_summary/pick", "/specified_disease/pick"):
-        assert url in picker_urls
-    assert "/visit/pick" not in page                               # 受診予定はカレンダーから入力する
-    assert "<dialog" in page
-
-
 @pytest.mark.parametrize("url", ["/calendars/admissions/new", "/calendars/visits/new", "/ns_summary/pick"])
 def test_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch, url):
     def unreachable():
@@ -1515,9 +1500,6 @@ def _entry_matches_resident_and_time(text: str, name: str, t: dt.time | None) ->
 
 
 def test_discharge_calendar_entry_points_and_page_icon(client):
-    dashboard = _soup(client.get("/").text)
-    assert dashboard.select_one('a[href="/calendars/discharges"]') is not None
-
     index = _soup(client.get("/calendars/").text)
     assert index.select_one('a[href="/calendars/discharges"]') is not None
 

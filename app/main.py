@@ -28,6 +28,8 @@ from app import (
     config,
     daycare_absence,
     db,
+    home_groups,
+    home_items,
     importer,
     nursing_care_schedule,
     page_icons,
@@ -585,15 +587,122 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
 
 
 @app.get("/", response_class=HTMLResponse)
-def dashboard(request: Request):
-    """総合案内。各画面への入口を並べる。"""
-    # 帳票のボタンは、利用者を選ぶポップアップ（/{slug}/pick の断片）を開く。
-    entry_forms = [{"title": form.schema.title, "picker_url": f"/{form.slug}/pick"}
-                   for key, form in FORM_DEFINITIONS.items()
-                   if form.show_in_dashboard and not form.created_from_calendar]
+def home(request: Request):
+    """最後に表示したグループのページへ移る。覚えたグループが無ければ、グループを選ぶページ。"""
+    _version, groups = home_groups.read_groups()
+    group = home_groups.remembered_group(request, groups)
+    if group is not None:
+        return RedirectResponse(f"/home/{group.id}", status_code=303)
+    return templates.TemplateResponse(request, "home_select.html", {"groups": groups})
+
+
+@app.get("/home/{group_id}", response_class=HTMLResponse)
+def home_group_page(request: Request, group_id: int):
+    """グループのページ。無い番号（削除したグループ）は / へ移る。"""
+    _version, groups = home_groups.read_groups()
+    group = next((group for group in groups if group.id == group_id), None)
+    if group is None:
+        return RedirectResponse("/", status_code=303)
+    return _render_home(request, group, groups)
+
+
+_HOME_GROUP_FIELD = re.compile(r"groups-(\d+)-\w+")
+
+
+def _home_group_form_rows(rows: list[FormRow]) -> FormRows:
+    items = home_items.home_items()
+    fields = (
+        FieldDefinition("name", "グループ名"),
+        FieldDefinition(
+            "items", "表示する項目", "multi",
+            options=tuple(item.key for item in items),
+            option_labels=tuple((item.key, item.title) for item in items),
+        ),
+    )
+    return FormRows("groups", fields, tuple(rows), hidden_keys=("id",), movable=True, restorable=True)
+
+
+def _render_home(
+    request: Request, group: home_groups.HomeGroup, groups: list[home_groups.HomeGroup],
+) -> HTMLResponse:
     return templates.TemplateResponse(request, "dashboard.html", {
-        "calendars": CALENDARS.values(), "entry_forms": entry_forms,
+        "group": group,
+        "groups": groups,
+        "sections": home_items.sections_for(group.item_keys),
     })
+
+
+def _render_settings_home_groups(
+    request: Request, *, version: int | str | None, rows: list[FormRow],
+    errors: dict[str, list[str]] | None = None, save_conflict: bool = False, status_code: int = 200,
+) -> HTMLResponse:
+    """rows・errors は、保存できなかったときに送られた内容を残すためのもの。"""
+    errors = errors or {}
+    return templates.TemplateResponse(
+        request, "settings_home_groups.html", {
+            "group_rows": _home_group_form_rows(rows),
+            "errors": errors,
+            "labels": {key: "グループ名" for key in errors},
+            "save_version": version,
+            "save_conflict": save_conflict,
+            "save_version_missing": _parse_save_version(version) is None,
+        },
+        status_code=status_code,
+        headers=_SAVE_CONFLICT_HEADER if save_conflict else None,
+    )
+
+
+@app.get("/settings/home-groups", response_class=HTMLResponse)
+def settings_home_groups(request: Request):
+    version, groups = home_groups.read_groups()
+    rows = [
+        FormRow({"id": saved.id, "name": saved.name, "items": sorted(saved.item_keys)})
+        for saved in groups if saved.item_keys is not None
+    ]
+    return _render_settings_home_groups(request, version=version, rows=rows)
+
+
+@app.post("/settings/home-groups", response_class=HTMLResponse)
+async def save_home_groups(request: Request):
+    """グループの設定を、まとめて保存する。"""
+    form = await request.form()
+    numbers = sorted({int(match[1]) for name in form if (match := _HOME_GROUP_FIELD.fullmatch(name))})
+    rows: list[FormRow] = []
+    submitted: list[home_groups.SubmittedGroup] = []
+    errors: dict[str, list[str]] = {}
+    seen: set[int] = set()
+    for number in numbers:
+        raw_id = str(form.get(f"groups-{number}-id", ""))
+        name = str(form.get(f"groups-{number}-name", "")).strip()
+        item_keys = [str(value) for value in form.getlist(f"groups-{number}-items")]
+        if not raw_id and not name and not item_keys:
+            continue          # 追加しただけで何も入れていない行
+        group_id = None
+        if raw_id:
+            if not home_groups.ID_PATTERN.fullmatch(raw_id) or int(raw_id) in seen:
+                raise HTTPException(422, "グループの指定が正しくありません。")
+            group_id = int(raw_id)
+            seen.add(group_id)
+        row_errors = {}
+        if not name:
+            row_errors["name"] = ["グループ名を入力してください。"]
+            errors[f"groups-{len(rows)}-name"] = row_errors["name"]
+        rows.append(FormRow({"id": raw_id, "name": name, "items": item_keys}, row_errors))
+        submitted.append(home_groups.SubmittedGroup(group_id, name, tuple(item_keys)))
+    raw_version = str(form.get("_save_version", ""))
+    status_code = 422
+    if not errors:
+        try:
+            home_groups.save_groups(submitted, expected_version=_parse_save_version(raw_version))
+        except SaveConflict:
+            status_code = 409
+        else:
+            return RedirectResponse("/settings/home-groups#saved", status_code=303)
+    # フォームは送られた内容を表示する。版も送られたものを残し、再送で上書きさせない。
+    return _render_settings_home_groups(
+        request, version=raw_version, rows=rows, errors=errors,
+        save_conflict=status_code == 409, status_code=status_code,
+    )
 
 
 @app.get("/residents/{ptid}", response_class=HTMLResponse)
@@ -2893,11 +3002,12 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("crumbs", "crumbs（パンくず）", "共通部品", "styleguide/crumbs.html", _SG_BASE_CSS),
     StyleguidePage("icon", "icon（アイコン）", "共通部品", "styleguide/icon.html", _SG_BASE_CSS),
     StyleguidePage("page-title", "page_title（ページの見出し）", "共通部品", "styleguide/page-title.html", _SG_BASE_CSS),
+    StyleguidePage("tabs", "tabs（ページを切り替えるリンクの一覧）", "共通部品", "styleguide/tabs.html", _SG_BASE_CSS),
     StyleguidePage("button", "button・toolbar（ボタンと、ボタンを並べる帯）", "共通部品", "styleguide/button.html", _SG_BASE_CSS),
     StyleguidePage("notice", "notice（お知らせ）", "共通部品", "styleguide/notice.html", _SG_BASE_CSS),
     StyleguidePage("message", "message（入力のエラー・警告の1件）", "共通部品", "styleguide/message.html", _SG_BASE_CSS),
     StyleguidePage("error-summary", "error_summary（保存できなかったときの画面上部のまとめ）", "共通部品", "styleguide/error-summary.html", _SG_BASE_CSS),
-    StyleguidePage("toast", "Toast（操作への警告をトーストで出す）", "共通部品", "styleguide/toast.html", _SG_BASE_CSS),
+    StyleguidePage("toast", "Toast（操作への警告・知らせをトーストで出す）", "共通部品", "styleguide/toast.html", _SG_BASE_CSS),
     StyleguidePage("dialog", "ポップアップ", "共通部品", "styleguide/dialog.html", _SG_BASE_CSS),
     StyleguidePage("badge", "badge（状態の札）", "共通部品", "styleguide/badge.html", _SG_BASE_CSS),
     StyleguidePage("stat", "stat（数値タイル。ダッシュボード用）", "共通部品", "styleguide/stat.html", _SG_BASE_CSS),
@@ -3049,6 +3159,9 @@ def _styleguide_form_rows() -> dict[str, Any]:
         "sg_row_errors": {"loans-1-quantity": [error]},
         "sg_works": FormRows("works", work_fields, work_rows),
         "sg_popup_works": FormRows("popup_works", work_fields, work_rows),
+        "sg_movable": FormRows("boxes", (FieldDefinition("name", "箱の名前"),), (
+            FormRow({"id": 1, "name": "春"}), FormRow({"id": 2, "name": "夏"}),
+        ), hidden_keys=("id",), movable=True, restorable=True),
     }
 
 

@@ -112,3 +112,25 @@ CREATE TABLE IF NOT EXISTS daycare_absence_check (
     CONSTRAINT daycare_absence_check_cancel_after_check
         CHECK (cancel_checked_at IS NULL OR checked_at IS NOT NULL)
 );
+
+-- ホームの業務グループ（app/home_groups.py）。システム課は固定なので、行を持たない。
+-- 初期値は、この表が無い起動でだけ登録する（app/db/migrations.py の initialize_schema）。
+CREATE TABLE IF NOT EXISTS home_group (
+    id       bigserial PRIMARY KEY,
+    name     text      NOT NULL,
+    position integer   NOT NULL,
+    UNIQUE (position) DEFERRABLE INITIALLY DEFERRED
+);
+
+-- item_key は app/home_items.py の項目のキー。一覧に無いキーも消さない。
+CREATE TABLE IF NOT EXISTS home_group_item (
+    group_id bigint NOT NULL REFERENCES home_group (id) ON DELETE CASCADE,
+    item_key text   NOT NULL,
+    PRIMARY KEY (group_id, item_key)
+);
+
+-- グループの設定全体の版（docs/adr/0021）。
+CREATE TABLE IF NOT EXISTS home_group_settings (
+    id      smallint PRIMARY KEY CHECK (id = 1),
+    version bigint   NOT NULL DEFAULT 1
+);

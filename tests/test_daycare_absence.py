@@ -351,7 +351,7 @@ def test_when_i_medic_cannot_be_read_the_home_still_opens(client, monkeypatch):
         raise psycopg2.OperationalError("接続できません")
 
     monkeypatch.setattr(importer, "fetch_daycare_absences", unreachable)
-    assert client.get("/").status_code == 200
+    assert client.get("/home/0").status_code == 200
     assert client.get("/daycare-absence/").status_code == 503
     notice = client.get("/daycare-absence/notice")
     assert notice.status_code == 503

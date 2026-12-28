@@ -34,6 +34,14 @@ for (const button of document.querySelectorAll("[data-toast-demo]")) {
       toastPopup.show({ title: "トーストの見本" });
       return;
     }
+    if (demo === "action") {
+      window.Toast.show({
+        kind: "info",
+        text: "取り消せる操作の知らせの例です。",
+        action: { label: "元に戻す", onSelect: () => window.Toast.show({ kind: "info", text: "元に戻しました。" }) },
+      });
+      return;
+    }
     window.Toast.show({
       kind: "warning",
       text: "警告の例です。閉じるまで消えません。",
@@ -81,7 +89,18 @@ function setUpRowsDemo(host) {
     window.SummaryForm.initialize(event.detail);
     show(event);
   });
-  host.addEventListener("row-removed", show);
+  host.addEventListener("row-removed", (event) => {
+    show(event);
+    // restorable の例だけ、detail に戻す手段がある。
+    if (!event.detail) return;
+    window.Toast.show({
+      kind: "info",
+      text: "行を削除しました。",
+      action: { label: "元に戻す", onSelect: event.detail.restore },
+    });
+  });
+  host.addEventListener("row-restored", show);
+  host.addEventListener("row-moved", show);
 }
 
 const rowsDialog = document.getElementById("sg-form-rows-dialog");

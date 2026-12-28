@@ -258,10 +258,80 @@ def _ensure_floor_day_subject(cur: Any) -> None:
     )
 
 
+# ホームのグループの初期値（Issue #356）。後で項目の定義が変わっても意味が変わらないように、キーは文字列で書く。
+_INITIAL_HOME_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("入所", (
+        "calendar:visits",
+        "calendar:admissions",
+        "calendar:discharges",
+        "form:kango",
+        "form:kaigo",
+        "form:nurse_info",
+        "form:discharge_info",
+        "form:discharge_guidance",
+        "form:specified_disease",
+        "page:daily_log",
+        "page:nursing_care_schedule",
+        "page:residents",
+        "page:weights",
+    )),
+    ("デイケア", (
+        "notice:daycare_absence",
+        "page:daycare_absence",
+        "page:residents",
+    )),
+    ("支援課", (
+        "notice:daycare_absence",
+        "calendar:visits",
+        "calendar:admissions",
+        "calendar:discharges",
+        "form:discharge_info",
+        "form:discharge_guidance",
+        "page:daycare_absence",
+        "page:residents",
+    )),
+    ("栄養科", (
+        "page:residents",
+        "page:weights",
+    )),
+    ("リハビリ科（入所）", (
+        "calendar:visits",
+        "calendar:admissions",
+        "calendar:discharges",
+        "form:kaigo",
+        "form:discharge_info",
+        "form:discharge_guidance",
+        "page:residents",
+    )),
+    ("リハビリ科（通所）", (
+        "notice:daycare_absence",
+        "page:daycare_absence",
+        "page:residents",
+    )),
+    ("リハビリ科（訪問）", ()),
+)
+
+
+def _insert_initial_home_groups(cur: Any) -> None:
+    for position, (name, item_keys) in enumerate(_INITIAL_HOME_GROUPS, start=1):
+        cur.execute("INSERT INTO home_group (name, position) VALUES (%s, %s) RETURNING id", (name, position))
+        group_id = cur.fetchone()["id"]
+        for item_key in item_keys:
+            cur.execute(
+                "INSERT INTO home_group_item (group_id, item_key) VALUES (%s, %s)", (group_id, item_key),
+            )
+    cur.execute("INSERT INTO home_group_settings (id) VALUES (1)")
+
+
 def initialize_schema(cur: Any, schema_sql: str) -> CopyMigrationReport:
     """Create current tables and apply legacy conversions in the caller's transaction."""
     cur.execute("SELECT pg_advisory_xact_lock(%s)", (_ADVISORY_LOCK_KEY,))
+    # 表を作る前に調べる。表が無い起動でだけ初期値を登録するので、職員が削除・変更したグループは戻らない。
+    cur.execute("SELECT to_regclass('home_group') IS NULL AS missing")
+    home_groups_missing = cur.fetchone()["missing"]
     cur.execute(schema_sql)
+    if home_groups_missing:
+        _insert_initial_home_groups(cur)
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS access_source_id text")
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS external_record_ptid bigint")
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS external_record_id text")

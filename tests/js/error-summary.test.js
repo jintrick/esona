@@ -25,6 +25,18 @@ describe("error summary with variable rows", () => {
     expect(links()).toEqual([["second", "#item-loans-0-item"], ["third", "#item-loans-1-item"]]);
   });
 
+  it("brings the error of a restored row back, pointing at the row's current id", () => {
+    const remove = page();
+    document.querySelector("[data-form-rows]").setAttribute("data-row-restorable", "");
+    let restore;
+    document.querySelector("form").addEventListener("row-removed", (event) => { restore = event.detail.restore; });
+    remove(1);
+    expect(document.querySelector("[data-error-count]").textContent).toBe("1");
+    restore();
+    expect(document.querySelector("[data-error-count]").textContent).toBe("2");
+    expect(links()).toEqual([["second", "#item-loans-1-item"], ["third", "#item-loans-2-item"]]);
+  });
+
   it("drops the errors of removed rows and hides the summary when none are left", () => {
     const remove = page();
     remove(1);
