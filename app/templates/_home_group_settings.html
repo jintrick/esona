@@ -1,0 +1,9 @@
+{% import "_ui.html" as ui %}
+<h3>グループの設定</h3>
+{% if save_conflict %}{{ ui.save_conflict("/home/0", save_version_missing) }}{% endif %}
+{{ ui.error_summary(errors, labels) }}
+<form method="post" action="/home/0" data-save-form{% if errors or save_conflict %} data-save-error{% endif %}>
+  <input type="hidden" name="_save_version" value="{{ save_version if save_version is not none else '' }}">
+  {{ ui.form_rows(group_rows) }}
+  {{ ui.save_button() }}
+</form>

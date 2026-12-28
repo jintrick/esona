@@ -46,11 +46,17 @@ class FormRows:
     name: str
     fields: Sequence[Any]
     rows: Sequence[FormRow] = ()
+    # 行に持たせる hidden の欄のキー。値は FormRow の values から取る。
+    hidden_keys: tuple[str, ...] = ()
+    # 行を並べ替える「上へ」「下へ」を置く。
+    movable: bool = False
 
     def _row(self, index: int | str, row: FormRow) -> dict[str, Any]:
         key = f"{self.name}-{index}"
         return {
             "key": key,
+            "movable": self.movable,
+            "hidden": [(f"{key}-{name}", row.values.get(name)) for name in self.hidden_keys],
             "fields": [
                 RowField(item, f"{key}-{item.key}", row.values.get(item.key), row.errors.get(item.key, ()))
                 for item in self.fields

@@ -3,6 +3,7 @@
 //
 // 項目名・id・label の番号は、先頭から続くように付け直す。追加と削除のたびに、付け直した後で
 // row-added（detail は足した行）か row-removed（detail は null）を1回知らせる。行の中の部品は初期化しない。
+// 「上へ」「下へ」（data-row-move）で並べ替えたときは、row-moved（detail は動かした行）を知らせる。
 (() => {
   const initialized = new WeakSet();
   const firstControl = "input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])";
@@ -36,6 +37,24 @@
       list.append(row);
       row.querySelector(firstControl)?.focus();
       notify("row-added", row);
+    });
+
+    // 隣の行と入れ替える。隣の行のほうを動かすので、押したボタンのフォーカスは残る。
+    list.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-row-move]");
+      const row = button?.closest("[data-row]");
+      if (!row) return;
+      const up = button.dataset.rowMove === "up";
+      const other = up ? row.previousElementSibling : row.nextElementSibling;
+      if (!other) return;
+      const from = Array.from(list.children).indexOf(row);
+      if (up) row.after(other);
+      else row.before(other);
+      // いったん空き番号にしてから付け直し、ラジオの選択が別の行と混ざらないようにする。
+      renumber(row, "__index__");
+      renumber(other, from);
+      renumber(row, up ? from - 1 : from + 1);
+      notify("row-moved", row);
     });
 
     list.addEventListener("click", (event) => {

@@ -140,12 +140,25 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
         pages.append({"name": name, "html": response.text})
         return response.text
 
-    dashboard = get_page("dashboard", "/")
+    get_page("home-select", "/")
+    dashboard = get_page("dashboard", "/home/0")
     # ダッシュボードのポップアップに利用者選択の断片を入れた状態も検査する
     picker = client.get("/ns_summary/pick")
     assert picker.status_code == 200
     pages.append({"name": "dashboard-picker-dialog",
                   "html": _insert_into_empty_element(dashboard, "picker-dialog-content", picker.text)})
+    # 項目が無いグループと、グループの設定を保存できなかった画面（422・409）
+    with db.app_cursor() as cur:
+        cur.execute("SELECT g.id FROM home_group g LEFT JOIN home_group_item i ON i.group_id = g.id "
+                    "WHERE i.group_id IS NULL ORDER BY g.id LIMIT 1")
+        get_page("home-group-empty", f"/home/{cur.fetchone()['id']}")
+    for name, data, status in (
+        ("home-groups-error", {"groups-0-id": "", "groups-0-items": "page:residents"}, 422),
+        ("home-groups-conflict", {"groups-0-id": "", "groups-0-name": "見本", "_save_version": "0"}, 409),
+    ):
+        response = client.post("/home/0", data=data)
+        assert response.status_code == status
+        pages.append({"name": name, "html": response.text})
     get_page("calendars-index", "/calendars/")
     calendars_admissions = get_page("calendars-admissions", "/calendars/admissions")
     calendars_visits = get_page("calendars-visits", "/calendars/visits")
@@ -734,7 +747,7 @@ def test_rendered_daycare_absence_pages_follow_ui_rules(client, monkeypatch):
         pages.append({"name": "daycare-absence-pending", "html": client.get("/daycare-absence/").text})
         pages.append({"name": "daycare-absence-done", "html": client.get("/daycare-absence/?view=done&month=2026-12").text})
         fragment = client.get("/daycare-absence/notice").text
-        dashboard = client.get("/").text
+        dashboard = client.get("/home/0").text
         dashboard_with_notice = re.sub(
             r'(<div data-daycare-absence-notice>).*?(</div>)',
             lambda match: match.group(1) + fragment + match.group(2), dashboard, count=1, flags=re.S,

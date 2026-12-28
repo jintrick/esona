@@ -1,48 +1,34 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}ホーム{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% if group_rows %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endif %}{% endblock %}
 {% block main %}
 {{ ui.page_title("ホーム") }}
-{% call ui.panel("お知らせ") %}
-  <div data-daycare-absence-notice>
-    <p class="text-note">休み連絡の件数を確認しています。 <a href="/daycare-absence/">デイケア休み連絡</a></p>
-  </div>
-{% endcall %}
-{% call ui.panel("カレンダー", "calendar") %}
+{# 番号は home-group.js が Cookie に覚える。 #}
+<div data-home-group="{{ group.id }}">
+  {% set tab_items = [] %}
+  {% for g in groups %}{% set _ = tab_items.append((g.name, "/home/" ~ g.id)) %}{% endfor %}
+  {{ ui.tabs("業務グループ", tab_items, "/home/" ~ group.id) }}
+</div>
+{% for section, items in sections %}
+{% call ui.panel(section.title, section.icon) %}
+  {% for item in items if item.template %}{% include item.template %}{% endfor %}
+  {# 帳票のボタンは、ページを移らずに利用者を選ぶポップアップを開く。選ぶと、その利用者のその帳票の一覧へ移る（docs/adr/0019）。 #}
+  {% set buttons = items|rejectattr("template")|list %}
+  {% if buttons %}
   <div class="dashboard__tiles">
-    {% for calendar in calendars %}{{ ui.button(calendar.title, href="/calendars/" ~ calendar.key, kind="secondary") }}{% endfor %}
+    {% for item in buttons %}
+      {% if item.picker_url %}{{ ui.button(item.title, kind="secondary", data_attrs={"picker-url": item.picker_url}) }}
+      {% else %}{{ ui.button(item.title, href=item.href, kind="secondary") }}{% endif %}
+    {% endfor %}
   </div>
+  {% endif %}
+  {% if section.key == "setting" and group_rows %}{% include "_home_group_settings.html" %}{% endif %}
 {% endcall %}
-{# 帳票のボタンは、ページを移らずに利用者を選ぶポップアップを開く。選ぶと、その利用者のその帳票の一覧へ移る（docs/adr/0019）。 #}
-{% call ui.panel("帳票", "document") %}
-  <div class="dashboard__tiles">
-    {% for form in entry_forms %}{{ ui.button(form.title, kind="secondary", data_attrs={"picker-url": form.picker_url}) }}{% endfor %}
-  </div>
-{% endcall %}
-{% call ui.panel("日誌", "document") %}
-  <div class="dashboard__tiles">
-    {{ ui.button("施設業務日誌", href="/daily_log/", kind="secondary") }}
-    {{ ui.button("看護処置状況", href=url_for("edit_nursing_care_schedule"), kind="secondary") }}
-  </div>
-{% endcall %}
-{% call ui.panel("デイケア", "document") %}
-  <div class="dashboard__tiles">
-    {{ ui.button("デイケア休み連絡", href="/daycare-absence/", kind="secondary") }}
-  </div>
-{% endcall %}
-{% call ui.panel("利用者", "person") %}
-  <div class="dashboard__tiles">
-    {{ ui.button("利用者一覧", href="/residents/", kind="secondary") }}
-    {{ ui.button("体重推移表", href="/weights/", kind="secondary") }}
-  </div>
-{% endcall %}
-{% call ui.panel("設定") %}
-  <div class="dashboard__tiles">
-    {{ ui.button("ページアイコン設定", href="/settings/icons", kind="secondary") }}
-  </div>
-{% endcall %}
+{% else %}
+  <p class="text-note">まだ項目がありません。</p>
+{% endfor %}
 {{ ui.dialog("", "利用者を選ぶ", content_id="picker-dialog-content", attrs="data-picker-dialog", content_attrs="data-picker-dialog-content") }}
-<script src="{{ static('js/daycare-absence-notice.js') }}" defer></script>
 <script src="{{ static('js/dashboard.js') }}" defer></script>
+<script src="{{ static('js/home-group.js') }}" defer></script>
 {% endblock %}

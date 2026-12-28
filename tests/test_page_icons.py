@@ -54,12 +54,7 @@ def _make_jpeg(color: tuple[int, int, int]) -> bytes:
     return buf.getvalue()
 
 
-def test_settings_icons_page_and_dashboard_entry(client):
-    dash = client.get("/")
-    assert dash.status_code == 200
-    dash_soup = BeautifulSoup(dash.text, "html.parser")
-    assert dash_soup.select_one('a[href="/settings/icons"]') is not None
-
+def test_settings_icons_page(client):
     res = client.get("/settings/icons")
     assert res.status_code == 200
     soup = BeautifulSoup(res.text, "html.parser")

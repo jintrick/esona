@@ -59,6 +59,7 @@ class ExternalRecordGuidance:
 class FormDefinition:
     schema: FormSchema
     slug: str = ""
+    # ホームの項目の一覧（app/home_items.py）に含める。どのグループに表示するかはグループの設定で決める。
     show_in_dashboard: bool = True
     show_in_resident: bool = True
     printable: bool = True

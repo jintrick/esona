@@ -113,7 +113,7 @@ def _set_previous_save(weekday):
 
 
 def test_dashboard_schedule_saves_and_counts_only_the_selected_weekday_and_floor(client, roster):
-    dashboard = SchedulePage(client.get("/"))
+    dashboard = SchedulePage(client.get("/home/0"))
     [entry] = [href for href in dashboard.links if href.endswith("/nursing-care-schedule/")]
     monday = SchedulePage(client.get(entry, params={"weekday": 1, "floor": "A階"}))
     tuesday = _page(client, weekday=2).save(client, "902:10")

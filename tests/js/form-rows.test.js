@@ -43,6 +43,34 @@ afterEach(() => {
 });
 
 describe("form rows", () => {
+  it("moves a row together with what is in it and renumbers by position", () => {
+    document.body.innerHTML = `<form><div data-form-rows="groups"><ol>${[0, 1, 2].map((i) => `
+      <li data-row>
+        <input type="hidden" name="groups-${i}-id" value="${i + 1}">
+        <input type="radio" name="groups-${i}-state" value="new"${i === 1 ? " checked" : ""}>
+        <input type="radio" name="groups-${i}-state" value="used"${i === 0 ? " checked" : ""}>
+        <button type="button" data-row-move="up">上へ</button>
+        <button type="button" data-row-move="down">下へ</button>
+      </li>`).join("")}</ol><template data-row-template></template><button type="button" data-row-add></button></div></form>`;
+    window.FormRows.initialize();
+    const root = document.querySelector("[data-form-rows]");
+    let moves = 0;
+    root.addEventListener("row-moved", () => { moves += 1; });
+    const move = (index, direction) => rows(root)[index].querySelector(`[data-row-move="${direction}"]`).click();
+
+    move(1, "up");
+    expect(sent()).toEqual([
+      ["groups-0-id", "2"], ["groups-0-state", "new"],
+      ["groups-1-id", "1"], ["groups-1-state", "used"],
+      ["groups-2-id", "3"],
+    ]);
+    move(0, "up");
+    move(2, "down");
+    expect(moves).toBe(1);
+    move(0, "down");
+    expect(sent().map(([, value]) => value)).toEqual(["1", "used", "2", "new", "3"]);
+  });
+
   it("keeps the remaining rows' values and renumbers them when a middle row is removed", () => {
     const [root] = place(component("loans", 3));
     fill(rows(root)[0], "A", "used", false);

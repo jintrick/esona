@@ -1,0 +1,8 @@
+{% extends "styleguide/_layout.html" %}
+{% import "_ui.html" as ui %}
+{% block styleguide_body %}
+{% call ui.panel("tabs（ページを切り替えるリンクの一覧）") %}
+  <p>パスの違うページを切り替えるときに使います。いまいるページには <code>aria-current="page"</code> が付きます。</p>
+  {{ ui.tabs("見本のタブ", [("入所", "#first"), ("通所", "#second")], "#first") }}
+{% endcall %}
+{% endblock %}

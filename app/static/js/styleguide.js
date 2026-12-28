@@ -82,6 +82,7 @@ function setUpRowsDemo(host) {
     show(event);
   });
   host.addEventListener("row-removed", show);
+  host.addEventListener("row-moved", show);
 }
 
 const rowsDialog = document.getElementById("sg-form-rows-dialog");

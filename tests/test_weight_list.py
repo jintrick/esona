@@ -260,9 +260,6 @@ def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings
         assert field(rows["1001"], "diff").get("data-weight-change") == "rise"
         assert field(rows["1002"], "diff").get("data-weight-change") is None
 
-        dashboard = BeautifulSoup(client.get("/").text, "html.parser")
-        assert dashboard.select_one('a[href="/weights/"]') is not None
-
 
 def test_weight_list_page_orders_by_change_and_marks_old_measurements(monkeypatch):
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
