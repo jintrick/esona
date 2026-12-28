@@ -4,6 +4,11 @@
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% endblock %}
 {% block main %}
 {{ ui.page_title("ホーム") }}
+{% call ui.panel("お知らせ") %}
+  <div data-daycare-absence-notice>
+    <p class="text-note">休み連絡の件数を確認しています。 <a href="/daycare-absence/">デイケア休み連絡</a></p>
+  </div>
+{% endcall %}
 {% call ui.panel("カレンダー", "calendar") %}
   <div class="dashboard__tiles">
     {% for calendar in calendars %}{{ ui.button(calendar.title, href="/calendars/" ~ calendar.key, kind="secondary") }}{% endfor %}
@@ -21,6 +26,11 @@
     {{ ui.button("看護処置状況", href=url_for("edit_nursing_care_schedule"), kind="secondary") }}
   </div>
 {% endcall %}
+{% call ui.panel("デイケア", "document") %}
+  <div class="dashboard__tiles">
+    {{ ui.button("デイケア休み連絡", href="/daycare-absence/", kind="secondary") }}
+  </div>
+{% endcall %}
 {% call ui.panel("利用者", "person") %}
   <div class="dashboard__tiles">
     {{ ui.button("利用者一覧", href="/residents/", kind="secondary") }}
@@ -33,5 +43,6 @@
   </div>
 {% endcall %}
 {{ ui.dialog("", "利用者を選ぶ", content_id="picker-dialog-content", attrs="data-picker-dialog", content_attrs="data-picker-dialog-content") }}
+<script src="{{ static('js/daycare-absence-notice.js') }}" defer></script>
 <script src="{{ static('js/dashboard.js') }}" defer></script>
 {% endblock %}

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{# デイケア休み連絡。未処理（全部）と、処理済みの履歴（記載日の月ごと）。動きは daycare-absence.js。
+   ふだん開くたびに i-MEDIC を読み、結果は保持しない（app/main.py の daycare_absence_page）。 #}
+{% block title %}デイケア休み連絡{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("デイケア休み連絡", none)]) }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/daycare-absence.css') }}">{% endblock %}
+{% block main %}
+{{ ui.page_title("デイケア休み連絡") }}
+{% include "_daycare_absence_scope.html" %}
+{% if unreadable %}
+  {% call ui.notice("danger") %}休み連絡の記録を読み込めませんでした。接続を確認して、もう一度開いてください。{% endcall %}
+{% else %}
+  {% if changed %}
+    {% call ui.notice("caution") %}記録が i-MEDIC で変わったため、反映していません。一覧を開き直してから、もう一度操作してください。{% endcall %}
+  {% endif %}
+  <form method="get" action="/daycare-absence/" data-switch-submit class="toolbar no-print">
+    {{ ui.switcher("view", [{"value": "pending", "label": "未処理"}, {"value": "done", "label": "処理済みの履歴"}], selected=view, label="表示") }}
+    {% if view == "done" %}<input type="hidden" name="month" value="{{ month_value }}">{% endif %}
+  </form>
+  {% if nav %}
+  <div class="toolbar no-print">
+    {{ ui.button("前の月", href="/daycare-absence/?view=done&month=" ~ nav.previous_month, kind="secondary") }}
+    <span class="daycare-absence__month">{{ nav.month_label }}</span>
+    {{ ui.button("次の月", href="/daycare-absence/?view=done&month=" ~ nav.next_month, kind="secondary") }}
+  </div>
+  {% endif %}
+  {% if rows %}
+  <table class="data-table" id="daycare-absence-table">
+    <thead><tr>
+      <th>記載日時</th><th class="num">利用者ID</th><th>氏名</th><th>本文</th><th>記載者</th>
+      {% if view == "done" %}<th>処理した職員</th><th>処理日時</th>{% endif %}
+      <th data-sort="off">処理済み</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td data-sort-value="{{ r.sort_value }}">{{ r.kisai_date|ymd }} {{ r.time_label }}</td>
+        <td class="num">{{ r.resident_number or "" }}</td>
+        <td>{{ r.resident_name or "" }}</td>
+        <td class="daycare-absence__body">{% if r.state_label %}{{ ui.badge(r.state_label, "caution") }} {% endif %}{{ r.body }}</td>
+        <td>{{ r.writer_name or "" }}</td>
+        {% if view == "done" %}
+        <td>{{ r.handled_by or "不明" }}</td>
+        <td data-sort-value="{{ r.handled_at.isoformat() if r.handled_at else '' }}">{{ r.handled_at.strftime("%Y/%m/%d %H:%M") if r.handled_at else "" }}</td>
+        {% endif %}
+        <td>
+          <form method="post" action="/daycare-absence/check" data-daycare-check
+                data-check-url="/daycare-absence/check" data-uncheck-url="/daycare-absence/uncheck">
+            <input type="hidden" name="record" value="{{ r.encoded_key }}">
+            <input type="hidden" name="version" value="{{ r.version }}">
+            <input type="hidden" name="digest" value="{{ r.digest }}">
+            <input type="hidden" name="view" value="{{ view }}">
+            <input type="hidden" name="month" value="{{ month_value }}">
+            {{ ui.switch("done", "処理済み", checked=(view == "done")) }}
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% elif view == "done" %}
+    {% call ui.notice("info") %}この月に処理済みの記録はありません。{% endcall %}
+  {% else %}
+    {% call ui.notice("ok") %}未処理の休み連絡はありません。{% endcall %}
+  {% endif %}
+  <script src="{{ static('js/daycare-absence.js') }}" defer></script>
+{% endif %}
+{% endblock %}

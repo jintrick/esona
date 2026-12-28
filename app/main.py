@@ -26,6 +26,7 @@ import psycopg2
 
 from app import (
     config,
+    daycare_absence,
     db,
     importer,
     nursing_care_schedule,
@@ -1557,6 +1558,104 @@ def weight_card(request: Request, ptid: int):
     return templates.TemplateResponse(request, "weight_card.html", {
         "person": person, "room_bed": weight_list.room_bed(person), "card": card,
     })
+
+
+_DAYCARE_VIEWS = ("pending", "done")
+
+
+def _daycare_target(view: str, month: str) -> tuple[str, str]:
+    """処理のあとに戻る画面。履歴の月が正しくなければ今月にする。"""
+    if view != "done":
+        return "pending", ""
+    try:
+        return "done", parse_month(month).strftime("%Y-%m")
+    except ValueError:
+        return "done", today_month()
+
+
+def _daycare_redirect(view: str, month: str, *, changed: bool = False) -> RedirectResponse:
+    query = {"view": view}
+    if view == "done":
+        query["month"] = month
+    if changed:
+        query["changed"] = "1"
+    return RedirectResponse(f"/daycare-absence/?{urlencode(query)}", status_code=303)
+
+
+@app.get("/daycare-absence/", response_class=HTMLResponse)
+def daycare_absence_page(request: Request, view: str = "pending", month: str | None = None,
+                         changed: str | None = None):
+    """デイケア休み連絡。未処理（月に関係なく全部）と、処理済みの履歴（記載日の月ごと）。
+    開くたびに i-MEDIC と独自DBから読み、結果は保持しない。"""
+    if view not in _DAYCARE_VIEWS:
+        raise HTTPException(400, "表示の指定が正しくありません。")
+    month_start = None
+    if view == "done":
+        try:
+            month_start = parse_month(month or today_month())
+        except ValueError as error:
+            raise HTTPException(400, "年月の指定が正しくありません。") from error
+    try:
+        items = daycare_absence.read_items()
+    except psycopg2.Error:
+        logger.exception("デイケア休み連絡の i-MEDIC または独自DBの読み取りに失敗しました")
+        return templates.TemplateResponse(request, "daycare_absence.html", {
+            "view": view, "rows": [], "nav": None, "month_value": month or "", "changed": False,
+            "unreadable": True,
+        }, status_code=503)
+    rows = daycare_absence.pending_items(items) if month_start is None else daycare_absence.history_items(
+        items, month_start.year, month_start.month)
+    nav = month_navigation(month_start.year, month_start.month) if month_start is not None else None
+    return templates.TemplateResponse(request, "daycare_absence.html", {
+        "view": view, "rows": rows, "nav": nav,
+        "month_value": nav["month_value"] if nav else "",
+        "changed": changed == "1", "unreadable": False,
+    })
+
+
+@app.get("/daycare-absence/notice", response_class=HTMLResponse)
+def daycare_absence_notice(request: Request):
+    """ホームのお知らせに差し込む断片（ページではない）。未処理の件数。読めないときは 503 で、件数は出さない。"""
+    try:
+        count = sum(1 for item in daycare_absence.read_items() if item.pending)
+    except psycopg2.Error:
+        logger.exception("デイケア休み連絡の件数の読み取りに失敗しました")
+        return templates.TemplateResponse(request, "_daycare_absence_notice.html", {"count": None},
+                                          status_code=503)
+    return templates.TemplateResponse(request, "_daycare_absence_notice.html", {"count": count})
+
+
+def _daycare_write(request: Request, action: str, record: str, version: int, digest: str,
+                   view: str, month: str) -> RedirectResponse:
+    key = daycare_absence.decode_key(record)
+    if key is None:
+        raise HTTPException(400, "記録の指定が正しくありません。")
+    redirect_view, redirect_month = _daycare_target(view, month)
+    result = "ok"
+    try:
+        if action == "check":
+            result = daycare_absence.check_record(key, version, digest, _operator(request))
+        else:
+            daycare_absence.uncheck_record(key, version)
+    except SaveConflict:
+        # 先に別の職員が同じ操作を保存した。結果は一覧に出るので、何も表示せず一覧へ戻す。
+        result = "ok"
+    except psycopg2.Error as error:
+        logger.exception("デイケア休み連絡の保存に失敗しました")
+        raise HTTPException(503, "i-MEDIC または独自データ用DBから読めなかったため、処理済みにできませんでした。") from error
+    return _daycare_redirect(redirect_view, redirect_month, changed=result == "changed")
+
+
+@app.post("/daycare-absence/check")
+def daycare_absence_check(request: Request, record: str = Form(...), version: int = Form(...),
+                          digest: str = Form(""), view: str = Form("pending"), month: str = Form("")):
+    return _daycare_write(request, "check", record, version, digest, view, month)
+
+
+@app.post("/daycare-absence/uncheck")
+def daycare_absence_uncheck(request: Request, record: str = Form(...), version: int = Form(...),
+                            digest: str = Form(""), view: str = Form("done"), month: str = Form("")):
+    return _daycare_write(request, "uncheck", record, version, digest, view, month)
 
 
 def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | None, blank: bool,
