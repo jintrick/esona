@@ -1,6 +1,6 @@
-"""体重推移表の一覧の行を作る（docs/summary_field_mapping.md 15章）。
+"""体重推移表の一覧の行と、1人のカード（履歴・期間・グラフ）を作る（docs/summary_field_mapping.md 15章）。
 
-値の読み取りは app/importer.py（fetch_body_measurements）が行う。ここは計算と表示用の値だけを作る。
+値の読み取りは app/importer.py（fetch_body_measurements・fetch_weight_history）が行う。ここは計算と表示用の値だけを作る。
 計算は旧 Excel（legacy/excel/体重推移アプリ/weight_monthly_app_v4.html）に合わせる:
   - 体重・前回との差は小数第1位まで（四捨五入）。差の計算は、丸めた体重どうしで行う。
   - 増加には「+」を付ける。
@@ -9,14 +9,24 @@
 """
 from __future__ import annotations
 
+import datetime as dt
+import math
 from collections.abc import Mapping, Sequence
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any
 
 ONE_PLACE = Decimal("0.1")
 TWO_PLACES = Decimal("0.01")
 RISE_KG = Decimal("1")
 FALL_KG = Decimal("-1")
+
+# 期間: 1か月は最新の測定日から30日前まで（旧アプリと同じ31日間）。3・6・12か月は最新の測定の月を含む月の初めから。
+PERIODS: tuple[tuple[str, str], ...] = (("1m", "1か月"), ("3m", "3か月"), ("6m", "6か月"), ("1y", "1年"), ("all", "全期間"))
+MONTHS = {"3m": 3, "6m": 6, "1y": 12}
+
+# グラフの座標系（旧アプリと同じ。viewBox の幅・高さと余白）
+CHART_W, CHART_H = 520, 180
+PAD_L, PAD_R, PAD_T, PAD_B = 50, 18, 18, 40
 
 
 def _round(value: Decimal, unit: Decimal) -> Decimal:
@@ -39,6 +49,19 @@ def _diff_text(diff: Decimal | None) -> str:
     return f"+{diff}" if diff > 0 else str(diff)
 
 
+def _bmi(weight_1: Decimal | None, height: Decimal | None) -> Decimal | None:
+    """丸めた体重と身長から BMI を出す。どちらか無ければ None。"""
+    if weight_1 is None or not height:
+        return None
+    return _round(weight_1 / ((height / Decimal(100)) ** 2), TWO_PLACES)
+
+
+def _room_bed(person: Mapping[str, Any]) -> str:
+    room = person.get("room") or ""
+    bed = person.get("bed") or ""
+    return f"{room}-{bed}" if bed else room
+
+
 def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, Mapping[str, Any]]) -> list[dict[str, Any]]:
     """在所中の人を、受け取った順（病棟・居室・ベッドの順）に1人1行で返す。
 
@@ -56,19 +79,15 @@ def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, M
         weight_1 = _round(weight, ONE_PLACE) if weight is not None else None
         previous_1 = _round(previous, ONE_PLACE) if previous is not None else None
         diff = weight_1 - previous_1 if weight_1 is not None and previous_1 is not None else None
-        bmi = None
-        if weight_1 is not None and height:
-            bmi = _round(weight_1 / ((height / Decimal(100)) ** 2), TWO_PLACES)
+        bmi = _bmi(weight_1, height)
 
-        room = person.get("room") or ""
-        bed = person.get("bed") or ""
         rows.append({
             "ptid": person["ptid"],
             "resident_number": person.get("resident_number") or "",
             "name": person.get("name") or "",
             "kana": person.get("kana") or "",
             "ward": person.get("ward_name") or "",
-            "room_bed": f"{room}-{bed}" if bed else room,
+            "room_bed": _room_bed(person),
             "sex": person.get("sex") or "",
             "weight": str(weight_1) if weight_1 is not None else "",
             "weight_date": measured.get("weight_date") or "",
@@ -77,3 +96,147 @@ def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, M
             "bmi": str(bmi) if bmi is not None else "",
         })
     return rows
+
+
+def room_bed(person: Mapping[str, Any]) -> str:
+    """カードの見出しに出す居室（例: 201-1）。無ければ空。"""
+    return _room_bed(person)
+
+
+def _period_start(latest: dt.date, key: str) -> dt.date | None:
+    """期間の最初の日。全期間は None（すべて含む）。"""
+    if key == "all":
+        return None
+    if key == "1m":
+        return latest - dt.timedelta(days=30)
+    months = MONTHS[key]
+    index = latest.year * 12 + (latest.month - 1) - (months - 1)
+    return dt.date(index // 12, index % 12 + 1, 1)
+
+
+def _entries(history: Sequence[Mapping[str, Any]], height: Decimal | None) -> list[dict[str, Any]]:
+    """全記録を、前回との差まで含めて古い順に並べる。期間で切る前の全体で前回を決める。"""
+    entries: list[dict[str, Any]] = []
+    for index, record in enumerate(history):
+        weight = _round(record["weight"], ONE_PLACE)
+        previous = history[index - 1] if index > 0 else None
+        previous_weight = _round(previous["weight"], ONE_PLACE) if previous is not None else None
+        diff = weight - previous_weight if previous_weight is not None else None
+        entries.append({
+            "date": dt.date.fromisoformat(record["date"]),
+            "weight": weight,
+            "previous_date": previous["date"] if previous is not None else "",
+            "previous_weight": previous_weight,
+            "diff": diff,
+            "change": _change(diff),
+            "bmi": _bmi(weight, height),
+        })
+    return entries
+
+
+def _row(entry: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "date": entry["date"].isoformat(),
+        "weight": str(entry["weight"]),
+        "previous_date": entry["previous_date"],
+        "previous_weight": str(entry["previous_weight"]) if entry["previous_weight"] is not None else "",
+        "diff": _diff_text(entry["diff"]),
+        "change": entry["change"],
+        "bmi": str(entry["bmi"]) if entry["bmi"] is not None else "",
+    }
+
+
+def _axis(values: Sequence[Decimal], base: Decimal) -> tuple[Decimal, Decimal]:
+    """縦軸の下限と上限。基準（期間の最後の体重の10kg切り下げ）の上下10kg を基本に、はみ出す値があれば10kg単位で広げる。"""
+    low = min(base - 10, (min(values) / 10).to_integral_value(rounding=ROUND_FLOOR) * 10)
+    high = max(base + 10, math.ceil(max(values) / 10) * Decimal(10))
+    return Decimal(low), Decimal(high)
+
+
+def _labels(key: str, dates: Sequence[dt.date]) -> list[str]:
+    """横軸の日付。点ごとに出す所と、月・年の変わり目だけ出す所を、期間の種類で分ける。"""
+    labels: list[str] = []
+    for index, day in enumerate(dates):
+        before = dates[index - 1] if index > 0 else None
+        if key in ("1m", "3m"):
+            labels.append(f"{day.month}/{day.day}")
+        elif key in ("6m", "1y"):
+            changed = before is None or (before.year, before.month) != (day.year, day.month)
+            labels.append(f"{day.month}月" if changed else "")
+        else:
+            changed = before is None or before.year != day.year
+            labels.append(f"{day.year}/{day.month}" if changed else "")
+    return labels
+
+
+def _chart(key: str, period: Sequence[Mapping[str, Any]], latest: dt.date) -> dict[str, Any] | None:
+    if not period:
+        return None
+    weights = [entry["weight"] for entry in period]
+    base = (period[-1]["weight"] / 10).to_integral_value(rounding=ROUND_FLOOR) * 10
+    low, high = _axis(weights, base)
+    span = Decimal(CHART_H - PAD_T - PAD_B)
+    width = CHART_W - PAD_L - PAD_R
+
+    def x(index: int) -> float:
+        if len(period) == 1:
+            return PAD_L + width / 2
+        return PAD_L + index * width / (len(period) - 1)
+
+    def y(value: Decimal) -> float:
+        return PAD_T + float((high - value) / (high - low) * span)
+
+    labels = _labels(key, [entry["date"] for entry in period])
+    points = []
+    for index, entry in enumerate(period):
+        day = entry["date"]
+        points.append({
+            "x": round(x(index), 1),
+            "y": round(y(entry["weight"]), 1),
+            "title": f"{day.year}/{day.month}/{day.day} {entry['weight']:.1f} kg",
+            "selected": (day.year, day.month) == (latest.year, latest.month),
+            "label": labels[index],
+        })
+    return {
+        "width": CHART_W,
+        "height": CHART_H,
+        "axis_left": PAD_L,
+        "axis_bottom": CHART_H - PAD_B,
+        "axis_right": CHART_W - PAD_R,
+        "axis_top": PAD_T,
+        "top_value": f"{high:.1f}", "top_y": round(y(high), 1),
+        "base_value": f"{base:.1f}", "base_y": round(y(base), 1),
+        "bottom_value": f"{low:.1f}", "bottom_y": round(y(low), 1),
+        "polyline": " ".join(f"{p['x']},{p['y']}" for p in points),
+        "points": points,
+    }
+
+
+def build_card(history: Sequence[Mapping[str, Any]], height: Decimal | None) -> dict[str, Any]:
+    """1人分のカード。history は fetch_weight_history の結果（測定日の古い順）、height は最新の身長。
+
+    返す値:
+      latest  : 最新の測定の行（期間によらない）。記録が無ければ None。
+      ranges  : 期間の切り替えの選択肢（value・label）。
+      periods : 期間ごとの {key, label, rows（古い順）, chart（点が無ければ None）}。
+    """
+    entries = _entries(history, height)
+    if not entries:
+        return {"latest": None, "ranges": [{"value": k, "label": v} for k, v in PERIODS], "periods": [
+            {"key": k, "label": v, "rows": [], "chart": None} for k, v in PERIODS]}
+    latest = entries[-1]["date"]
+    periods = []
+    for key, label in PERIODS:
+        start = _period_start(latest, key)
+        period = [entry for entry in entries if start is None or entry["date"] >= start]
+        periods.append({
+            "key": key,
+            "label": label,
+            "rows": [_row(entry) for entry in period],
+            "chart": _chart(key, period, latest),
+        })
+    return {
+        "latest": _row(entries[-1]),
+        "ranges": [{"value": k, "label": v} for k, v in PERIODS],
+        "periods": periods,
+    }

@@ -1491,6 +1491,27 @@ def weight_list_page(request: Request, ward: str | None = None):
     }, status_code=503 if unreadable else 200)
 
 
+@app.get("/weights/{ptid}", response_class=HTMLResponse)
+def weight_card(request: Request, ptid: int):
+    """体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から読み、結果は保持しない。"""
+    try:
+        people = importer.fetch_resident_directory()
+        person = next((p for p in people if p["ptid"] == ptid), None)
+        if person is None:
+            return PlainTextResponse("利用者が見つかりません。", status_code=404)
+        history = importer.fetch_weight_history(ptid)
+        height = importer.fetch_body_measurements([ptid]).get(ptid, {}).get("height")
+    except psycopg2.Error:
+        logger.exception("体重推移表のカードの i-MEDIC の読み取りに失敗しました")
+        return PlainTextResponse(
+            "体重の記録を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
+        )
+    card = weight_list.build_card(history, height)
+    return templates.TemplateResponse(request, "weight_card.html", {
+        "person": person, "room_bed": weight_list.room_bed(person), "card": card,
+    })
+
+
 def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | None, blank: bool,
                  calendar_date: str | None = None,
                  calendar_date_field: str | None = None,

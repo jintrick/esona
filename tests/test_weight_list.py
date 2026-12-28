@@ -199,3 +199,189 @@ def test_weight_list_page_says_when_i_medic_cannot_be_read(monkeypatch):
     page = BeautifulSoup(response.text, "html.parser")
     assert page.select_one("#weight-list") is None, "空の一覧を出さない"
     assert page.select_one('[data-ui="notice"]') is not None, "読めなかったことを、お知らせの部品で示す"
+
+
+def _raw_weight_rows(ptid: int) -> list[dict]:
+    """期待値の材料。取り込み関数を通さず、生の行を読む（同じSQLでは作らない）。"""
+    with db.imedic_cursor() as cur:  # noqa: TID251 — 期待値を生の行から作るため、取り込み関数を通さずに読む
+        cur.execute(
+            "SELECT result, jissiymd, jissitime, seq, del_flg FROM tbl_result "
+            "WHERE ptid = %s AND kensaid::text = '900000008'",
+            (ptid,),
+        )
+        return list(cur.fetchall())
+
+
+def _expected_history(ptid: int) -> list[tuple[str, Decimal]]:
+    """削除済み・数値でない・範囲外を除き、測定日・測定時刻（無いものは先頭）・seq の古い順に並べる。"""
+    rows = []
+    for row in _raw_weight_rows(ptid):
+        if row["del_flg"] == 1 or row["jissiymd"] is None or not _in_range(row["result"], *WEIGHT_RANGE):
+            continue
+        time = row["jissitime"]
+        rows.append(((row["jissiymd"], time is not None, time or dt.time.min, row["seq"]), row))
+    rows.sort(key=lambda pair: pair[0])
+    return [(row["jissiymd"].isoformat(), Decimal(row["result"])) for _, row in rows]
+
+
+def test_weight_history_matches_raw_records_in_imedic_dev():
+    """取り込み関数の全記録を、生の行から作った期待値と比べる（削除・範囲外・測定日の無い行を除く）。"""
+    assert config.imedic_db().name == "imedic_dev"
+    with db.imedic_cursor() as cur:  # noqa: TID251
+        cur.execute(
+            "SELECT ptid, COUNT(*) AS n FROM tbl_result WHERE kensaid::text = '900000008' "
+            "GROUP BY ptid ORDER BY n DESC LIMIT 1"
+        )
+        busiest = int(cur.fetchone()["ptid"])
+    expected = _expected_history(busiest)
+    actual = importer.fetch_weight_history(busiest)
+    assert [(r["date"], r["weight"]) for r in actual] == expected, busiest
+    assert importer.fetch_weight_history(-1) == [], "記録の無い人は空の並び"
+
+
+def _history(*rows):
+    return [{"date": date, "weight": Decimal(weight)} for date, weight in rows]
+
+
+PERIOD_HISTORY = _history(
+    ("2025-08-31", "48.0"), ("2025-10-01", "49.0"), ("2026-03-31", "49.5"),
+    ("2026-04-01", "50.0"), ("2026-06-30", "50.0"), ("2026-07-01", "51.0"),
+    ("2026-08-10", "51.0"), ("2026-08-11", "50.0"), ("2026-09-10", "50.0"),
+)
+
+
+def test_card_periods_start_from_the_latest_measurement():
+    card = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))
+    dates = {p["key"]: [r["date"] for r in p["rows"]] for p in card["periods"]}
+    assert dates["1m"] == ["2026-08-11", "2026-09-10"]
+    assert dates["3m"] == ["2026-07-01", "2026-08-10", "2026-08-11", "2026-09-10"]
+    assert dates["6m"] == ["2026-04-01", "2026-06-30", "2026-07-01", "2026-08-10", "2026-08-11", "2026-09-10"]
+    assert dates["1y"][0] == "2025-10-01" and len(dates["1y"]) == 8
+    assert len(dates["all"]) == len(PERIOD_HISTORY)
+
+
+def test_card_first_row_of_a_period_takes_the_previous_record_from_before_it():
+    card = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))
+    first_1m = card["periods"][0]["rows"][0]
+    assert first_1m["date"] == "2026-08-11"
+    assert first_1m["previous_date"] == "2026-08-10"
+    assert first_1m["previous_weight"] == "51.0"
+    assert first_1m["diff"] == "-1.0" and first_1m["change"] == "fall"
+
+
+def test_card_latest_and_bmi_use_the_latest_height_and_ignore_the_period():
+    card = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))
+    assert card["latest"]["date"] == "2026-09-10"
+    assert card["latest"]["weight"] == "50.0"
+    assert card["latest"]["previous_weight"] == "50.0"
+    assert card["latest"]["bmi"] == "19.53"
+    earliest_bmi = card["periods"][4]["rows"][0]["bmi"]
+    assert earliest_bmi == "18.75", "全期間の行の BMI も最新の身長で計算する"
+
+
+def test_card_with_one_record_has_no_previous_and_one_point():
+    card = weight_list.build_card(_history(("2026-09-03", "50.0")), None)
+    row = card["periods"][0]["rows"][0]
+    assert row["previous_date"] == "" and row["previous_weight"] == "" and row["diff"] == ""
+    assert row["bmi"] == "", "身長が無いと BMI は空"
+    chart = card["periods"][0]["chart"]
+    assert len(chart["points"]) == 1
+    axis_middle = (chart["axis_left"] + chart["axis_right"]) / 2
+    assert chart["points"][0]["x"] == axis_middle, "1点は左右の軸の中点に出る"
+
+
+def test_card_without_records_has_no_latest_and_no_chart():
+    card = weight_list.build_card([], Decimal("160"))
+    assert card["latest"] is None
+    assert all(p["rows"] == [] and p["chart"] is None for p in card["periods"])
+
+
+def test_card_vertical_scale_follows_the_last_weight_and_widens_for_outliers():
+    simple = weight_list.build_card(_history(("2026-09-03", "55.0")), None)["periods"][0]["chart"]
+    assert (simple["top_value"], simple["base_value"], simple["bottom_value"]) == ("60.0", "50.0", "40.0")
+
+    outliers = weight_list.build_card(
+        _history(("2026-09-03", "39.9"), ("2026-09-04", "72.0"), ("2026-09-05", "55.0")), None,
+    )["periods"][0]["chart"]
+    assert (outliers["top_value"], outliers["base_value"], outliers["bottom_value"]) == ("80.0", "50.0", "30.0")
+    for point in outliers["points"]:
+        assert outliers["axis_top"] <= point["y"] <= outliers["axis_bottom"], "全部の点が軸の上端と下端の間に入る"
+
+
+def test_card_axis_labels_show_month_or_year_changes_only():
+    one_month = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))["periods"][0]["chart"]
+    assert [p["label"] for p in one_month["points"]] == ["8/11", "9/10"]
+
+    six_month = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))["periods"][2]["chart"]
+    labels = [p["label"] for p in six_month["points"]]
+    assert labels[0] == "4月" and labels[1] == "6月" and labels[2] == "7月", "同じ月の2点目は空"
+    assert labels[3] == "8月" and labels[4] == "" and labels[5] == "9月"
+
+    all_chart = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))["periods"][4]["chart"]
+    labels = [p["label"] for p in all_chart["points"]]
+    assert labels[0] == "2025/8" and labels[1] == "" and labels[2] == "2026/3", "年が変わる点に年月を出す"
+
+
+@pytest.fixture()
+def card_readings(monkeypatch):
+    people = [_person(1, ward="2Fフロア"), _person(2, ward="3Fフロア"), _person(3, in_residence=False, ward="2Fフロア")]
+    readings = {
+        1: [{"date": d, "weight": Decimal(w)} for d, w in (("2026-08-10", "51.0"), ("2026-08-11", "50.0"), ("2026-09-10", "50.0"))],
+    }
+    measurements = {1: {"weight": Decimal("50.0"), "weight_date": "2026-09-10", "previous_weight": Decimal("50.0"),
+                        "height": Decimal("160")}}
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [dict(p) for p in people])
+    monkeypatch.setattr(importer, "fetch_weight_history", lambda ptid: [dict(r) for r in readings.get(ptid, [])])
+    monkeypatch.setattr(importer, "fetch_body_measurements", lambda ptids: {k: dict(v) for k, v in measurements.items() if k in ptids})
+    monkeypatch.setattr(main, "_operator_ward_match", lambda request, names: None)
+    return readings, measurements
+
+
+def test_weight_card_matches_the_list_row_and_shows_selected_period_only(card_readings):
+    with TestClient(main.app) as client:
+        listing = BeautifulSoup(client.get("/weights/", params={"ward": "2Fフロア"}).text, "html.parser")
+        row = next(r for r in listing.select("#weight-list tbody tr") if r["data-id"] == "1001")
+        card_response = client.get("/weights/1")
+        assert card_response.status_code == 200
+        card = BeautifulSoup(card_response.text, "html.parser")
+
+        assert "1001" in card.select_one(".dialog__title").get_text(), "利用者IDを出す"
+        assert "架空 1" in card.select_one(".dialog__title").get_text(), "氏名を出す"
+        facts = card.select_one(".weight-facts").get_text(" ", strip=True)
+        assert row.select_one('[data-field="weight"]').get_text() == "50.0"
+        assert row.select_one('[data-field="bmi"]').get_text() == "19.53"
+        assert "50.0" in facts and "19.53" in facts, "一覧の最新の体重・BMI と一致する"
+
+        visible = [s["data-weight-period"] for s in card.select("[data-weight-period]") if s.get("hidden") is None]
+        assert visible == ["1m"], "最初は1か月だけ見える"
+        for section in card.select("[data-weight-period]"):
+            points = section.select("circle")
+            rows = section.select("tbody tr")
+            if section["data-weight-period"] == "1m":
+                assert len(rows) == 2 and len(points) == 2
+                assert re.findall(r"\d+", rows[1].select_one("td").get_text()) == ["2026", "9", "10"]
+                assert all(circle.select_one("title") is not None for circle in points)
+
+
+def test_weight_card_says_when_there_is_no_record_and_when_the_resident_is_unknown(card_readings):
+    readings, _ = card_readings
+    readings.clear()
+    with TestClient(main.app) as client:
+        empty = BeautifulSoup(client.get("/weights/1").text, "html.parser")
+        assert empty.select_one(".weight-facts") is None
+        note = empty.select_one("p")
+        assert note is not None and note.get_text(strip=True), "案内の要素が空でない"
+        assert empty.select_one("svg") is None and empty.select_one("table") is None, "グラフと表は出ない"
+        assert client.get("/weights/999").status_code == 404
+
+
+def test_weight_card_says_when_i_medic_cannot_be_read(monkeypatch):
+    def unreachable(*_args, **_kwargs):
+        raise psycopg2.OperationalError("接続できません")
+
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [_person(1)])
+    monkeypatch.setattr(importer, "fetch_weight_history", unreachable)
+    with TestClient(main.app) as client:
+        response = client.get("/weights/1")
+    assert response.status_code == 503
+    assert response.text.strip(), "失敗を伝える本文が空でない"

@@ -231,6 +231,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/residents/?ward=` | 利用者の一覧を見る → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
 | `/residents/{ptid}` | その方のサマリーの履歴 |
 | `/weights/?ward=` | 体重推移表。在所者の最新の体重と前回との差を1人1行で見る。開くたびに i-MEDIC から読み、結果は保持しない。`ward` は選んだフロア（空は「すべて」） |
+| `/weights/{ptid}` | 体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から全記録を読み、結果は保持しない |
 | `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
 | `/ns_summary/pick` | ホームのポップアップに入れる利用者選択（HTML 断片。ページではない） |
 | `/ns_summary/{ptid}` | 新規作成（選んだら、すぐ入力画面） |
