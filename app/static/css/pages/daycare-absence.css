@@ -1,0 +1,7 @@
+/* デイケア休み連絡だけで使う見た目。読み込みは daycare_absence.html の page_css。 */
+
+/* 本文は改行を保って折り返す（一覧表の既定は折り返さないため）。 */
+.data-table .daycare-absence__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 履歴の月の見出し（前の月・次の月のボタンの間）。 */
+.daycare-absence__month { font-weight: 600; white-space: nowrap; }

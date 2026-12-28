@@ -85,6 +85,15 @@
 
 - 退所した人のフロアは、現在の病床ではなく、退所日に入っていた病床（`tbl_bedj` の `rec_sts = '0'`・`byoutou_id > 0` で `ent_date` ≦ 退所日 ≦ `out_date`）の病棟で読む（`sql/discharge_record.sql`）。2026-12-22 に `imedic_dev` で確認: 有効な長期入所の退所 1170件のうち、該当する病床があるのは1158件で、どれも病棟は1つ。残り12件はフロアが分からない。退所より後に別の病棟へ入った人の退所が178件ある。
 
+## 通所リハの経過記録（デイケア休み連絡。2026-12-28 に `imedic_dev` で確認）
+
+- 通所リハ・介護予防通所リハの経過記録は `ktbl_keikakiroku` にある。`syurui_cd` が `16`（通所リハ）と `66`（介護予防通所リハ）の行。入所の経過記録は別の表 `btbl_keika_kiroku`（`docs/summary_field_mapping.md` の経過記録の項目）で、`ktbl_keikakiroku` とは表が違う。入所の経過記録を読むときは、表を取り違えない。
+- 主な列: 本文 `kisai_comm`（varchar 2000）、記載日 `kisai_date`、時刻 `kisai_time`（文字列。`99:99` や `9:99` があり、時刻の順に並ばない。空や時刻の形でない値もわずかにある）、記載者の職員ID `kisai_user`（`tbl_user_m.userid`）、有効な記録 `del_flg = 0`。
+- 一意キーは `kikan_cd, ptid, jigyosyo_no, syurui_cd, keikakiroku_no, st_no`（主キー `PRI_KTBL_KEIKAKIROKU`）。`keikakiroku_no` は整数10桁、`st_no` は整数1桁。
+- 変更履歴は `ktbl_keikakiroku_jnl`。本文が直された記録は、履歴に今と違う本文が残る。
+- 本番DBでは、職員が i-MEDIC の「居宅サービス実績管理」から書いた「休み連絡」がこの表に入る（Issue #336）。`imedic_dev` の本文は匿名化でダミーの文になっている。
+- 取り込みは `sql/daycare_absences.sql`（デイケア休み連絡の一覧）が行う。本文の中の語で絞るため、「【休み連絡】」の書き方に依らず、語が入っていれば拾う。
+
 ## 日ごとの在所の記録（施設業務日誌）
 
 - `tbl_nyuin_kihon_d` は、日付（`beddate`）ごとの在所の記録。1日1人1行で、病棟（`byoutou_id`）・長期か短期か（`tyoutan_flg`）・入退所の区分（`nyuutai_flg`、`2` は退所日）を持つ。施設業務日誌の人数はここから数える。

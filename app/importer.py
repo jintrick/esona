@@ -656,6 +656,36 @@ def fetch_weight_history(ptid: int) -> list[dict[str, Any]]:
     return fetch_weight_histories([int(ptid)]).get(int(ptid), [])
 
 
+DAYCARE_ABSENCE_SINCE = dt.date(2026, 12, 23)
+DAYCARE_ABSENCE_KEYWORD = "休み連絡"
+
+
+def fetch_daycare_absences(
+    since: dt.date = DAYCARE_ABSENCE_SINCE, keyword: str = DAYCARE_ABSENCE_KEYWORD,
+) -> list[dict[str, Any]]:
+    """デイケア休み連絡の候補。通所リハ・介護予防通所リハの経過記録のうち、本文に keyword を含むものを返す。
+
+    返す値は記録の一意キー（kikan_cd・ptid・jigyosyo_no・syurui_cd・keikakiroku_no・st_no）と、
+    記載日（kisai_date）、時刻の文字（kisai_time。読めない形のものもそのまま）、本文、記載者の氏名、利用者の氏名と利用者ID。
+    結果は保持せず、開くたびに i-MEDIC から読む。並びは呼ぶ側が決める（app/daycare_absence.py）。
+    """
+    rows = db.imedic_query("daycare_absences.sql", since=since, keyword=keyword)
+    return [{
+        "kikan_cd": str(row["kikan_cd"]),
+        "ptid": _int(row["ptid"]),
+        "jigyosyo_no": str(row["jigyosyo_no"]),
+        "syurui_cd": str(row["syurui_cd"]),
+        "keikakiroku_no": _int(row["keikakiroku_no"]),
+        "st_no": _int(row["st_no"]),
+        "kisai_date": row["kisai_date"],
+        "kisai_time": None if _is_missing(row.get("kisai_time")) else str(row["kisai_time"]).strip(),
+        "body": "" if row.get("kisai_comm") is None else str(row["kisai_comm"]),
+        "writer_name": None if _is_missing(row.get("writer_name")) else str(row["writer_name"]),
+        "resident_name": None if _is_missing(row.get("resident_name")) else str(row["resident_name"]),
+        "resident_number": None if _is_missing(row.get("resident_number")) else str(row["resident_number"]),
+    } for row in rows]
+
+
 def _fetch_basic_row(
     ptid: int, *, as_of_date: dt.date | None = None, strict_as_of: bool = False,
     age_as_of_date: dt.date | None = None,

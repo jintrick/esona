@@ -83,3 +83,32 @@ CREATE TABLE IF NOT EXISTS page_icon (
     version    bigint      NOT NULL DEFAULT 0,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- デイケア休み連絡の処理の記録。i-MEDIC の経過記録1件につき1行（一意キーは i-MEDIC の記録の一意キー）。
+-- 行は削除しない（削除すると版が 0 に戻り、古い画面からの操作を見逃すため）。
+-- 内容の列は、最後に処理した時点の記録の内容（元の本文を、i-MEDIC で消されたあとも表示するため）。
+-- checked_at が NULL の行は、未処理に戻したことを表す。cancel_checked_at は、記録が無くなったことの処理。
+CREATE TABLE IF NOT EXISTS daycare_absence_check (
+    kikan_cd             text        NOT NULL,
+    ptid                 bigint      NOT NULL,
+    jigyosyo_no          text        NOT NULL,
+    syurui_cd            text        NOT NULL,
+    keikakiroku_no       bigint      NOT NULL,
+    st_no                bigint      NOT NULL,
+    version              bigint      NOT NULL DEFAULT 1,
+    kisai_date           date        NOT NULL,
+    kisai_time           text,
+    body                 text        NOT NULL,
+    writer_name          text,
+    resident_name        text,
+    resident_number      text,
+    checked_at           timestamptz,
+    operator_id          text,
+    operator_name        text,
+    cancel_checked_at    timestamptz,
+    cancel_operator_id   text,
+    cancel_operator_name text,
+    PRIMARY KEY (kikan_cd, ptid, jigyosyo_no, syurui_cd, keikakiroku_no, st_no),
+    CONSTRAINT daycare_absence_check_cancel_after_check
+        CHECK (cancel_checked_at IS NULL OR checked_at IS NOT NULL)
+);

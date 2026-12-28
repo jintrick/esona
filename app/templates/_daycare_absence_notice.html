@@ -1,0 +1,10 @@
+{% import "_ui.html" as ui %}
+{# ホームのお知らせに差し込む断片（ページではない）。件数は一覧の未処理と同じ数え方。 #}
+{% if count is none %}
+  {% call ui.notice("danger") %}休み連絡の件数を読み込めませんでした。接続を確認して、もう一度開いてください。 <a href="/daycare-absence/">デイケア休み連絡を開く</a>{% endcall %}
+{% elif count %}
+  {% call ui.notice("caution") %}未処理の休み連絡が {{ count }} 件あります。 <a href="/daycare-absence/">デイケア休み連絡を開く</a>{% endcall %}
+{% else %}
+  {% call ui.notice("ok") %}未処理の休み連絡はありません（0件）。 <a href="/daycare-absence/">デイケア休み連絡を開く</a>{% endcall %}
+{% endif %}
+{% include "_daycare_absence_scope.html" %}

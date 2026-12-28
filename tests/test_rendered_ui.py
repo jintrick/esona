@@ -694,3 +694,53 @@ def test_styleguide_index_and_component_pages_isolate_css_and_crumbs(client):
     crumbs_res = client.get("/styleguide/crumbs")
     crumbs_soup = BeautifulSoup(crumbs_res.text, "html.parser")
     assert crumbs_soup.select_one("main .app-bar [data-ui='crumbs']") is not None
+
+
+def test_rendered_daycare_absence_pages_follow_ui_rules(client, monkeypatch):
+    """デイケア休み連絡の一覧（未処理・処理済みの履歴）と、ホームのお知らせに件数の断片を差し込んだ画面を検査する。"""
+    from app import daycare_absence, main
+
+    ptid = 800_000_123
+    records: dict[tuple, dict] = {}
+
+    def record(no: int, body: str, date: dt.date = dt.date(2026, 12, 28)) -> dict:
+        return {
+            "kikan_cd": "1000", "ptid": ptid, "jigyosyo_no": "1151280015", "syurui_cd": "16",
+            "keikakiroku_no": no, "st_no": 0, "kisai_date": date, "kisai_time": "10:00", "body": body,
+            "writer_name": "架空の職員", "resident_name": "架空 太郎", "resident_number": "900000123",
+        }
+
+    def put(item: dict) -> None:
+        records[daycare_absence.key_of(item)] = item
+
+    monkeypatch.setattr(importer, "fetch_daycare_absences", lambda *args, **kwargs: [dict(r) for r in records.values()])
+    monkeypatch.setattr(main, "_operator", lambda request: {"operator_id": "U001", "display_name": "架空の職員"})
+    try:
+        # 未処理（新しい記録）、本文が更新された処理済み、取り消された処理済み、処理済みの4つを作る
+        new = record(1, "【休み連絡】1/5は休みます")
+        updated = record(2, "【休み連絡】1/6は休みます")
+        cancelled = record(3, "【休み連絡】1/7は休みます")
+        done = record(4, "【休み連絡】1/8は休みます", date=dt.date(2026, 12, 1))
+        for item in (new, updated, cancelled, done):
+            put(item)
+        operator = {"operator_id": "U001", "display_name": "架空の職員"}
+        for item in (updated, cancelled, done):
+            daycare_absence.check_record(daycare_absence.key_of(item), 0, daycare_absence.digest_of(item["body"]), operator)
+        records[daycare_absence.key_of(updated)] = {**updated, "body": "【休み連絡】1/9は休みます"}
+        del records[daycare_absence.key_of(cancelled)]
+        put(new)
+
+        pages: list[dict[str, str]] = []
+        pages.append({"name": "daycare-absence-pending", "html": client.get("/daycare-absence/").text})
+        pages.append({"name": "daycare-absence-done", "html": client.get("/daycare-absence/?view=done&month=2026-12").text})
+        fragment = client.get("/daycare-absence/notice").text
+        dashboard = client.get("/").text
+        dashboard_with_notice = re.sub(
+            r'(<div data-daycare-absence-notice>).*?(</div>)',
+            lambda match: match.group(1) + fragment + match.group(2), dashboard, count=1, flags=re.S,
+        )
+        pages.append({"name": "dashboard-daycare-notice", "html": dashboard_with_notice})
+        _validate_rendered_pages(pages)
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM daycare_absence_check WHERE ptid = %s", (ptid,))
