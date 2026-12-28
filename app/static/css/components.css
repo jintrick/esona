@@ -42,15 +42,30 @@
   background: var(--color-surface-alt); border-bottom: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 
-/* --- タブ（同じ階層のページの切り替え）。選択中のタブは下の線を消し、下の内容とつなげる --- */
+/* --- タブ（同じ階層のページの切り替え） ---
+   選択中のタブは下の線を隠し、下の内容とつなげる。
+   幅に収まらないときは折り返さず横スクロールにし、続きがある側の端をぼかす。選択中のタブを見える位置に出すのは static/js/tabs.js。 */
+/* stylelint-disable resona/design-tokens -- 値は tokens.css のもの。ここではスクロールに合わせて、いまのぼかしの幅を変えるだけ */
+@keyframes tabs-show-fade-start { to { --tabs-fade-start: var(--tabs-fade); } }
+@keyframes tabs-hide-fade-end { from { --tabs-fade-end: var(--tabs-fade); } }
+/* stylelint-enable resona/design-tokens */
 .tabs { margin: var(--space-2) 0 var(--space-3); }
-.tabs ul { display: flex; flex-wrap: wrap; gap: 0 var(--space-1); list-style: none; margin: 0; padding: 0 var(--space-2); border-bottom: var(--border-width-thin) solid var(--color-control-line); }
-.tabs li { margin-bottom: calc(-1 * var(--border-width-thin)); }
+.tabs ul {
+  display: flex; gap: var(--space-1); list-style: none; margin: 0; padding: 0 var(--space-2);
+  box-shadow: inset 0 calc(-1 * var(--border-width-thin)) 0 var(--color-control-line);
+  overflow: auto hidden; scrollbar-width: none; scroll-padding-inline: var(--tabs-fade);
+  mask-image: linear-gradient(to right, transparent, var(--color-ink) var(--tabs-fade-start), var(--color-ink) calc(100% - var(--tabs-fade-end)), transparent);
+  animation: tabs-show-fade-start linear both, tabs-hide-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range: 0 var(--tabs-fade), calc(100% - var(--tabs-fade)) 100%;
+}
+.tabs li { flex: none; }
 .tabs a {
   display: block; padding: var(--space-1-5) var(--space-3); color: var(--color-muted); text-decoration: none; white-space: nowrap;
   background: var(--color-surface-alt); border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 .tabs a:hover { color: var(--color-accent); background: var(--color-surface); }
+.tabs a:focus-visible { outline: var(--border-width-medium) solid var(--color-accent); outline-offset: -2px; }
 .tabs a[aria-current=page] { color: var(--color-accent); font-weight: 600; background: var(--color-bg); border-bottom-color: var(--color-bg); box-shadow: inset 0 var(--border-width-medium) 0 var(--color-accent); }
 
 /* --- お知らせ（情報・要確認・誤り・完了） --- */
