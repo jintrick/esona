@@ -227,14 +227,24 @@ def _operator_values(operator: Mapping[str, Any] | None) -> tuple[str | None, st
     return operator.get("operator_id"), operator.get("display_name")
 
 
+def _current_record(key: RecordKey) -> dict[str, Any] | None:
+    """i-MEDIC の今の記録のうち、key の記録。無ければ None（消された・休み連絡が無くなった）。"""
+    return next((r for r in importer.fetch_daycare_absences() if key_of(r) == key), None)
+
+
+def _seen_digest_of(current: Mapping[str, Any] | None) -> str:
+    """画面で見た状態と比べる本文の SHA-256。記録が無いときは空文字（取り消された記録を画面で見たときと同じ）。"""
+    return digest_of(current["body"]) if current is not None else ""
+
+
 def check_record(key: RecordKey, expected_version: int, seen_digest: str,
                  operator: Mapping[str, Any] | None) -> str:
     """処理済みにする。画面で見た本文（seen_digest）と i-MEDIC の今の記録が違えば、何も保存せず "changed" を返す。
 
     版（expected_version）が古いときは保存せず、SaveConflict を送出する（呼び出し側は何もせず一覧へ戻す）。
     """
-    current = next((r for r in importer.fetch_daycare_absences() if key_of(r) == key), None)
-    current_digest = digest_of(current["body"]) if current is not None else ""
+    current = _current_record(key)
+    current_digest = _seen_digest_of(current)
     operator_id, operator_name = _operator_values(operator)
     with db.app_cursor() as cur:
         row = _lock_row(cur, key)
@@ -281,13 +291,19 @@ def check_record(key: RecordKey, expected_version: int, seen_digest: str,
         return "ok"
 
 
-def uncheck_record(key: RecordKey, expected_version: int) -> None:
+def uncheck_record(key: RecordKey, expected_version: int, seen_digest: str) -> str:
     """処理を戻す。取り消しを処理していれば取り消しを戻し、そうでなければ手配の処理を戻す。
-    版が古ければ SaveConflict を送出する。行が無ければ何もしない。"""
+
+    画面で見た状態（seen_digest）と i-MEDIC の今の記録が違えば、何も保存せず "changed" を返す。
+    版が古ければ SaveConflict を送出する。行が無ければ何もしない。
+    """
+    current_digest = _seen_digest_of(_current_record(key))
+    if seen_digest != current_digest:
+        return "changed"
     with db.app_cursor() as cur:
         row = _lock_row(cur, key)
         if row is None:
-            return
+            return "ok"
         advance_version(cur, TABLE, _key_columns(key), expected_version)
         if row["cancel_checked_at"] is not None:
             cur.execute(
@@ -303,3 +319,4 @@ def uncheck_record(key: RecordKey, expected_version: int) -> None:
                 "AND keikakiroku_no = %s AND st_no = %s",
                 key,
             )
+    return "ok"

@@ -34,7 +34,7 @@
     </tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr>
+      <tr data-state="{{ r.state }}">
         <td data-sort-value="{{ r.sort_value }}">{{ r.kisai_date|ymd }} {{ r.time_label }}</td>
         <td class="num">{{ r.resident_number or "" }}</td>
         <td>{{ r.resident_name or "" }}</td>

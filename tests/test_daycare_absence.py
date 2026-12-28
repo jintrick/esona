@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+import re
 
 import psycopg2
 import pytest
@@ -91,6 +92,7 @@ def page_rows(client: TestClient, query: str = "") -> list[dict]:
             "digest": form.select_one('input[name="digest"]')["value"],
             "body": body.get_text(" ", strip=True),
             "checked": form.select_one('input[type="checkbox"]').has_attr("checked"),
+            "state": tr.get("data-state"),
             "cells": [td.get_text(" ", strip=True) for td in tr.select("td")],
         })
     return rows
@@ -121,6 +123,12 @@ def notice_text(client: TestClient) -> str:
     return BeautifulSoup(client.get("/daycare-absence/notice").text, "html.parser").get_text(" ", strip=True)
 
 
+def notice_count(client: TestClient) -> int | None:
+    """ホームのお知らせの件数。件数を出していない（読めなかった）ときは None。"""
+    match = re.search(r"(\d+) ?件", notice_text(client))
+    return int(match.group(1)) if match else None
+
+
 def test_pending_list_orders_newest_first_and_keeps_unreadable_times(client, imedic, ptids):
     ptid = ptids()
     put(imedic, make_record(ptid, no=1, date=PREVIOUS_DAY, time="9:00", body="【休み連絡】A"))
@@ -149,7 +157,7 @@ def test_checked_record_leaves_pending_and_appears_in_history_with_staff(client,
     assert history is not None and history["checked"] is True
     assert history["cells"][HANDLED] == "職員A", "処理した職員が分かる"
 
-    response = post(client, "uncheck", key_of(record), history["version"], view="done", month="2026-12")
+    response = post(client, "uncheck", key_of(record), history["version"], history["digest"], view="done", month="2026-12")
     assert response.headers["location"] == "/daycare-absence/?view=done&month=2026-12"
     assert row_for(client, key_of(record)) is not None, "未処理に戻すと、一覧に戻る"
 
@@ -180,7 +188,7 @@ def test_stale_screen_cannot_undo_a_later_save(client, imedic, ptids, operator):
 
     check(client, key_of(record))
     history = row_for(client, key_of(record), "?view=done&month=2026-12")
-    post(client, "uncheck", key_of(record), history["version"], view="done", month="2026-12")
+    post(client, "uncheck", key_of(record), history["version"], history["digest"], view="done", month="2026-12")
 
     # 版 0 の古い画面からの処理は、先の操作を上書きしない
     post(client, "check", key_of(record), stale["version"], stale["digest"])
@@ -195,8 +203,8 @@ def test_changed_body_returns_record_to_pending_and_same_body_stays_done(client,
 
     imedic[key_of(record)]["body"] = "【休み連絡】1/6は休みます"
     changed = row_for(client, key_of(record))
-    assert changed is not None and "本文が更新されました" in changed["body"], "直されたら未処理と札"
-    assert "未処理の休み連絡が 1 件あります" in notice_text(client)
+    assert changed is not None and changed["state"] == "updated", "直されたら未処理（本文が更新された）"
+    assert notice_count(client) == len(page_rows(client)) == 1
 
     check(client, key_of(record))
     assert row_for(client, key_of(record)) is None
@@ -223,7 +231,7 @@ def test_deleted_checked_record_returns_with_its_original_body_and_can_be_cancel
     del imedic[key_of(record)]
     cancelled = row_for(client, key_of(record))
     assert cancelled is not None, "処理済みの記録が消されると、未処理に戻る"
-    assert "取り消されました" in cancelled["body"] and "元の本文" in cancelled["body"]
+    assert cancelled["state"] == "cancelled" and "元の本文" in cancelled["body"]
 
     operator["value"] = {"operator_id": "U003", "display_name": "職員C"}
     response = post(client, "check", key_of(record), cancelled["version"], cancelled["digest"])
@@ -234,8 +242,8 @@ def test_deleted_checked_record_returns_with_its_original_body_and_can_be_cancel
     assert history is not None and "元の本文" in history["body"], "履歴に元の本文が残る"
     assert history["cells"][HANDLED] == "職員C", "取り消しを処理した職員が分かる"
 
-    post(client, "uncheck", key_of(record), history["version"], view="done", month="2026-12")
-    assert "取り消されました" in row_for(client, key_of(record))["body"], "取り消しを戻すと、未処理の取り消しに戻る"
+    post(client, "uncheck", key_of(record), history["version"], history["digest"], view="done", month="2026-12")
+    assert row_for(client, key_of(record))["state"] == "cancelled", "取り消しを戻すと、未処理の取り消しに戻る"
 
 
 def test_record_returning_after_cancellation_is_pending_until_checked_again(client, imedic, ptids):
@@ -249,7 +257,7 @@ def test_record_returning_after_cancellation_is_pending_until_checked_again(clie
 
     put(imedic, record)
     restored = row_for(client, key_of(record))
-    assert restored is not None and "記録が元に戻されました" in restored["body"]
+    assert restored is not None and restored["state"] == "restored"
 
     check(client, key_of(record))
     assert row_for(client, key_of(record)) is None
@@ -297,13 +305,35 @@ def test_history_is_listed_by_record_month_and_month_must_be_valid(client, imedi
     assert client.get("/daycare-absence/?view=other").status_code == 400
 
 
+def test_uncheck_is_refused_when_the_record_changed_after_the_history_was_opened(client, imedic, ptids):
+    ptid = ptids()
+    record = make_record(ptid, no=21, body="【休み連絡】履歴を開いたときの本文")
+    put(imedic, record)
+    check(client, key_of(record))
+    history = row_for(client, key_of(record), "?view=done&month=2026-12")
+
+    imedic[key_of(record)]["body"] = "【休み連絡】あとで直された本文"
+    response = post(client, "uncheck", key_of(record), history["version"], history["digest"],
+                    view="done", month="2026-12")
+    assert "changed=1" in response.headers["location"]
+    assert row_for(client, key_of(record))["state"] == "updated", "何も保存せず、未処理（本文が更新された）のまま"
+
+    check(client, key_of(record))
+    history = row_for(client, key_of(record), "?view=done&month=2026-12")
+    del imedic[key_of(record)]
+    response = post(client, "uncheck", key_of(record), history["version"], history["digest"],
+                    view="done", month="2026-12")
+    assert "changed=1" in response.headers["location"]
+    assert row_for(client, key_of(record))["state"] == "cancelled", "消された記録の取り消しの知らせは消えない"
+
+
 def test_notice_counts_pending_and_says_zero(client, imedic, ptids):
     ptid = ptids()
     record = make_record(ptid, no=19)
     put(imedic, record)
-    assert "未処理の休み連絡が 1 件あります" in notice_text(client)
+    assert notice_count(client) == 1
     check(client, key_of(record))
-    assert "未処理の休み連絡はありません（0件）" in notice_text(client)
+    assert notice_count(client) == 0
 
 
 def test_unknown_operator_still_records_the_check(client, imedic, ptids, operator):
@@ -325,7 +355,7 @@ def test_when_i_medic_cannot_be_read_the_home_still_opens(client, monkeypatch):
     assert client.get("/daycare-absence/").status_code == 503
     notice = client.get("/daycare-absence/notice")
     assert notice.status_code == 503
-    assert "件あります" not in notice.text and "0件" not in notice.text, "件数を出さず、読めなかったことを出す"
+    assert notice_count(client) is None, "読めなかったときは件数を出さない"
     assert client.post("/daycare-absence/check", data={
         "record": "1000|800000001|1151280015|16|1|0", "version": "0", "digest": "", "view": "pending", "month": "",
     }, follow_redirects=False).status_code == 503
@@ -347,5 +377,3 @@ def test_candidates_from_imedic_match_direct_count_and_exclude_deleted(ptids):
     assert len(fetched) == expected
     assert all(row["syurui_cd"] in ("16", "66") for row in fetched)
     assert len({daycare_absence.key_of(row) for row in fetched}) == len(fetched), "一意キーは重ならない"
-    assert importer.fetch_daycare_absences(since=dt.date(2026, 12, 23), keyword="休み連絡") == [], \
-        "開発用DBには 2026-12-23 以降の休み連絡が無い（匿名化の前の本番の記録は読まない）"

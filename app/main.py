@@ -1636,7 +1636,7 @@ def _daycare_write(request: Request, action: str, record: str, version: int, dig
         if action == "check":
             result = daycare_absence.check_record(key, version, digest, _operator(request))
         else:
-            daycare_absence.uncheck_record(key, version)
+            result = daycare_absence.uncheck_record(key, version, digest)
     except SaveConflict:
         # 先に別の職員が同じ操作を保存した。結果は一覧に出るので、何も表示せず一覧へ戻す。
         result = "ok"
