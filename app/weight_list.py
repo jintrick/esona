@@ -292,6 +292,8 @@ def print_cards(people: Sequence[Mapping[str, Any]], histories: Mapping[int, Seq
             "ptid": ptid,
             "resident_number": person.get("resident_number") or "",
             "name": person.get("name") or "",
+            "room": person.get("room") or "",
+            "bed": person.get("bed") or "",
             "room_bed": _room_bed(person),
             "in_residence": bool(person["in_residence"]),
             "stale": bool(person["in_residence"] and latest is not None and is_stale(latest["date"], today)),

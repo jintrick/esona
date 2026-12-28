@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
+import subprocess
 from decimal import Decimal
+from pathlib import Path
 
 import psycopg2
 import pytest
@@ -11,6 +14,8 @@ from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from app import config, db, importer, main, weight_list
+
+ROOT = Path(__file__).resolve().parent.parent
 
 WEIGHT_RANGE = (20, 150)
 HEIGHT_RANGE = (100, 200)
@@ -636,13 +641,70 @@ def test_print_rejects_bad_requests_and_unknown_residents(print_readings):
         assert client.get("/weights/print", params={"kind": "all", "ptids": "999"}).status_code == 404
 
 
-def test_card_and_list_offer_print_actions_with_the_resident_id(print_readings):
+def _digits(text: str) -> list[str]:
+    return re.findall(r"\d+", text)
+
+
+def test_one_month_shows_only_the_records_inside_it_with_their_values(print_readings):
+    """1か月の期間には、期間内の記録だけを、その値（前回の値は期間より前の記録を含む）と差つきで表示する。"""
+    readings, _ = print_readings
+    readings[1] = [
+        {"date": "2026-08-10", "weight": Decimal("51.0")},   # 1か月より前（表示しない）
+        {"date": "2026-08-12", "weight": Decimal("52.5")},   # 期間の最初の行。前回は期間より前の 2026-08-10
+        {"date": "2026-09-10", "weight": Decimal("50.0")},
+    ]
+
+    def rows(page):
+        return [
+            (_digits(cells[0].get_text()), cells[1].get_text(strip=True), _digits(cells[2].get_text()),
+             cells[3].get_text(strip=True), cells[4].get_text(strip=True))
+            for cells in (row.select("td") for row in page.select("section.weight-print-card table.weight-history tbody tr"))
+        ]
+
     with TestClient(main.app) as client:
-        for ptid in ("1", "2"):
-            card = BeautifulSoup(client.get(f"/weights/{ptid}").text, "html.parser")
-            button = card.select_one(f"[data-weight-print='{ptid}']")
-            assert button is not None, "記録の無い利用者のカードにも印刷の操作を表示する"
-        listing = BeautifulSoup(client.get("/weights/").text, "html.parser")
-        assert listing.select_one('[data-weight-print-list="all"]') is not None
-        assert listing.select_one('[data-weight-print-list="summary"]') is not None
-        assert all(row.get("data-ptid") for row in listing.select("#weight-list tbody tr"))
+        _, one_month = _print_page(client, kind="individual", ptids="1", period="1m")
+        _, everything = _print_page(client, kind="individual", ptids="1", period="all")
+    assert rows(one_month) == [
+        (["2026", "8", "12"], "52.5", ["2026", "8", "10"], "51.0", "+1.5"),
+        (["2026", "9", "10"], "50.0", ["2026", "8", "12"], "52.5", "-2.5"),
+    ]
+    assert rows(everything)[0] == (["2026", "8", "10"], "51.0", [], "", ""), "全期間には最初の記録も表示する"
+    assert len(rows(everything)) == 3
+
+
+def test_print_buttons_open_the_print_pages_with_the_right_residents(print_readings):
+    """一覧とカードの印刷のボタンを押すと、移動先の URL をアプリで開き、対象の利用者が正しい順で表示される。"""
+    with TestClient(main.app) as client:
+        payload = {
+            "list": client.get("/weights/").text,
+            "cards": {str(ptid): client.get(f"/weights/{ptid}").text for ptid in (1, 2)},
+        }
+        result = subprocess.run(
+            ["node", "tests/js/run-weight-print-buttons.js"], cwd=ROOT, input=json.dumps(payload),
+            text=True, encoding="utf-8", capture_output=True, check=False, timeout=60,
+        )
+        assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+        opened = {item["label"]: item["href"] for item in json.loads(result.stdout)["opened"]}
+        assert list(opened) == ["全体印刷", "簡易全体印刷", "架空 1のカードの印刷", "架空 2のカードの印刷"]
+
+        pages = {}
+        for label, href in opened.items():
+            response = client.get(href)
+            assert response.status_code == 200, f"{label} の移動先が開けない: {href}"
+            pages[label] = BeautifulSoup(response.text, "html.parser")
+
+    def names(page):
+        return [re.findall(r"架空 \d+", title.get_text())[0] for title in page.select("h2.weight-print-card__title")]
+
+    assert names(pages["全体印刷"]) == ["架空 1", "架空 2"], "在所中の利用者全員が、一覧の順に並ぶ"
+    assert len(pages["全体印刷"].select("table.weight-history")) == 1
+    assert names(pages["簡易全体印刷"]) == ["架空 1", "架空 2"]
+    assert pages["簡易全体印刷"].select("table") == [] and pages["簡易全体印刷"].select("svg") == []
+    one = pages["架空 1のカードの印刷"]
+    assert names(one) == ["架空 1"], "カードの利用者だけが並ぶ"
+    assert [_digits(r.select("td")[0].get_text()) for r in one.select("table.weight-history tbody tr")] == [
+        ["2026", "8", "11"], ["2026", "9", "10"],
+    ], "既定の期間（1か月）の記録"
+    two = pages["架空 2のカードの印刷"]
+    assert names(two) == ["架空 2"]
+    assert two.select_one("p.text-note") is not None, "記録の無い利用者は、その旨が表示される"

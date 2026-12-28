@@ -23,7 +23,7 @@
 {% for card in cards %}
 {% set prefix = "p" ~ card.ptid %}
 <section class="weight-print-card" data-weight-print-card="{{ card.ptid }}" data-print-role="section" data-print-id="{{ prefix }}-section">
-  <h2 class="weight-print-card__title" data-print-role="group" data-print-id="{{ prefix }}-title"><span data-print-role="value">{{ card.resident_number }}</span><span data-print-role="value">{{ card.name }}</span><span data-print-role="suffix">様</span>{% if card.room_bed %}<span class="weight-card__room" data-print-role="value">{{ card.room_bed }}</span>{% endif %}{% if card.stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}</h2>
+  <h2 class="weight-print-card__title" data-print-role="group" data-print-id="{{ prefix }}-title"><span data-print-role="value">{{ card.resident_number }}</span><span data-print-role="value">{{ card.name }}</span><span data-print-role="suffix">様</span>{% if card.room or card.bed %}<span class="weight-card__room">{% if card.room %}<span data-print-role="value">{{ card.room }}</span>{% endif %}{% if card.room and card.bed %}<span data-print-role="separator">-</span>{% endif %}{% if card.bed %}<span data-print-role="value">{{ card.bed }}</span>{% endif %}</span>{% endif %}{% if card.stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}</h2>
   {% if card.latest %}
     {{ parts.facts(card.latest, prefix) }}
     {% if kind != "summary" and card.period.chart %}<div data-print-role="group" data-print-id="{{ prefix }}-chart">{{ parts.chart(card.period.chart, card.period.label, card.name) }}</div>{% endif %}
