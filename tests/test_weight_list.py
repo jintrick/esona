@@ -16,6 +16,7 @@ WEIGHT_RANGE = (20, 150)
 HEIGHT_RANGE = (100, 200)
 NUMERIC = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 BEFORE_ANY_RECORD = dt.date(1900, 1, 1)
+TODAY = dt.date(2026, 9, 10)
 
 
 def _in_range(text, low, high) -> bool:
@@ -119,7 +120,7 @@ def test_build_rows_computes_difference_bmi_and_change_marks():
         2: {"weight": Decimal("50.0"), "weight_date": "2026-09-03", "previous_weight": Decimal("51.0"), "height": None},
         3: {"weight": Decimal("50.4"), "weight_date": "2026-09-01", "previous_weight": Decimal("49.5"), "height": Decimal("150")},
     }
-    rows = {row["ptid"]: row for row in weight_list.build_rows(people, measurements)}
+    rows = {row["ptid"]: row for row in weight_list.build_rows(people, measurements, today=TODAY)}
 
     assert set(rows) == {1, 2, 3}, "在所中でない人は出ない"
     assert rows[1]["weight"] == "50.0" and rows[1]["diff"] == "+1.0" and rows[1]["change"] == "rise"
@@ -132,16 +133,49 @@ def test_build_rows_computes_difference_bmi_and_change_marks():
 
 def test_build_rows_leaves_empty_cells_without_measurements_and_single_record():
     rows = weight_list.build_rows([_person(5)], {5: {"weight": Decimal("45.25"), "weight_date": "2026-08-01",
-                                                      "previous_weight": None, "height": None}})
+                                                      "previous_weight": None, "height": None}}, today=TODAY)
     assert rows[0]["weight"] == "45.3"
     assert rows[0]["diff"] == "" and rows[0]["change"] == ""
     assert rows[0]["bmi"] == ""
 
-    no_id = weight_list.build_rows([{**_person(6), "resident_number": None}], {})[0]
+    no_id = weight_list.build_rows([{**_person(6), "resident_number": None}], {}, today=TODAY)[0]
     assert no_id["resident_number"] == "", "利用者IDが得られない人は、IDの欄を空にする"
 
-    empty = weight_list.build_rows([_person(6)], {})[0]
+    empty = weight_list.build_rows([_person(6)], {}, today=TODAY)[0]
     assert empty["weight"] == "" and empty["weight_date"] == "" and empty["diff"] == "" and empty["bmi"] == ""
+
+
+def test_build_rows_sorts_by_size_of_change_with_blanks_last():
+    people = [_person(i) for i in range(1, 7)]
+    measurements = {
+        1: {"weight": Decimal("50.0"), "weight_date": "2026-09-01", "previous_weight": Decimal("50.4"), "height": None},
+        2: {"weight": Decimal("50.0"), "weight_date": "2026-09-01", "previous_weight": None, "height": None},
+        3: {"weight": Decimal("50.0"), "weight_date": "2026-09-01", "previous_weight": Decimal("48.2"), "height": None},
+        4: {"weight": Decimal("50.0"), "weight_date": "2026-09-01", "previous_weight": Decimal("52.3"), "height": None},
+        5: {"weight": Decimal("50.4"), "weight_date": "2026-09-01", "previous_weight": Decimal("50.0"), "height": None},
+    }
+    rows = weight_list.build_rows(people, measurements, today=TODAY)
+    assert [r["ptid"] for r in rows] == [4, 3, 1, 5, 2, 6], "差の大きさの大きい順。同じ大きさは受け取った順、差が出せない人は最後"
+    by_ptid = {r["ptid"]: r for r in rows}
+    assert by_ptid[4]["diff"] == "-2.3" and by_ptid[4]["diff_size"] == "2.3", "表示は符号付き、並べ替えの値は絶対値"
+    assert by_ptid[3]["diff"] == "+1.8"
+    assert by_ptid[2]["diff_size"] == "" and by_ptid[6]["diff_size"] == ""
+
+
+@pytest.mark.parametrize(("today", "measured_on", "expected"), [
+    (dt.date(2026, 3, 31), "2026-02-28", True),    # 1か月前の末日（同じ日が無い月）
+    (dt.date(2026, 3, 31), "2026-03-01", False),   # 1か月前より後
+    (dt.date(2028, 3, 31), "2028-02-29", True),    # うるう年の2月末
+    (dt.date(2026, 1, 15), "2025-12-15", True),    # 年をまたぐ、1か月前の同じ日ちょうど
+    (dt.date(2026, 1, 15), "2025-12-16", False),
+    (dt.date(2026, 9, 10), "2026-08-10", True),
+    (dt.date(2026, 9, 10), "2026-08-11", False),
+    (dt.date(2026, 9, 10), None, False),           # 測定日が無い
+])
+def test_stale_label_is_on_from_one_month_before_the_same_day(today, measured_on, expected):
+    measurement = {"weight": Decimal("50"), "weight_date": measured_on, "previous_weight": None, "height": None}
+    row = weight_list.build_rows([_person(1)], {1: measurement}, today=today)[0]
+    assert row["stale"] is expected
 
 
 @pytest.fixture()
@@ -178,12 +212,41 @@ def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings
         assert field(rows["1001"], "diff").get_text() == "+1.0"
         assert field(rows["1001"], "bmi").get_text() == "19.53"
         # 日付は書式に依らず、年・月・日の数字が入力した日付と一致することを確かめる
-        assert [int(n) for n in re.findall(r"\d+", field(rows["1001"], "weight-date").get_text())] == [2026, 9, 3]
+        date_text = field(rows["1001"], "weight-date").find(string=True)   # 札（1か月以上前）の文字を除いた日付の文字
+        assert [int(n) for n in re.findall(r"\d+", date_text)] == [2026, 9, 3]
         assert field(rows["1001"], "diff").get("data-weight-change") == "rise"
         assert field(rows["1002"], "diff").get("data-weight-change") is None
 
         dashboard = BeautifulSoup(client.get("/").text, "html.parser")
         assert dashboard.select_one('a[href="/weights/"]') is not None
+
+
+def test_weight_list_page_orders_by_change_and_marks_old_measurements(monkeypatch):
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
+    recent = today.isoformat()
+    old = (today - dt.timedelta(days=62)).isoformat()
+    people = [_person(1, ward="2Fフロア", room="201"), _person(2, ward="2Fフロア", room="202"),
+              _person(3, ward="2Fフロア", room="203")]
+    measurements = {
+        1: {"weight": Decimal("50.0"), "weight_date": recent, "previous_weight": Decimal("49.0"), "height": None},
+        2: {"weight": Decimal("45.0"), "weight_date": old, "previous_weight": Decimal("47.5"), "height": None},
+        3: {"weight": Decimal("40.0"), "weight_date": recent, "previous_weight": None, "height": None},
+    }
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [dict(p) for p in people])
+    monkeypatch.setattr(importer, "fetch_body_measurements", lambda ptids: {k: dict(v) for k, v in measurements.items()})
+    monkeypatch.setattr(main, "_operator_ward_match", lambda request, names: None)
+    with TestClient(main.app) as client:
+        response = client.get("/weights/", params={"ward": "2Fフロア"})
+    page = BeautifulSoup(response.text, "html.parser")
+    rows = list(page.select("#weight-list tbody tr"))
+
+    assert [r["data-id"] for r in rows] == ["1002", "1001", "1003"], "差の大きさの大きい順。差が出せない人は最後"
+    by_id = {r["data-id"]: r for r in rows}
+    diff_2 = by_id["1002"].select_one('[data-field="diff"]')
+    assert diff_2.get_text() == "-2.5" and diff_2.get("data-sort-value") == "2.5", "並べ替えの値は差の絶対値"
+    assert by_id["1003"].select_one('[data-field="diff"]').get("data-sort-value") == ""
+    assert by_id["1002"].select_one('[data-field="weight-date"] [data-ui="badge"]') is not None, "1か月以上前の測定に札を付ける"
+    assert by_id["1001"].select_one('[data-field="weight-date"] [data-ui="badge"]') is None, "最近の測定には札を付けない"
 
 
 def test_weight_list_page_says_when_i_medic_cannot_be_read(monkeypatch):
