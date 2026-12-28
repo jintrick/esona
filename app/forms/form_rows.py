@@ -50,6 +50,8 @@ class FormRows:
     hidden_keys: tuple[str, ...] = ()
     # 行を並べ替える「上へ」「下へ」を置く。
     movable: bool = False
+    # 削除した行を戻す手段を、削除の知らせで使う側に渡す。
+    restorable: bool = False
 
     def _row(self, index: int | str, row: FormRow) -> dict[str, Any]:
         key = f"{self.name}-{index}"

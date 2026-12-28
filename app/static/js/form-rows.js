@@ -4,6 +4,8 @@
 // 項目名・id・label の番号は、先頭から続くように付け直す。追加と削除のたびに、付け直した後で
 // row-added（detail は足した行）か row-removed（detail は null）を1回知らせる。行の中の部品は初期化しない。
 // 「上へ」「下へ」（data-row-move）で並べ替えたときは、row-moved（detail は動かした行）を知らせる。
+// data-row-restorable があるときは、row-removed の detail が { row, restore } になる。restore() は取り除いた行を
+// 削除した場所へ戻し、row-restored（detail は戻した行）を知らせて true を返す。2回目以降は何もせず false。
 (() => {
   const initialized = new WeakSet();
   const firstControl = "input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])";
@@ -29,6 +31,24 @@
 
     function notify(type, detail) {
       root.dispatchEvent(new window.CustomEvent(type, { bubbles: true, detail }));
+    }
+
+    // 削除した場所の目印（コメント）を残し、取り除いた要素そのものを戻す。入力中の値がそのまま残る。
+    // 番号や隣の行ではなく目印で覚えるので、続けて削除した行をどの順で戻しても並びが変わらない。
+    function restorer(row, marker) {
+      let restored = false;
+      return () => {
+        if (restored) return false;
+        restored = true;
+        renumber(row, "__index__");
+        marker.replaceWith(row);
+        // 後ろの行から付け直す。同じ番号のラジオが同時にできると、選択が消える。
+        const rows = Array.from(list.children);
+        for (let index = rows.length - 1; index >= 0; index -= 1) renumber(rows[index], index);
+        row.querySelector(firstControl)?.focus();
+        notify("row-restored", row);
+        return true;
+      };
     }
 
     add.addEventListener("click", () => {
@@ -61,11 +81,17 @@
       const row = event.target.closest("[data-row-remove]")?.closest("[data-row]");
       if (!row) return;
       const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+      let detail = null;
+      if (root.hasAttribute("data-row-restorable")) {
+        const marker = document.createComment("removed row");
+        row.before(marker);
+        detail = { row, restore: restorer(row, marker) };
+      }
       row.remove();
       // 前の行から順に替える。替える先の番号は空いているので、ラジオの選択が別の行と混ざらない。
       Array.from(list.children).forEach(renumber);
       (neighbor?.querySelector("[data-row-remove]") ?? add).focus();
-      notify("row-removed", null);
+      notify("row-removed", detail);
     });
   }
 

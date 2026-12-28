@@ -492,7 +492,7 @@
 {%- endmacro %}
 
 {% macro form_rows(rows) -%}
-<div data-ui="form_rows" data-form-rows="{{ rows.name }}">
+<div data-ui="form_rows" data-form-rows="{{ rows.name }}"{% if rows.restorable %} data-row-restorable{% endif %}>
   <ol class="form-rows__list">{% for row in rows.numbered %}{{ form_row(row) }}{% endfor %}</ol>
   <template data-row-template>{{ form_row(rows.blank) }}</template>
   {{ button("追加", kind="secondary", attrs="data-row-add") }}

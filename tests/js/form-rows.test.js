@@ -43,6 +43,35 @@ afterEach(() => {
 });
 
 describe("form rows", () => {
+  describe("restoring removed rows", () => {
+    function restorablePage() {
+      const [root] = place(component("loans", 3).replace("data-form-rows", "data-row-restorable data-form-rows"));
+      const restores = [];
+      root.addEventListener("row-removed", (event) => restores.push(event.detail.restore));
+      rows(root).forEach((target, index) => fill(target, `item-${index}`, index === 1 ? "used" : "new", index === 2));
+      return { root, restores };
+    }
+
+    it.each([[[0, 1]], [[1, 0]]])("puts rows removed one after another back where they were (order %j)", (order) => {
+      const { root, restores } = restorablePage();
+      const before = sent();
+      remove(root, 1);
+      remove(root, 0);
+      for (const index of order) expect(restores[index]()).toBe(true);
+      expect(sent()).toEqual(before);
+      expect(restores[0]()).toBe(false);
+    });
+
+    it("restores before the row added afterwards", () => {
+      const { root, restores } = restorablePage();
+      remove(root, 2);
+      add(root);
+      restores[0]();
+      expect(rows(root).map((target) => target.querySelector("[type=text]").value)).toEqual(["item-0", "item-1", "item-2", ""]);
+      expect(names(root).filter((name) => name.endsWith("item"))).toEqual([0, 1, 2, 3].map((i) => `loans-${i}-item`));
+    });
+  });
+
   it("moves a row together with what is in it and renumbers by position", () => {
     document.body.innerHTML = `<form><div data-form-rows="groups"><ol>${[0, 1, 2].map((i) => `
       <li data-row>

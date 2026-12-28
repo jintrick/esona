@@ -305,6 +305,18 @@ describe("saved forms with variable rows", () => {
     expect(button.getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("returns to the saved state when a removed row is restored", () => {
+    const form = rowForm([{ item: "A" }, { item: "B" }]);
+    form.querySelector("[data-form-rows]").setAttribute("data-row-restorable", "");
+    let restore;
+    form.addEventListener("row-removed", (event) => { restore = event.detail.restore; });
+    const button = form.querySelector("[data-save-button]");
+    remove(form, 0);
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+    restore();
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("follows what is written in an added row", () => {
     const form = rowForm([{ item: "A" }]);
     add(form);

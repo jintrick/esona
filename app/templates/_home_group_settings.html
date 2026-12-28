@@ -1,9 +1,12 @@
 {% import "_ui.html" as ui %}
 <h3>グループの設定</h3>
 {% if save_conflict %}{{ ui.save_conflict("/home/0", save_version_missing) }}{% endif %}
+<div data-error-scope>
 {{ ui.error_summary(errors, labels) }}
-<form method="post" action="/home/0" data-save-form{% if errors or save_conflict %} data-save-error{% endif %}>
+{# autocomplete="off": 読み込み直したときに、ブラウザーが前の入力を別のグループの欄へ戻さないようにする。 #}
+<form method="post" action="/home/0" autocomplete="off" data-home-group-form data-save-form{% if errors or save_conflict %} data-save-error{% endif %}>
   <input type="hidden" name="_save_version" value="{{ save_version if save_version is not none else '' }}">
   {{ ui.form_rows(group_rows) }}
   {{ ui.save_button() }}
 </form>
+</div>

@@ -1,14 +1,16 @@
 {% extends "styleguide/_layout.html" %}
 {% block styleguide_body %}
-{% call ui.panel("Toast（操作への警告をトーストで出す）") %}
-  <p class="text-note">項目に結び付かない、操作の結果への警告に使います。項目の誤り・警告は、トーストではなく行の下のメッセージに出します。閉じるまで消えません。</p>
+{% call ui.panel("Toast（操作への警告・知らせをトーストで出す）") %}
+  <p class="text-note">項目に結び付かない、操作の結果への警告と、取り消せる操作の知らせに使います。項目の誤り・警告は、トーストではなく行の下のメッセージに出します。閉じるまで消えません。</p>
   <div class="toolbar">
     {{ ui.button("警告を出す", kind="secondary", attrs='data-toast-demo="new"') }}
     {{ ui.button("同じ通知を繰り返す", kind="secondary", attrs='data-toast-demo="repeat"') }}
     {{ ui.button("ダイアログの中で出す", kind="secondary", attrs='data-toast-demo="dialog"') }}
+    {{ ui.button("「元に戻す」の付いた知らせを出す", kind="secondary", attrs='data-toast-demo="action"') }}
   </div>
   <pre class="sg-code">{% raw %}Toast.show({ kind: "warning", text: "……", id: "admission-cancel" });
-Toast.dismiss("admission-cancel");{% endraw %}</pre>
+Toast.dismiss("admission-cancel");
+Toast.show({ kind: "info", text: "……", action: { label: "元に戻す", onSelect: restore } });{% endraw %}</pre>
 {% endcall %}
 {% call(slot) ui.dialog("", "トーストの見本", attrs="data-toast-demo-dialog") %}
   {% if slot == "body" %}{{ ui.button("このダイアログの中で警告を出す", kind="secondary", attrs='data-toast-demo="in-dialog"') }}{% endif %}

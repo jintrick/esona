@@ -619,7 +619,7 @@ def _home_group_form_rows(rows: list[FormRow]) -> FormRows:
             option_labels=tuple((item.key, item.title) for item in items),
         ),
     )
-    return FormRows("groups", fields, tuple(rows), hidden_keys=("id",), movable=True)
+    return FormRows("groups", fields, tuple(rows), hidden_keys=("id",), movable=True, restorable=True)
 
 
 def _render_home(
@@ -3000,7 +3000,7 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("notice", "notice（お知らせ）", "共通部品", "styleguide/notice.html", _SG_BASE_CSS),
     StyleguidePage("message", "message（入力のエラー・警告の1件）", "共通部品", "styleguide/message.html", _SG_BASE_CSS),
     StyleguidePage("error-summary", "error_summary（保存できなかったときの画面上部のまとめ）", "共通部品", "styleguide/error-summary.html", _SG_BASE_CSS),
-    StyleguidePage("toast", "Toast（操作への警告をトーストで出す）", "共通部品", "styleguide/toast.html", _SG_BASE_CSS),
+    StyleguidePage("toast", "Toast（操作への警告・知らせをトーストで出す）", "共通部品", "styleguide/toast.html", _SG_BASE_CSS),
     StyleguidePage("dialog", "ポップアップ", "共通部品", "styleguide/dialog.html", _SG_BASE_CSS),
     StyleguidePage("badge", "badge（状態の札）", "共通部品", "styleguide/badge.html", _SG_BASE_CSS),
     StyleguidePage("stat", "stat（数値タイル。ダッシュボード用）", "共通部品", "styleguide/stat.html", _SG_BASE_CSS),
@@ -3154,7 +3154,7 @@ def _styleguide_form_rows() -> dict[str, Any]:
         "sg_popup_works": FormRows("popup_works", work_fields, work_rows),
         "sg_movable": FormRows("boxes", (FieldDefinition("name", "箱の名前"),), (
             FormRow({"id": 1, "name": "春"}), FormRow({"id": 2, "name": "夏"}),
-        ), hidden_keys=("id",), movable=True),
+        ), hidden_keys=("id",), movable=True, restorable=True),
     }
 
 

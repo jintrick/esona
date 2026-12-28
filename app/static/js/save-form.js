@@ -103,6 +103,7 @@
       form.addEventListener("row-added", () => update(form));
       form.addEventListener("row-removed", () => update(form));
       form.addEventListener("row-moved", () => update(form));
+      form.addEventListener("row-restored", () => update(form));
       form.addEventListener("reset", () => setTimeout(() => update(form), 0));
       update(form);
     }

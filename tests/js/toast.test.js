@@ -142,9 +142,25 @@ describe("Toast", () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it("closes before running the action once, so focus moved by the action stays", () => {
+    const outside = document.querySelector("#outside");
+    outside.focus();
+    const target = document.body.appendChild(document.createElement("input"));
+    let calls = 0;
+    window.Toast.show({ kind: "info", text: "知らせ", action: { label: "戻す", onSelect: () => { calls += 1; target.focus(); } } });
+    const button = [...toasts()[0].querySelectorAll("button")].find((item) => item.textContent === "戻す");
+    button.focus();
+    button.click();
+    expect(toasts()).toHaveLength(0);
+    expect(calls).toBe(1);
+    expect(document.activeElement).toBe(target);
+  });
+
   it.each([
     ["no kind", { text: "警告" }],
-    ["a kind it does not handle", { kind: "info", text: "警告" }],
+    ["a kind it does not handle", { kind: "danger", text: "警告" }],
+    ["an action without a label", { kind: "info", text: "知らせ", action: { label: "", onSelect: () => {} } }],
+    ["an action without a handler", { kind: "info", text: "知らせ", action: { label: "戻す" } }],
     ["an empty text", { kind: "warning", text: "" }],
   ])("throws and shows nothing for %s", (_, options) => {
     expect(() => window.Toast.show(options)).toThrow(TypeError);
