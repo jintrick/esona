@@ -7,11 +7,11 @@
 <dl class="weight-facts" data-print-role="group" data-print-id="{{ prefix }}-facts">
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-latest">
     <dt data-print-role="label">最新</dt>
-    <dd data-print-role="cell" data-print-id="{{ prefix }}-latest-value"><span data-print-role="value">{{ latest.date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.weight }}</span><span data-print-role="unit">kg</span></dd>
+    <dd data-print-role="cell" data-print-id="{{ prefix }}-latest-value"><span data-print-role="value" data-print-part="date">{{ latest.date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.weight }}</span><span data-print-role="unit">kg</span></dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-previous">
     <dt data-print-role="label">前回</dt>
-    <dd data-print-role="cell" data-print-id="{{ prefix }}-previous-value">{% if latest.previous_date %}<span data-print-role="value">{{ latest.previous_date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.previous_weight }}</span><span data-print-role="unit">kg</span>{% endif %}</dd>
+    <dd data-print-role="cell" data-print-id="{{ prefix }}-previous-value">{% if latest.previous_date %}<span data-print-role="value" data-print-part="date">{{ latest.previous_date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.previous_weight }}</span><span data-print-role="unit">kg</span>{% endif %}</dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-diff">
     <dt data-print-role="label">差</dt>
