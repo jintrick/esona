@@ -31,10 +31,10 @@ async function loadFormScript() {
 
 function calendarPage() {
   document.body.innerHTML = `
-    <main data-calendar data-month-url="/calendars/visits/month" data-new-url="/calendars/visits/new">
+    <main data-calendar data-view-url="/calendars/visits/month" data-view-param="month" data-new-url="/calendars/visits/new">
       <button data-calendar-create data-date="2026-11-25">追加</button>
-      <h2 data-calendar-month-label>2026年11月</h2>
-      <div id="calendar-grid"><div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div></div>
+      <h2 data-calendar-view-label>2026年11月</h2>
+      <div id="calendar-grid"><div class="calendar" data-view-value="2026-11" data-view-prev="2026-10" data-view-next="2026-12"></div></div>
       <dialog id="calendar-dialog"><form method="dialog"><h2 data-dialog-title></h2><div data-dialog-info></div><div data-dialog-actions></div><button type="submit">閉じる</button></form><div class="dialog__content" id="calendar-dialog-content"></div></dialog>
     </main>`;
   const dialog = document.getElementById("calendar-dialog");
@@ -74,14 +74,14 @@ describe("calendar dialog", () => {
 
   it("opens the linked admission form from its read-only calendar", async () => {
     document.body.innerHTML = `
-      <main data-calendar data-month-url="/calendars/admissions/month">
-        <div class="calendar-toolbar__month">
-          <button data-calendar-month="2026-10" aria-label="前月を表示">前月</button>
-          <h2 data-calendar-month-label>2026年11月</h2>
-          <button data-calendar-month="2026-12" aria-label="翌月を表示">翌月</button>
+      <main data-calendar data-view-url="/calendars/admissions/month" data-view-param="month">
+        <div class="calendar-toolbar__view">
+          <button data-calendar-view="2026-10" data-calendar-step="prev" aria-label="前月を表示">前月</button>
+          <h2 data-calendar-view-label>2026年11月</h2>
+          <button data-calendar-view="2026-12" data-calendar-step="next" aria-label="翌月を表示">翌月</button>
         </div>
         <div id="calendar-grid">
-          <div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12">
+          <div class="calendar" data-view-value="2026-11" data-view-prev="2026-10" data-view-next="2026-12">
             <a class="calendar-entry__label" href="/calendars/admissions/records/421/99001" data-calendar-edit>[S] 居室 架空利用者</a>
           </div>
         </div>
@@ -94,7 +94,7 @@ describe("calendar dialog", () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => '<div class="calendar" data-month-value="2026-12" data-prev-month="2026-11" data-next-month="2027-01"><a class="calendar-entry__label" href="/calendars/admissions/records/421/99001" data-calendar-edit>[S] 居室 架空利用者</a></div>',
+        text: async () => '<div class="calendar" data-view-value="2026-12" data-view-label="2026年12月" data-view-prev="2026-11" data-view-next="2027-01"><a class="calendar-entry__label" href="/calendars/admissions/records/421/99001" data-calendar-edit>[S] 居室 架空利用者</a></div>',
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -105,7 +105,7 @@ describe("calendar dialog", () => {
     await loadCalendarScript();
 
     document.querySelector('[aria-label="翌月を表示"]').click();
-    await vi.waitFor(() => expect(document.querySelector("[data-calendar-month-label]").textContent).toBe("2026年12月"));
+    await vi.waitFor(() => expect(document.querySelector("[data-calendar-view-label]").textContent).toBe("2026年12月"));
     document.querySelector(".calendar-entry__label").click();
     await vi.waitFor(() => expect(document.querySelector("#calendar-dialog").open).toBe(true));
 
@@ -271,7 +271,7 @@ describe("calendar dialog", () => {
       })
       .mockResolvedValueOnce({
         ok: true, status: 200,
-        text: async () => '<div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div>',
+        text: async () => '<div class="calendar" data-view-value="2026-11" data-view-prev="2026-10" data-view-next="2026-12"></div>',
       });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -367,7 +367,7 @@ describe("calendar dialog", () => {
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => formHtml(true) })
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify({ summary_id: 501, edit_url: "/visit/421/501", print_url: "/visit/421/501/print" }) })
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<form data-save-form data-calendar-form action="/visit/421/501?calendar_dialog=1"><p data-reopened>保存済み</p></form>' })
-      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<div class="calendar" data-month-value="2026-11" data-prev-month="2026-10" data-next-month="2026-12"></div>' });
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<div class="calendar" data-view-value="2026-11" data-view-prev="2026-10" data-view-next="2026-12"></div>' });
     vi.stubGlobal("fetch", fetchMock);
     await loadCalendarScript();
     document.querySelector("[data-calendar-create]").click();
@@ -467,7 +467,7 @@ describe("calendar dialog", () => {
       await vi.waitFor(() => expect(printMock).toHaveBeenCalledOnce());
       expect(dialog.open).toBe(true);
       expect(dialog.querySelector('form[data-calendar-form] [name="hospital"]')?.value).toBe("見本病院");
-      expect(document.querySelector("[data-calendar-month-label]")?.textContent).toBe("2026年11月");
+      expect(document.querySelector("[data-calendar-view-label]")?.textContent).toBe("2026年11月");
       expect(printButton.disabled).toBe(false);
       expect(dialog.querySelector("[data-calendar-error]")).toBeNull();
     },
@@ -581,7 +581,7 @@ describe("calendar dialog", () => {
           </form></div>` })
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify({ edit_url: "/visit/421/501" }) })
       .mockRejectedValueOnce(new Error("reopen failed"))
-      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<div class="calendar" data-month-value="2026-11"></div>' }));
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<div class="calendar" data-view-value="2026-11"></div>' }));
     window.Toast = { show: vi.fn() };
     document.execCommand = vi.fn(() => true);
     await import("../../app/static/js/clipboard.js");
@@ -729,5 +729,76 @@ describe("calendar resident choice", () => {
     content.querySelector('tbody tr[data-ptid="421"] td').click();
 
     await vi.waitFor(() => expect(content.textContent).toContain("i-MEDIC から予定の情報を取得できませんでした。"));
+  });
+});
+
+// 日ごとの表示（送迎予定表）。開始日を断片の取得に使う。
+function daysFragment(value, next, body = "") {
+  return `<div class="calendar-days" data-view-value="${value}" data-view-next="${next}">${body}</div>`;
+}
+
+function daysPage() {
+  document.body.innerHTML = `
+    <main data-calendar data-view-url="/calendars/transport/days" data-view-param="start">
+      <button data-calendar-view="">今日</button>
+      <button data-calendar-view="2026-12-29" data-calendar-step="next">翌日</button>
+      <div id="calendar-grid">${daysFragment("", "2026-12-29", '<a href="/visit/421/501" data-calendar-edit>架空利用者</a>')}</div>
+      <dialog id="calendar-dialog"><form method="dialog"><h2 data-dialog-title></h2><div data-dialog-info></div><div data-dialog-actions></div><button type="submit">閉じる</button></form><div class="dialog__content" id="calendar-dialog-content"></div></dialog>
+    </main>`;
+  const dialog = document.getElementById("calendar-dialog");
+  dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
+  dialog.close = vi.fn(() => dialog.removeAttribute("open"));
+  return dialog;
+}
+
+describe("calendar day view", () => {
+  it("advances one day at a time and returns to today without a start date", async () => {
+    daysPage();
+    const fragment = (value, next) => ({ ok: true, status: 200, text: async () => daysFragment(value, next) });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(fragment("2026-12-29", "2026-12-30"))
+      .mockResolvedValueOnce(fragment("2026-12-30", "2026-12-31"))
+      .mockResolvedValueOnce(fragment("", "2026-12-29"));
+    vi.stubGlobal("fetch", fetchMock);
+    await loadCalendarScript();
+    const next = document.querySelector("[data-calendar-step]");
+    const shown = () => document.querySelector("[data-view-value]").dataset.viewValue;
+
+    next.click();
+    await vi.waitFor(() => expect(shown()).toBe("2026-12-29"));
+    next.click();
+    await vi.waitFor(() => expect(shown()).toBe("2026-12-30"));
+    document.querySelector('[data-calendar-view=""]').click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+
+    const starts = fetchMock.mock.calls.map(([url]) => new globalThis.URL(url).searchParams.get("start"));
+    expect(starts).toEqual(["2026-12-29", "2026-12-30", null]);
+  });
+
+  it("reloads the displayed start date after saving from the dialog", async () => {
+    const dialog = daysPage();
+    const entry = '<a href="/visit/421/501" data-calendar-edit>架空利用者</a>';
+    const form = '<form data-save-form data-calendar-form action="/visit/421/501?calendar_dialog=1"><button type="submit">保存する</button></form>';
+    const days = { ok: true, status: 200, text: async () => daysFragment("2026-12-29", "2026-12-30", entry) };
+    const opened = { ok: true, status: 200, text: async () => form };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(days)
+      .mockResolvedValueOnce(opened)
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify({ edit_url: "/visit/421/501" }) })
+      .mockResolvedValueOnce(opened)
+      .mockResolvedValueOnce(days);
+    vi.stubGlobal("fetch", fetchMock);
+    await loadCalendarScript();
+
+    document.querySelector("[data-calendar-step]").click();
+    await vi.waitFor(() => expect(document.querySelector("[data-view-value]").dataset.viewValue).toBe("2026-12-29"));
+    document.querySelector("[data-calendar-edit]").click();
+    await vi.waitFor(() => expect(dialog.querySelector("form[data-calendar-form]")).not.toBeNull());
+    dialog.querySelector("form[data-calendar-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+
+    const reloaded = new globalThis.URL(fetchMock.mock.calls[4][0]);
+    expect(reloaded.pathname).toBe("/calendars/transport/days");
+    expect(reloaded.searchParams.get("start")).toBe("2026-12-29");
   });
 });

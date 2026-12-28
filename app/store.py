@@ -258,6 +258,38 @@ def list_for_calendar(form_type: str, date_key: str, month_key: str,
         return [dict(row) for row in cur.fetchall()]
 
 
+def list_by_date_field(form_type: str, match_key: str, match_value: str, date_key: str,
+                       start_date: dt.date, end_date: dt.date) -> list[dict[str, Any]]:
+    """field_values の match_key が match_value で、date_key の日付が [start_date, end_date) の未削除の記録。"""
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT id, ptid, external_record_ptid, external_record_id, field_values "
+            "FROM summary WHERE form_type = %s AND deleted_at IS NULL AND field_values ->> %s = %s "
+            "AND field_values ->> %s >= %s AND field_values ->> %s < %s ORDER BY id",
+            (form_type, match_key, match_value, date_key, start_date.isoformat(),
+             date_key, end_date.isoformat()),
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+
+def list_by_external_keys(form_types: list[str], keys: list[tuple[int, str]]) -> list[dict[str, Any]]:
+    """keys（利用者ID と予定の ID の組）の予定に結び付いた、未削除の記録。"""
+    if not keys:
+        return []
+    ptids, record_ids = zip(*keys, strict=True)
+    with db.app_cursor() as cur:
+        cur.execute(
+            "SELECT s.id, s.form_type, s.ptid, s.external_record_ptid, s.external_record_id, s.field_values "
+            "FROM summary s "
+            "JOIN unnest(%s::bigint[], %s::text[]) AS requested(ptid, record_id) "
+            "ON requested.ptid = s.external_record_ptid "
+            "AND requested.record_id = s.external_record_id "
+            "WHERE s.form_type = ANY(%s) AND s.deleted_at IS NULL ORDER BY s.id",
+            (list(ptids), list(record_ids), form_types),
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+
 def list_waiting_list(form_type: str) -> list[dict[str, Any]]:
     """未削除の待機者記録を保存日時の新しい順で返す。"""
     with db.app_cursor() as cur:

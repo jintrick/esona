@@ -7,7 +7,8 @@
   const dialogContent = document.getElementById("calendar-dialog-content");
   const popup = window.DialogContent.attach(dialog);
   window.FormWizard?.guardDialog(dialog);
-  let currentMonth = grid.querySelector(".calendar")?.dataset.monthValue;
+  // 表示の断片の根の要素が持つ、表示中の値（月のカレンダーは月、日ごとの表示は開始日。今日からなら空）。
+  let currentView = grid.querySelector("[data-view-value]")?.dataset.viewValue ?? "";
   const showDeleted = page.querySelector("[data-calendar-show-deleted]");
   let selectedDate = "";
 
@@ -89,20 +90,19 @@
     showDialog(body, focus);
   }
 
-  async function showMonth(month) {
-    const url = new URL(page.dataset.monthUrl, window.location.href);
-    url.searchParams.set("month", month);
+  async function showView(value) {
+    const url = new URL(page.dataset.viewUrl, window.location.href);
+    if (value) url.searchParams.set(page.dataset.viewParam, value);
     const { body } = await responseText(url);
     grid.innerHTML = body;
     applyDeletedVisibility();
-    currentMonth = month;
-    const currentGrid = grid.querySelector(".calendar");
-    const label = document.querySelector("[data-calendar-month-label]");
-    const [year, monthNumber] = month.split("-").map(Number);
-    if (label) label.textContent = `${year}年${monthNumber}月`;
-    for (const button of document.querySelectorAll("[data-calendar-month]")) {
-      button.dataset.calendarMonth = button.getAttribute("aria-label") === "前月を表示"
-        ? currentGrid.dataset.prevMonth : currentGrid.dataset.nextMonth;
+    const view = grid.querySelector("[data-view-value]");
+    currentView = view.dataset.viewValue;
+    const label = document.querySelector("[data-calendar-view-label]");
+    if (label) label.textContent = view.dataset.viewLabel;
+    for (const button of document.querySelectorAll("[data-calendar-step]")) {
+      button.dataset.calendarView = button.dataset.calendarStep === "prev"
+        ? view.dataset.viewPrev : view.dataset.viewNext;
     }
   }
 
@@ -151,7 +151,7 @@
         note = `保存しましたが、入力画面を開き直せませんでした。${error.message}`;
       }
       try {
-        await showMonth(currentMonth);
+        await showView(currentView);
       } catch (error) {
         note = note || `保存しましたが、カレンダーを更新できませんでした。ページを再読み込みしてください。${error.message}`;
       }
@@ -183,7 +183,7 @@
       return;
     }
     if (!response.ok) throw new Error(body || "予定を削除できませんでした。");
-    await showMonth(currentMonth);
+    await showView(currentView);
     popup.close();
   }
 
@@ -214,14 +214,14 @@
   }
 
   page.addEventListener("click", async (event) => {
-    const monthButton = event.target.closest("[data-calendar-month]");
+    const viewButton = event.target.closest("[data-calendar-view]");
     const createButton = event.target.closest("[data-calendar-create]");
     const editLink = event.target.closest("[data-calendar-edit]");
     const deleteButton = event.target.closest("[data-calendar-delete]");
     const printButton = event.target.closest("[data-calendar-print]");
     const guidanceButton = event.target.closest("[data-external-guidance]");
     try {
-      if (monthButton) await showMonth(monthButton.dataset.calendarMonth);
+      if (viewButton) await showView(viewButton.dataset.calendarView);
       else if (createButton) await openNewPicker(createButton.dataset.date);
       else if (guidanceButton) window.RecordActions.showGuidance(guidanceButton);
       else if (editLink) {

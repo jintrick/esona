@@ -784,6 +784,21 @@ def fetch_discharge_calendar(start_date: dt.date, end_date: dt.date) -> list[dic
     )
 
 
+def fetch_transport_schedules(
+    start_date: dt.date, end_date: dt.date, keys: list[tuple[int, str]],
+) -> dict[tuple[int, str], dict[str, Any]]:
+    """入所日か退所日が [start_date, end_date) の有効な入所・SS と、keys の有効な予定を都度読む。
+
+    取り消された予定と、i-MEDIC に無い予定は返さない。在所中で決まっていない退所日は None。
+    """
+    rows = db.imedic_query(
+        "transport_schedules.sql", start_date=start_date, end_date=end_date,
+        ptids=[str(ptid) for ptid, _ in keys],
+        record_ids=[str(record_id) for _, record_id in keys],
+    )
+    return {(int(row["ptid"]), row["record_id"]): row for row in rows}
+
+
 def fetch_admission_import_candidates(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Match Access admission keys to exact i-MEDIC history records in one query."""
     if not records:

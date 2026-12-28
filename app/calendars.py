@@ -1,4 +1,4 @@
-"""帳票を月ごとに並べる共通カレンダー定義と日付処理。"""
+"""帳票や予定を月ごと・日ごとに並べる共通カレンダー定義と日付処理。"""
 
 from __future__ import annotations
 
@@ -63,7 +63,35 @@ class ImedicCalendarDefinition:
         return self.has_waiting_list
 
 
-CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
+@dataclass(frozen=True)
+class DaysCalendarDefinition:
+    """開始日から数日分の予定を、日ごとに並べるカレンダー。帳票を1つに定めず、この画面から予定は作らない。"""
+
+    key: str
+    title: str
+    day_count: int = 3
+
+    @property
+    def has_documents(self) -> bool:
+        return False
+
+    @property
+    def has_waiting_list(self) -> bool:
+        return False
+
+    @property
+    def can_add(self) -> bool:
+        return False
+
+    @property
+    def has_deleted_switch(self) -> bool:
+        return False
+
+
+AnyCalendarDefinition = CalendarDefinition | ImedicCalendarDefinition | DaysCalendarDefinition
+
+
+CALENDARS: dict[str, AnyCalendarDefinition] = {
     "visits": CalendarDefinition(
         key="visits", title="受診予定カレンダー", form_key="visit",
         date_field="visit_date", planned_month_field="planned_month",
@@ -78,6 +106,7 @@ CALENDARS: dict[str, CalendarDefinition | ImedicCalendarDefinition] = {
     "discharges": ImedicCalendarDefinition(
         key="discharges", title="退所カレンダー", form_key="discharge_contact", record_id_field="rireki_id",
     ),
+    "transport": DaysCalendarDefinition(key="transport", title="送迎予定表"),
 }
 
 
@@ -98,6 +127,25 @@ def parse_month(text: str) -> dt.date:
 
 def next_month_start(month_start: dt.date) -> dt.date:
     return (month_start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+
+
+def parse_start(text: str | None, today: dt.date, day_count: int) -> dt.date:
+    """日ごとの表示の開始日「YYYY-MM-DD」。None と空文字は today。
+
+    形式が正しくない・存在しない・表示する日数を足すと日付の上限を超える・today より前なら ValueError。
+    """
+    if not text:
+        return today
+    try:
+        start = dt.date.fromisoformat(text)
+        start + dt.timedelta(days=day_count)
+    except (ValueError, OverflowError) as error:
+        raise ValueError("日付の形式が正しくありません。") from error
+    if len(text) != 10 or start.isoformat() != text:
+        raise ValueError("日付の形式が正しくありません。")
+    if start < today:
+        raise ValueError("今日より前の日付は表示できません。")
+    return start
 
 
 def month_navigation(year: int, month: int) -> dict[str, Any]:

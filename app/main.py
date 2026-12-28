@@ -35,11 +35,12 @@ from app import (
     page_icons,
     resident_picker,
     store,
+    transport_schedule,
     weight_list,
 )
 from app.calendars import (
-    CALENDARS, CalendarDefinition, ImedicCalendarDefinition, calendar_month, month_navigation, next_month_start,
-    japan_today, parse_month, today_month,
+    CALENDARS, AnyCalendarDefinition, CalendarDefinition, DaysCalendarDefinition, ImedicCalendarDefinition,
+    calendar_month, month_navigation, next_month_start, japan_today, parse_month, parse_start, today_month,
 )
 from app.doctype import FORM_DEFINITIONS, FORM_SLUGS, SLUG_OF
 from app.db.migrations import LEGACY_BLOOD_PRESSURE_FIELD_KEYS, LEGACY_BLOOD_PRESSURE_RAW_KEY
@@ -102,6 +103,7 @@ def _nl2br(value: Any) -> Markup:
 
 templates.env.filters["wareki"] = wareki
 templates.env.filters["ymd"] = _ymd
+templates.env.filters["short_time"] = format_short_time
 templates.env.filters["onset"] = _onset
 templates.env.filters["nl2br"] = _nl2br
 
@@ -1066,10 +1068,12 @@ def calendar_record_url(calendar_key: str, ptid: int, record_id: str | int) -> s
     return f"/calendars/{calendar_key}/records/{ptid}/{quote(str(record_id), safe='')}"
 
 
-def _calendar_definition(key: str) -> CalendarDefinition | ImedicCalendarDefinition:
+def _calendar_definition(key: str) -> AnyCalendarDefinition:
     if key not in CALENDARS:
         raise HTTPException(404, "カレンダーが見つかりません。")
     definition = CALENDARS[key]
+    if isinstance(definition, DaysCalendarDefinition):
+        return definition
     if isinstance(definition, CalendarDefinition):
         form = _form(definition.form_key)
         for field_key in (definition.date_field, definition.planned_month_field, definition.order_field, *definition.display_fields):
@@ -1175,6 +1179,40 @@ def _calendar_data(
 
 
 
+def _transport_entry_url(entry: transport_schedule.TransportEntry) -> str:
+    """予定の元の帳票を開く URL。i-MEDIC の予定に結び付く帳票は、そのカレンダーの経路で開く。"""
+    calendar_key = next((
+        key for key, definition in CALENDARS.items()
+        if isinstance(definition, ImedicCalendarDefinition) and definition.form_key == entry.form_key
+    ), None)
+    if calendar_key is None:
+        return summary_url(entry.form_key, entry.ptid, entry.summary_id)
+    return calendar_record_url(calendar_key, entry.ptid, entry.external_record_id)
+
+
+def _days_data(definition: DaysCalendarDefinition, start_text: str | None) -> dict[str, Any]:
+    today = japan_today()
+    try:
+        start = parse_start(start_text, today, definition.day_count)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    days = [
+        {
+            "date": day,
+            "weekday": format_print_date(day.isoformat(), "weekday"),
+            "is_today": day == today,
+            "entries": [{"entry": entry, "url": _transport_entry_url(entry)} for entry in entries],
+        }
+        for day, entries in transport_schedule.read_days(start, definition.day_count)
+    ]
+    return {
+        "days": days,
+        # 今日から表示しているときは空にし、読み直すたびに、その時点の今日から表示する。
+        "value": "" if start == today else start.isoformat(),
+        "next": (start + dt.timedelta(days=1)).isoformat(),
+    }
+
+
 @app.get("/calendars/", response_class=HTMLResponse)
 def calendar_index(request: Request):
     """カレンダーの一覧。各カレンダーへの入口。"""
@@ -1184,12 +1222,15 @@ def calendar_index(request: Request):
 @app.get("/calendars/{calendar_key}", response_class=HTMLResponse)
 def calendar_page(request: Request, calendar_key: str):
     definition = _calendar_definition(calendar_key)
-    month = _calendar_data(definition, today_month())
+    if isinstance(definition, DaysCalendarDefinition):
+        view = {"days_view": _days_data(definition, None)}
+    else:
+        view = {"month": _calendar_data(definition, today_month())}
     icon_key = page_icons.calendar_page_key(definition.key)
     icon_meta = page_icons.get_icon_metadata(icon_key)
     page_icon = {"key": icon_key, "version": icon_meta["version"]} if icon_meta else None
     return templates.TemplateResponse(request, "calendar.html", {
-        "calendar": definition, "month": month, "page_icon": page_icon,
+        "calendar": definition, "page_icon": page_icon, **view,
     })
 
 
@@ -1302,9 +1343,24 @@ def get_page_icon_manifest(page_key: str):
 @app.get("/calendars/{calendar_key}/month", response_class=HTMLResponse)
 def calendar_month_fragment(request: Request, calendar_key: str, month: str):
     definition = _calendar_definition(calendar_key)
+    if isinstance(definition, DaysCalendarDefinition):
+        raise HTTPException(404, "このカレンダーは月の表示がありません。")
     return templates.TemplateResponse(request, "_calendar_grid.html", {
         "calendar": definition, "month": _calendar_data(definition, month),
     })
+
+
+@app.get("/calendars/{calendar_key}/days", response_class=HTMLResponse)
+def calendar_days_fragment(request: Request, calendar_key: str, start: str | None = None):
+    definition = _calendar_definition(calendar_key)
+    if not isinstance(definition, DaysCalendarDefinition):
+        raise HTTPException(404, "このカレンダーは日ごとの表示がありません。")
+    try:
+        view = _days_data(definition, start)
+    except HTTPException as error:
+        # 本文は calendar.js がそのまま画面に表示する。
+        return PlainTextResponse(str(error.detail), status_code=error.status_code)
+    return templates.TemplateResponse(request, "_calendar_days.html", {"days_view": view})
 
 
 def _picker_values(
