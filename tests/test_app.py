@@ -3899,10 +3899,10 @@ def test_resident_list_page_lists_everyone_and_links_to_each_resident(client, pt
     assert page.status_code == 200
     html = page.text
     assert "data-picker-query" in html and _checked_floor(html) == ""
-    rows = re.findall(r'<tr class="([^"]*)" data-href="([^"]+)" data-id="(\d*)"[^>]*data-in="([01])"( hidden)?>', html)
+    rows = re.findall(r'<tr class="([^"]*)" data-row-link="([^"]+)" data-id="(\d*)"[^>]*data-in="([01])"( hidden)?>', html)
     directory = db.imedic_query("resident_directory.sql")
     assert len(rows) == len(directory)                              # 台帳の全員が入っている
-    rendered_rows = _soup(html).select("tr[data-href]")
+    rendered_rows = _soup(html).select("tr[data-row-link]")
     assert [row_href for _, row_href, _, _, _ in rows] == [f"/residents/{row['ptid']}" for row in directory]
     assert [resident_id for _, _, resident_id, _, _ in rows] == [row["resident_number"] or "" for row in directory]
     assert [row.select_one("td.num").get_text(strip=True) for row in rendered_rows] == [

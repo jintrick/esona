@@ -1,4 +1,5 @@
 // 利用者一覧のページ（/residents/）の表（picker.html）と、体重推移表（/weights/）の表（weight_list.html）が読み込む。
+// 行を押すと、その利用者のページへ移る（行の data-row-link。動きは data-table.js）。
 // 利用者を選ぶ場面は、利用者選択のコンポーネント（resident-choice.js）を使う。
 //
 // 表は1つだけで、いつも同じ形をしている。
@@ -57,11 +58,7 @@
     if (group) group.addEventListener('change', () => field.refresh());
     // 「戻る」で戻ったときは、今チェックされているフロアと打った文字で絞り直す。
     window.addEventListener('pageshow', () => field.refresh());
-    table.tBodies[0].addEventListener('click', (e) => {
-      if (e.target.closest('a')) return;                 // 氏名のリンクは、そのままリンクとして働く
-      const row = e.target.closest('tr');
-      if (row && row.dataset.href) window.location.href = row.dataset.href;
-    });
+    // 行を押したときの動き（ページを移す）は data-table.js が行の data-row-link で行う。
     input.focus();
   }
 

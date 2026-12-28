@@ -10,8 +10,8 @@ function listPage() {
   document.body.innerHTML = `
     <main>
       <table class="data-table" id="weight-list"><tbody>
-        <tr data-weight-url="/weights/1"><td data-field="name"><button type="button" class="weight-list__name">架空 1</button></td></tr>
-        <tr data-weight-url="/weights/2"><td data-field="name"><button type="button" class="weight-list__name">架空 2</button></td></tr>
+        <tr data-row-link="/weights/1"><td data-field="name"><button type="button" class="weight-list__name" data-row-link-open>架空 1</button></td></tr>
+        <tr data-row-link="/weights/2"><td data-field="name"><button type="button" class="weight-list__name" data-row-link-open>架空 2</button></td></tr>
       </tbody></table>
       <dialog id="weight-dialog" aria-label="体重の推移">
         <div class="dialog__bar"><h2 class="page-title" data-dialog-title></h2>
@@ -39,6 +39,7 @@ function cardHtml(name) {
 async function loadScripts() {
   vi.resetModules();
   await import("../../app/static/js/dialog-content.js");
+  await import("../../app/static/js/data-table.js");
   await import("../../app/static/js/weight-card.js");
 }
 
@@ -70,7 +71,7 @@ describe("weight card dialog", () => {
     vi.stubGlobal("fetch", fetchMock);
     await loadScripts();
 
-    document.querySelectorAll("tr[data-weight-url]")[0].click();
+    document.querySelectorAll("tr[data-row-link]")[0].click();
     await vi.waitFor(() => expect(dialog.querySelector("[data-dialog-title]").textContent).toBe("架空 1"));
     const sixMonths = content.querySelector('input[value="6m"]');
     sixMonths.checked = true;
@@ -78,7 +79,7 @@ describe("weight card dialog", () => {
     expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(false);
 
     dialog.removeAttribute("open");
-    document.querySelectorAll("tr[data-weight-url]")[1].click();
+    document.querySelectorAll("tr[data-row-link]")[1].click();
     // 2人目のカードが出てから期間を確かめる（1人目のカードが残ったまま判定しない）
     await vi.waitFor(() => expect(dialog.querySelector("[data-dialog-title]").textContent).toBe("架空 2"));
     expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(false);
@@ -90,7 +91,7 @@ describe("weight card dialog", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(cardHtml("架空 1"))));
     await loadScripts();
 
-    document.querySelectorAll("tr[data-weight-url]")[0].click();
+    document.querySelectorAll("tr[data-row-link]")[0].click();
     await vi.waitFor(() => expect(dialog.open).toBe(true));
     const sixMonths = dialog.querySelector('input[value="6m"]');
     sixMonths.checked = true;
@@ -99,7 +100,7 @@ describe("weight card dialog", () => {
     // 画面を開き直す（ページの読み込みをやり直す）
     listPage();
     await loadScripts();
-    document.querySelector("tr[data-weight-url]").click();
+    document.querySelector("tr[data-row-link]").click();
     const content = document.getElementById("weight-card-content");
     await vi.waitFor(() => expect(content.querySelector('[data-weight-period="1m"]')?.hidden).toBe(false));
     expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(true);
@@ -113,12 +114,12 @@ describe("weight card dialog", () => {
     vi.stubGlobal("fetch", fetchMock);
     await loadScripts();
 
-    document.querySelectorAll("tr[data-weight-url]")[0].click();
+    document.querySelectorAll("tr[data-row-link]")[0].click();
     await vi.waitFor(() => expect(dialog.querySelector("#weight-card-content").textContent)
       .toContain("テスト用の失敗本文"));
 
     dialog.removeAttribute("open");
-    document.querySelectorAll("tr[data-weight-url]")[1].click();
+    document.querySelectorAll("tr[data-row-link]")[1].click();
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(String(fetchMock.mock.calls[1][0])).toBe("/weights/2");
   });
@@ -131,7 +132,7 @@ describe("weight card dialog", () => {
     vi.stubGlobal("fetch", fetchMock);
     await loadScripts();
 
-    const [first, second] = document.querySelectorAll("tr[data-weight-url]");
+    const [first, second] = document.querySelectorAll("tr[data-row-link]");
     first.click();
     second.click();
     expect(fetchMock).toHaveBeenCalledTimes(1);

@@ -26,7 +26,7 @@
     </tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr{% if not r.in_residence %} class="is-muted"{% endif %} data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="{{ '1' if r.in_residence else '0' }}" data-ptid="{{ r.ptid }}" data-weight-url="/weights/{{ r.ptid }}"
+      <tr{% if not r.in_residence %} class="is-muted"{% endif %} data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="{{ '1' if r.in_residence else '0' }}" data-ptid="{{ r.ptid }}" data-row-link="/weights/{{ r.ptid }}"
           {%- if not r.in_residence or (default_ward and r.ward != default_ward) %} hidden{% endif %}>
         <td class="num" data-field="id">{{ r.resident_number }}</td>
         {% if r.in_residence %}
@@ -34,7 +34,7 @@
         {% else %}
         <td data-field="room" data-sort-value="~{{ r.discharge_date }}">{% if r.discharge_date %}退所 {{ r.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
         {% endif %}
-        <td data-field="name" data-sort-value="{{ r.kana }}"><button type="button" class="weight-list__name">{{ r.name }}</button></td>
+        <td data-field="name" data-sort-value="{{ r.kana }}"><button type="button" class="weight-list__name" data-row-link-open>{{ r.name }}</button></td>
         <td data-field="sex">{{ r.sex }}</td>
         <td class="num" data-field="weight" data-sort-value="{{ r.weight }}">{{ r.weight }}</td>
         <td class="num" data-field="diff" data-sort-value="{{ r.diff_size }}"{% if r.change %} data-weight-change="{{ r.change }}"{% endif %}>{{ r.diff }}</td>
@@ -45,7 +45,7 @@
     </tbody>
   </table>
 </div>
-{# 行を押すと、その人の体重の推移のカードをポップアップで開く（/weights/{ptid}）。動きは weight-card.js。 #}
+{# 行を押すと、その人の体重の推移のカードをポップアップで開く（/weights/{ptid}）。行の主要なリンク先は data-row-link（動きは data-table.js）。ポップアップで開く動きは weight-card.js。 #}
 {{ ui.dialog("weight-dialog", "体重の推移", content_id="weight-card-content") }}
 <script src="{{ static('js/resident-list.js') }}" defer></script>
 <script src="{{ static('js/weight-card.js') }}" defer></script>
