@@ -2,11 +2,13 @@
    見た目は static/css/pages/weight.css。ここには、表示する項目・並び・まとまりだけを記述する。
    prefix は、その利用者の印刷の名前（data-print-id）の接頭辞。項目ごとの名前は prefix と項目の名前を繋いで作る。 #}
 
+{% import "_ui.html" as ui %}
+{# stale が真なら、「最新」の隣に「1か月以上前」のラベルを表示する。 #}
 {# 最新・前回・差・BMI。項目の間の空けは CSS の余白で行い、単位（kg）は値と別の要素にする。 #}
-{% macro facts(latest, prefix) -%}
+{% macro facts(latest, prefix, stale=false) -%}
 <dl class="weight-facts" data-print-role="group" data-print-id="{{ prefix }}-facts">
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-latest">
-    <dt data-print-role="label">最新</dt>
+    <dt><span data-print-role="label">最新</span>{% if stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}</dt>
     <dd data-print-role="cell" data-print-id="{{ prefix }}-latest-value"><span data-print-role="value" data-print-part="date">{{ latest.date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.weight }}</span><span data-print-role="unit">kg</span></dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-previous">

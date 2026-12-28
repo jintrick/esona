@@ -22,7 +22,7 @@
 .weight-chart__point { fill: var(--color-muted); r: 3.5px; }
 .weight-chart__point--latest { fill: var(--color-accent); r: 5px; }
 
-.weight-facts dd > span + span { margin-left: var(--space-1); }
+.weight-facts dd > span + span, .weight-facts dt > span + span { margin-left: var(--space-1); }
 .weight-card__room { margin-left: var(--space-1); }
 
 /* 印刷用のページ（weight_print.html）。操作の帯は no-print で印刷されない。 */
