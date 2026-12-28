@@ -203,21 +203,32 @@ def test_stale_label_is_on_from_one_month_before_the_same_day(today, measured_on
 def fake_readings(monkeypatch):
     people = [_person(1, ward="2Fフロア"), _person(2, ward="3Fフロア"),
               {**_person(3, in_residence=False, ward="2Fフロア"), "discharge_date": "2026-05-01"}]
+    # 退所した人（3）にも測定値を用意する。一覧が退所した人の体重を読んでいれば、ここから値が出て失敗する。
     measurements = {
         1: {"weight": Decimal("50.0"), "weight_date": "2026-09-03", "previous_weight": Decimal("49.0"), "height": Decimal("160")},
         2: {"weight": Decimal("45.25"), "weight_date": "2026-08-17", "previous_weight": None, "height": None},
+        3: {"weight": Decimal("52.0"), "weight_date": "2026-04-01", "previous_weight": Decimal("53.0"), "height": Decimal("160")},
     }
+    requested: list[list[int]] = []
+
+    def read_measurements(ptids):
+        requested.append(sorted(ptids))
+        return {k: dict(v) for k, v in measurements.items() if k in ptids}
+
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [dict(p) for p in people])
-    monkeypatch.setattr(importer, "fetch_body_measurements", lambda ptids: {k: dict(v) for k, v in measurements.items()})
+    monkeypatch.setattr(importer, "fetch_body_measurements", read_measurements)
     monkeypatch.setattr(main, "_operator_ward_match", lambda request, names: None)
-    return people, measurements
+    return people, measurements, requested
 
 
 def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings):
+    _, _, requested = fake_readings
     with TestClient(main.app) as client:
         response = client.get("/weights/", params={"ward": "2Fフロア"})
         assert response.status_code == 200
         page = BeautifulSoup(response.text, "html.parser")
+
+        assert requested == [[1, 2]], "体重は在所中の人の分だけ読む（退所した人の体重は一覧では読まない）"
 
         rows = {row["data-id"]: row for row in page.select("#weight-list tbody tr")}
         assert set(rows) == {"1001", "1002", "1003"}, "在所中の方と、打って探すための退所した方が並ぶ"
@@ -225,6 +236,8 @@ def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings
         assert rows["1002"].get("hidden") is not None, "別のフロアの方は隠れる"
         assert rows["1003"].get("hidden") is not None, "退所した方は、打つまで最初は隠れる"
         assert rows["1003"].get("data-in") == "0" and rows["1003"].get("data-weight-url") == "/weights/3"
+        for name in ("weight", "diff", "weight-date", "bmi"):
+            assert rows["1003"].select_one(f'[data-field="{name}"]').get_text(strip=True) == "", f"退所した人の{name}は空"
         assert rows["1001"].get("data-kana") == "カクウ 1"
         assert rows["1001"].get("data-ward") == "2Fフロア"
 
