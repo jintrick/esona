@@ -44,20 +44,18 @@
    sortable を偽にすると、並べ替えの操作を付けない（印刷）。 #}
 {% macro history(rows, period_label, prefix, sortable=true) -%}
 <table class="data-table weight-history"{% if not sortable %} data-sort="off"{% endif %}>
-  <thead><tr><th>日付</th><th class="num">体重(kg)</th><th>前回日付</th><th class="num">前回体重(kg)</th><th class="num">差(kg)</th><th class="num">BMI</th></tr></thead>
+  <thead><tr><th>日付</th><th class="num">体重(kg)</th><th class="num">前回との差(kg)</th><th class="num">BMI</th></tr></thead>
   <tbody>
   {% for r in rows %}
     {% set row_id = prefix ~ "-history-" ~ loop.index %}
     <tr data-print-role="row" data-print-id="{{ row_id }}">
       <td data-sort-value="{{ r.date }}" data-print-role="cell" data-print-id="{{ row_id }}-date">{{ r.date|ymd }}</td>
       <td class="num" data-print-role="cell" data-print-id="{{ row_id }}-weight">{{ r.weight }}</td>
-      <td data-sort-value="{{ r.previous_date }}" data-print-role="cell" data-print-id="{{ row_id }}-previous-date">{{ r.previous_date|ymd }}</td>
-      <td class="num" data-print-role="cell" data-print-id="{{ row_id }}-previous-weight">{{ r.previous_weight }}</td>
       <td class="num" data-weight-change="{{ r.change }}" data-print-role="cell" data-print-id="{{ row_id }}-diff">{{ r.diff }}</td>
       <td class="num" data-print-role="cell" data-print-id="{{ row_id }}-bmi">{{ r.bmi }}</td>
     </tr>
   {% else %}
-    <tr><td colspan="6" data-print-role="cell" data-print-id="{{ prefix }}-history-empty">{{ period_label }}内に測定記録はありません</td></tr>
+    <tr><td colspan="4" data-print-role="cell" data-print-id="{{ prefix }}-history-empty">{{ period_label }}内に測定記録はありません</td></tr>
   {% endfor %}
   </tbody>
 </table>
