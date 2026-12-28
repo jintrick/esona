@@ -15,24 +15,23 @@
   <div class="toolbar no-print">
     {{ ui.incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
     {{ ui.switcher("ward", options, selected=default_ward, label="フロア", floor_memory=true, floor_url="ward") }}
-    <span class="text-note">表示 <span data-picker-count>{{ rows|length }}</span>名</span>
   </div>
   <p class="text-note" data-picker-note data-search-note="全フロアから探しています。" hidden></p>
   <table class="data-table" id="weight-list">
     <thead><tr>
-      <th class="num">ID</th><th>氏名</th><th>居室</th><th>性別</th><th class="num">体重(kg)</th><th>測定日</th><th class="num">前回との差(kg)</th><th class="num">BMI</th>
+      <th class="num">ID</th><th>居室</th><th>氏名</th><th>性別</th><th class="num">体重(kg)</th><th class="num">前回との差(kg)</th><th>測定日</th><th class="num">BMI</th>
     </tr></thead>
     <tbody>
     {% for r in rows %}
       <tr data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="1" data-weight-url="/weights/{{ r.ptid }}"
           {%- if default_ward and r.ward != default_ward %} hidden{% endif %}>
         <td class="num" data-field="id">{{ r.resident_number }}</td>
-        <td data-field="name" data-sort-value="{{ r.kana }}"><button type="button" class="weight-list__name">{{ r.name }}</button></td>
         <td data-field="room">{{ r.room_bed }}</td>
+        <td data-field="name" data-sort-value="{{ r.kana }}"><button type="button" class="weight-list__name">{{ r.name }}</button></td>
         <td data-field="sex">{{ r.sex }}</td>
         <td class="num" data-field="weight" data-sort-value="{{ r.weight }}">{{ r.weight }}</td>
-        <td data-field="weight-date" data-sort-value="{{ r.weight_date }}">{{ r.weight_date|ymd }}{% if r.stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</td>
         <td class="num" data-field="diff" data-sort-value="{{ r.diff_size }}"{% if r.change %} data-weight-change="{{ r.change }}"{% endif %}>{{ r.diff }}</td>
+        <td data-field="weight-date" data-sort-value="{{ r.weight_date }}">{{ r.weight_date|ymd }}{% if r.stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</td>
         <td class="num" data-field="bmi" data-sort-value="{{ r.bmi }}">{{ r.bmi }}</td>
       </tr>
     {% endfor %}
