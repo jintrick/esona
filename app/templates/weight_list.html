@@ -16,6 +16,8 @@
   <div class="toolbar no-print">
     {{ ui.incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
     {{ ui.switcher("ward", options, selected=default_ward, label="フロア", floor_memory=true, floor_url="ward") }}
+    {{ ui.button("全体印刷", kind="secondary", attrs='data-weight-print-list="all" disabled') }}
+    {{ ui.button("簡易全体印刷", kind="secondary", attrs='data-weight-print-list="summary" disabled') }}
   </div>
   <p class="text-note" data-picker-note hidden></p>
   <table class="data-table" id="weight-list">
@@ -24,7 +26,7 @@
     </tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr{% if not r.in_residence %} class="is-muted"{% endif %} data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="{{ '1' if r.in_residence else '0' }}" data-weight-url="/weights/{{ r.ptid }}"
+      <tr{% if not r.in_residence %} class="is-muted"{% endif %} data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="{{ '1' if r.in_residence else '0' }}" data-ptid="{{ r.ptid }}" data-weight-url="/weights/{{ r.ptid }}"
           {%- if not r.in_residence or (default_ward and r.ward != default_ward) %} hidden{% endif %}>
         <td class="num" data-field="id">{{ r.resident_number }}</td>
         {% if r.in_residence %}
@@ -47,5 +49,6 @@
 {{ ui.dialog("weight-dialog", "体重の推移", content_id="weight-card-content") }}
 <script src="{{ static('js/resident-list.js') }}" defer></script>
 <script src="{{ static('js/weight-card.js') }}" defer></script>
+<script src="{{ static('js/weight-print.js') }}" defer></script>
 {% endif %}
 {% endblock %}

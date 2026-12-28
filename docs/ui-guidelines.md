@@ -68,6 +68,7 @@
 | ホーム（`/`） | esona（現在位置） |
 | 利用者一覧（`/residents/`） | esona › 利用者一覧 |
 | 体重推移表（`/weights/`） | esona › 体重推移表 |
+| 体重推移表の印刷（`/weights/print`） | esona › 体重推移表 › 印刷 |
 | 利用者のページ | esona › 利用者一覧 › [ID + 利用者名] |
 | 利用者ごとの帳票の一覧 | esona › 利用者一覧 › [ID + 利用者名] › [帳票名] |
 | 帳票の入力・印刷 | esona › 利用者一覧 › [ID + 利用者名] › [帳票名] › [記載日。新規なら「新規作成」] |
@@ -236,6 +237,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/residents/{ptid}` | その方のサマリーの履歴 |
 | `/weights/?ward=` | 体重推移表。在所者の最新の体重と前回との差を1人1行で見る。打って探すと退所した人も出る（体重・差・測定日・BMI は空で、居室の欄に退所日）。開くたびに i-MEDIC から読み、結果は保持しない。`ward` は選んだフロア（空は「すべて」） |
 | `/weights/{ptid}` | 体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から全記録を読み、結果は保持しない |
+| `/weights/print?kind=&ptids=&period=` | 体重推移表の印刷用のページ。`kind` は `individual`（個別。1利用者）・`all`（全体。一覧で表示されている在所中の利用者全員）・`summary`（簡易全体。グラフと履歴を表示しない）。`ptids` はカンマ区切りの利用者（内部キー）の一覧で、渡された順に並べる。`period` は `1m`（省略時）・`3m`・`6m`・`1y`・`all`。開くたびに i-MEDIC から読み、結果は保持しない |
 | `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
 | `/ns_summary/pick` | ホームのポップアップに入れる利用者選択（HTML 断片。ページではない） |
 | `/ns_summary/{ptid}` | 新規作成（選んだら、すぐ入力画面） |

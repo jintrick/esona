@@ -139,3 +139,23 @@ describe("weight card dialog", () => {
     await vi.waitFor(() => expect(document.getElementById("weight-dialog").querySelector("[data-dialog-title]").textContent).toContain("架空 1"));
   });
 });
+
+describe("weight card print button", () => {
+  it("opens the print page for this resident in the chosen period", async () => {
+    const dialog = listPage();
+    Object.defineProperty(window, "location", { configurable: true, writable: true, value: { href: "http://localhost/weights/" } });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(
+      cardHtml("架空 1").replace("</h2>", '</h2><div class="weight-card__actions"><button type="button" data-weight-print="1">印刷</button></div>'),
+    )));
+    await loadScripts();
+
+    document.querySelector(".weight-list__name").click();
+    await vi.waitFor(() => expect(dialog.open).toBe(true));
+    const sixMonths = dialog.querySelector('input[value="6m"]');
+    sixMonths.checked = true;
+    sixMonths.dispatchEvent(new Event("change", { bubbles: true }));
+    dialog.querySelector("[data-weight-print]").click();
+
+    expect(window.location.href).toBe("/weights/print?kind=individual&ptids=1&period=6m");
+  });
+});

@@ -1,7 +1,7 @@
-// 体重推移表（/weights/）の行を押すと、その人の体重の推移のカードをポップアップで開く（/weights/{ptid}）。
+// 体重推移表（/weights/）の行を押すと、その利用者の体重の推移のカードをポップアップで開く（/weights/{ptid}）。
 // 行の余白でも、氏名のボタンでも開く。ページは移らないので、フロア・検索・並べ替えは開く前のまま。
 // 期間は、開いている間と次に開いたカードに引き継ぐ（最初は1か月）。画面を開き直すと1か月に戻る。
-// 読み込み中に別の行を押しても開き直さない（応答の順が入れ替わって別の人のカードが出るのを防ぐ）。
+// 読み込み中に別の行を押しても開き直さない（応答の順が入れ替わって別の利用者のカードが出るのを防ぐ）。
 (() => {
   'use strict';
   const table = document.getElementById('weight-list');
@@ -32,6 +32,14 @@
     if (!(input instanceof HTMLInputElement) || input.name !== 'weight-range' || !input.checked) return;
     range = input.value;
     applyRange(content);
+  });
+
+  // 「印刷」は、選んでいる期間で、その利用者のみを対象とする印刷用のページを開く。
+  content.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-weight-print]');
+    if (!button) return;
+    window.location.href = '/weights/print?kind=individual&ptids=' + encodeURIComponent(button.dataset.weightPrint)
+      + '&period=' + encodeURIComponent(range);
   });
 
   table.tBodies[0].addEventListener('click', async (event) => {

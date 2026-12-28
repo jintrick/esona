@@ -1492,6 +1492,52 @@ def weight_list_page(request: Request, ward: str | None = None):
     }, status_code=503 if unreadable else 200)
 
 
+def _print_ptids(raw: str) -> list[int]:
+    """印刷する利用者の ptid（カンマ区切り）。重複は最初の1つにし、渡された順を保つ。数字でなければ 400。"""
+    ids: list[int] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not (part.isascii() and part.isdigit()):
+            raise HTTPException(400, "利用者の指定が正しくありません。")
+        if int(part) not in ids:
+            ids.append(int(part))
+    if not ids:
+        raise HTTPException(400, "利用者の指定が正しくありません。")
+    return ids
+
+
+@app.get("/weights/print", response_class=HTMLResponse)
+def weight_print_page(request: Request, kind: str, ptids: str, period: str = "1m"):
+    """体重推移表の印刷用のページ。kind は individual（個別）・all（全体）・summary（簡易全体）。
+    ptids の順に並べる。期間は period（1m・3m・6m・1y・all）。開くたびに i-MEDIC から読み、結果は保持しない。"""
+    if kind not in weight_list.PRINT_KINDS:
+        raise HTTPException(400, "印刷の種類が正しくありません。")
+    if period not in weight_list.PERIOD_KEYS:
+        raise HTTPException(400, "期間が正しくありません。")
+    ids = _print_ptids(ptids)
+    unreadable = False
+    cards: list[dict[str, Any]] = []
+    try:
+        directory = {p["ptid"]: p for p in importer.fetch_resident_directory()}
+        people = []
+        for ptid in ids:
+            if ptid not in directory:
+                raise HTTPException(404, "利用者が見つかりません。")
+            people.append(directory[ptid])
+        histories = importer.fetch_weight_histories(ids)
+        heights = {ptid: m.get("height") for ptid, m in importer.fetch_body_measurements(ids).items()}
+        cards = weight_list.print_cards(people, histories, heights, period=period, today=japan_today())
+    except psycopg2.Error:
+        logger.exception("体重推移表の印刷の i-MEDIC の読み取りに失敗しました")
+        unreadable = True
+    return templates.TemplateResponse(request, "weight_print.html", {
+        "kind": kind, "cards": cards, "unreadable": unreadable,
+        "ptids": ",".join(str(i) for i in ids),
+        "ranges": [{"value": k, "label": v} for k, v in weight_list.PERIODS],
+        "period_key": period,
+    }, status_code=503 if unreadable else 200)
+
+
 @app.get("/weights/{ptid}", response_class=HTMLResponse)
 def weight_card(request: Request, ptid: int):
     """体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から読み、結果は保持しない。"""

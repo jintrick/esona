@@ -157,6 +157,9 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     assert weight_card.status_code == 200
     pages.append({"name": "weight-list-card-dialog",
                   "html": _insert_into_empty_element(weight_list, "weight-card-content", weight_card.text)})
+    # 体重推移表の印刷（個別・全体・簡易全体）。ptid は名簿にある人
+    for kind in ("individual", "all", "summary"):
+        get_page(f"weight-print-{kind}", f"/weights/print?kind={kind}&ptids={ptid}&period=all")
     get_page("nursing-records-empty", f"/residents/{ptid}/ns_summary")
     get_page("care-records-empty", f"/residents/{ptid}/cw_summary")
     get_page("disease-records-empty", f"/residents/{ptid}/specified_disease")
