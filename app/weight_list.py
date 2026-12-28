@@ -279,7 +279,8 @@ def print_cards(people: Sequence[Mapping[str, Any]], histories: Mapping[int, Seq
     histories : fetch_weight_histories の結果。記録の無い利用者はキーが無い。
     heights   : 最新の身長（fetch_body_measurements の height）。
     period    : 選んだ期間（PERIOD_KEYS のどれか）。
-    返す値: ptid・利用者ID・氏名・居室・在所中か・1か月以上前か・最新・選んだ期間（rows・chart）。
+    返す値: ptid・利用者ID（resident_number）・氏名（name）・居室（room）・ベッド（bed）・在所中か（in_residence）・
+    1か月以上前か（stale）・最新（latest）・期間の切り替えの選択肢（ranges）・選んだ期間（period: rows・chart）。
     """
     cards: list[dict[str, Any]] = []
     for person in people:
@@ -294,7 +295,6 @@ def print_cards(people: Sequence[Mapping[str, Any]], histories: Mapping[int, Seq
             "name": person.get("name") or "",
             "room": person.get("room") or "",
             "bed": person.get("bed") or "",
-            "room_bed": _room_bed(person),
             "in_residence": bool(person["in_residence"]),
             "stale": bool(person["in_residence"] and latest is not None and is_stale(latest["date"], today)),
             "latest": latest,

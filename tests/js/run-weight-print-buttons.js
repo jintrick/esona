@@ -16,14 +16,18 @@ const { document, HTMLDialogElement } = win;
 HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
 HTMLDialogElement.prototype.close = function close() { this.open = false; };
 
-// 移動しようとした URL を記録する。jsdom は移動を扱えないため、location だけを差し替える。
+// 移動しようとした URL を記録する。jsdom は移動を扱えないため、location と window.open を差し替える。
+// 移動の書き方は、代入（location.href）・location.assign・window.open のどれでもよい。
 const moves = [];
 const location = {
   pathname: "/weights/",
   search: "",
   set href(value) { moves.push(String(value)); },
   get href() { return "http://localhost/weights/"; },
+  assign(value) { moves.push(String(value)); },
+  replace(value) { moves.push(String(value)); },
 };
+const open = (value) => { moves.push(String(value)); return null; };
 
 // カードの取得（ポップアップに入れる HTML）は、用意した HTML を返す。
 win.fetch = async (url) => {
@@ -37,6 +41,7 @@ win.fetch = async (url) => {
 const proxy = new Proxy(win, {
   get(target, prop) {
     if (prop === "location") return location;
+    if (prop === "open") return open;
     const value = Reflect.get(target, prop);
     return typeof value === "function" ? value.bind(target) : value;
   },
@@ -57,17 +62,19 @@ async function waitFor(check) {
   assert.fail("待った状態にならなかった");
 }
 
+// 職員が画面で見分ける名前（ボタンの文字）でボタンを特定する。
 function buttonNamed(root, name) {
   const found = Array.from(root.querySelectorAll("button")).filter((b) => b.textContent.trim() === name);
   assert.equal(found.length, 1, `「${name}」のボタンが1つある`);
   return found[0];
 }
 
+// 一覧で、利用者の氏名が表示されているボタンを押す（氏名のボタン）。
 function nameButton(residentName) {
-  const row = Array.from(document.querySelectorAll("#weight-list tbody tr"))
-    .find((tr) => tr.textContent.includes(residentName));
-  assert.ok(row, `一覧に「${residentName}」の行がある`);
-  return row.querySelector("button.weight-list__name");
+  const found = Array.from(document.querySelectorAll("#weight-list button"))
+    .filter((b) => b.textContent.trim() === residentName);
+  assert.equal(found.length, 1, `一覧に「${residentName}」の氏名のボタンが1つある`);
+  return found[0];
 }
 
 const opened = [];
@@ -86,8 +93,9 @@ pressAndRecord("簡易全体印刷", buttonNamed(document, "簡易全体印刷")
 const dialog = document.getElementById("weight-dialog");
 for (const residentName of ["架空 1", "架空 2"]) {
   nameButton(residentName).click();
-  await waitFor(() => dialog.querySelector("[data-dialog-title]")?.textContent.includes(residentName) === true
-    && dialog.querySelector("[data-weight-print]") !== null);
+  // 開いているポップアップに、その利用者の氏名と「印刷」のボタンが表示されるまで待つ
+  await waitFor(() => dialog.textContent.includes(residentName) && [...dialog.querySelectorAll("button")]
+    .some((b) => b.textContent.trim() === "印刷"));
   pressAndRecord(`${residentName}のカードの印刷`, buttonNamed(dialog, "印刷"));
   dialog.close();
 }
