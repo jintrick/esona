@@ -149,9 +149,14 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
                   "html": _insert_into_empty_element(dashboard, "picker-dialog-content", picker.text)})
     # 項目が無いグループと、グループの設定を保存できなかった画面（422・409）
     with db.app_cursor() as cur:
-        cur.execute("SELECT g.id FROM home_group g LEFT JOIN home_group_item i ON i.group_id = g.id "
-                    "WHERE i.group_id IS NULL ORDER BY g.id LIMIT 1")
-        get_page("home-group-empty", f"/home/{cur.fetchone()['id']}")
+        cur.execute("INSERT INTO home_group (name, position) "
+                    "SELECT '見本', COALESCE(MAX(position), 0) + 1 FROM home_group RETURNING id")
+        empty_group_id = cur.fetchone()["id"]
+    try:
+        get_page("home-group-empty", f"/home/{empty_group_id}")
+    finally:
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM home_group WHERE id = %s", (empty_group_id,))
     for name, data, status in (
         ("home-groups-error", {"groups-0-id": "", "groups-0-items": "page:residents"}, 422),
         ("home-groups-conflict", {"groups-0-id": "", "groups-0-name": "見本", "_save_version": "0"}, 409),

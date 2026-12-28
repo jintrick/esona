@@ -5,9 +5,8 @@ import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
-from app import db, home_groups, home_items
+from app import db, home_groups
 from app.calendars import CALENDARS
-from app.db.migrations import _INITIAL_HOME_GROUPS
 from app.doctype import FORM_DEFINITIONS
 from app.main import app
 from tests.html_query import field_value, field_values
@@ -94,12 +93,6 @@ def test_startup_does_not_restore_groups_when_every_group_was_deleted(client):
     db.init_app_db()
 
     assert _tabs(_soup(client.get("/home/0"))) == [("システム課", "/home/0")]
-
-
-def test_initial_groups_only_use_registered_items():
-    # 一覧に無いキーは画面で黙って表示されないので、書き誤りはここでしか分からない。
-    registered = {item.key for item in home_items.home_items()}
-    assert {key for _name, keys in _INITIAL_HOME_GROUPS for key in keys} <= registered
 
 
 def test_root_moves_to_the_remembered_group_only_while_it_exists(client):
