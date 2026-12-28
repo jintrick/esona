@@ -53,8 +53,8 @@ def _entries(page):
 
 
 def _form_data(client):
-    """システム課のタブのフォームを、表示されている値のまま送る内容にする。"""
-    form = _soup(client.get("/home/0")).select_one('form[action="/home/0"]')
+    """グループの設定のフォームを、表示されている値のまま送る内容にする。"""
+    form = _soup(client.get("/settings/home-groups")).select_one('form[action="/settings/home-groups"]')
     rows = []
     for row in form.select("ol > li"):
         hidden = row.select_one('input[type="hidden"]')
@@ -71,7 +71,7 @@ def _post(client, version, rows):
     data = {"_save_version": version}
     for number, row in enumerate(rows):
         data.update({f"groups-{number}-{key}": value for key, value in row.items()})
-    return client.post("/home/0", data=data, follow_redirects=False)
+    return client.post("/settings/home-groups", data=data, follow_redirects=False)
 
 
 def test_startup_does_not_restore_groups_that_staff_renamed_or_deleted(client):
@@ -184,4 +184,6 @@ def test_system_group_has_every_calendar_and_form_and_cannot_be_edited(client):
     }
 
     assert expected <= _entries(page)
+    settings_link = page.select_one('main a.btn[href="/settings/home-groups"]')
+    assert client.get(settings_link["href"]).status_code == 200
     assert "0" not in [row["id"] for row in _form_data(client)[1]]

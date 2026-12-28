@@ -147,6 +147,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     assert picker.status_code == 200
     pages.append({"name": "dashboard-picker-dialog",
                   "html": _insert_into_empty_element(dashboard, "picker-dialog-content", picker.text)})
+    get_page("settings-home-groups", "/settings/home-groups")
     # 項目が無いグループと、グループの設定を保存できなかった画面（422・409）
     with db.app_cursor() as cur:
         cur.execute("INSERT INTO home_group (name, position) "
@@ -161,7 +162,7 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
         ("home-groups-error", {"groups-0-id": "", "groups-0-items": "page:residents"}, 422),
         ("home-groups-conflict", {"groups-0-id": "", "groups-0-name": "見本", "_save_version": "0"}, 409),
     ):
-        response = client.post("/home/0", data=data)
+        response = client.post("/settings/home-groups", data=data)
         assert response.status_code == status
         pages.append({"name": name, "html": response.text})
     get_page("calendars-index", "/calendars/")

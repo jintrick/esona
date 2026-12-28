@@ -69,6 +69,7 @@ def home_items() -> tuple[HomeItem, ...]:
         HomeItem("page:residents", "利用者一覧", "resident", href="/residents/"),
         HomeItem("page:weights", "体重推移表", "resident", href="/weights/"),
         HomeItem("page:icon_settings", "ページアイコン設定", "setting", href="/settings/icons"),
+        HomeItem("page:home_group_settings", "グループの設定", "setting", href="/settings/home-groups"),
     )
 
 

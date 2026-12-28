@@ -599,11 +599,11 @@ def home(request: Request):
 @app.get("/home/{group_id}", response_class=HTMLResponse)
 def home_group_page(request: Request, group_id: int):
     """グループのページ。無い番号（削除したグループ）は / へ移る。"""
-    version, groups = home_groups.read_groups()
+    _version, groups = home_groups.read_groups()
     group = next((group for group in groups if group.id == group_id), None)
     if group is None:
         return RedirectResponse("/", status_code=303)
-    return _render_home(request, group, groups, version=version)
+    return _render_home(request, group, groups)
 
 
 _HOME_GROUP_FIELD = re.compile(r"groups-(\d+)-\w+")
@@ -623,40 +623,48 @@ def _home_group_form_rows(rows: list[FormRow]) -> FormRows:
 
 
 def _render_home(
-    request: Request, group: home_groups.HomeGroup, groups: list[home_groups.HomeGroup], *,
-    version: int | str | None, rows: list[FormRow] | None = None, errors: dict[str, list[str]] | None = None,
-    save_conflict: bool = False, status_code: int = 200,
+    request: Request, group: home_groups.HomeGroup, groups: list[home_groups.HomeGroup],
 ) -> HTMLResponse:
-    """rows・errors は、保存できなかったときに送られた内容を残すためのもの。"""
-    context: dict[str, Any] = {
+    return templates.TemplateResponse(request, "dashboard.html", {
         "group": group,
         "groups": groups,
         "sections": home_items.sections_for(group.item_keys),
-    }
-    if group.id == home_groups.SYSTEM_GROUP_ID:
-        if rows is None:
-            rows = [
-                FormRow({"id": saved.id, "name": saved.name, "items": sorted(saved.item_keys)})
-                for saved in groups if saved.item_keys is not None
-            ]
-        errors = errors or {}
-        context.update({
+    })
+
+
+def _render_settings_home_groups(
+    request: Request, *, version: int | str | None, rows: list[FormRow],
+    errors: dict[str, list[str]] | None = None, save_conflict: bool = False, status_code: int = 200,
+) -> HTMLResponse:
+    """rows・errors は、保存できなかったときに送られた内容を残すためのもの。"""
+    errors = errors or {}
+    return templates.TemplateResponse(
+        request, "settings_home_groups.html", {
             "group_rows": _home_group_form_rows(rows),
             "errors": errors,
             "labels": {key: "グループ名" for key in errors},
             "save_version": version,
             "save_conflict": save_conflict,
             "save_version_missing": _parse_save_version(version) is None,
-        })
-    return templates.TemplateResponse(
-        request, "dashboard.html", context, status_code=status_code,
+        },
+        status_code=status_code,
         headers=_SAVE_CONFLICT_HEADER if save_conflict else None,
     )
 
 
-@app.post(f"/home/{home_groups.SYSTEM_GROUP_ID}", response_class=HTMLResponse)
+@app.get("/settings/home-groups", response_class=HTMLResponse)
+def settings_home_groups(request: Request):
+    version, groups = home_groups.read_groups()
+    rows = [
+        FormRow({"id": saved.id, "name": saved.name, "items": sorted(saved.item_keys)})
+        for saved in groups if saved.item_keys is not None
+    ]
+    return _render_settings_home_groups(request, version=version, rows=rows)
+
+
+@app.post("/settings/home-groups", response_class=HTMLResponse)
 async def save_home_groups(request: Request):
-    """システム課のタブの「グループの設定」を、まとめて保存する。"""
+    """グループの設定を、まとめて保存する。"""
     form = await request.form()
     numbers = sorted({int(match[1]) for name in form if (match := _HOME_GROUP_FIELD.fullmatch(name))})
     rows: list[FormRow] = []
@@ -689,11 +697,10 @@ async def save_home_groups(request: Request):
         except SaveConflict:
             status_code = 409
         else:
-            return RedirectResponse(f"/home/{home_groups.SYSTEM_GROUP_ID}#saved", status_code=303)
-    # タブは DB の今の内容、フォームは送られた内容を表示する。版は送られたものを残し、再送で上書きさせない。
-    _version, groups = home_groups.read_groups()
-    return _render_home(
-        request, groups[-1], groups, version=raw_version, rows=rows, errors=errors,
+            return RedirectResponse("/settings/home-groups#saved", status_code=303)
+    # フォームは送られた内容を表示する。版も送られたものを残し、再送で上書きさせない。
+    return _render_settings_home_groups(
+        request, version=raw_version, rows=rows, errors=errors,
         save_conflict=status_code == 409, status_code=status_code,
     )
 

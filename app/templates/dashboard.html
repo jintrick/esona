@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}ホーム{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% if group_rows %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endif %}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% endblock %}
 {% block main %}
 {{ ui.page_title("ホーム") }}
 {# 番号は home-group.js が Cookie に覚える。 #}
@@ -23,7 +23,6 @@
     {% endfor %}
   </div>
   {% endif %}
-  {% if section.key == "setting" and group_rows %}{% include "_home_group_settings.html" %}{% endif %}
 {% endcall %}
 {% else %}
   <p class="text-note">まだ項目がありません。</p>
