@@ -1,6 +1,6 @@
 """送迎予定表の予定の条件と、日ごとの組み立て。
 
-保存済みの帳票と i-MEDIC を、呼ぶたびに読む。条件の説明は docs/summary_field_mapping.md の「16. 送迎予定表」。
+保存済みの帳票、i-MEDIC、リハ送迎の設定を、呼ぶたびに読む。条件の説明は docs/summary_field_mapping.md の「16. 送迎予定表」。
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
-from app import importer, store
+from app import importer, rehab_transport, store
 from app.doctype.visit.visit import OFFICIAL_CAR
 from app.forms.transport_ticket import PUBLIC_CAR
 
@@ -37,7 +37,7 @@ class TransportRule:
     imedic_label: str = ""
 
 
-# 並びは、出発時刻が同じ予定の表示順でもある。
+# 並びは、出発時刻が同じ予定の表示順でもある。リハ送迎は、これらの後に並べる。
 RULES: tuple[TransportRule, ...] = (
     TransportRule("受診", "visit", "transport", OFFICIAL_CAR, "visit_date", "departure_time", _saved_floor),
     TransportRule("迎え", "admission", "admission_transport", PUBLIC_CAR,
@@ -57,15 +57,24 @@ class DateMismatch:
 
 
 @dataclass(frozen=True)
-class TransportEntry:
-    purpose: str
+class TransportRecord:
+    """予定の元の帳票。"""
+
     form_key: str
     ptid: int
     summary_id: int
     external_record_id: str | None
+
+
+@dataclass(frozen=True)
+class TransportEntry:
+    purpose: str
     departure_time: str
-    resident_name: str
+    # 利用者の欄の文。帳票の予定では利用者名。
+    resident_text: str
     floor: str
+    # 元の帳票。帳票の無いリハ送迎は None。
+    record: TransportRecord | None = None
     mismatch: DateMismatch | None = None
 
 
@@ -79,10 +88,11 @@ def _date(value: Any) -> dt.date | None:
 def _entry(rule: TransportRule, record: Mapping[str, Any], mismatch: DateMismatch | None = None) -> TransportEntry:
     values = record["field_values"]
     return TransportEntry(
-        purpose=rule.purpose, form_key=rule.form_key, ptid=int(record["ptid"]), summary_id=int(record["id"]),
-        external_record_id=record.get("external_record_id"),
-        departure_time=str(values.get(rule.time_field) or ""),
-        resident_name=str(values.get("resident_name") or ""), floor=rule.floor(values), mismatch=mismatch,
+        purpose=rule.purpose, departure_time=str(values.get(rule.time_field) or ""),
+        resident_text=str(values.get("resident_name") or ""), floor=rule.floor(values), mismatch=mismatch,
+        record=TransportRecord(
+            rule.form_key, int(record["ptid"]), int(record["id"]), record.get("external_record_id"),
+        ),
     )
 
 
@@ -94,13 +104,14 @@ def _external_key(record: Mapping[str, Any]) -> tuple[int, str] | None:
 def read_days(start: dt.date, day_count: int) -> list[tuple[dt.date, list[TransportEntry]]]:
     """start から day_count 日分の予定。各日は出発時刻の昇順で、時刻が空の予定は末尾。"""
     end = start + dt.timedelta(days=day_count)
-    days: dict[dt.date, list[tuple[int, TransportEntry]]] = {
+    # 値は (規則の順, 同じ時刻・規則の中の順, 予定)
+    days: dict[dt.date, list[tuple[int, int, TransportEntry]]] = {
         start + dt.timedelta(days=offset): [] for offset in range(day_count)
     }
 
-    def add(day: dt.date | None, order: int, entry: TransportEntry) -> None:
+    def add(day: dt.date | None, order: int, entry: TransportEntry, position: int) -> None:
         if day in days:
-            days[day].append((order, entry))
+            days[day].append((order, position, entry))
 
     # 保存済みの出発日が期間内の記録。受診はこれで確定し、入所・退所は予定の ID だけを使う。
     saved_keys: set[tuple[int, str]] = set()
@@ -110,7 +121,7 @@ def read_days(start: dt.date, day_count: int) -> list[tuple[dt.date, list[Transp
         )
         for record in records:
             if not rule.imedic_date:
-                add(_date(record["field_values"].get(rule.date_field)), order, _entry(rule, record))
+                add(_date(record["field_values"].get(rule.date_field)), order, _entry(rule, record), int(record["id"]))
             elif (key := _external_key(record)) is not None:
                 saved_keys.add(key)
 
@@ -142,14 +153,24 @@ def read_days(start: dt.date, day_count: int) -> list[tuple[dt.date, list[Transp
             if rule.form_key == "discharge_contact" and (schedule["is_short_stay"] or current is None):
                 continue
             if saved is None or current is None or saved == current:
-                add(saved or current, order, _entry(rule, record))
+                add(saved or current, order, _entry(rule, record), int(record["id"]))
                 continue
             entry = _entry(rule, record, DateMismatch(saved, rule.imedic_label, current))
-            add(saved, order, entry)
-            add(current, order, entry)
+            add(saved, order, entry, int(record["id"]))
+            add(current, order, entry, int(record["id"]))
 
-    def sort_key(item: tuple[int, TransportEntry]) -> tuple[bool, str, int, int]:
-        order, entry = item
-        return (not entry.departure_time, entry.departure_time.zfill(5), order, entry.summary_id)
+    _version, rehab_settings = rehab_transport.read_settings()
+    for position, setting in enumerate(rehab_settings):
+        entry = TransportEntry(
+            purpose=setting.purpose, departure_time=setting.departure_time.strftime("%H:%M"),
+            resident_text=setting.resident_text or "", floor="",
+        )
+        for day in days:
+            if day.isoweekday() == setting.weekday:
+                add(day, len(RULES), entry, position)
 
-    return [(day, [entry for _, entry in sorted(items, key=sort_key)]) for day, items in days.items()]
+    def sort_key(item: tuple[int, int, TransportEntry]) -> tuple[bool, str, int, int]:
+        order, position, entry = item
+        return (not entry.departure_time, entry.departure_time.zfill(5), order, position)
+
+    return [(day, [entry for *_, entry in sorted(items, key=sort_key)]) for day, items in days.items()]

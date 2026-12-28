@@ -12,7 +12,7 @@ import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
-from app import db, importer, main, store
+from app import db, importer, main, rehab_transport, store
 
 DAY = dt.timedelta(days=1)
 _VISIT_DAY = dt.date(2026, 12, 1)
@@ -40,6 +40,15 @@ def schedules() -> dict[str, dict]:
             assert row, f"imedic_dev に条件 {name} の予定がない"
             found[name] = {**row, "ptid": int(row["ptid"])}
     return found
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_rehab_transports():
+    """ここでは帳票の予定だけを確かめるので、リハ送迎の設定を0件にする。"""
+    version, saved = rehab_transport.read_settings()
+    rehab_transport.save_settings([], expected_version=version)
+    yield
+    rehab_transport.save_settings(saved, expected_version=rehab_transport.read_settings()[0])
 
 
 @pytest.fixture()
@@ -337,7 +346,9 @@ def test_shows_more_than_sixteen_entries_on_one_day(client, make, today, schedul
     assert _hrefs(client)[_VISIT_DAY] == paths
 
 
-@pytest.mark.parametrize("target", [(importer, "fetch_transport_schedules"), (store, "list_by_external_keys")])
+@pytest.mark.parametrize("target", [
+    (importer, "fetch_transport_schedules"), (store, "list_by_external_keys"), (rehab_transport, "read_settings"),
+])
 def test_unreadable_source_fails_instead_of_showing_a_partial_table(make, today, schedules, monkeypatch, target):
     path = _visit(make, schedules["short_stay"])
 

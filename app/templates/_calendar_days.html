@@ -11,7 +11,7 @@
         <tr>
           <td>{{ entry.departure_time|short_time if entry.departure_time else "時刻未定" }}</td>
           <td>{{ entry.purpose }}</td>
-          <td class="calendar-days__resident"><a href="{{ item.url }}" data-calendar-edit>{{ entry.resident_name }}</a>
+          <td class="calendar-days__resident">{% if item.url %}<a href="{{ item.url }}" data-calendar-edit>{{ entry.resident_text }}</a>{% else %}{{ entry.resident_text }}{% endif %}
             {% if entry.mismatch %}{{ ui.badge("日付の不一致", "caution") }}
             <span class="text-note">出発日 {{ entry.mismatch.departure_date.month }}/{{ entry.mismatch.departure_date.day }}、i-MEDIC の{{ entry.mismatch.imedic_label }} {{ entry.mismatch.imedic_date.month }}/{{ entry.mismatch.imedic_date.day }}</span>{% endif %}
           </td>

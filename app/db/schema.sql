@@ -134,3 +134,19 @@ CREATE TABLE IF NOT EXISTS home_group_settings (
     id      smallint PRIMARY KEY CHECK (id = 1),
     version bigint   NOT NULL DEFAULT 1
 );
+
+-- 毎週固定のリハ送迎の設定（app/rehab_transport.py）。帳票ではない。weekday は ISO の曜日番号（1 が月曜）。
+-- 初期値は、この表が無い起動でだけ登録する（app/db/migrations.py の initialize_schema）。
+CREATE TABLE IF NOT EXISTS rehab_transport (
+    id             bigserial PRIMARY KEY,
+    weekday        smallint  NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+    departure_time time      NOT NULL,
+    purpose        text      NOT NULL,
+    resident_text  text
+);
+
+-- リハ送迎の設定全体の版（docs/adr/0021）。
+CREATE TABLE IF NOT EXISTS rehab_transport_settings (
+    id      smallint PRIMARY KEY CHECK (id = 1),
+    version bigint   NOT NULL DEFAULT 1
+);

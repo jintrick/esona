@@ -323,15 +323,34 @@ def _insert_initial_home_groups(cur: Any) -> None:
     cur.execute("INSERT INTO home_group_settings (id) VALUES (1)")
 
 
+# リハ送迎の初期値（Issue #361）。(ISO の曜日番号, 出発時刻, 目的, 利用者の欄の文)
+_INITIAL_REHAB_TRANSPORTS = (
+    (3, "12:20", "リハ迎え", "(複数名・要確認)"),
+    (3, "15:00", "リハ送り", "(複数名・要確認)"),
+)
+
+
+def _insert_initial_rehab_transports(cur: Any) -> None:
+    cur.executemany(
+        "INSERT INTO rehab_transport (weekday, departure_time, purpose, resident_text) VALUES (%s, %s, %s, %s)",
+        _INITIAL_REHAB_TRANSPORTS,
+    )
+    cur.execute("INSERT INTO rehab_transport_settings (id) VALUES (1)")
+
+
 def initialize_schema(cur: Any, schema_sql: str) -> CopyMigrationReport:
     """Create current tables and apply legacy conversions in the caller's transaction."""
     cur.execute("SELECT pg_advisory_xact_lock(%s)", (_ADVISORY_LOCK_KEY,))
-    # 表を作る前に調べる。表が無い起動でだけ初期値を登録するので、職員が削除・変更したグループは戻らない。
+    # 表を作る前に調べる。表が無い起動でだけ初期値を登録するので、職員が削除・変更した設定は戻らない。
     cur.execute("SELECT to_regclass('home_group') IS NULL AS missing")
     home_groups_missing = cur.fetchone()["missing"]
+    cur.execute("SELECT to_regclass('rehab_transport') IS NULL AS missing")
+    rehab_transports_missing = cur.fetchone()["missing"]
     cur.execute(schema_sql)
     if home_groups_missing:
         _insert_initial_home_groups(cur)
+    if rehab_transports_missing:
+        _insert_initial_rehab_transports(cur)
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS access_source_id text")
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS external_record_ptid bigint")
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS external_record_id text")

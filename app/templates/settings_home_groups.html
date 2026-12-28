@@ -10,12 +10,12 @@
 <div data-error-scope>
 {{ ui.error_summary(errors, labels) }}
 {# autocomplete="off": 読み込み直したときに、ブラウザーが前の入力を別のグループの欄へ戻さないようにする。 #}
-<form method="post" action="/settings/home-groups" autocomplete="off" data-home-group-form data-save-form{% if errors or save_conflict %} data-save-error{% endif %}>
+<form method="post" action="/settings/home-groups" autocomplete="off" data-settings-rows data-row-label-fields="name" data-row-label-empty="名前の無いグループ" data-save-form{% if errors or save_conflict %} data-save-error{% endif %}>
   <input type="hidden" name="_save_version" value="{{ save_version if save_version is not none else '' }}">
   {{ ui.form_rows(group_rows) }}
   {{ ui.save_button() }}
 </form>
 </div>
 {% endcall %}
-<script src="{{ static('js/settings-home-groups.js') }}" defer></script>
+<script src="{{ static('js/settings-rows.js') }}" defer></script>
 {% endblock %}
