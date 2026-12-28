@@ -79,6 +79,11 @@
   --font-print-daily-log-10-5: 10.5px;
   --line-height: 1.5;
 
+  /* --- 幅に収まらないタブの、端のぼかしの幅。start（左端）と end（右端）は、スクロールに合わせて 0 から --tabs-fade まで変わる --- */
+  --tabs-fade: 48px;
+  --tabs-fade-start: 0px;
+  --tabs-fade-end: 0px;
+
   /* --- 余白（4px刻み） --- */
   --space-1: 4px;
   --space-2: 8px;
@@ -125,3 +130,7 @@
   --page-height-a4: 297mm;
   --print-identity-columns: minmax(0, 55fr) minmax(0, 63fr) minmax(0, 22fr) minmax(0, 36fr);
 }
+
+/* 長さとして少しずつ変えられるようにする宣言 */
+@property --tabs-fade-start { syntax: "<length>"; inherits: true; initial-value: 0; }
+@property --tabs-fade-end { syntax: "<length>"; inherits: true; initial-value: 0; }
