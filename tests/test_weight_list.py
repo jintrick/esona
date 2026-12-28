@@ -358,7 +358,7 @@ PERIOD_HISTORY = _history(
 
 def test_card_periods_start_from_the_latest_measurement():
     card = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))
-    dates = {p["key"]: [r["date"] for r in p["rows"]] for p in card["periods"]}
+    dates = {p["key"]: sorted(r["date"] for r in p["rows"]) for p in card["periods"]}
     assert dates["1m"] == ["2026-08-11", "2026-09-10"]
     assert dates["3m"] == ["2026-07-01", "2026-08-10", "2026-08-11", "2026-09-10"]
     assert dates["6m"] == ["2026-04-01", "2026-06-30", "2026-07-01", "2026-08-10", "2026-08-11", "2026-09-10"]
@@ -366,9 +366,9 @@ def test_card_periods_start_from_the_latest_measurement():
     assert len(dates["all"]) == len(PERIOD_HISTORY)
 
 
-def test_card_first_row_of_a_period_takes_the_previous_record_from_before_it():
+def test_card_oldest_row_of_a_period_takes_the_previous_record_from_before_it():
     card = weight_list.build_card(PERIOD_HISTORY, Decimal("160"))
-    first_1m = card["periods"][0]["rows"][0]
+    first_1m = min(card["periods"][0]["rows"], key=lambda row: row["date"])
     assert first_1m["date"] == "2026-08-11"
     assert first_1m["previous_date"] == "2026-08-10"
     assert first_1m["previous_weight"] == "51.0"
@@ -381,7 +381,7 @@ def test_card_latest_and_bmi_use_the_latest_height_and_ignore_the_period():
     assert card["latest"]["weight"] == "50.0"
     assert card["latest"]["previous_weight"] == "50.0"
     assert card["latest"]["bmi"] == "19.53"
-    earliest_bmi = card["periods"][4]["rows"][0]["bmi"]
+    earliest_bmi = min(card["periods"][4]["rows"], key=lambda row: row["date"])["bmi"]
     assert earliest_bmi == "18.75", "全期間の行の BMI も最新の身長で計算する"
 
 
@@ -466,7 +466,7 @@ def test_weight_card_matches_the_list_row_and_shows_selected_period_only(card_re
             rows = section.select("tbody tr")
             if section["data-weight-period"] == "1m":
                 assert len(rows) == 2 and len(points) == 2
-                assert re.findall(r"\d+", rows[1].select_one("td").get_text()) == ["2026", "9", "10"]
+                assert ["2026", "9", "10"] in [_digits(r.select_one('[data-print-id$="-date"]').get_text()) for r in rows]
                 assert all(circle.select_one("title") is not None for circle in points)
 
 
@@ -585,7 +585,7 @@ def test_print_all_lists_every_history_row_once_in_one_table(print_readings):
         tables = sections[0].select("table.weight-history")
         assert len(tables) == 1, "全体印刷の履歴も、個別印刷と同じ1つの表"
         shown = [re.findall(r"\d+", row.select_one("td").get_text()) for row in tables[0].select("tbody tr")]
-        assert shown == [["2026", "8", str(day)] for day in range(1, 10)], "全件が1回ずつ、日付の古い順に並ぶ"
+        assert shown == [["2026", "8", str(day)] for day in range(9, 0, -1)], "全件が1回ずつ、日付の新しい順に並ぶ"
         assert sections[1].select_one("p.text-note") is not None, "記録の無い利用者は、その旨を示す"
         assert sections[1].select_one("table") is None and sections[1].select_one("svg") is None
 
@@ -647,21 +647,21 @@ def _digits(text: str) -> list[str]:
 
 
 def test_one_month_shows_only_the_records_inside_it_with_their_values(print_readings):
-    """1か月の期間には、期間内の記録だけを、体重と差つきで表示する。最初の行の差は、期間より前の記録との差とする。"""
+    """1か月の期間には、期間内の記録だけを、体重と差つきで表示する。最も古い行の差は、期間より前の記録との差とする。"""
     readings, _ = print_readings
     readings[1] = [
         {"date": "2026-08-10", "weight": Decimal("51.0")},   # 1か月より前（表示しない）
-        {"date": "2026-08-12", "weight": Decimal("52.5")},   # 期間の最初の行。前回は期間より前の 2026-08-10
+        {"date": "2026-08-12", "weight": Decimal("52.5")},   # 期間内で最も古い記録。前回は期間より前の 2026-08-10
         {"date": "2026-09-10", "weight": Decimal("50.0")},
     ]
 
     def rows(page):
         def text(row, name):
             return row.select_one(f'[data-print-id$="-{name}"]').get_text(strip=True)
-        return [
+        return sorted(
             (_digits(text(row, "date")), text(row, "weight"), text(row, "diff"))
             for row in page.select("section.weight-print-card table.weight-history tbody tr")
-        ]
+        )
 
     with TestClient(main.app) as client:
         _, one_month = _print_page(client, kind="individual", ptids="1", period="1m")
@@ -704,7 +704,7 @@ def test_print_buttons_open_the_print_pages_with_the_right_residents(print_readi
     assert pages["簡易全体印刷"].select("table") == [] and pages["簡易全体印刷"].select("svg") == []
     one = pages["架空 1のカードの印刷"]
     assert names(one) == ["架空 1"], "カードの利用者だけが並ぶ"
-    assert [_digits(r.select("td")[0].get_text()) for r in one.select("table.weight-history tbody tr")] == [
+    assert sorted(_digits(r.select("td")[0].get_text()) for r in one.select("table.weight-history tbody tr")) == [
         ["2026", "8", "11"], ["2026", "9", "10"],
     ], "既定の期間（1か月）の記録"
     two = pages["架空 2のカードの印刷"]

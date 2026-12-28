@@ -237,7 +237,7 @@ def build_card(history: Sequence[Mapping[str, Any]], height: Decimal | None) -> 
     返す値:
       latest  : 最新の測定の行（期間によらない）。記録が無ければ None。
       ranges  : 期間の切り替えの選択肢（value・label）。
-      periods : 期間ごとの {key, label, rows（古い順）, chart（点が無ければ None）}。
+      periods : 期間ごとの {key, label, rows（新しい順）, chart（点が無ければ None）}。
     """
     entries = _entries(history, height)
     if not entries:
@@ -251,7 +251,7 @@ def build_card(history: Sequence[Mapping[str, Any]], height: Decimal | None) -> 
         periods.append({
             "key": key,
             "label": label,
-            "rows": [_row(entry) for entry in period],
+            "rows": [_row(entry) for entry in reversed(period)],
             "chart": _chart(key, period, latest),
         })
     return {
