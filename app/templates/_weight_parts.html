@@ -2,24 +2,26 @@
    見た目は static/css/pages/weight.css。ここには、表示する項目・並び・まとまりだけを記述する。
    prefix は、その利用者の印刷の名前（data-print-id）の接頭辞。項目ごとの名前は prefix と項目の名前を繋いで作る。 #}
 
+{% import "_ui.html" as ui %}
+{# stale が真なら、「最新」の隣に「1か月以上前」のラベルを表示する。 #}
 {# 最新・前回・差・BMI。項目の間の空けは CSS の余白で行い、単位（kg）は値と別の要素にする。 #}
-{% macro facts(latest, prefix) -%}
+{% macro facts(latest, prefix, stale=false) -%}
 <dl class="weight-facts" data-print-role="group" data-print-id="{{ prefix }}-facts">
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-latest">
-    <dt data-print-role="label">最新</dt>
-    <dd data-print-role="cell" data-print-id="{{ prefix }}-latest-value"><span data-print-role="value">{{ latest.date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.weight }}</span><span data-print-role="unit">kg</span></dd>
+    <dt><span data-print-role="label">最新</span>{% if stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}</dt>
+    <dd data-print-role="cell" data-print-id="{{ prefix }}-latest-value"><span data-print-role="value" data-print-part="date">{{ latest.date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.weight }}</span><span data-print-role="unit">kg</span></dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-previous">
     <dt data-print-role="label">前回</dt>
-    <dd data-print-role="cell" data-print-id="{{ prefix }}-previous-value">{% if latest.previous_date %}<span data-print-role="value">{{ latest.previous_date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.previous_weight }}</span><span data-print-role="unit">kg</span>{% endif %}</dd>
+    <dd data-print-role="cell" data-print-id="{{ prefix }}-previous-value">{% if latest.previous_date %}<span data-print-role="value" data-print-part="date">{{ latest.previous_date|ymd }}</span><span class="weight-facts__value" data-print-role="value">{{ latest.previous_weight }}</span><span data-print-role="unit">kg</span>{% endif %}</dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-diff">
     <dt data-print-role="label">差</dt>
-    <dd class="weight-facts__value" data-weight-change="{{ latest.change }}" data-print-role="cell" data-print-id="{{ prefix }}-diff-value"><span data-print-role="value">{{ latest.diff }}</span>{% if latest.diff %}<span data-print-role="unit">kg</span>{% endif %}</dd>
+    <dd data-weight-change="{{ latest.change }}" data-print-role="cell" data-print-id="{{ prefix }}-diff-value"><span class="weight-facts__value" data-print-role="value">{{ latest.diff }}</span>{% if latest.diff %}<span data-print-role="unit">kg</span>{% endif %}</dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-bmi">
     <dt data-print-role="label">BMI</dt>
-    <dd class="weight-facts__value" data-print-role="cell" data-print-id="{{ prefix }}-bmi-value"><span data-print-role="value">{{ latest.bmi }}</span></dd>
+    <dd data-print-role="cell" data-print-id="{{ prefix }}-bmi-value"><span class="weight-facts__value" data-print-role="value">{{ latest.bmi }}</span></dd>
   </div>
 </dl>
 {%- endmacro %}
@@ -44,20 +46,18 @@
    sortable を偽にすると、並べ替えの操作を付けない（印刷）。 #}
 {% macro history(rows, period_label, prefix, sortable=true) -%}
 <table class="data-table weight-history"{% if not sortable %} data-sort="off"{% endif %}>
-  <thead><tr><th>日付</th><th class="num">体重(kg)</th><th>前回日付</th><th class="num">前回体重(kg)</th><th class="num">差(kg)</th><th class="num">BMI</th></tr></thead>
+  <thead><tr><th>日付</th><th class="num">体重(kg)</th><th class="num">前回との差(kg)</th><th class="num">BMI</th></tr></thead>
   <tbody>
   {% for r in rows %}
     {% set row_id = prefix ~ "-history-" ~ loop.index %}
     <tr data-print-role="row" data-print-id="{{ row_id }}">
       <td data-sort-value="{{ r.date }}" data-print-role="cell" data-print-id="{{ row_id }}-date">{{ r.date|ymd }}</td>
       <td class="num" data-print-role="cell" data-print-id="{{ row_id }}-weight">{{ r.weight }}</td>
-      <td data-sort-value="{{ r.previous_date }}" data-print-role="cell" data-print-id="{{ row_id }}-previous-date">{{ r.previous_date|ymd }}</td>
-      <td class="num" data-print-role="cell" data-print-id="{{ row_id }}-previous-weight">{{ r.previous_weight }}</td>
       <td class="num" data-weight-change="{{ r.change }}" data-print-role="cell" data-print-id="{{ row_id }}-diff">{{ r.diff }}</td>
       <td class="num" data-print-role="cell" data-print-id="{{ row_id }}-bmi">{{ r.bmi }}</td>
     </tr>
   {% else %}
-    <tr><td colspan="6" data-print-role="cell" data-print-id="{{ prefix }}-history-empty">{{ period_label }}内に測定記録はありません</td></tr>
+    <tr><td colspan="4" data-print-role="cell" data-print-id="{{ prefix }}-history-empty">{{ period_label }}内に測定記録はありません</td></tr>
   {% endfor %}
   </tbody>
 </table>

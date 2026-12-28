@@ -20,12 +20,14 @@
   </form>
   {% endif %}
 {% endcall %}
+{# 印刷の種類と期間を CSS で見分けるため、カードの一覧を1つの要素で囲む。 #}
+<div data-weight-print-kind="{{ kind }}" data-weight-print-period="{{ period_key }}">
 {% for card in cards %}
 {% set prefix = "p" ~ card.ptid %}
 <section class="weight-print-card" data-weight-print-card="{{ card.ptid }}" data-print-role="section" data-print-id="{{ prefix }}-section">
-  <h2 class="weight-print-card__title" data-print-role="group" data-print-id="{{ prefix }}-title"><span data-print-role="value">{{ card.resident_number }}</span><span data-print-role="value">{{ card.name }}</span><span data-print-role="suffix">様</span>{% if card.room or card.bed %}<span class="weight-card__room">{% if card.room %}<span data-print-role="value">{{ card.room }}</span>{% endif %}{% if card.room and card.bed %}<span data-print-role="separator">-</span>{% endif %}{% if card.bed %}<span data-print-role="value">{{ card.bed }}</span>{% endif %}</span>{% endif %}{% if card.stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}</h2>
+  <h2 class="weight-print-card__title" data-print-role="group" data-print-id="{{ prefix }}-title">{% if card.resident_number %}<span><span data-print-role="prefix">ID</span><span data-print-role="value" data-print-part="resident-number">{{ card.resident_number }}</span></span>{% endif %}<span class="weight-print-card__name"><span data-print-role="value" data-print-part="name">{{ card.name }}</span><span data-print-role="suffix">様</span></span>{% if kind == "individual" %}<span data-print-role="label">体重推移表</span>{% endif %}{% if card.room or card.bed %}<span class="weight-card__room">{% if card.room %}<span data-print-role="value">{{ card.room }}</span>{% endif %}{% if card.room and card.bed %}<span data-print-role="separator">-</span>{% endif %}{% if card.bed %}<span data-print-role="value">{{ card.bed }}</span>{% endif %}{% if card.room %}<span data-print-role="suffix">号室</span>{% endif %}</span>{% endif %}</h2>
   {% if card.latest %}
-    {{ parts.facts(card.latest, prefix) }}
+    {{ parts.facts(card.latest, prefix, card.stale) }}
     {% if kind != "summary" and card.period.chart %}<div data-print-role="group" data-print-id="{{ prefix }}-chart">{{ parts.chart(card.period.chart, card.period.label, card.name) }}</div>{% endif %}
     {% if kind != "summary" %}{{ parts.history(card.period.rows, card.period.label, prefix ~ "-" ~ card.period.key, false) }}{% endif %}
   {% else %}
@@ -33,5 +35,6 @@
   {% endif %}
 </section>
 {% endfor %}
+</div>
 {% endif %}
 {% endblock %}

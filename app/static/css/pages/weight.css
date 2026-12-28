@@ -4,9 +4,10 @@
 
 .weight-card__room { font-size: var(--font-sm); color: var(--color-muted); font-weight: 400; }
 .weight-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
+.weight-facts__item { padding: var(--space-2) var(--space-3); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-subtle); }
 .weight-facts__item dt { font-size: var(--font-sm); color: var(--color-muted); }
 .weight-facts__item dd { margin: 0; }
-.weight-facts__value { font-weight: 700; font-size: var(--font-md); }
+.weight-facts__value { font-weight: 700; font-size: var(--font-print-heading); }
 .weight-facts [data-weight-change="rise"], .weight-history [data-weight-change="rise"] { color: var(--color-danger); }
 .weight-facts [data-weight-change="fall"], .weight-history [data-weight-change="fall"] { color: var(--color-accent); }
 
@@ -21,11 +22,29 @@
 .weight-chart__point { fill: var(--color-muted); r: 3.5px; }
 .weight-chart__point--latest { fill: var(--color-accent); r: 5px; }
 
-.weight-facts dd > span + span { margin-left: var(--space-1); }
+.weight-facts dd > span + span, .weight-facts dt > span + span { margin-left: var(--space-1); }
 .weight-card__room { margin-left: var(--space-1); }
 
 /* 印刷用のページ（weight_print.html）。操作の帯は no-print で印刷されない。 */
 @page { size: A4 portrait; }
+[data-weight-print-kind] { padding-inline: var(--space-0-25); }   /* 枠の左右の線が、用紙の余白との境界で欠けないようにする */
 .weight-card__actions { margin: var(--space-2) 0; }
 .weight-print-card { break-inside: avoid; margin-bottom: var(--space-3); }
-.weight-print-card__title { font-size: var(--font-md); }
+.weight-print-card__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); font-size: var(--font-md); }
+.weight-print-card__name { display: inline-flex; align-items: baseline; gap: var(--space-1); }
+.weight-print-card__title .weight-card__room { margin-left: 0; }
+[data-weight-print-kind="individual"] .weight-print-card__name { font-size: var(--font-print-name); }
+
+/* 全体印刷: 横に2名ずつ並べ、利用者ごとに枠で区切る。 */
+[data-weight-print-kind="all"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+
+  .weight-print-card { margin-bottom: 0; padding: var(--space-2); border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-md); }
+  .weight-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .weight-facts__item { padding: var(--space-1) var(--space-2); }
+  .weight-print-card__title { margin: 0; }
+  .weight-history { width: 100%; font-size: var(--font-sm); }
+  .weight-history :is(th, td) { padding: var(--space-0-5) var(--space-2); }
+}
