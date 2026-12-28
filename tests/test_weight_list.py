@@ -133,7 +133,7 @@ def test_build_rows_computes_difference_bmi_and_change_marks():
     assert rows[1]["bmi"] == "19.53"
     assert rows[2]["diff"] == "-1.0" and rows[2]["change"] == "fall"
     assert rows[2]["bmi"] == "", "身長が無いと BMI は空"
-    assert rows[3]["diff"] == "+0.9" and rows[3]["change"] == "", "差が1kg未満は色を付けない"
+    assert rows[3]["diff"] == "+0.9" and rows[3]["change"] == "rise", "1kg未満の差も、増加と減少を区別する"
     assert rows[3]["bmi"] == "22.40"
 
 
@@ -152,6 +152,7 @@ def test_build_rows_puts_residents_first_and_leaves_discharged_measurements_empt
     }
     rows = weight_list.build_rows(people, measurements, today=TODAY)
     assert [r["ptid"] for r in rows] == [10, 8, 7, 9], "在所中が先（差の大きい順）、退所した人が後（受け取った順）"
+    assert rows[1]["change"] == "", "差が0の場合は、増加にも減少にも含めない"
     gone = next(r for r in rows if r["ptid"] == 7)
     assert gone["discharge_date"] == "2026-05-01" and gone["weight"] == "" and gone["weight_date"] == ""
     assert gone["diff"] == "" and gone["bmi"] == "" and gone["stale"] is False

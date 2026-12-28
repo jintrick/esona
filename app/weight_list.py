@@ -5,7 +5,7 @@
   - 体重・前回との差は小数第1位まで（四捨五入）。差の計算は、丸めた体重どうしで行う。
   - 増加には「+」を付ける。
   - BMI は小数第2位まで。体重と身長が両方あるときだけ出す。
-  - 差が +1kg 以上を rise、-1kg 以下を fall とする（色の区別は CSS と data 属性で行う）。
+  - 差がプラスなら rise、マイナスなら fall とする（色の区別は CSS と data 属性で行う）。旧 Excel と異なり、1kg 未満の差も区別する。
 """
 from __future__ import annotations
 
@@ -18,8 +18,6 @@ from typing import Any
 
 ONE_PLACE = Decimal("0.1")
 TWO_PLACES = Decimal("0.01")
-RISE_KG = Decimal("1")
-FALL_KG = Decimal("-1")
 
 # 期間: 1か月は最新の測定日から30日前まで（旧アプリと同じ31日間）。3・6・12か月は最新の測定の月を含む月の初めから。
 PERIODS: tuple[tuple[str, str], ...] = (("1m", "1か月"), ("3m", "3か月"), ("6m", "6か月"), ("1y", "1年"), ("all", "全期間"))
@@ -35,13 +33,9 @@ def _round(value: Decimal, unit: Decimal) -> Decimal:
 
 
 def _change(diff: Decimal | None) -> str:
-    if diff is None:
+    if not diff:
         return ""
-    if diff >= RISE_KG:
-        return "rise"
-    if diff <= FALL_KG:
-        return "fall"
-    return ""
+    return "rise" if diff > 0 else "fall"
 
 
 def _diff_text(diff: Decimal | None) -> str:
