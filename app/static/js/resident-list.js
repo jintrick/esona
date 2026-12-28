@@ -47,7 +47,7 @@
         note.hidden = !searching;
         note.textContent = !searching ? ''
           : shown === 0 ? '一致する方がいません。'
-          : (note.dataset.searchNote || '全フロアと退所済みの方から探しています。選ぶには、行を押してください。');
+          : '全フロアと退所済みの方から探しています。選ぶには、行を押してください。';
       }
     }
 

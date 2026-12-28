@@ -181,6 +181,10 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 | 表を絞り込むだけ | `{{ ui.incremental_input(target="#表のid") }}`。行に `data-id` と `data-kana` を付ける。スクリプトは書かない |
 | ほかの条件（フロアの切り替えなど）と組み合わせる | `target` を省き、スクリプトで `Incremental.attach(input, (query) => ...)`。利用者選択がこの形 |
 
+### 利用者を打って探すときの対象
+
+利用者を打って探す欄（`ui.incremental_input`）の対象は、どの画面でも退所した人を含むすべての利用者にする。フロアの切り替えや、打っていないときの一覧は、画面ごとに在所中の人を出す（利用者一覧・体重推移表とも）。退所した人は薄い文字で出し、居室の欄に退所日を出す。
+
 ## 6.1 利用者を選ぶ場面は「利用者選択のコンポーネント」を使う
 
 利用者を選ぶ場面は、すべて `app/resident_picker.py` のコンポーネントを使う。ホームの帳票のボタン、受診予定の「予定を追加」、入所SSカレンダーの「待機者を登録」、今後の画面も同じ。
@@ -220,7 +224,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 
 ### 利用者一覧のページ（`/residents/`）
 
-利用者を見て探すページ（`/residents/`）は、利用者選択ではなく閲覧用の一覧（`picker.html`）で、動きは `static/js/resident-list.js`。このページだけが読み込む。行は `/residents/{ptid}` へ移る。利用者を選ぶ場面には使わない（#295）。
+利用者を見て探すページ（`/residents/`）は、利用者選択ではなく閲覧用の一覧（`picker.html`）で、動きは `static/js/resident-list.js`。体重推移表（`/weights/`）も同じ動きを読み込む。行は `/residents/{ptid}` へ移る。利用者を選ぶ場面には使わない（#295）。
 
 ## 6.2 URLの形（帳票ごとに分ける）
 
@@ -230,7 +234,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/calendars/` | カレンダーの一覧 → 各カレンダー（`/calendars/{キー}`）へ |
 | `/residents/?ward=` | 利用者の一覧を見る → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
 | `/residents/{ptid}` | その方のサマリーの履歴 |
-| `/weights/?ward=` | 体重推移表。在所者の最新の体重と前回との差を1人1行で見る。開くたびに i-MEDIC から読み、結果は保持しない。`ward` は選んだフロア（空は「すべて」） |
+| `/weights/?ward=` | 体重推移表。在所者の最新の体重と前回との差を1人1行で見る。打って探すと退所した人も出る（体重・差・測定日・BMI は空で、居室の欄に退所日）。開くたびに i-MEDIC から読み、結果は保持しない。`ward` は選んだフロア（空は「すべて」） |
 | `/weights/{ptid}` | 体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から全記録を読み、結果は保持しない |
 | `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
 | `/ns_summary/pick` | ホームのポップアップに入れる利用者選択（HTML 断片。ページではない） |
