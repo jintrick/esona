@@ -3,14 +3,15 @@
   {% for day in days_view.days %}
   <section class="calendar-days__day" aria-labelledby="calendar-day-{{ day.date.isoformat() }}">
     <h2 id="calendar-day-{{ day.date.isoformat() }}"><time datetime="{{ day.date.isoformat() }}">{{ day.date.month }}月{{ day.date.day }}日{{ day.weekday }}</time>{% if day.is_today %} {{ ui.badge("今日") }}{% endif %}</h2>
-    {% if day.entries %}<table class="data-table">
-      <thead><tr><th>出発時刻</th><th>目的</th><th>利用者</th><th>フロア</th></tr></thead>
+    {# 並べ替えを切る理由: 出発時刻の順で見る表で、3日分を横に並べる狭い列に見出しのボタンを置かない #}
+    {% if day.entries %}<table class="data-table" data-sort="off">
+      <thead><tr><th>出発</th><th>目的</th><th>利用者</th><th>階</th></tr></thead>
       <tbody>
       {% for item in day.entries %}{% set entry = item.entry %}
         <tr>
-          <td data-sort-value="{{ entry.departure_time }}">{{ entry.departure_time|short_time if entry.departure_time else "時刻未定" }}</td>
+          <td>{{ entry.departure_time|short_time if entry.departure_time else "時刻未定" }}</td>
           <td>{{ entry.purpose }}</td>
-          <td><a href="{{ item.url }}" data-calendar-edit>{{ entry.resident_name }}</a>
+          <td class="calendar-days__resident"><a href="{{ item.url }}" data-calendar-edit>{{ entry.resident_name }}</a>
             {% if entry.mismatch %}{{ ui.badge("日付の不一致", "caution") }}
             <span class="text-note">出発日 {{ entry.mismatch.departure_date.month }}/{{ entry.mismatch.departure_date.day }}、i-MEDIC の{{ entry.mismatch.imedic_label }} {{ entry.mismatch.imedic_date.month }}/{{ entry.mismatch.imedic_date.day }}</span>{% endif %}
           </td>

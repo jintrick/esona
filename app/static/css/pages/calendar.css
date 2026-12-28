@@ -14,7 +14,9 @@
   .calendar-header .calendar-toolbar__actions { flex-wrap: nowrap; justify-self: end; margin-left: 0; }
 }
 .calendar-days { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
-.calendar-days__day { min-width: 0; }
+/* 表は日の列の幅に収め、利用者の欄を折り返す。折り返しても収まらない狭い画面では、列の中で横にスクロールする（隣の日に重ねない）。 */
+.calendar-days__day { min-width: 0; overflow-x: auto; }
+.calendar-days .data-table td.calendar-days__resident { white-space: normal; overflow-wrap: anywhere; }
 .calendar { border: var(--border-width-thin) solid var(--color-line); background: var(--color-surface); }
 .calendar__weekdays, .calendar__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .calendar__weekday { padding: var(--space-1) var(--space-2); background: var(--color-surface-alt); border-bottom: var(--border-width-thin) solid var(--color-line); text-align: center; font-weight: 600; }

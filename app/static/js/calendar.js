@@ -96,7 +96,6 @@
     const { body } = await responseText(url);
     grid.innerHTML = body;
     applyDeletedVisibility();
-    window.DataTable?.initialize(grid);
     const view = grid.querySelector("[data-view-value]");
     currentView = view.dataset.viewValue;
     const label = document.querySelector("[data-calendar-view-label]");
