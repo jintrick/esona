@@ -85,7 +85,7 @@ describe("weight list print buttons", () => {
 
     choose("A");
     buttons().summary.click();
-    expect(window.location.href).toBe("/weights/print?kind=summary&ptids=1,3", "退所した人（9）は含まない");
+    expect(window.location.href).toBe("/weights/print?kind=summary&ptids=1,3", "退所した利用者（9）は含まない");
   });
 
   it("cannot be pressed while the search box has text, and works again when it is cleared", async () => {
@@ -99,6 +99,16 @@ describe("weight list print buttons", () => {
     document.querySelector("[data-picker-query]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(buttons().all.disabled).toBe(false);
     expect(buttons().summary.disabled).toBe(false);
+  });
+
+  it("stays disabled while the search box holds only a space or a half-typed romaji letter", async () => {
+    listPage();
+    await loadScripts();
+
+    type(" ");
+    expect(buttons().all.disabled).toBe(true);
+    type("k");
+    expect(buttons().summary.disabled).toBe(true);
   });
 
   it("is disabled when no resident is shown", async () => {

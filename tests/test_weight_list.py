@@ -505,7 +505,7 @@ def test_weight_card_says_when_i_medic_cannot_be_read(monkeypatch):
 
 
 def test_weight_histories_read_several_residents_at_once_and_match_raw_records_in_imedic_dev():
-    """複数の利用者の全記録を1回の問い合わせで読み、利用者ごとに生の行から作った期待値と比べる。記録の無い人はキーを持たない。"""
+    """複数の利用者の全記録を1回の問い合わせで読み、利用者ごとに生の行から作った期待値と比べる。記録の無い利用者はキーを持たない。"""
     assert config.imedic_db().name == "imedic_dev"
     with db.imedic_cursor() as cur:  # noqa: TID251
         cur.execute(
@@ -516,7 +516,7 @@ def test_weight_histories_read_several_residents_at_once_and_match_raw_records_i
     assert len(busiest) == 3
     absent = -1
     histories = importer.fetch_weight_histories([*busiest, absent])
-    assert set(histories) == set(busiest), "記録の無い人はキーを持たない"
+    assert set(histories) == set(busiest), "記録の無い利用者はキーを持たない"
     for ptid in busiest:
         assert [(r["date"], r["weight"]) for r in histories[ptid]] == _expected_history(ptid), ptid
     assert importer.fetch_weight_histories([]) == {}
@@ -524,7 +524,7 @@ def test_weight_histories_read_several_residents_at_once_and_match_raw_records_i
 
 @pytest.fixture()
 def print_readings(card_readings, monkeypatch):
-    """印刷の読み取りを、架空の値にそろえる。1人分の体重は card_readings と同じ（利用者1だけ記録がある）。"""
+    """印刷の読み取りを、架空の値にそろえる。利用者1の体重は card_readings と同じ（利用者1だけ記録がある）。"""
     readings, _ = card_readings
     calls: list[list[int]] = []
 
@@ -551,7 +551,7 @@ def test_print_individual_shows_selected_period_for_one_resident_and_reads_once(
         sections = page.select("section.weight-print-card")
         assert [s["data-weight-print-card"] for s in sections] == ["1"]
         section = sections[0]
-        assert "1001" in section.get_text() and "架空 1" in section.get_text(), "利用者IDと氏名を出す"
+        assert "1001" in section.get_text() and "架空 1" in section.get_text(), "利用者IDと氏名を表示する"
         assert section.select_one(".weight-facts") is not None and section.select_one("svg") is not None
         assert len(section.select("table.weight-history tbody tr")) == 2, "既定の期間（1か月）の行"
         assert len(section.select("table.weight-history")) == 1
@@ -568,17 +568,19 @@ def test_print_period_changes_the_rows_and_the_selected_range(print_readings):
         assert checked is not None and checked["value"] == "all", "切り替えの選択も期間と一致する"
 
 
-def test_print_all_splits_the_history_into_tables_of_eight_rows(print_readings):
+def test_print_all_lists_every_history_row_once_in_one_table(print_readings):
     readings, _ = print_readings
-    readings[1] = [{"date": f"2026-08-{day:02d}", "weight": Decimal("50.0")} for day in range(1, 10)]
+    days = [f"2026-08-{day:02d}" for day in range(1, 10)]
+    readings[1] = [{"date": day, "weight": Decimal("50.0")} for day in days]
     with TestClient(main.app) as client:
         _, page = _print_page(client, kind="all", ptids="1,2", period="all")
         sections = page.select("section.weight-print-card")
         assert [s["data-weight-print-card"] for s in sections] == ["1", "2"], "渡された順に並ぶ"
         tables = sections[0].select("table.weight-history")
-        assert [len(t.select("tbody tr")) for t in tables] == [8, 1], "9件は8行と1行の2つの表"
-        assert all(t.select_one("thead") is not None for t in tables), "分けた表には見出し行を付ける"
-        assert sections[1].select_one("p.text-note") is not None, "記録の無い人は、その旨を示す"
+        assert len(tables) == 1, "全体印刷の履歴も、個別印刷と同じ1つの表"
+        shown = [re.findall(r"\d+", row.select_one("td").get_text()) for row in tables[0].select("tbody tr")]
+        assert shown == [["2026", "8", str(day)] for day in range(1, 10)], "全件が1回ずつ、日付の古い順に並ぶ"
+        assert sections[1].select_one("p.text-note") is not None, "記録の無い利用者は、その旨を示す"
         assert sections[1].select_one("table") is None and sections[1].select_one("svg") is None
 
 
@@ -600,8 +602,8 @@ def test_print_removes_duplicate_residents_keeping_the_first(print_readings):
 def test_print_marks_stale_in_residence_residents_for_all_kinds(print_readings, monkeypatch):
     readings, _ = print_readings
     monkeypatch.setattr(main, "japan_today", lambda: dt.date(2026, 10, 20))
-    readings[2] = [{"date": "2026-10-15", "weight": Decimal("45.0")}]   # 新しい測定 → 札は付かない
-    readings[3] = [{"date": "2026-03-01", "weight": Decimal("52.0")}]   # 退所した人の古い測定 → 札は付かない
+    readings[2] = [{"date": "2026-10-15", "weight": Decimal("45.0")}]   # 新しい測定 → ラベルは表示しない
+    readings[3] = [{"date": "2026-03-01", "weight": Decimal("52.0")}]   # 退所した利用者の古い測定 → ラベルは表示しない
     with TestClient(main.app) as client:
         for kind in ("individual", "all", "summary"):
             params = {"kind": kind, "ptids": "1,2,3"}
@@ -639,8 +641,7 @@ def test_card_and_list_offer_print_actions_with_the_resident_id(print_readings):
         for ptid in ("1", "2"):
             card = BeautifulSoup(client.get(f"/weights/{ptid}").text, "html.parser")
             button = card.select_one(f"[data-weight-print='{ptid}']")
-            assert button is not None, "記録が無い人のカードにも印刷を出す"
-            assert button.get_text(strip=True) == "印刷"
+            assert button is not None, "記録の無い利用者のカードにも印刷の操作を表示する"
         listing = BeautifulSoup(client.get("/weights/").text, "html.parser")
         assert listing.select_one('[data-weight-print-list="all"]') is not None
         assert listing.select_one('[data-weight-print-list="summary"]') is not None

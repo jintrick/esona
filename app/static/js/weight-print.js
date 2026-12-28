@@ -1,6 +1,7 @@
-// 体重推移表（/weights/）の一覧の上の「全体印刷」「簡易全体印刷」。resident-list.js の絞り込みに合わせて、押せる状態を決める。
-// 押すと、いま表示している在所中の人を、表の並び（見出しの並べ替えの結果）のまま印刷用のページへ渡す。
-// 検索欄に入力がある間は押せない（検索は退所した人も含むため、全員の印刷の対象にしない。docs/ui-guidelines.md）。
+// 体重推移表（/weights/）の「全体印刷」「簡易全体印刷」の押せる状態と、押したときの動作を定める。
+// 押せる状態は、resident-list.js の絞り込みが済んだとき（picker:applied）に決める。
+// 押すと、表示されている在所中の利用者の ptid を、表の並び（見出しの並べ替えの結果）のまま印刷用のページへ渡す。
+// 検索欄に入力がある間は押せない。検索は退所した利用者も対象とするため、全体の印刷の対象にしない（docs/ui-guidelines.md）。
 (() => {
   'use strict';
   const table = document.getElementById('weight-list');
@@ -9,15 +10,16 @@
   if (!table || !picker || buttons.length === 0 || !window.Incremental) return;
   const input = picker.querySelector('[data-picker-query]');
 
-  // いま表示している在所中の人の ptid を、表の並びのまま集める。
+  // 表示されている在所中の利用者の ptid を、表の並びのまま集める。
   function printableIds() {
     return Array.from(table.tBodies[0].rows)
       .filter((row) => !row.hidden && row.dataset.in === '1' && row.dataset.ptid)
       .map((row) => row.dataset.ptid);
   }
 
+  // 検索欄の入力の有無で決める（空白だけ・変換途中の1文字でも入力ありとして無効にする）。
   function refresh() {
-    const searching = !window.Incremental.query(input ? input.value : '').empty;
+    const searching = input ? input.value !== '' : false;
     const none = printableIds().length === 0;
     for (const button of buttons) button.disabled = searching || none;
   }

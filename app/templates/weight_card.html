@@ -7,12 +7,12 @@
 {% if not card.latest %}
 <p class="text-note">体重の記録がありません。</p>
 {% else %}
-{{ parts.facts(card.latest) }}
+{{ parts.facts(card.latest, "card-" ~ person.ptid) }}
 <div class="weight-range">{{ ui.switcher("weight-range", card.ranges, selected="1m", label="期間") }}</div>
 {% for period in card.periods %}
 <section class="weight-period" data-weight-period="{{ period.key }}"{% if period.key != "1m" %} hidden{% endif %}>
   {% if period.chart %}{{ parts.chart(period.chart, period.label, person.name) }}{% endif %}
-  {{ parts.history(period.rows, period.label) }}
+  {{ parts.history(period.rows, period.label, "card-" ~ person.ptid ~ "-" ~ period.key) }}
 </section>
 {% endfor %}
 {% endif %}

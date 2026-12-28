@@ -21,7 +21,10 @@
 .weight-chart__point { fill: var(--color-muted); r: 3.5px; }
 .weight-chart__point--latest { fill: var(--color-accent); r: 5px; }
 
-/* 印刷用のページ（weight_print.html）。操作の帯は no-print で紙に出さない。 */
+.weight-facts dd > span + span { margin-left: var(--space-1); }
+.weight-card__room { margin-left: var(--space-1); }
+
+/* 印刷用のページ（weight_print.html）。操作の帯は no-print で印刷されない。 */
 @page { size: A4 portrait; }
 .weight-card__actions { margin: var(--space-2) 0; }
 .weight-print-card { break-inside: avoid; margin-bottom: var(--space-3); }

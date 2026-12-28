@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% import "_weight_parts.html" as parts %}
-{# 体重推移表の印刷用のページ。個別（1人）・全体（フロアの全員。履歴の表は8行ごとに分ける）・簡易全体（グラフと履歴なし）。
-   開くたびに i-MEDIC から読む。操作の部品は no-print で紙に出さない。 #}
+{# 体重推移表の印刷用のページ。個別（1利用者）・全体（一覧で表示されている在所中の利用者全員）・簡易全体（グラフと履歴を表示しない）。
+   開くたびに i-MEDIC から読む。操作の部品は no-print で印刷されない。 #}
 {% block title %}体重推移表 印刷{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("体重推移表", "/weights/"), ("印刷", none)]) }}{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
@@ -21,18 +21,15 @@
   {% endif %}
 {% endcall %}
 {% for card in cards %}
-<section class="weight-print-card" data-weight-print-card="{{ card.ptid }}">
-  <h2 class="weight-print-card__title">{{ ui.resident_label(card.resident_number, card.name) }}{% if card.room_bed %} <span class="weight-card__room">{{ card.room_bed }}</span>{% endif %}{% if card.stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</h2>
+{% set prefix = "p" ~ card.ptid %}
+<section class="weight-print-card" data-weight-print-card="{{ card.ptid }}" data-print-role="section" data-print-id="{{ prefix }}-section">
+  <h2 class="weight-print-card__title" data-print-role="group" data-print-id="{{ prefix }}-title"><span data-print-role="value">{{ card.resident_number }}</span><span data-print-role="value">{{ card.name }}</span><span data-print-role="suffix">様</span>{% if card.room_bed %}<span class="weight-card__room" data-print-role="value">{{ card.room_bed }}</span>{% endif %}{% if card.stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}</h2>
   {% if card.latest %}
-    {{ parts.facts(card.latest) }}
-    {% if kind != "summary" and card.period.chart %}{{ parts.chart(card.period.chart, card.period.label, card.name) }}{% endif %}
-    {% if kind == "individual" %}
-      {{ parts.history(card.period.rows, card.period.label, false) }}
-    {% elif kind == "all" %}
-      {% for rows in card.table_chunks %}{{ parts.history(rows, card.period.label, false) }}{% else %}{{ parts.history([], card.period.label, false) }}{% endfor %}
-    {% endif %}
+    {{ parts.facts(card.latest, prefix) }}
+    {% if kind != "summary" and card.period.chart %}<div data-print-role="group" data-print-id="{{ prefix }}-chart">{{ parts.chart(card.period.chart, card.period.label, card.name) }}</div>{% endif %}
+    {% if kind != "summary" %}{{ parts.history(card.period.rows, card.period.label, prefix ~ "-" ~ card.period.key, false) }}{% endif %}
   {% else %}
-    <p class="text-note">体重の記録がありません。</p>
+    <p class="text-note" data-print-role="note">体重の記録がありません。</p>
   {% endif %}
 </section>
 {% endfor %}

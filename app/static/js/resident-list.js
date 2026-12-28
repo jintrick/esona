@@ -43,8 +43,8 @@
       }
       picker.classList.toggle('picker--searching', searching);
       if (count) count.textContent = String(shown);
-    // 表の絞り込みが済んだことを知らせる（体重推移表の印刷ボタンが、いま表示している行に合わせるため）。
-    picker.dispatchEvent(new CustomEvent('picker:applied'));
+      // 表の絞り込みが済んだことを知らせる（体重推移表の印刷ボタンが、表示している行に合わせるため）。
+      picker.dispatchEvent(new CustomEvent('picker:applied'));
       if (note) {
         note.hidden = !searching;
         note.textContent = !searching ? ''
