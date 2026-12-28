@@ -79,7 +79,8 @@ describe("removing a group", () => {
     vi.useFakeTimers();
     remove(0);
     vi.advanceTimersByTime(1000);
-    expect(toasts()[0].textContent).toContain("金曜日 9:05");
+    expect(toasts()[0].textContent).toContain("金曜日");
+    expect(toasts()[0].textContent).toContain("9:05");
     toasts()[0].querySelector(".toast__action").click();
     expect([...document.querySelectorAll('input[type="radio"]:checked')].map((input) => input.value)).toEqual(["5", "3"]);
     vi.useRealTimers();

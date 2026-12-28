@@ -39,14 +39,20 @@ def _soup(response):
     return BeautifulSoup(response.text, "html.parser")
 
 
+def _time(text: str) -> dt.time:
+    """表示や入力の時刻の文字。書式の違い（先頭のゼロなど）を除いて比べる。"""
+    return dt.datetime.strptime(text, "%H:%M").time()
+
+
 def _days(client, start: str = ""):
     """日付ごとの行。各行は (時刻, 目的, 利用者の欄, 階, リンクの有無)。"""
     response = client.get("/calendars/transport/days", params={"start": start})
     assert response.status_code == 200
     return {
         dt.date.fromisoformat(section.select_one("h2 time")["datetime"]): [
-            (*(cell.get_text(strip=True) for cell in row.select("td")), row.select_one("a") is not None)
+            (_time(cells[0]), *cells[1:], row.select_one("a") is not None)
             for row in section.select("tbody tr")
+            for cells in [[cell.get_text(strip=True) for cell in row.select("td")]]
         ]
         for section in _soup(response).select("[data-view-value] section")
     }
@@ -72,32 +78,48 @@ def _post(client, version, rows):
     return client.post(_PATH, data=data, follow_redirects=False)
 
 
-def test_initial_transports_are_shown_on_wednesday_in_time_order(client):
+def test_initial_settings_are_registered_and_shown(client):
+    _version, rows = _form_data(client)
+    week = {}
+    for offset in (0, 3, 6):
+        week.update(_days(client, (_TUESDAY + dt.timedelta(days=offset)).isoformat()))
+
+    assert rows
+    for row in rows:
+        [day] = [day for day in list(week)[:7] if day.isoweekday() == int(row["weekday"])]
+        shown = [entry[:3] for entry in week[day]]
+        assert (_time(row["departure_time"]), row["purpose"], row["resident_text"]) in shown
+
+
+def test_saved_settings_are_shown_every_week_on_their_weekday_in_time_order(client):
+    thursday = dt.date(2026, 12, 3)
+    version, _rows = _form_data(client)
+    settings = [
+        {"saved": "", "weekday": "4", "departure_time": "14:00", "purpose": "リハ送り", "resident_text": "架空の送り"},
+        {"saved": "", "weekday": "4", "departure_time": "10:00", "purpose": "リハ迎え", "resident_text": "架空の迎え"},
+    ]
+    assert _post(client, version, settings).status_code == 303
     summary_id = store.create(
         "visit", 900001,
-        {"resident_name": "架空利用者", "resident_floor": "1F", "visit_date": _WEDNESDAY.isoformat(),
-         "departure_time": "13:00", "transport": "公用車あり"},
+        {"resident_name": "架空利用者", "resident_floor": "1F", "visit_date": thursday.isoformat(),
+         "departure_time": "12:00", "transport": "公用車あり"},
         {"basic": {}, "diseases": []},
     )
     try:
-        days = _days(client)
+        shown = {}
+        for offset in (0, 3, 6, 9):
+            shown.update(_days(client, (_TUESDAY + dt.timedelta(days=offset)).isoformat()))
     finally:
         with db.app_cursor() as cur:
             cur.execute("DELETE FROM summary_revision WHERE summary_id = %s", (summary_id,))
             cur.execute("DELETE FROM summary WHERE id = %s", (summary_id,))
 
-    assert days[_WEDNESDAY] == [
-        ("12:20", "リハ迎え", "(複数名・要確認)", "", False),
-        ("13:00", "受診", "架空利用者", "1F", True),
-        ("15:00", "リハ送り", "(複数名・要確認)", "", False),
-    ]
-    assert days[_TUESDAY] == days[_WEDNESDAY + dt.timedelta(days=1)] == []
-
-
-def test_later_start_shows_the_transports_on_that_wednesday(client):
-    days = _days(client, "2026-12-08")
-
-    assert [day for day, rows in days.items() for _ in rows] == [dt.date(2026, 12, 9)] * 2
+    pickup = (_time("10:00"), "リハ迎え", "架空の迎え", "", False)
+    dropoff = (_time("14:00"), "リハ送り", "架空の送り", "", False)
+    assert {day: rows for day, rows in shown.items() if rows} == {
+        thursday: [pickup, (_time("12:00"), "受診", "架空利用者", "1F", True), dropoff],
+        thursday + dt.timedelta(days=7): [pickup, dropoff],
+    }
 
 
 def test_changes_additions_and_removals_are_reflected(client):
@@ -110,8 +132,8 @@ def test_changes_additions_and_removals_are_reflected(client):
 
     assert _days(client, _WEDNESDAY.isoformat()) == {
         _WEDNESDAY: [],
-        _WEDNESDAY + dt.timedelta(days=1): [("10:00", "リハ迎え", "", "", False)],
-        _WEDNESDAY + dt.timedelta(days=2): [("9:05", "リハ送り", "架空の文", "", False)],
+        _WEDNESDAY + dt.timedelta(days=1): [(_time("10:00"), "リハ迎え", "", "", False)],
+        _WEDNESDAY + dt.timedelta(days=2): [(_time("09:05"), "リハ送り", "架空の文", "", False)],
     }
 
 
@@ -124,7 +146,7 @@ def test_setting_without_a_required_value_is_not_saved(client, emptied):
     edited = {**rows[0], "resident_text": "架空の文", **dict.fromkeys(emptied, "")}
     before = _days(client)
 
-    response = _post(client, version, [edited, rows[1]])
+    response = _post(client, version, [edited, *rows[1:]])
 
     assert response.status_code == 422
     page = _soup(response)
@@ -137,9 +159,9 @@ def test_setting_without_a_required_value_is_not_saved(client, emptied):
 
 def test_save_from_a_stale_screen_is_rejected_and_keeps_the_input(client):
     version, rows = _form_data(client)
-    assert _post(client, version, [{**rows[0], "resident_text": "先の保存"}, rows[1]]).status_code == 303
+    assert _post(client, version, [{**rows[0], "resident_text": "先の保存"}, *rows[1:]]).status_code == 303
 
-    late = _post(client, version, [{**rows[0], "resident_text": "後の保存"}, rows[1]])
+    late = _post(client, version, [{**rows[0], "resident_text": "後の保存"}, *rows[1:]])
 
     assert late.status_code == 409
     assert field_value(_soup(late), "transports-0-resident_text") == "後の保存"
