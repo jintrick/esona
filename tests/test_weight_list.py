@@ -122,13 +122,34 @@ def test_build_rows_computes_difference_bmi_and_change_marks():
     }
     rows = {row["ptid"]: row for row in weight_list.build_rows(people, measurements, today=TODAY)}
 
-    assert set(rows) == {1, 2, 3}, "在所中でない人は出ない"
+    assert set(rows) == {1, 2, 3, 4}, "退所した人も行に出る（体重は空）"
+    assert rows[4]["in_residence"] is False and rows[4]["weight"] == "" and rows[4]["diff"] == ""
     assert rows[1]["weight"] == "50.0" and rows[1]["diff"] == "+1.0" and rows[1]["change"] == "rise"
     assert rows[1]["bmi"] == "19.53"
     assert rows[2]["diff"] == "-1.0" and rows[2]["change"] == "fall"
     assert rows[2]["bmi"] == "", "身長が無いと BMI は空"
     assert rows[3]["diff"] == "+0.9" and rows[3]["change"] == "", "差が1kg未満は色を付けない"
     assert rows[3]["bmi"] == "22.40"
+
+
+def test_build_rows_puts_residents_first_and_leaves_discharged_measurements_empty():
+    people = [
+        _person(7, in_residence=False, ward=None, room=None, bed=None),
+        _person(8),
+        _person(9, in_residence=False, ward=None, room=None, bed=None),
+        _person(10),
+    ]
+    people[0]["discharge_date"] = "2026-05-01"
+    people[2]["discharge_date"] = "2026-04-01"
+    measurements = {
+        8: {"weight": Decimal("50.0"), "weight_date": "2026-09-01", "previous_weight": Decimal("50.0"), "height": None},
+        10: {"weight": Decimal("40.0"), "weight_date": "2026-09-01", "previous_weight": Decimal("42.0"), "height": None},
+    }
+    rows = weight_list.build_rows(people, measurements, today=TODAY)
+    assert [r["ptid"] for r in rows] == [10, 8, 7, 9], "在所中が先（差の大きい順）、退所した人が後（受け取った順）"
+    gone = next(r for r in rows if r["ptid"] == 7)
+    assert gone["discharge_date"] == "2026-05-01" and gone["weight"] == "" and gone["weight_date"] == ""
+    assert gone["diff"] == "" and gone["bmi"] == "" and gone["stale"] is False
 
 
 def test_build_rows_leaves_empty_cells_without_measurements_and_single_record():
@@ -180,7 +201,8 @@ def test_stale_label_is_on_from_one_month_before_the_same_day(today, measured_on
 
 @pytest.fixture()
 def fake_readings(monkeypatch):
-    people = [_person(1, ward="2Fフロア"), _person(2, ward="3Fフロア"), _person(3, in_residence=False, ward="2Fフロア")]
+    people = [_person(1, ward="2Fフロア"), _person(2, ward="3Fフロア"),
+              {**_person(3, in_residence=False, ward="2Fフロア"), "discharge_date": "2026-05-01"}]
     measurements = {
         1: {"weight": Decimal("50.0"), "weight_date": "2026-09-03", "previous_weight": Decimal("49.0"), "height": Decimal("160")},
         2: {"weight": Decimal("45.25"), "weight_date": "2026-08-17", "previous_weight": None, "height": None},
@@ -198,9 +220,11 @@ def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings
         page = BeautifulSoup(response.text, "html.parser")
 
         rows = {row["data-id"]: row for row in page.select("#weight-list tbody tr")}
-        assert set(rows) == {"1001", "1002"}, "在所中の方だけが1人1行で並ぶ"
+        assert set(rows) == {"1001", "1002", "1003"}, "在所中の方と、打って探すための退所した方が並ぶ"
         assert rows["1001"].get("hidden") is None, "選んだフロアの方は表示される"
         assert rows["1002"].get("hidden") is not None, "別のフロアの方は隠れる"
+        assert rows["1003"].get("hidden") is not None, "退所した方は、打つまで最初は隠れる"
+        assert rows["1003"].get("data-in") == "0" and rows["1003"].get("data-weight-url") == "/weights/3"
         assert rows["1001"].get("data-kana") == "カクウ 1"
         assert rows["1001"].get("data-ward") == "2Fフロア"
 
@@ -387,7 +411,8 @@ def test_card_axis_labels_show_month_or_year_changes_only():
 
 @pytest.fixture()
 def card_readings(monkeypatch):
-    people = [_person(1, ward="2Fフロア"), _person(2, ward="3Fフロア"), _person(3, in_residence=False, ward="2Fフロア")]
+    people = [_person(1, ward="2Fフロア"), _person(2, ward="3Fフロア"),
+              {**_person(3, in_residence=False, ward="2Fフロア"), "discharge_date": "2026-05-01"}]
     readings = {
         1: [{"date": d, "weight": Decimal(w)} for d, w in (("2026-08-10", "51.0"), ("2026-08-11", "50.0"), ("2026-09-10", "50.0"))],
     }
@@ -424,6 +449,22 @@ def test_weight_card_matches_the_list_row_and_shows_selected_period_only(card_re
                 assert len(rows) == 2 and len(points) == 2
                 assert re.findall(r"\d+", rows[1].select_one("td").get_text()) == ["2026", "9", "10"]
                 assert all(circle.select_one("title") is not None for circle in points)
+
+
+def test_discharged_row_shows_discharge_date_and_no_weight_and_opens_the_card(card_readings):
+    readings, _ = card_readings
+    readings[3] = [{"date": "2026-03-01", "weight": Decimal("52.0")}, {"date": "2026-04-01", "weight": Decimal("50.0")}]
+    with TestClient(main.app) as client:
+        listing = BeautifulSoup(client.get("/weights/", params={"ward": "2Fフロア"}).text, "html.parser")
+        row = next(r for r in listing.select("#weight-list tbody tr") if r["data-id"] == "1003")
+        assert re.findall(r"\d+", row.select_one('[data-field="room"]').get_text()) == ["2026", "5", "1"], "退所日を出す"
+        assert row.select_one('[data-field="weight"]').get_text() == ""
+        assert row.select_one('[data-field="diff"]').get_text() == ""
+        assert row.select_one('[data-field="bmi"]').get_text() == ""
+
+        card = BeautifulSoup(client.get("/weights/3").text, "html.parser")
+        assert "架空 3" in card.select_one(".dialog__title").get_text(), "退所した人のカードも開く"
+        assert card.select_one(".weight-facts") is not None
 
 
 def test_weight_card_says_when_there_is_no_record_and_when_the_resident_is_unknown(card_readings):

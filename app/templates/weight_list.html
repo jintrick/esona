@@ -2,7 +2,8 @@
 {% import "_ui.html" as ui %}
 {# 体重推移表（一覧）。在所者の最新の体重と前回との差を、1人1行で並べる。
    値は開くたびに i-MEDIC から読む（app/main.py の weight_list_page）。
-   並びは前回との差の大きさの大きい順（差は data-sort-value に絶対値を入れて並べる）。測定日が1か月以上前の人には札を付ける。 #}
+   並びは在所中が先、退所した人が後。在所中の中は前回との差の大きさの大きい順（差は data-sort-value に絶対値を入れて並べる）。測定日が1か月以上前の人には札を付ける。
+   退所した人は打って探したときだけ出る。薄い文字で、居室の欄に退所日を出し、体重の欄は空（一覧では体重を読まない）。動きは resident-list.js。 #}
 {% block title %}体重推移表{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("体重推移表", none)]) }}{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
@@ -16,17 +17,21 @@
     {{ ui.incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
     {{ ui.switcher("ward", options, selected=default_ward, label="フロア", floor_memory=true, floor_url="ward") }}
   </div>
-  <p class="text-note" data-picker-note data-search-note="全フロアから探しています。" hidden></p>
+  <p class="text-note" data-picker-note hidden></p>
   <table class="data-table" id="weight-list">
     <thead><tr>
       <th class="num">ID</th><th>居室</th><th>氏名</th><th>性別</th><th class="num">体重(kg)</th><th class="num">前回との差(kg)</th><th>測定日</th><th class="num">BMI</th>
     </tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="1" data-weight-url="/weights/{{ r.ptid }}"
-          {%- if default_ward and r.ward != default_ward %} hidden{% endif %}>
+      <tr{% if not r.in_residence %} class="is-muted"{% endif %} data-id="{{ r.resident_number }}" data-kana="{{ r.kana }}" data-ward="{{ r.ward }}" data-in="{{ '1' if r.in_residence else '0' }}" data-weight-url="/weights/{{ r.ptid }}"
+          {%- if not r.in_residence or (default_ward and r.ward != default_ward) %} hidden{% endif %}>
         <td class="num" data-field="id">{{ r.resident_number }}</td>
+        {% if r.in_residence %}
         <td data-field="room">{{ r.room_bed }}</td>
+        {% else %}
+        <td data-field="room" data-sort-value="~{{ r.discharge_date }}">{% if r.discharge_date %}退所 {{ r.discharge_date|ymd }}{% else %}在所なし{% endif %}</td>
+        {% endif %}
         <td data-field="name" data-sort-value="{{ r.kana }}"><button type="button" class="weight-list__name">{{ r.name }}</button></td>
         <td data-field="sex">{{ r.sex }}</td>
         <td class="num" data-field="weight" data-sort-value="{{ r.weight }}">{{ r.weight }}</td>

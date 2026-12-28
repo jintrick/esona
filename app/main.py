@@ -1471,7 +1471,8 @@ def pick_resident(request: Request, ward: str | None = None):
 
 @app.get("/weights/", response_class=HTMLResponse)
 def weight_list_page(request: Request, ward: str | None = None):
-    """体重推移表。在所者の最新の体重と前回との差を、1人1行で並べる。開くたびに i-MEDIC から読み、結果は保持しない。"""
+    """体重推移表。在所者の最新の体重と前回との差を1人1行で並べる。打って探すと退所した人も出る（体重は在所中の人の分だけ読む）。
+    開くたびに i-MEDIC から読み、結果は保持しない。"""
     unreadable = False
     people: list[dict[str, Any]] = []
     measurements: dict[int, dict[str, Any]] = {}
@@ -1483,7 +1484,8 @@ def weight_list_page(request: Request, ward: str | None = None):
         unreadable = True
     wards, default_ward = _picker_values(request, people, ward, use_operator=not unreadable)
     rows = weight_list.build_rows(people, measurements, today=japan_today())
-    options = [{"value": "", "label": "すべて", "count": len(rows)}]
+    in_count = sum(1 for row in rows if row["in_residence"])
+    options = [{"value": "", "label": "すべて", "count": in_count}]
     options += [{"value": w["name"], "label": w["name"], "count": w["count"]} for w in wards]
     return templates.TemplateResponse(request, "weight_list.html", {
         "rows": rows, "options": options, "default_ward": default_ward, "unreadable": unreadable,

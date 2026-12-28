@@ -78,16 +78,16 @@ def _stale(measured_on: str, today: dt.date) -> bool:
 
 def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, Mapping[str, Any]],
                today: dt.date) -> list[dict[str, Any]]:
-    """在所中の人を1人1行で返す。並びは前回との差の大きさの大きい順（同じ大きさは受け取った順、差が出せない人は最後に受け取った順）。
+    """名簿の全員を1人1行で返す。在所中の人が先、退所した人が後。
 
-    measurements は fetch_body_measurements の結果。測定が無い人も行は出し、測定の欄は空にする。
+    在所中の人の中は前回との差の大きさの大きい順（同じ大きさは受け取った順、差が出せない人は最後に受け取った順）。
+    退所した人は測定が渡されない前提で、測定の欄は空にする（体重は一覧では読まない）。退所した人の中は受け取った順。
+    measurements は fetch_body_measurements の結果（在所中の人の分だけ渡す）。測定が無い人も行は出し、測定の欄は空にする。
     today は画面を開いた日（測定が1か月以上前かどうかの判定に使う）。
     diff_size は並べ替えの値（差の絶対値）。表示の diff は符号付きのまま。
     """
     rows: list[dict[str, Any]] = []
     for person in people:
-        if not person["in_residence"]:
-            continue
         measured = measurements.get(person["ptid"], {})
         weight = measured.get("weight")
         previous = measured.get("previous_weight")
@@ -100,6 +100,8 @@ def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, M
 
         rows.append({
             "ptid": person["ptid"],
+            "in_residence": bool(person["in_residence"]),
+            "discharge_date": person.get("discharge_date") or "",
             "resident_number": person.get("resident_number") or "",
             "name": person.get("name") or "",
             "kana": person.get("kana") or "",
@@ -114,8 +116,10 @@ def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, M
             "change": _change(diff),
             "bmi": str(bmi) if bmi is not None else "",
         })
-    # 差の大きさの大きい順。差が出せない人は最後。Python の sort は安定なので、同じ大きさや差なしは受け取った順を保つ。
-    rows.sort(key=lambda r: (r["diff_size"] == "", -Decimal(r["diff_size"]) if r["diff_size"] else Decimal(0)))
+    # 在所中を先に。在所中の中は差の大きさの大きい順（差が出せない人は最後）。
+    # Python の sort は安定なので、同じ大きさや差なし、退所した人の中は受け取った順を保つ。
+    rows.sort(key=lambda r: (not r["in_residence"], r["diff_size"] == "",
+                             -Decimal(r["diff_size"]) if r["diff_size"] else Decimal(0)))
     return rows
 
 
