@@ -21,7 +21,7 @@
     <tbody>
     {% for p in people %}
       {%- set ward = p.ward_name or "" -%}
-      <tr class="{% if not p.in_residence %}is-muted{% endif %}" data-href="{{ href_base }}{{ p.ptid }}" data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
+      <tr class="{% if not p.in_residence %}is-muted{% endif %}" data-row-link="{{ href_base }}{{ p.ptid }}" data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}"
           {%- if not p.in_residence or (default_ward and ward != default_ward) %} hidden{% endif %}>
         <td>{{ ward }}</td>
         {% if p.in_residence -%}

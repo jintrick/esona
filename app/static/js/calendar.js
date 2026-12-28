@@ -234,6 +234,16 @@
     }
   });
 
+  // 行の主要なリンク先（data-row-link）を押したとき。リンクを押したときと同じく、帳票をポップアップで開く。
+  grid.addEventListener("rowlink:open", async (event) => {
+    event.preventDefault();
+    try {
+      await openForm(event.detail.url);
+    } catch (error) {
+      showDialogError(error);
+    }
+  });
+
   // 利用者選択のコンポーネント（resident-choice.js）で選ばれた人。ポップアップの中で、その人の入力を開く。
   dialogContent.addEventListener("resident-selected", async (event) => {
     try {

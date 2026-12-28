@@ -8,7 +8,7 @@
       <thead><tr><th>出発</th><th>目的</th><th>利用者</th><th>階</th></tr></thead>
       <tbody>
       {% for item in day.entries %}{% set entry = item.entry %}
-        <tr>
+        <tr{% if item.url %} data-row-link="{{ item.url }}"{% endif %}>
           <td>{{ entry.departure_time|short_time if entry.departure_time else "時刻未定" }}</td>
           <td>{{ entry.purpose }}</td>
           <td class="calendar-days__resident">{% if item.url %}<a href="{{ item.url }}" data-calendar-edit>{{ entry.resident_text }}</a>{% else %}{{ entry.resident_text }}{% endif %}

@@ -10,6 +10,7 @@ async function loadCalendarScript() {
   vi.resetModules();
   // calendar.js は、断片の読み込みと表示を共有の dialog-content.js（base.html が先に読み込む）に任せる。
   await import("../../app/static/js/dialog-content.js");
+  await import("../../app/static/js/data-table.js");
   await import("../../app/static/js/record-actions.js");
   await import("../../app/static/js/save-form.js");
   await import("../../app/static/js/calendar.js");
@@ -800,5 +801,30 @@ describe("calendar day view", () => {
     const reloaded = new globalThis.URL(fetchMock.mock.calls[4][0]);
     expect(reloaded.pathname).toBe("/calendars/transport/days");
     expect(reloaded.searchParams.get("start")).toBe("2026-12-29");
+  });
+});
+
+describe("calendar row press", () => {
+  it("opens the form of a row with a primary link in the popup, without moving the page", async () => {
+    const dialog = calendarPage();
+    Object.defineProperty(window, "location", { configurable: true, writable: true, value: { href: "http://localhost/calendars/transport" } });
+    const grid = document.getElementById("calendar-grid");
+    grid.innerHTML = `<div class="calendar-days" data-view-value="2026-11-25"><section><table class="data-table" data-sort="off"><tbody>
+      <tr data-row-link="/visit/421/9"><td class="calendar-days__resident"><a href="/visit/421/9" data-calendar-edit>架空 利用者</a></td></tr>
+    </tbody></table></section></div>`;
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => '<form data-save-form data-calendar-form action="/visit/421/9?calendar_dialog=1"><input name="notes"></form>',
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await loadCalendarScript();
+
+    grid.querySelector("tbody td").click();
+    await vi.waitFor(() => expect(dialog.open).toBe(true));
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/visit/421/9?calendar_dialog=1");
+    expect(document.querySelector("#calendar-dialog [name=notes]")).not.toBeNull();
+    expect(window.location.href).toBe("http://localhost/calendars/transport");
   });
 });

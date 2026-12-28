@@ -115,10 +115,9 @@
 .data-table th[aria-sort=ascending], .data-table th[aria-sort=descending] { color: var(--color-accent); }
 @media print { .data-table__sort::after { content: none; } }
 
-/* 行そのものを押して選ぶ表（利用者選択など） */
-.data-table tr[data-href] { cursor: pointer; }
+/* 行の主要なリンク先（data-row-link）がある行は、行のどこを押しても開けるので、押せる行に見せる */
+.data-table tr[data-row-link] { cursor: pointer; }
 .data-table tr.is-muted td { color: var(--color-muted); }
-.data-table tr[data-href]:focus-visible { outline: var(--border-width-medium) solid var(--color-accent); outline-offset: -2px; }
 
 /* --- 打ちながら絞り込む欄（ui.incremental_input）。欄の右端の中に、消すボタン（×）を置く --- */
 .incremental { position: relative; display: inline-block; max-width: 100%; }

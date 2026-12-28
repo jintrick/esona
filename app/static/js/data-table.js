@@ -10,8 +10,15 @@
 //   - 見出しに data-sort="off"        その列を並べ替えの対象にしない（操作のリンクが並ぶ列など）
 //   - 見出しに data-sort-type="text"  自動判定を使わず、文字として並べる（number / date も可）
 //   - table に data-sort="off"        その表全体を並べ替えの対象にしない
+//
+// 行の主要なリンク先（一覧表の行を押すと開く先）。動きは下の「行の主要なリンク先」の節にある。
+//   - tr に data-row-link="URL"        その行を押すと URL を開く（行のどこでも）
+//   - 行の中のボタンに data-row-link-open  キーボードで行の主要なリンク先を開くための操作（押すと行を押したのと同じ）
 (function () {
   'use strict';
+
+  // 再読み込み（テストで同じファイルを読み直す場合など）で、同じ処理を二重に登録しない。
+  if (window.DataTable) return;
 
   const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
   const NUMBER = /^[-+]?\d{1,3}(,\d{3})*(\.\d+)?$|^[-+]?\d+(\.\d+)?$/;
@@ -106,6 +113,36 @@
     const tables = [...(root.matches?.('table.data-table') ? [root] : []), ...root.querySelectorAll('table.data-table')];
     for (const table of tables) setUp(table);
   }
+  // 行の主要なリンク先。
+  //   - data-row-link="URL" の行は、行のどこを押しても開く。行の中のリンク・ボタン・入力欄は、それぞれの本来の動きだけをする。
+  //   - 開く前に、行に対して `rowlink:open`（bubbles・cancelable・detail.url）を発行する。
+  //     リスナーが preventDefault() すれば、画面側で開く（ポップアップなど）。しなければページを URL へ移す。
+  //   - 行の文字をドラッグして選択しているときは開かない（文字の選択を妨げない）。
+  //   - data-row-link-open の付いた要素（キーボード用のボタン）は、選択の有無にかかわらず行を開く。
+  //   - Ctrl キーや中クリックの処理は持たない。リンクの上での新しいタブは、ブラウザの標準の動作に任せる。
+  const INTERACTIVE = 'a[href], button, input, select, textarea, label, summary';
+
+  function selectionTouches(row) {
+    const selection = window.getSelection?.();
+    if (!selection || selection.isCollapsed) return false;
+    return [selection.anchorNode, selection.focusNode].some((node) => node && row.contains(node));
+  }
+
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const row = target.closest('table.data-table > tbody > tr[data-row-link]');
+    if (!row) return;
+    const opener = target.closest('[data-row-link-open]');
+    const control = target.closest(INTERACTIVE);
+    if (!opener && control && row.contains(control)) return;   // 行の中のリンク・ボタンは本来の動き
+    if (!opener && selectionTouches(row)) return;              // 文字をドラッグして選んだ
+    const url = row.dataset.rowLink;
+    const open = new CustomEvent('rowlink:open', { bubbles: true, cancelable: true, detail: { url } });
+    if (row.dispatchEvent(open)) window.location.href = url;
+  });
+
   window.DataTable = { initialize };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initialize());
   else initialize();

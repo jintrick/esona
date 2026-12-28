@@ -241,7 +241,7 @@ def test_weight_list_page_shows_latest_values_for_the_chosen_floor(fake_readings
         assert rows["1001"].get("hidden") is None, "選んだフロアの方は表示される"
         assert rows["1002"].get("hidden") is not None, "別のフロアの方は隠れる"
         assert rows["1003"].get("hidden") is not None, "退所した方は、打つまで最初は隠れる"
-        assert rows["1003"].get("data-in") == "0" and rows["1003"].get("data-weight-url") == "/weights/3"
+        assert rows["1003"].get("data-in") == "0" and rows["1003"].get("data-row-link") == "/weights/3"
         for name in ("weight", "diff", "weight-date", "bmi"):
             assert rows["1003"].select_one(f'[data-field="{name}"]').get_text(strip=True) == "", f"退所した人の{name}は空"
         assert rows["1001"].get("data-kana") == "カクウ 1"

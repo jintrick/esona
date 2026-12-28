@@ -42,13 +42,13 @@
       + '&period=' + encodeURIComponent(range);
   });
 
-  table.tBodies[0].addEventListener('click', async (event) => {
-    if (event.target.closest('a')) return;
-    const row = event.target.closest('tr[data-weight-url]');
-    if (!row || loading) return;
+  // 行を押すと開く先は、行の data-row-link（data-table.js が rowlink:open を出す）。ページは移さないので、既定の動きを止める。
+  table.addEventListener('rowlink:open', async (event) => {
+    event.preventDefault();
+    if (loading) return;
     loading = true;
     try {
-      await popup.load(row.dataset.weightUrl, { focus: false, initialize });
+      await popup.load(event.detail.url, { focus: false, initialize });
       // 閉じるボタンへフォーカスを置く（枠の中の入力へ移さない）
       dialog.querySelector('form[method="dialog"] button')?.focus();
     } finally {
