@@ -181,7 +181,7 @@
 
 {# 同じ階層のページを切り替えるリンクの一覧。items: [(文言, href), ...]、current: いまいるページの href。 #}
 {% macro tabs(label, items, current) -%}
-<nav aria-label="{{ label }}" data-ui="tabs"><ul>
+<nav class="tabs" aria-label="{{ label }}" data-ui="tabs"><ul>
   {% for text, href in items %}<li><a href="{{ href }}"{% if href == current %} aria-current="page"{% endif %}>{{ text }}</a></li>
   {% endfor %}
 </ul></nav>

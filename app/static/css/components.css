@@ -42,6 +42,17 @@
   background: var(--color-surface-alt); border-bottom: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 
+/* --- タブ（同じ階層のページの切り替え）。選択中のタブは下の線を消し、下の内容とつなげる --- */
+.tabs { margin: var(--space-2) 0 var(--space-3); }
+.tabs ul { display: flex; flex-wrap: wrap; gap: 0 var(--space-1); list-style: none; margin: 0; padding: 0 var(--space-2); border-bottom: var(--border-width-thin) solid var(--color-control-line); }
+.tabs li { margin-bottom: calc(-1 * var(--border-width-thin)); }
+.tabs a {
+  display: block; padding: var(--space-1-5) var(--space-3); color: var(--color-muted); text-decoration: none; white-space: nowrap;
+  background: var(--color-surface-alt); border: var(--border-width-thin) solid var(--color-control-line); border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.tabs a:hover { color: var(--color-accent); background: var(--color-surface); }
+.tabs a[aria-current=page] { color: var(--color-accent); font-weight: 600; background: var(--color-bg); border-bottom-color: var(--color-bg); box-shadow: inset 0 var(--border-width-medium) 0 var(--color-accent); }
+
 /* --- お知らせ（情報・要確認・誤り・完了） --- */
 .notice { padding: var(--space-1) var(--space-2); border: 0; border-left: var(--border-width-thick) solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); margin: var(--space-1) 0; font-size: var(--font-sm); }
 .notice--info { border-left-color: var(--color-accent); background: var(--color-accent-bg); color: var(--color-accent); }
