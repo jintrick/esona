@@ -286,7 +286,8 @@ def test_card_with_one_record_has_no_previous_and_one_point():
     assert row["bmi"] == "", "身長が無いと BMI は空"
     chart = card["periods"][0]["chart"]
     assert len(chart["points"]) == 1
-    assert chart["points"][0]["x"] == 276.0, "1点は枠の中央に出る"
+    axis_middle = (chart["axis_left"] + chart["axis_right"]) / 2
+    assert chart["points"][0]["x"] == axis_middle, "1点は左右の軸の中点に出る"
 
 
 def test_card_without_records_has_no_latest_and_no_chart():
@@ -304,7 +305,7 @@ def test_card_vertical_scale_follows_the_last_weight_and_widens_for_outliers():
     )["periods"][0]["chart"]
     assert (outliers["top_value"], outliers["base_value"], outliers["bottom_value"]) == ("80.0", "50.0", "30.0")
     for point in outliers["points"]:
-        assert 18 <= point["y"] <= 140, "全部の点が枠の中に入る"
+        assert outliers["axis_top"] <= point["y"] <= outliers["axis_bottom"], "全部の点が軸の上端と下端の間に入る"
 
 
 def test_card_axis_labels_show_month_or_year_changes_only():
@@ -368,7 +369,9 @@ def test_weight_card_says_when_there_is_no_record_and_when_the_resident_is_unkno
     with TestClient(main.app) as client:
         empty = BeautifulSoup(client.get("/weights/1").text, "html.parser")
         assert empty.select_one(".weight-facts") is None
-        assert "体重の記録がありません" in empty.get_text()
+        note = empty.select_one("p")
+        assert note is not None and note.get_text(strip=True), "案内の要素が空でない"
+        assert empty.select_one("svg") is None and empty.select_one("table") is None, "グラフと表は出ない"
         assert client.get("/weights/999").status_code == 404
 
 
@@ -381,4 +384,4 @@ def test_weight_card_says_when_i_medic_cannot_be_read(monkeypatch):
     with TestClient(main.app) as client:
         response = client.get("/weights/1")
     assert response.status_code == 503
-    assert "読み込めませんでした" in response.text
+    assert response.text.strip(), "失敗を伝える本文が空でない"

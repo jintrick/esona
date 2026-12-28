@@ -64,34 +64,58 @@ describe("weight card dialog", () => {
   it("keeps the chosen period for the next card and resets to one month on a new page", async () => {
     const dialog = listPage();
     const content = dialog.querySelector("#weight-card-content");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(cardHtml("架空"))));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(okResponse(cardHtml("架空 1")))
+      .mockResolvedValueOnce(okResponse(cardHtml("架空 2")));
+    vi.stubGlobal("fetch", fetchMock);
     await loadScripts();
 
     document.querySelectorAll("tr[data-weight-url]")[0].click();
-    await vi.waitFor(() => expect(dialog.open).toBe(true));
+    await vi.waitFor(() => expect(dialog.querySelector("[data-dialog-title]").textContent).toBe("架空 1"));
     const sixMonths = content.querySelector('input[value="6m"]');
     sixMonths.checked = true;
     sixMonths.dispatchEvent(new Event("change", { bubbles: true }));
     expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(false);
-    expect(content.querySelector('[data-weight-period="1m"]').hidden).toBe(true);
 
     dialog.removeAttribute("open");
     document.querySelectorAll("tr[data-weight-url]")[1].click();
-    await vi.waitFor(() => expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(false));
+    // 2人目のカードが出てから期間を確かめる（1人目のカードが残ったまま判定しない）
+    await vi.waitFor(() => expect(dialog.querySelector("[data-dialog-title]").textContent).toBe("架空 2"));
+    expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(false);
     expect(content.querySelector('[data-weight-period="1m"]').hidden).toBe(true);
+  });
+
+  it("starts at one month again when the page is opened afresh", async () => {
+    const dialog = listPage();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(cardHtml("架空 1"))));
+    await loadScripts();
+
+    document.querySelectorAll("tr[data-weight-url]")[0].click();
+    await vi.waitFor(() => expect(dialog.open).toBe(true));
+    const sixMonths = dialog.querySelector('input[value="6m"]');
+    sixMonths.checked = true;
+    sixMonths.dispatchEvent(new Event("change", { bubbles: true }));
+
+    // 画面を開き直す（ページの読み込みをやり直す）
+    listPage();
+    await loadScripts();
+    document.querySelector("tr[data-weight-url]").click();
+    const content = document.getElementById("weight-card-content");
+    await vi.waitFor(() => expect(content.querySelector('[data-weight-period="1m"]')?.hidden).toBe(false));
+    expect(content.querySelector('[data-weight-period="6m"]').hidden).toBe(true);
   });
 
   it("shows the failure inside the open dialog and still opens another row afterwards", async () => {
     const dialog = listPage();
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: false, status: 503, text: async () => "体重の記録を読み込めませんでした。" })
+      .mockResolvedValueOnce({ ok: false, status: 503, text: async () => "テスト用の失敗本文" })
       .mockResolvedValueOnce(okResponse(cardHtml("架空 2")));
     vi.stubGlobal("fetch", fetchMock);
     await loadScripts();
 
     document.querySelectorAll("tr[data-weight-url]")[0].click();
     await vi.waitFor(() => expect(dialog.querySelector("#weight-card-content").textContent)
-      .toContain("読み込めませんでした"));
+      .toContain("テスト用の失敗本文"));
 
     dialog.removeAttribute("open");
     document.querySelectorAll("tr[data-weight-url]")[1].click();
