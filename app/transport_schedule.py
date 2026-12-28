@@ -136,7 +136,8 @@ def read_days(start: dt.date, day_count: int) -> list[tuple[dt.date, list[Transp
             saved = _date(record["field_values"].get(rule.date_field))
             current = schedule[rule.imedic_date]
             if rule.form_key == "admission" and rule.imedic_date == "discharge_date":
-                if key in contacted or (saved is None and not schedule["is_short_stay"]):
+                # 長期入所の送りは、出発日が保存されていても、i-MEDIC の退所日が未定なら表示しない。
+                if key in contacted or (not schedule["is_short_stay"] and (saved is None or current is None)):
                     continue
             if rule.form_key == "discharge_contact" and (schedule["is_short_stay"] or current is None):
                 continue

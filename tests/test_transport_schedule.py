@@ -79,8 +79,8 @@ def today(monkeypatch):
 
 
 def _visit(make, schedule: dict, day: dt.date = _VISIT_DAY, time: str | None = "10:00",
-           transport: str = "公用車あり") -> str:
-    summary_id = make("visit", schedule, visit_date=day, departure_time=time, transport=transport)
+           transport: str = "公用車あり", **values) -> str:
+    summary_id = make("visit", schedule, visit_date=day, departure_time=time, transport=transport, **values)
     return f"/visit/{schedule['ptid']}/{summary_id}"
 
 
@@ -125,11 +125,13 @@ def test_page_shows_each_day_from_today_and_ignores_a_start_in_the_url(client, m
 def _four_kinds(make, schedules, *, method: str | None = None) -> list[str]:
     """4種類の帳票を作る。method を渡すと、出発日・時刻を残したまま送迎方法をその値にする。"""
     short, long = schedules["short_stay"], schedules["discharged"]
-    visit = _visit(make, short, short["date_s"], transport=method or "公用車あり")
-    make("admission", short, admission_transport=method or "公用車", discharge_transport=method or "公用車",
+    visit = _visit(make, short, short["date_s"], transport=method or "公用車あり",
+                   resident_name="架空受診者", resident_floor="1F")
+    make("admission", short, resident_name="架空入所者", room_name="201", admission_transport=method or "公用車", discharge_transport=method or "公用車",
          pickup_departure_date=short["date_s"], pickup_departure_time="09:00",
          dropoff_departure_date=short["date_e"], dropoff_departure_time="14:00")
-    make("discharge_contact", long, discharge_transport=method or "公用車",
+    make("discharge_contact", long, resident_name="架空退所者", resident_floor="3F",
+         discharge_transport=method or "公用車",
          dropoff_departure_date=short["date_s"], dropoff_departure_time="15:00")
     return [visit, _external("admissions", short), _external("discharges", long)]
 
@@ -139,10 +141,22 @@ def test_shows_the_four_kinds_of_public_car_transport(client, make, today, sched
     today(short["date_s"])
     visit, admission, contact = _four_kinds(make, schedules)
 
-    shown = _hrefs(client)
+    days = _days(client.get("/calendars/transport/days").text)
 
-    assert shown[short["date_s"]] == [admission, visit, contact]
-    assert shown[short["date_e"]].count(admission) == 1
+    def row_values(row) -> tuple[str, ...]:
+        time, purpose, resident, floor = row.select("td")
+        link = resident.select_one("a")
+        return (link["href"], time.get_text(strip=True), purpose.get_text(strip=True),
+                link.get_text(strip=True), floor.get_text(strip=True))
+
+    assert [row_values(row) for row in days[short["date_s"]]] == [
+        (admission, "9:00", "迎え", "架空入所者", "2F"),
+        (visit, "10:00", "受診", "架空受診者", "1F"),
+        (contact, "15:00", "送り", "架空退所者", "3F"),
+    ]
+    assert [row_values(row) for row in days[short["date_e"]] if row.select_one("a")["href"] == admission] == [
+        (admission, "14:00", "送り", "架空入所者", "2F"),
+    ]
 
 
 @pytest.mark.parametrize("method", ["家族", "タクシー"])
@@ -213,6 +227,15 @@ def test_long_stay_dropoff_is_not_shown_while_the_discharge_date_is_undecided(cl
     make("discharge_contact", stay, discharge_transport="公用車", dropoff_departure_date=_VISIT_DAY,
          dropoff_departure_time="09:00")
     make("admission", stay, discharge_transport="公用車", dropoff_departure_date=_VISIT_DAY,
+         dropoff_departure_time="09:00")
+
+    assert _shown(client) == []
+
+
+def test_long_stay_admission_dropoff_is_not_shown_while_the_discharge_date_is_undecided(
+    client, make, today, schedules,
+):
+    make("admission", schedules["in_stay"], discharge_transport="公用車", dropoff_departure_date=_VISIT_DAY,
          dropoff_departure_time="09:00")
 
     assert _shown(client) == []

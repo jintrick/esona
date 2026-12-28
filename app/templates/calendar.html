@@ -10,8 +10,8 @@
     {{ ui.page_title(calendar.title) }}
     <div class="calendar-toolbar__view no-print" aria-live="polite">
       {% if days_view %}
-      <button type="button" class="btn btn--secondary" data-calendar-view="">今日</button>
-      <button type="button" class="btn btn--secondary" data-calendar-view="{{ days_view.next }}" data-calendar-step="next">翌日</button>
+      {{ ui.button("今日", kind="secondary", attrs='data-calendar-view=""') }}
+      {{ ui.button("翌日", kind="secondary", attrs='data-calendar-view="' ~ days_view.next ~ '" data-calendar-step="next"') }}
       {% else %}
       <button type="button" class="btn btn--secondary" data-calendar-view="{{ month.previous_month }}" data-calendar-step="prev" aria-label="前月を表示">前月</button>
       <h2 data-calendar-view-label>{{ month.month_label }}</h2>
