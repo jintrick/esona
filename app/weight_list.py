@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import math
 from collections.abc import Mapping, Sequence
@@ -62,10 +63,26 @@ def _room_bed(person: Mapping[str, Any]) -> str:
     return f"{room}-{bed}" if bed else room
 
 
-def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """在所中の人を、受け取った順（病棟・居室・ベッドの順）に1人1行で返す。
+def _one_month_before(today: dt.date) -> dt.date:
+    """1か月前の同じ日。同じ日が無い月は、その月の末日（3/31 → 2/28、うるう年は 2/29）。"""
+    year, month = (today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12)
+    return dt.date(year, month, min(today.day, calendar.monthrange(year, month)[1]))
+
+
+def _stale(measured_on: str, today: dt.date) -> bool:
+    """測定日が1か月以上前（1か月前の同じ日を含む）なら True。測定日が無ければ False。"""
+    if not measured_on:
+        return False
+    return dt.date.fromisoformat(measured_on) <= _one_month_before(today)
+
+
+def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, Mapping[str, Any]],
+               today: dt.date) -> list[dict[str, Any]]:
+    """在所中の人を1人1行で返す。並びは前回との差の大きさの大きい順（同じ大きさは受け取った順、差が出せない人は最後に受け取った順）。
 
     measurements は fetch_body_measurements の結果。測定が無い人も行は出し、測定の欄は空にする。
+    today は画面を開いた日（測定が1か月以上前かどうかの判定に使う）。
+    diff_size は並べ替えの値（差の絶対値）。表示の diff は符号付きのまま。
     """
     rows: list[dict[str, Any]] = []
     for person in people:
@@ -91,10 +108,14 @@ def build_rows(people: Sequence[Mapping[str, Any]], measurements: Mapping[int, M
             "sex": person.get("sex") or "",
             "weight": str(weight_1) if weight_1 is not None else "",
             "weight_date": measured.get("weight_date") or "",
+            "stale": _stale(measured.get("weight_date") or "", today),
             "diff": _diff_text(diff),
+            "diff_size": str(abs(diff)) if diff is not None else "",
             "change": _change(diff),
             "bmi": str(bmi) if bmi is not None else "",
         })
+    # 差の大きさの大きい順。差が出せない人は最後。Python の sort は安定なので、同じ大きさや差なしは受け取った順を保つ。
+    rows.sort(key=lambda r: (r["diff_size"] == "", -Decimal(r["diff_size"]) if r["diff_size"] else Decimal(0)))
     return rows
 
 

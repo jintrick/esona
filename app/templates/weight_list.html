@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {# 体重推移表（一覧）。在所者の最新の体重と前回との差を、1人1行で並べる。
-   値は開くたびに i-MEDIC から読む（app/main.py の weight_list_page）。 #}
+   値は開くたびに i-MEDIC から読む（app/main.py の weight_list_page）。
+   並びは前回との差の大きさの大きい順（差は data-sort-value に絶対値を入れて並べる）。測定日が1か月以上前の人には札を付ける。 #}
 {% block title %}体重推移表{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("体重推移表", none)]) }}{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
@@ -18,6 +19,7 @@
     <span class="text-note">表示 <span data-picker-count>{{ rows|length }}</span>名</span>
   </div>
   <p class="text-note" data-picker-note data-search-note="全フロアから探しています。" hidden></p>
+  <p class="text-note no-print">最初は、前回との差が大きい順です（＋と－は区別しません）。並べ替えた後は、「前回との差」を2回押すと戻ります。</p>
   <table class="data-table" id="weight-list">
     <thead><tr>
       <th class="num">ID</th><th>氏名</th><th>居室</th><th>性別</th><th class="num">体重(kg)</th><th>測定日</th><th class="num">前回との差(kg)</th><th class="num">BMI</th>
@@ -31,8 +33,8 @@
         <td data-field="room">{{ r.room_bed }}</td>
         <td data-field="sex">{{ r.sex }}</td>
         <td class="num" data-field="weight" data-sort-value="{{ r.weight }}">{{ r.weight }}</td>
-        <td data-field="weight-date" data-sort-value="{{ r.weight_date }}">{{ r.weight_date|ymd }}</td>
-        <td class="num" data-field="diff" data-sort-value="{{ r.diff }}"{% if r.change %} data-weight-change="{{ r.change }}"{% endif %}>{{ r.diff }}</td>
+        <td data-field="weight-date" data-sort-value="{{ r.weight_date }}">{{ r.weight_date|ymd }}{% if r.stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</td>
+        <td class="num" data-field="diff" data-sort-value="{{ r.diff_size }}"{% if r.change %} data-weight-change="{{ r.change }}"{% endif %}>{{ r.diff }}</td>
         <td class="num" data-field="bmi" data-sort-value="{{ r.bmi }}">{{ r.bmi }}</td>
       </tr>
     {% endfor %}
