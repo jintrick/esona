@@ -28,7 +28,7 @@ toggle.checked = true;
 toggle.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
 assert.equal(deletedEntry.hidden, false, "オンにすると実際の削除済み予定が表示される");
 
-const monthButton = calendar.querySelector('[data-calendar-month][aria-label="翌月を表示"]');
+const monthButton = calendar.querySelector('[data-calendar-view][aria-label="翌月を表示"]');
 assert.ok(monthButton, "翌月の操作がある");
 monthButton.click();
 await new Promise((resolve) => setTimeout(resolve, 0));

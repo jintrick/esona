@@ -246,6 +246,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/settings/home-groups` | グループの設定。ホームのグループと、グループごとに表示する項目を変更する（保存は `POST /settings/home-groups`、ADR 0021 の版で競合を扱う） |
 | `/settings/icons` | ページアイコン設定 |
 | `/calendars/` | カレンダーの一覧 → 各カレンダー（`/calendars/{キー}`）へ |
+| `/calendars/{キー}` | カレンダー。表示する月・日付は URL に含めず、開くたびに今月・今日から表示する（docs/adr/0010）。表示の切り替えは、月のカレンダーは `/calendars/{キー}/month?month=YYYY-MM`、送迎予定表は `/calendars/transport/days?start=YYYY-MM-DD`（省略時は今日。今日より前は 400）の HTML 断片を読み込む（ページではない） |
 | `/residents/?ward=` | 利用者の一覧を見る → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
 | `/residents/{ptid}` | その方のサマリーの履歴 |
 | `/weights/?ward=` | 体重推移表。在所者の最新の体重と前回との差を1人1行で見る。打って探すと退所した人も出る（体重・差・測定日・BMI は空で、居室の欄に退所日）。開くたびに i-MEDIC から読み、結果は保持しない。`ward` は選んだフロア（空は「すべて」） |

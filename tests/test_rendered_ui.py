@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from app import config, db, importer
+from app import config, db, importer, store
 from app.calendars import japan_today
 from app.doctype import FORM_DEFINITIONS
 from app.main import STYLEGUIDE_PAGES, _render_print, app, summary_url
@@ -287,6 +287,19 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     discharge_ptid = int(discharge_path.split("/")[-2])
     get_page("discharge_contact-edit", summary_url("discharge_contact", discharge_ptid, discharge_id))
     get_page("discharge_contact-print", summary_url("discharge_contact", discharge_ptid, discharge_id, "print"))
+
+    # 送迎予定表。予定の行と日付の不一致の印が出るように、架空の予定に結び付けた記録を作る。
+    transport_today = japan_today()
+    cleanup.append(store.create(
+        "admission", ptid,
+        {"resident_name": "架空利用者", "room_name": "201", "admission_transport": "公用車",
+         "pickup_departure_date": transport_today.isoformat(), "pickup_departure_time": "09:00"},
+        {"basic": {}, "diseases": []}, external_record_id="990360",
+    ))
+    monkeypatch.setattr(importer, "fetch_transport_schedules", lambda *_: {(ptid, "990360"): {
+        "is_short_stay": True, "admission_date": transport_today + dt.timedelta(days=1), "discharge_date": None,
+    }})
+    get_page("calendars-transport", "/calendars/transport")
 
     invalid = client.post(
         summary_url("kango", ptid),

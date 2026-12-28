@@ -5,13 +5,18 @@
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calendar.css') }}">{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("カレンダー", "/calendars/", "calendar"), (calendar.title, none)]) }}{% endblock %}
 {% block main %}
-<div class="calendar-page" data-calendar="{{ calendar.key }}" data-month-url="/calendars/{{ calendar.key }}/month"{% if calendar.can_add %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
+<div class="calendar-page" data-calendar="{{ calendar.key }}" data-view-url="/calendars/{{ calendar.key }}/{{ 'days' if days_view else 'month' }}" data-view-param="{{ 'start' if days_view else 'month' }}"{% if calendar.can_add %} data-new-url="/calendars/{{ calendar.key }}/new"{% endif %}>
   <div class="calendar-header">
     {{ ui.page_title(calendar.title) }}
-    <div class="calendar-toolbar__month no-print" aria-live="polite">
-      <button type="button" class="btn btn--secondary" data-calendar-month="{{ month.previous_month }}" aria-label="前月を表示">前月</button>
-      <h2 data-calendar-month-label>{{ month.month_label }}</h2>
-      <button type="button" class="btn btn--secondary" data-calendar-month="{{ month.next_month }}" aria-label="翌月を表示">翌月</button>
+    <div class="calendar-toolbar__view no-print" aria-live="polite">
+      {% if days_view %}
+      <button type="button" class="btn btn--secondary" data-calendar-view="">今日</button>
+      <button type="button" class="btn btn--secondary" data-calendar-view="{{ days_view.next }}" data-calendar-step="next">翌日</button>
+      {% else %}
+      <button type="button" class="btn btn--secondary" data-calendar-view="{{ month.previous_month }}" data-calendar-step="prev" aria-label="前月を表示">前月</button>
+      <h2 data-calendar-view-label>{{ month.month_label }}</h2>
+      <button type="button" class="btn btn--secondary" data-calendar-view="{{ month.next_month }}" data-calendar-step="next" aria-label="翌月を表示">翌月</button>
+      {% endif %}
     </div>
     <div class="calendar-toolbar__actions no-print">
       {% if calendar.has_waiting_list %}{{ ui.button("待機者を登録", kind="secondary", attrs='data-calendar-create data-date=""') }}{% elif calendar.has_documents %}{{ ui.button("予定を追加", kind="secondary", attrs='data-calendar-create data-date=""') }}{% endif %}
@@ -20,7 +25,7 @@
     </div>
   </div>
   <div id="calendar-grid" aria-live="polite">
-    {% include "_calendar_grid.html" %}
+    {% include "_calendar_days.html" if days_view else "_calendar_grid.html" %}
   </div>
   {% call(slot) ui.dialog("calendar-dialog", calendar.title ~ "の入力", content_id="calendar-dialog-content") %}
   {% if slot == "before_bar" %}<div class="visually-hidden" data-save-status role="status" aria-live="polite"></div>{% endif %}
