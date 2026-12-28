@@ -1482,13 +1482,11 @@ def weight_list_page(request: Request, ward: str | None = None):
         logger.exception("体重推移表の i-MEDIC の読み取りに失敗しました")
         unreadable = True
     wards, default_ward = _picker_values(request, people, ward, use_operator=not unreadable)
-    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
-    rows = weight_list.build_rows(people, measurements, today=now.date())
+    rows = weight_list.build_rows(people, measurements, today=japan_today())
     options = [{"value": "", "label": "すべて", "count": len(rows)}]
     options += [{"value": w["name"], "label": w["name"], "count": w["count"]} for w in wards]
     return templates.TemplateResponse(request, "weight_list.html", {
         "rows": rows, "options": options, "default_ward": default_ward, "unreadable": unreadable,
-        "as_of": now.strftime("%Y/%m/%d %H:%M"),
     }, status_code=503 if unreadable else 200)
 
 

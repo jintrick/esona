@@ -8,7 +8,6 @@
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
 {% block main %}
 {{ ui.page_title("体重推移表", "在所者の最新の体重と、前回との差") }}
-<p class="text-note" data-weight-as-of>現在 {{ as_of }}</p>
 {% if unreadable %}
   {% call ui.notice("danger") %}体重の記録を読み込めませんでした。接続を確認して、もう一度開いてください。{% endcall %}
 {% else %}
@@ -19,7 +18,6 @@
     <span class="text-note">表示 <span data-picker-count>{{ rows|length }}</span>名</span>
   </div>
   <p class="text-note" data-picker-note data-search-note="全フロアから探しています。" hidden></p>
-  <p class="text-note no-print">最初は、前回との差が大きい順です（＋と－は区別しません）。並べ替えた後は、「前回との差」を2回押すと戻ります。</p>
   <table class="data-table" id="weight-list">
     <thead><tr>
       <th class="num">ID</th><th>氏名</th><th>居室</th><th>性別</th><th class="num">体重(kg)</th><th>測定日</th><th class="num">前回との差(kg)</th><th class="num">BMI</th>
