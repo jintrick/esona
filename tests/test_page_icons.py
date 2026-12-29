@@ -107,6 +107,40 @@ def test_upload_png_sets_favicon_and_manifest(client):
             assert img.convert("RGBA").getpixel((img.width // 2, img.height // 2)) == green
 
 
+def test_home_icon_is_shared_by_all_groups(client):
+    with db.app_cursor() as cur:
+        cur.execute("INSERT INTO home_group (name, position) VALUES ('アイコン確認', 999) RETURNING id")
+        group_id = cur.fetchone()["id"]
+    try:
+        res = client.post(
+            "/settings/icons/home",
+            data={"version": "0"},
+            files={"icon_file": ("home.png", _make_png((0, 0, 200, 255)), "image/png")},
+            follow_redirects=False,
+        )
+        assert res.status_code == 303
+
+        manifests = set()
+        for url in ("/home/0", f"/home/{group_id}"):
+            page = client.get(url, follow_redirects=False)
+            assert page.status_code == 200
+            soup = BeautifulSoup(page.text, "html.parser")
+            assert client.get(soup.select_one('head link[rel="icon"]')["href"]).status_code == 200
+            manifests.add(soup.select_one('head link[rel="manifest"]')["href"])
+        assert len(manifests) == 1
+
+        # インストールしたアプリの開始 URL は、適用範囲の中にあり、覚えたグループのページへ移る。
+        manifest = client.get(manifests.pop()).json()
+        assert manifest["start_url"].startswith(manifest["scope"])
+        client.cookies.set("esona_home_group", str(group_id))
+        start = client.get(manifest["start_url"], follow_redirects=False)
+        assert (start.status_code, start.headers["location"]) == (303, f"/home/{group_id}")
+    finally:
+        client.cookies.clear()
+        with db.app_cursor() as cur:
+            cur.execute("DELETE FROM home_group WHERE id = %s", (group_id,))
+
+
 def test_upload_multisize_ico_uses_largest_image_and_upscales(client):
     red = (255, 0, 0, 255)
     blue = (0, 0, 255, 255)
