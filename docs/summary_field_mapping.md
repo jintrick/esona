@@ -297,7 +297,7 @@ i-MEDIC の処置記録（btbl_syoti など）は、定期的な処置の割り�
 
 ## 17. クレアチニンクリアランスの計算（Issue #366）
 
-従来は Excel `legacy/excel/calculate/calculate.xlsm` で計算し、結果をクリップボードにコピーしていた。esona では、ホームの「ツール」から開く計算の画面（`/tools/creatinine-clearance/{ptid}`、`app/templates/creatinine_clearance.html`、`app/static/js/creatinine-clearance.js`）で計算する。計算式は Excel と同じ Cockcroft-Gault 式（男性は (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)、女性は 0.85 を掛ける）。
+従来は Excel `legacy/excel/calculate/calculate.xlsm` で計算し、結果をクリップボードにコピーしていた。esona では、ツールの固定の URL のページ（`/tools/creatinine-clearance/`、`app/templates/creatinine_clearance.html`）で利用者を選び、計算のポップアップ（フォームの断片は `/tools/creatinine-clearance/{ptid}`、`app/templates/creatinine_clearance_form.html`、動きは `app/static/js/creatinine-clearance.js`）で計算する。計算式は Excel と同じ Cockcroft-Gault 式（男性は (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)、女性は 0.85 を掛ける）。
 
 - 性別: `tbl_ptinf` の性別コード（`importer.fetch_basic` の `sex`）。i-MEDIC に無いときは計算しない。
 - 生年月日・年齢: `tbl_ptinf.pt_birthday`。年齢は画面を開いた日の満年齢。

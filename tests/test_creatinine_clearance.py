@@ -1,4 +1,4 @@
-"""クレアチニンクリアランスの計算（Issue #366）。画面の値・注意の出し方、読めないときの表示、ホームからの入口を確かめる。"""
+"""クレアチニンクリアランスの計算（Issue #366、docs/adr/0031）。固定の URL のページ、ポップアップに入れる断片、ホームからの入口を確かめる。"""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,7 +9,7 @@ import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
-from app import importer, main
+from app import home_items, importer, main
 
 TODAY = dt.date(2026, 9, 10)
 PTID = 1001
@@ -43,17 +43,30 @@ def patient(monkeypatch):
 
 
 @pytest.fixture
+def directory(monkeypatch):
+    """利用者の名簿を差し替える。ページの利用者選択はこの名簿を使う。"""
+    monkeypatch.setattr(main, "_operator_ward_match", lambda request, names: None)
+    people = [{
+        "ptid": PTID, "resident_number": "1001", "name": "架空 1", "kana": "ｶｸｳ",
+        "age": 80, "sex": "男", "in_residence": True, "ward_name": "2Fフロア", "room": "201", "bed": "1",
+        "admission_date": None, "discharge_date": None, "registration_date": None,
+    }]
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
+    return people
+
+
+@pytest.fixture
 def client():
     return TestClient(main.app)
 
 
-def test_page_shows_identity_and_latest_weight_rounded_to_one_place(client, patient):
+def test_fragment_shows_identity_and_latest_weight_rounded_to_one_place(client, patient):
     soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
 
     assert soup.select_one('input[data-creatinine-input="weight"]')["value"] == "50.0"
     assert "1001" in soup.get_text() and "架空 1" in soup.get_text()
-    assert soup.select_one('[data-creatinine-clearance]')["data-sex"] == "男"
-    assert soup.select_one('[data-creatinine-clearance]')["data-age"] == "80"
+    assert soup.select_one("[data-creatinine-clearance]")["data-sex"] == "男"
+    assert soup.select_one("[data-creatinine-clearance]")["data-age"] == "80"
     assert "2026/8/1" in soup.select_one("[data-weight-source]").get_text()
 
 
@@ -80,7 +93,7 @@ def test_resident_without_weight_gets_an_empty_weight_and_no_date(client, patien
     assert soup.select_one("[data-weight-source]") is None
 
 
-def test_missing_sex_is_passed_empty_so_the_page_can_say_why(client, patient):
+def test_missing_sex_is_passed_empty_so_the_form_can_say_why(client, patient):
     patient["basic"]["sex"] = None
 
     soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
@@ -89,10 +102,12 @@ def test_missing_sex_is_passed_empty_so_the_page_can_say_why(client, patient):
 
 
 def test_unknown_resident_is_not_found(client, patient):
-    assert client.get("/tools/creatinine-clearance/9999").status_code == 404
+    response = client.get("/tools/creatinine-clearance/9999")
+
+    assert response.status_code == 404
 
 
-def test_unreadable_imedic_shows_no_input(client, monkeypatch):
+def test_unreadable_imedic_gives_an_error_and_no_input(client, monkeypatch):
     def unreachable(ptid, **_kwargs):
         raise psycopg2.OperationalError("接続できません")
 
@@ -101,33 +116,39 @@ def test_unreadable_imedic_shows_no_input(client, monkeypatch):
     response = client.get(f"/tools/creatinine-clearance/{PTID}")
 
     assert response.status_code == 503
-    assert _soup(response).select_one("input") is None
+    assert "<input" not in response.text
 
 
-def test_picker_fragment_moves_to_this_screen_for_the_chosen_resident(client, monkeypatch, patient):
-    monkeypatch.setattr(main, "_operator_ward_match", lambda request, names: None)
-    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
-        "ptid": PTID, "resident_number": "1001", "name": "架空 1", "kana": "ｶｸｳ",
-        "age": 80, "sex": "男", "in_residence": True, "ward_name": "2Fフロア", "room": "201", "bed": "1",
-        "admission_date": None, "discharge_date": None, "registration_date": None,
-    }])
-
-    soup = _soup(client.get("/tools/creatinine-clearance/pick"))
+def test_page_lists_residents_and_puts_the_cursor_in_the_search_field(client, directory):
+    soup = _soup(client.get("/tools/creatinine-clearance/"))
 
     assert soup.select_one("[data-resident-choice]") is not None
-    # 断片の接頭辞に利用者の ptid を付けた URL を開くと、計算の画面が表示される（血清クレアチニン値の入力欄がある）
-    prefix = soup.select_one("[data-resident-url-prefix]")["data-resident-url-prefix"]
-    screen = client.get(f"{prefix}{PTID}")
-    assert screen.status_code == 200
-    assert _soup(screen).select_one('[data-creatinine-input="creatinine"]') is not None
+    assert soup.select_one("[data-choice-query][autofocus]") is not None
+    assert soup.select_one("[data-ptid]") is not None
 
 
-def test_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch):
+def test_page_has_no_form_until_a_resident_is_chosen(client, directory):
+    soup = _soup(client.get("/tools/creatinine-clearance/"))
+
+    assert soup.select_one('[data-creatinine-input]') is None
+
+
+def test_page_shows_a_notice_when_residents_cannot_be_read(client, monkeypatch):
     def unreachable():
         raise psycopg2.OperationalError("接続できません")
 
     monkeypatch.setattr(importer, "fetch_resident_directory", unreachable)
 
-    assert client.get("/tools/creatinine-clearance/pick").status_code == 503
+    response = client.get("/tools/creatinine-clearance/")
+
+    assert response.status_code == 503
+    assert _soup(response).select_one("[data-resident-choice]") is None
 
 
+def test_home_tool_item_opens_the_fixed_page(client, directory):
+    item = next(i for i in home_items.home_items() if i.key == "tool:creatinine_clearance")
+
+    response = client.get(item.href)
+
+    assert response.status_code == 200
+    assert _soup(response).select_one("[data-resident-choice]") is not None

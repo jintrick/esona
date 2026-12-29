@@ -9,14 +9,7 @@
   const popup = window.DialogContent.attach(dialog);
 
   // 選ばれた人（内部キー ptid）を、押した帳票のその利用者の一覧へ移す。帳票は取得した断片が持つ。
-  // 断片が data-resident-url-prefix を持つ項目（クレアチニンクリアランスの計算など）は、その画面の URL へ移る。
-  // 持たない帳票の断片は、押した帳票のその利用者の一覧へ移る。
   content.addEventListener("resident-selected", (event) => {
-    const prefix = event.target.closest("[data-resident-url-prefix]")?.dataset.residentUrlPrefix;
-    if (prefix) {
-      window.location.assign(`${prefix}${event.detail}`);
-      return;
-    }
     const slug = event.target.closest("[data-records-slug]")?.dataset.recordsSlug;
     if (!slug) return;
     window.location.assign(`/residents/${event.detail}/${slug}`);

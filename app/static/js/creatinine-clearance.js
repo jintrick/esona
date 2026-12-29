@@ -1,22 +1,22 @@
-// クレアチニンクリアランスの計算（Issue #366）。計算・注意・結果のコピー欄の状態を、ブラウザ側で決める。
-// 性別・年齢・初期の体重は、サーバーが data 属性に入れた i-MEDIC の値。結果は保持しない。
+// クレアチニンクリアランスの計算のポップアップ（docs/adr/0031）。
+// window.CreatinineClearance.open(ptid) で、その利用者の計算のフォームの断片を読み込んでポップアップを開く。
+// 計算・注意・結果のコピー欄の状態は、読み込んだ断片ごとに持つ。断片を入れ替えると、前の利用者の値・結果・処理は残らない。
+// 性別・年齢・初期の体重は、サーバーが断片の data 属性に入れた i-MEDIC の値。結果は保持しない。
 // 計算式は Excel（calculate.xlsm）と同じ Cockcroft-Gault 式: (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)、女性は 0.85 を掛ける。
 // 浮動小数点は使わない。入力の十進数は「整数の桁（digits）÷ 10^小数の桁数（scale）」として持ち、BigInt で計算する。
 (() => {
-  const root = document.querySelector("[data-creatinine-clearance]");
-  if (!root) return;
+  'use strict';
+  const dialog = document.getElementById('creatinine-clearance-dialog');
+  const content = document.getElementById('creatinine-clearance-content');
+  if (!dialog || !content || !window.DialogContent || !window.FormMessages) return;
 
-  const sex = root.dataset.sex || "";
-  const age = root.dataset.age === "" ? null : Number(root.dataset.age);
-  const weightInput = root.querySelector('[data-creatinine-input="weight"]');
-  const creatinineInput = root.querySelector('[data-creatinine-input="creatinine"]');
-  const weightField = weightInput.closest(".form-field");
-  const weightSource = root.querySelector("[data-weight-source]");
-  const reason = root.querySelector("[data-creatinine-reason]");
-  const caution = root.querySelector("[data-creatinine-caution]");
-  const resultText = root.querySelector("[data-copy-text]");
-  const resultButton = root.querySelector("[data-copy-trigger]");
-  const resultStatus = root.querySelector("[data-copy-status]");
+  // 項目の名前（FormMessages が画面全体から探すため、呼び出すページの項目と重ならない名前にする）
+  const KEY_WEIGHT = 'creatinine-clearance-weight';
+  const KEY_SERUM = 'creatinine-clearance-serum';
+
+  const popup = window.DialogContent.attach(dialog);
+  const urlPrefix = content.dataset.creatinineUrlPrefix || '';
+  let loading = false;
 
   const TEN = BigInt(10);
 
@@ -47,7 +47,7 @@
 
   // 結果 = (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)。女性は × 0.85（= 85 ÷ 100）。
   // 小数第2位への四捨五入（0.5 は上へ）を、整数の割り算で行う。戻り値は小数第2位までの整数（結果 × 100）。
-  function clearanceHundredths(weight, creatinine) {
+  function clearanceHundredths(weight, creatinine, sex, age) {
     let numerator = BigInt(140 - age) * weight.digits * TEN ** BigInt(creatinine.scale);
     let denominator = BigInt(72) * creatinine.digits * TEN ** BigInt(weight.scale);
     if (sex === "女") {
@@ -66,66 +66,99 @@
     return fraction ? `${whole}.${fraction}` : `${whole}`;
   }
 
-  const initialWeight = parse(root.dataset.initialWeight || "");
+  // 断片の中の計算を、その断片の要素にだけ付ける（initialize には .dialog__content が渡る）。
+  function setUp(content) {
+    const root = content.querySelector('[data-creatinine-clearance]');
+    if (!root) return;
+    const sex = root.dataset.sex || '';
+    const age = root.dataset.age === '' ? null : Number(root.dataset.age);
+    const weightInput = root.querySelector('[data-creatinine-input="weight"]');
+    const creatinineInput = root.querySelector('[data-creatinine-input="creatinine"]');
+    const weightField = weightInput.closest('.form-field');
+    const weightSource = root.querySelector('[data-weight-source]');
+    const reason = root.querySelector('[data-creatinine-reason]');
+    const caution = root.querySelector('[data-creatinine-caution]');
+    const resultText = root.querySelector('[data-copy-text]');
+    const resultButton = root.querySelector('[data-copy-trigger]');
+    const resultStatus = root.querySelector('[data-copy-status]');
 
-  const FIELD_MESSAGE = {
-    invalid: "数値を入力してください。",
-    nonpositive: "0より大きい値を入力してください。",
-  };
+    const initialWeight = parse(root.dataset.initialWeight || "");
 
-  // 項目の下の誤りは、入力の判定と同じ id（calc）で出す・消す（docs/ui-guidelines.md 6.3）。
-  function setFieldMessage(key, parsed) {
-    if (parsed.state === "invalid" || parsed.state === "nonpositive") {
-      window.FormMessages.set(key, { kind: "error", text: FIELD_MESSAGE[parsed.state], id: "calc" });
-    } else {
-      window.FormMessages.clear(key, "calc");
+    const FIELD_MESSAGE = {
+      invalid: "数値を入力してください。",
+      nonpositive: "0より大きい値を入力してください。",
+    };
+
+    // 項目の下の誤りは、入力の判定と同じ id（calc）で出す・消す（docs/ui-guidelines.md 6.3）。
+    function setFieldMessage(key, parsed) {
+      if (parsed.state === "invalid" || parsed.state === "nonpositive") {
+        window.FormMessages.set(key, { kind: "error", text: FIELD_MESSAGE[parsed.state], id: "calc" });
+      } else {
+        window.FormMessages.clear(key, "calc");
+      }
+    }
+
+    // 体重が、画面を開いたときの値に戻っているか。戻っていれば、測定日とラベルを出す。
+    function weightIsInitial(current) {
+      if (initialWeight.state === "empty") return current.state === "empty";
+      return current.state === "ok" && initialWeight.state === "ok" && sameValue(current, initialWeight);
+    }
+
+    function updateWeightSource(weight) {
+      const unchanged = weightIsInitial(weight);
+      weightField.classList.toggle("imported", unchanged && initialWeight.state !== "empty");
+      if (weightSource) weightSource.hidden = !unchanged;
+    }
+
+    function showResult(text) {
+      resultText.textContent = text;
+      resultButton.disabled = text === "";
+      if (resultStatus) resultStatus.textContent = "";
+    }
+
+    function compute() {
+      const weight = parse(weightInput.value);
+      const creatinine = parse(creatinineInput.value);
+      setFieldMessage(KEY_WEIGHT, weight);
+      setFieldMessage(KEY_SERUM, creatinine);
+      updateWeightSource(weight);
+
+      const reasons = [];
+      if (sex !== "男" && sex !== "女") reasons.push("i-MEDIC に性別が無いため、計算できません。");
+      if (!Number.isInteger(age)) reasons.push("i-MEDIC に生年月日が無いため、計算できません。");
+      if (weight.state === "empty") reasons.push("体重を入力してください。");
+      else if (weight.state !== "ok") reasons.push("体重を直してください。");
+      if (creatinine.state === "empty") reasons.push("血清クレアチニン値を入力してください。");
+      else if (creatinine.state !== "ok") reasons.push("血清クレアチニン値を直してください。");
+      reason.textContent = reasons.join(" ");
+
+      caution.hidden = !(creatinine.state === "ok" && belowZeroPointSix(creatinine));
+
+      if (reasons.length > 0) {
+        showResult("");
+        return;
+      }
+      showResult(`${format(clearanceHundredths(weight, creatinine, sex, age))}mL/min`);
+    }
+
+    weightInput.addEventListener("input", compute);
+    creatinineInput.addEventListener("input", compute);
+    compute();
+  }
+
+  // ポップアップで、その利用者の計算の断片を読み込んで開く。読み込み中の別の指定は無視する
+  // （応答の順が入れ替わって、別の利用者の計算が出るのを防ぐ）。
+  async function open(ptid) {
+    if (loading) return;
+    loading = true;
+    try {
+      // 共通部品の既定の選び方は、画面で先の入力欄（体重）を選ぶため使わず、血清クレアチニン値の欄へ移す
+      const form = await popup.load(`${urlPrefix}${Number(ptid)}`, { initialize: setUp, focus: false });
+      form?.querySelector('[data-creatinine-input="creatinine"]')?.focus();
+    } finally {
+      loading = false;
     }
   }
 
-  // 体重が、画面を開いたときの値に戻っているか。戻っていれば、測定日とラベルを出す。
-  function weightIsInitial(current) {
-    if (initialWeight.state === "empty") return current.state === "empty";
-    return current.state === "ok" && initialWeight.state === "ok" && sameValue(current, initialWeight);
-  }
-
-  function updateWeightSource(weight) {
-    const unchanged = weightIsInitial(weight);
-    weightField.classList.toggle("imported", unchanged && initialWeight.state !== "empty");
-    if (weightSource) weightSource.hidden = !unchanged;
-  }
-
-  function showResult(text) {
-    resultText.textContent = text;
-    resultButton.disabled = text === "";
-    if (resultStatus) resultStatus.textContent = "";
-  }
-
-  function compute() {
-    const weight = parse(weightInput.value);
-    const creatinine = parse(creatinineInput.value);
-    setFieldMessage("weight", weight);
-    setFieldMessage("creatinine", creatinine);
-    updateWeightSource(weight);
-
-    const reasons = [];
-    if (sex !== "男" && sex !== "女") reasons.push("i-MEDIC に性別が無いため、計算できません。");
-    if (!Number.isInteger(age)) reasons.push("i-MEDIC に生年月日が無いため、計算できません。");
-    if (weight.state === "empty") reasons.push("体重を入力してください。");
-    else if (weight.state !== "ok") reasons.push("体重を直してください。");
-    if (creatinine.state === "empty") reasons.push("血清クレアチニン値を入力してください。");
-    else if (creatinine.state !== "ok") reasons.push("血清クレアチニン値を直してください。");
-    reason.textContent = reasons.join(" ");
-
-    caution.hidden = !(creatinine.state === "ok" && belowZeroPointSix(creatinine));
-
-    if (reasons.length > 0) {
-      showResult("");
-      return;
-    }
-    showResult(`${format(clearanceHundredths(weight, creatinine))}mL/min`);
-  }
-
-  weightInput.addEventListener("input", compute);
-  creatinineInput.addEventListener("input", compute);
-  compute();
+  window.CreatinineClearance = { open };
 })();

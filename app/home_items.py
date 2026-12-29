@@ -73,7 +73,7 @@ def home_items() -> tuple[HomeItem, ...]:
         HomeItem("page:home_group_settings", "グループの設定", "setting", href="/settings/home-groups"),
         HomeItem("page:rehab_transport_settings", "リハ送迎の設定", "setting", href="/settings/rehab-transport"),
         HomeItem("tool:creatinine_clearance", "クレアチニンクリアランスの計算", "tool",
-                 picker_url="/tools/creatinine-clearance/pick"),
+                 href="/tools/creatinine-clearance/"),
     )
 
 

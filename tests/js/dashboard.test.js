@@ -107,25 +107,3 @@ describe("dashboard resident picker dialog", () => {
     expect(document.querySelector("[data-picker-url]")).not.toBeNull();
   });
 });
-
-describe("dashboard picker with a screen to move to", () => {
-  it("moves to the screen of the fragment's url prefix for the resident picked", async () => {
-    const dialog = dashboardPage();
-    const content = dialog.querySelector("[data-picker-dialog-content]");
-    const assign = vi.fn();
-    vi.stubGlobal("ResidentChoice", { initialize: vi.fn() });
-    vi.stubGlobal("location", { ...window.location, assign });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => `
-      <h2 class="dialog__title">クレアチニンクリアランスの計算：利用者を選ぶ</h2>
-      <div data-resident-url-prefix="/tools/creatinine-clearance/"><div data-resident-choice></div></div>` }));
-    await loadScripts();
-
-    document.querySelector("[data-picker-url]").click();
-    await vi.waitFor(() => expect(dialog.open).toBe(true));
-    content.querySelector("[data-resident-choice]").dispatchEvent(
-      new window.CustomEvent("resident-selected", { bubbles: true, detail: 421 }),
-    );
-
-    expect(assign).toHaveBeenCalledWith("/tools/creatinine-clearance/421");
-  });
-});
