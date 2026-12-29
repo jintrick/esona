@@ -81,6 +81,7 @@
 | カレンダーの一覧（`/calendars/`） | esona › カレンダー |
 | 個別のカレンダー | esona › カレンダー › [カレンダー名] |
 | クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`） | esona › クレアチニンクリアランスの計算 |
+| BMIの計算（`/tools/bmi/`） | esona › BMIの計算 |
 
 - 全ページで `ui.crumbs` を使い、`crumbs` ブロックの中で呼ぶ。上の階層はリンクにし、最後の要素がいまいるページ。帳票の画面の [帳票名] は、その利用者のその帳票の一覧へのリンク（`form_records_url()`）。
 - `ui.crumbs` は根の `esona` を自動で先頭に置く。ホームでない画面に出す後続項目は `(文言, href)` または `(文言, href, icon名)` で渡す。アイコンは `ui.icon` を通して文字と並べる。絵は `app/static/icons/`、共通表示は `app/static/css/icons.css` に置く。
@@ -273,6 +274,8 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/weights/?ward=` | 体重推移表。在所者の最新の体重と前回との差を1人1行で見る。打って探すと退所した人も出る（体重・差・測定日・BMI は空で、居室の欄に退所日）。開くたびに i-MEDIC から読み、結果は保持しない。`ward` は選んだフロア（空は「すべて」） |
 | `/weights/{ptid}` | 体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から全記録を読み、結果は保持しない |
 | `/tools/creatinine-clearance/` | クレアチニンクリアランスの計算の固定の URL のページ。本体は利用者選択で、行を押すとポップアップで計算を開く。ページの URL は変わらない（規約は 6.12） |
+| `/tools/bmi/` | BMIの計算の固定の URL のページ。本体は利用者選択で、行を押すとポップアップで計算を開く。ページの URL は変わらない（規約は 6.12） |
+| `/tools/bmi/{ptid}` | BMI の計算のフォームの断片（ポップアップに読み込む HTML 断片。ページではない）。体重・身長は開くたびに i-MEDIC から読み、結果は保持しない。計算はブラウザ側で行い、保存はしない |
 | `/tools/creatinine-clearance/{ptid}` | 計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。計算はブラウザ側で行い、保存はしない |
 | `/weights/print?kind=&ptids=&period=` | 体重推移表の印刷用のページ。`kind` は `individual`（個別。1利用者）・`all`（全体。一覧で表示されている在所中の利用者全員）・`summary`（簡易全体。グラフと履歴を表示しない）。`ptids` はカンマ区切りの利用者（内部キー）の一覧で、渡された順に並べる。`period` は `1m`（省略時）・`3m`・`6m`・`1y`・`all`。開くたびに i-MEDIC から読み、結果は保持しない |
 | `/daycare-absence/?view=&month=` | デイケア休み連絡。`view` は `pending`（未処理。月に関係なく全部）か `done`（処理済みの履歴。`month` は記載日の月で、省略時は今月）。`/daycare-absence/notice` はホームのお知らせに差し込む件数の断片（ページではない）。開くたびに i-MEDIC と独自DBから読み、結果は保持しない。処理は `POST /daycare-absence/check`・`/uncheck`（保存の競合は ADR 0021 の版で扱う） |
@@ -341,10 +344,10 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 手元の内容は `popup.show({ title: "見出し", content: node, initialize: (root) => 初期化(root) })` で渡す。content はノードか信頼済み HTML 文字列。`<template>` の中身は `template.content.cloneNode(true)` で渡せる。マクロの呼び出しブロックに `{% if slot == "body" %}…{% endif %}` と書いた本文を使う場合は content を省く。開いている枠に別の内容を渡すと中身と見出しが入れ替わる。
 - `popup.content` は本文要素、`popup.element` は標準の dialog。`popup.close()` は確認を通さず閉じる。`popup.requestClose()`、閉じるボタン、Esc は `cancel` イベントを通る。確認が必要な画面は `popup.element` の `cancel` で `preventDefault()` する。閉じた後の処理は `close` に登録する。
 - 帳票の見出しの帯（帳票名、`header=True` のまとまり、帳票の操作ボタン `data-dialog-action`）は、`_form_body.html` の `data-form-header` に置く。カレンダーの画面側で利用者の情報と操作ボタンを枠の帯へ移す。全画面ではそのまま帯になる。
-- 利用者を1人指定してどのページからでも開けるポップアップは、クレアチニンクリアランスの計算の部品（`app/templates/_creatinine_clearance_popup.html`）を使う。ページに含めて `static/js/creatinine-clearance.js` を読み込み、`window.CreatinineClearance.open(利用者の ptid)` で開く。利用者選択のページでは、行の `resident-selected` で開く（`creatinine-clearance-page.js`）。`/residents/{ptid}` などから呼び出すときの例は次のとおり。ページの `page_css` に `summary-form.css` と `creatinine-clearance.css` を読み込むこと。
+- 利用者を1人指定してどのページからでも開けるポップアップは、クレアチニンクリアランスの計算の部品（`app/templates/_creatinine_clearance_popup.html`）を使う。ページに含めて `static/js/creatinine-clearance.js` を読み込み、`window.CreatinineClearance.open(利用者の ptid)` で開く。利用者選択のページでは、行の `resident-selected` で開く（`tool-page.js`。ページの `data-tool-popup` に呼び出す名前を書く）。計算の数の読み取り・四捨五入・ポップアップの共通部品は `static/js/calc-popup.js`（`window.CalcPopup`）にあり、クレアチニンクリアランスと BMI の計算が使う。`/residents/{ptid}` などから呼び出すときの例は次のとおり。ページの `page_css` に `summary-form.css` と `calc.css` を読み込むこと。
 
 ```jinja
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/creatinine-clearance.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calc.css') }}">{% endblock %}
 {{ ui.button("クレアチニンクリアランスの計算", kind="secondary", attrs='data-creatinine-open="' ~ ptid ~ '"') }}
 {% include "_creatinine_clearance_popup.html" %}
 <script src="{{ static('js/このページのスクリプト.js') }}" defer></script>
@@ -580,7 +583,7 @@ rows = [FormRow({field.key: form.get(f"loans-{n}-{field.key}", "") for field in 
 - フォームのポップアップは、利用者を1人指定すれば、どのページからでも開ける部品にする。利用者選択にも、開いた元のページにも依存させない。ホームのポップアップで利用者を選んでから移る形は作らない。
 - パンくずは「esona › 機能の名前」とし、ページの URL の階層を示す。ホームへのリンクにしない。
 
-クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`）は、この形の見本。
+クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`）と BMI の計算（`/tools/bmi/`）は、この形の見本。ページは `tool_page.html` を共通に使い、計算ごとの違いは `app/main.py` の `TOOL_PAGES`（タイトル・ポップアップの部品・呼び出し名）で決める。
 理由と経緯: docs/adr/0031-tools-fixed-url-resident-picker-popup.md
 
 ## 6.13 画面の値と単位は「値と単位」の部品で表示する

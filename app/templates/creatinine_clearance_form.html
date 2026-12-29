@@ -1,4 +1,5 @@
 {% import "_ui.html" as ui %}
+{% import "_calc.html" as calc %}
 {# クレアチニンクリアランスの計算のフォーム（HTML 断片。ページではない。ポップアップに入れる）。
    性別・生年月日・年齢・体重は i-MEDIC の最新の値を開くたびに読む。医師が入力するのは体重と血清クレアチニン値。
    計算式と計算過程の並びはここで決める（性別で変わるのは式の末尾の係数だけ）。計算過程の値は static/js/creatinine-clearance.js が data-calc-value の要素に入れる。
@@ -33,16 +34,8 @@
   </table>
 
   <div class="field-group" data-print-id="group-weight">
-    <div class="form-field kind-text{% if weight is not none %} imported{% endif %}" data-key="creatinine-clearance-weight" data-print-id="weight" id="creatinine-clearance-weight">
-      <label class="field-label" for="creatinine-clearance-weight-input">体重</label>
-      <div class="form-field__controls">
-        {% call ui.with_unit("kg") %}<input class="input input--num" id="creatinine-clearance-weight-input" name="weight" type="text" inputmode="decimal" autocomplete="off"
-               value="{{ weight if weight is not none else '' }}" data-creatinine-input="weight">{% endcall %}
-        {% if weight is not none %}
-        <span class="text-note" data-weight-source>測定日 {{ weight_date|ymd }}{% if stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</span>
-        {% endif %}
-      </div>
-    </div>
+    {{ calc.number_field("creatinine-clearance-weight", "体重", "kg", "weight", weight if weight is not none else "", weight is not none,
+                         "data-creatinine-input", "data-weight-source", weight_date if weight is not none else "", stale) }}
     <div class="field-group__messages"></div>
   </div>
 

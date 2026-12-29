@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{# ツールの固定の URL のページ（docs/adr/0031）。本体は利用者選択。行を押すと、tool.popup_template のポップアップで計算を開く。
+   ポップアップの呼び出し名は tool.popup_name（data-tool-popup）。動きは static/js/tool-page.js。 #}
+{% block title %}{{ tool.title }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calc.css') }}">{% endblock %}
+{% block crumbs %}{{ ui.crumbs([(tool.title, none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title(tool.title, tool.lead) }}
+{% if unreadable %}
+{% call ui.notice("danger") %}利用者の一覧を読み込めませんでした。接続を確認して、もう一度開いてください。{% endcall %}
+{% else %}
+<div data-tool-page data-tool-popup="{{ tool.popup_name }}">
+{{ picker }}
+</div>
+{% include tool.popup_template %}
+<script src="{{ static('js/tool-page.js') }}" defer></script>
+{% endif %}
+{% endblock %}

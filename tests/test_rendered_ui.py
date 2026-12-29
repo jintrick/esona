@@ -185,6 +185,12 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     assert creatinine_form.status_code == 200
     pages.append({"name": "creatinine-clearance-dialog",
                   "html": _insert_into_empty_element(creatinine_page, "creatinine-clearance-content", creatinine_form.text)})
+    # BMI の計算の固定の URL のページと、ポップアップに読み込む計算の断片も検査する（ptid は利用者の名簿にある人）
+    bmi_page = get_page("bmi", "/tools/bmi/")
+    bmi_form = client.get(f"/tools/bmi/{ptid}")
+    assert bmi_form.status_code == 200
+    pages.append({"name": "bmi-dialog",
+                  "html": _insert_into_empty_element(bmi_page, "bmi-content", bmi_form.text)})
     weight_list = get_page("weight-list", "/weights/")
     # 体重推移表のポップアップにカードの断片を入れた状態も検査する（ptid は利用者の名簿にある人）
     weight_card = client.get(f"/weights/{ptid}")

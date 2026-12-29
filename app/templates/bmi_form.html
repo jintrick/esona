@@ -1,0 +1,47 @@
+{% import "_ui.html" as ui %}
+{% import "_calc.html" as calc %}
+{# BMI の計算のフォーム（HTML 断片。ページではない。ポップアップに読み込む）。
+   体重・身長は i-MEDIC の最新の値を開くたびに読む。どちらも画面で変更できる。
+   計算式と計算過程の並びはここで決める。計算過程の値は static/js/calc-popup.js が data-calc-value の要素に設定する。
+   計算の動きは static/js/bmi.js（断片ごとに初期化する）。 #}
+<h2 class="dialog__title">BMIの計算 {{ ui.resident_label(basic.resident_number, basic.name or "") }}</h2>
+<div data-bmi data-initial-weight="{{ weight if weight is not none else '' }}" data-initial-height="{{ height if height is not none else '' }}">
+  <div class="field-group" data-print-id="group-weight">
+    {{ calc.number_field("bmi-weight", "体重", "kg", "weight", weight if weight is not none else "", weight is not none,
+                         "data-calc-input", "data-weight-source", weight_date if weight is not none else "", stale) }}
+    <div class="field-group__messages"></div>
+  </div>
+
+  <div class="field-group" data-print-id="group-height">
+    {{ calc.number_field("bmi-height", "身長", "cm", "height", height if height is not none else "", height is not none,
+                         "data-calc-input", "data-height-source", height_date if height is not none else "") }}
+    <div class="field-group__messages"></div>
+  </div>
+
+  <div class="calc-block" data-calc-formula>
+    <span class="calc-block__label">計算式</span>
+    <span class="calc-expr">
+      <span class="calc-expr__fraction">
+        <span class="calc-expr__numerator">{% call ui.with_unit("kg") %}<span class="calc-expr__term">体重</span>{% endcall %}</span>
+        <span class="calc-expr__operator">÷</span>
+        <span class="calc-expr__denominator"><span class="calc-expr__paren">(</span>{% call ui.with_unit("m") %}<span class="calc-expr__term">身長</span>{% endcall %}<span class="calc-expr__operator">×</span>{% call ui.with_unit("m") %}<span class="calc-expr__term">身長</span>{% endcall %}<span class="calc-expr__paren">)</span></span>
+      </span>
+    </span>
+  </div>
+
+  <p class="text-note" data-calc-reason aria-live="polite"></p>
+
+  <div class="calc-block" data-calc-process hidden>
+    <span class="calc-block__label">計算過程</span>
+    <span class="calc-expr">
+      <span class="calc-expr__fraction">
+        <span class="calc-expr__numerator"><span class="calc-expr__term" data-calc-value="weight"></span></span>
+        <span class="calc-expr__operator">÷</span>
+        <span class="calc-expr__denominator"><span class="calc-expr__paren">(</span><span class="calc-expr__term" data-calc-value="height_m"></span><span class="calc-expr__operator">×</span><span class="calc-expr__term" data-calc-value="height_m"></span><span class="calc-expr__paren">)</span></span>
+      </span>
+      <span class="calc-expr__operator">=</span><span class="calc-expr__result" data-calc-value="result"></span>
+    </span>
+  </div>
+
+  {{ ui.copy_value("BMI", "", "") }}
+</div>

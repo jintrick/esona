@@ -84,10 +84,13 @@ def test_weight_list_matches_raw_records_in_imedic_dev():
         threshold = (assessed or {}).get("date") or BEFORE_ANY_RECORD
         vitals = sorted(vitals_by_ptid.get(ptid, []), key=_record_key, reverse=True)
         newer_vitals = [row for row in vitals if row["jissiymd"] > threshold]
+        height_date = None
         if newer_vitals:
             height = Decimal(newer_vitals[0]["result"])
+            height_date = newer_vitals[0]["jissiymd"].isoformat()
         elif assessed and _in_range(str(assessed["height"]), *HEIGHT_RANGE):
             height = assessed["height"]
+            height_date = assessed["date"].isoformat() if assessed["date"] else None
         else:
             height = None
         expected[ptid] = {
@@ -95,6 +98,7 @@ def test_weight_list_matches_raw_records_in_imedic_dev():
             "weight_date": weights[0]["jissiymd"].isoformat() if weights else None,
             "previous_weight": Decimal(weights[1]["result"]) if len(weights) > 1 else None,
             "height": height,
+            "height_date": height_date,
         }
 
     actual = importer.fetch_body_measurements(list(expected))
@@ -105,6 +109,7 @@ def test_weight_list_matches_raw_records_in_imedic_dev():
         assert got["weight_date"] == want["weight_date"], ptid
         assert got["previous_weight"] == want["previous_weight"], ptid
         assert got["height"] == want["height"], ptid
+        assert got["height_date"] == want["height_date"], ptid
 
 
 def test_fetch_body_measurements_skips_the_database_when_no_resident():

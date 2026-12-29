@@ -1833,35 +1833,66 @@ def weight_card(request: Request, ptid: int):
     })
 
 
-@app.get("/tools/creatinine-clearance/", response_class=HTMLResponse)
-def creatinine_clearance_page(request: Request):
-    """クレアチニンクリアランスの計算の固定の URL のページ。本体に利用者選択を置き、行を押すとポップアップで計算を開く（docs/adr/0031）。"""
+# ツールの固定の URL のページ（docs/adr/0031）。計算ごとに、タイトル・ポップアップの部品・ポップアップの呼び出し名を決める。
+TOOL_PAGES = {
+    "creatinine": {
+        "title": "クレアチニンクリアランスの計算",
+        "lead": "利用者を選ぶと、計算の画面を開きます",
+        "popup_template": "_creatinine_clearance_popup.html",
+        "popup_name": "CreatinineClearance",
+    },
+    "bmi": {
+        "title": "BMIの計算",
+        "lead": "利用者を選ぶと、計算の画面を開きます",
+        "popup_template": "_bmi_popup.html",
+        "popup_name": "Bmi",
+    },
+}
+
+
+def _tool_page(request: Request, tool_key: str):
+    """ツールの固定の URL のページ。本体に利用者選択を置く（行を押すとポップアップで計算を開く）。"""
+    tool = TOOL_PAGES[tool_key]
     try:
         picker = render_resident_choice(request, resident_picker.by_floor)
     except psycopg2.Error:
-        logger.exception("クレアチニンクリアランスの利用者選択で、利用者の一覧を読み込めませんでした。")
-        return templates.TemplateResponse(request, "creatinine_clearance.html", {
-            "picker": None, "unreadable": True,
+        logger.exception("%sの利用者選択で、利用者の一覧を読み込めませんでした。", tool["title"])
+        return templates.TemplateResponse(request, "tool_page.html", {
+            "tool": tool, "picker": None, "unreadable": True,
         }, status_code=503)
-    return templates.TemplateResponse(request, "creatinine_clearance.html", {
-        "picker": picker, "unreadable": False,
+    return templates.TemplateResponse(request, "tool_page.html", {
+        "tool": tool, "picker": picker, "unreadable": False,
     })
+
+
+@app.get("/tools/creatinine-clearance/", response_class=HTMLResponse)
+def creatinine_clearance_page(request: Request):
+    """クレアチニンクリアランスの計算の固定の URL のページ（docs/adr/0031）。"""
+    return _tool_page(request, "creatinine")
+
+
+def _calc_form_source(ptid: int, failure_log: str):
+    """計算の断片が使う i-MEDIC の値（基本情報と、体重・身長の測定）。読めないときは、その応答を返す。
+    開くたびに読み、結果は保持しない。利用者が無いときは 404、接続できないときは 503 とテキストを返す。"""
+    try:
+        return importer.fetch_basic(ptid), importer.fetch_body_measurements([ptid]).get(ptid, {})
+    except LookupError as error:
+        return PlainTextResponse(str(error), status_code=404)
+    except psycopg2.Error:
+        logger.exception(failure_log)
+        return PlainTextResponse(
+            "i-MEDIC の値を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
+        )
 
 
 @app.get("/tools/creatinine-clearance/{ptid}", response_class=HTMLResponse)
 def creatinine_clearance_form(request: Request, ptid: int):
-    """計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。
+    """計算のフォームの断片（ポップアップに読み込む HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。
     血清クレアチニン値は医師が入力する（i-MEDIC に無い）。計算はブラウザ側で行う。"""
-    try:
-        basic = importer.fetch_basic(ptid)
-        measured = importer.fetch_body_measurements([ptid]).get(ptid, {})
-    except LookupError as error:
-        return PlainTextResponse(str(error), status_code=404)
-    except psycopg2.Error:
-        logger.exception("クレアチニンクリアランスの i-MEDIC の読み取りに失敗しました")
-        return PlainTextResponse(
-            "i-MEDIC の値を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
-        )
+    source = _calc_form_source(ptid, "クレアチニンクリアランスの i-MEDIC の読み取りに失敗しました")
+    if isinstance(source, PlainTextResponse):
+        return source
+    basic, measured = source
     weight = measured.get("weight")
     weight_date = measured.get("weight_date") or ""
     return templates.TemplateResponse(request, "creatinine_clearance_form.html", {
@@ -1869,6 +1900,32 @@ def creatinine_clearance_form(request: Request, ptid: int):
         "weight": weight_list.round_weight(weight) if weight is not None else None,
         "weight_date": weight_date,
         "stale": bool(weight_date) and weight_list.is_stale(weight_date, japan_today()),
+    })
+
+
+@app.get("/tools/bmi/", response_class=HTMLResponse)
+def bmi_page(request: Request):
+    """BMIの計算の固定の URL のページ（docs/adr/0031）。"""
+    return _tool_page(request, "bmi")
+
+
+@app.get("/tools/bmi/{ptid}", response_class=HTMLResponse)
+def bmi_form(request: Request, ptid: int):
+    """BMI の計算のフォームの断片（ポップアップに読み込む HTML 断片。ページではない）。体重・身長は開くたびに i-MEDIC の最新を読み、結果は保持しない。"""
+    source = _calc_form_source(ptid, "BMI の計算の i-MEDIC の読み取りに失敗しました")
+    if isinstance(source, PlainTextResponse):
+        return source
+    basic, measured = source
+    weight = measured.get("weight")
+    weight_date = measured.get("weight_date") or ""
+    height = measured.get("height")
+    return templates.TemplateResponse(request, "bmi_form.html", {
+        "basic": basic,
+        "weight": weight_list.round_weight(weight) if weight is not None else None,
+        "weight_date": weight_date,
+        "stale": bool(weight_date) and weight_list.is_stale(weight_date, japan_today()),
+        "height": height,
+        "height_date": measured.get("height_date") or "",
     })
 
 
