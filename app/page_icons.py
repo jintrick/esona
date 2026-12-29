@@ -29,19 +29,30 @@ class InvalidIconError(ValueError):
     """受け付けられないアイコン画像が渡された。"""
 
 
+TOOLS_PAGE_KEY = "tools"
+
+
 def calendar_page_key(calendar_key: str) -> str:
     return f"calendar_{calendar_key}"
 
 
 def list_targets() -> tuple[PageIconTarget, ...]:
-    return tuple(
+    return (
+        *(
+            PageIconTarget(
+                key=calendar_page_key(cal.key),
+                title=cal.title,
+                start_url=f"/calendars/{cal.key}",
+                scope=f"/calendars/{cal.key}",
+            )
+            for cal in CALENDARS.values()
+        ),
         PageIconTarget(
-            key=calendar_page_key(cal.key),
-            title=cal.title,
-            start_url=f"/calendars/{cal.key}",
-            scope=f"/calendars/{cal.key}",
-        )
-        for cal in CALENDARS.values()
+            key=TOOLS_PAGE_KEY,
+            title="ツール",
+            start_url="/tools/",
+            scope="/tools/",
+        ),
     )
 
 
