@@ -83,6 +83,8 @@
 | ツールの一覧（`/tools/`） | esona › ツール |
 | クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`） | esona › ツール › クレアチニンクリアランスの計算 |
 | BMIの計算（`/tools/bmi/`） | esona › ツール › BMIの計算 |
+| 処方薬の一覧（`/tools/prescriptions/`） | esona › ツール › 処方薬の一覧 |
+| 処方薬の一覧の印刷（`/tools/prescriptions/print`） | esona › ツール › 処方薬の一覧 › 印刷 |
 
 - 全ページで `ui.crumbs` を使い、`crumbs` ブロックの中で呼ぶ。上の階層はリンクにし、最後の要素がいまいるページ。帳票の画面の [帳票名] は、その利用者のその帳票の一覧へのリンク（`form_records_url()`）。
 - `ui.crumbs` は根の `esona` を自動で先頭に置く。ホームでない画面に出す後続項目は `(文言, href)` または `(文言, href, icon名)` で渡す。アイコンは `ui.icon` を通して文字と並べる。絵は `app/static/icons/`、共通表示は `app/static/css/icons.css` に置く。
@@ -279,6 +281,9 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/tools/bmi/` | BMIの計算の固定の URL のページ。本体は利用者選択で、行を押すとポップアップで計算を開く。ページの URL は変わらない（規約は 6.12） |
 | `/tools/bmi/{ptid}` | BMI の計算のフォームの断片（ポップアップに読み込む HTML 断片。ページではない）。体重・身長は開くたびに i-MEDIC から読み、結果は保持しない。計算はブラウザ側で行い、保存はしない |
 | `/tools/creatinine-clearance/{ptid}` | 計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。計算はブラウザ側で行い、保存はしない |
+| `/tools/prescriptions/` | 処方薬の一覧の固定の URL のページ。本体は利用者選択で、行を押すとポップアップで表を開く。ページの URL は変わらない（規約は 6.12） |
+| `/tools/prescriptions/{ptid}?page=&as_of=` | 処方薬の時系列の表の断片（ポップアップに入れる HTML 断片。ページではない）。`page` は28日を1つの単位とする期間の番号、`as_of` は今日とみなす日付（省略時は今日）。開くたびに i-MEDIC から読み、結果は保持しない |
+| `/tools/prescriptions/print?ptid=&page=&as_of=` | 処方薬の表の印刷用のページ。`page` と `as_of` は断片と同じ。開くたびに i-MEDIC から読み、結果は保持しない |
 | `/weights/print?kind=&ptids=&period=` | 体重推移表の印刷用のページ。`kind` は `individual`（個別。1利用者）・`all`（全体。一覧で表示されている在所中の利用者全員）・`summary`（簡易全体。グラフと履歴を表示しない）。`ptids` はカンマ区切りの利用者（内部キー）の一覧で、渡された順に並べる。`period` は `1m`（省略時）・`3m`・`6m`・`1y`・`all`。開くたびに i-MEDIC から読み、結果は保持しない |
 | `/daycare-absence/?view=&month=` | デイケア休み連絡。`view` は `pending`（未処理。月に関係なく全部）か `done`（処理済みの履歴。`month` は記載日の月で、省略時は今月）。`/daycare-absence/notice` はホームのお知らせに差し込む件数の断片（ページではない）。開くたびに i-MEDIC と独自DBから読み、結果は保持しない。処理は `POST /daycare-absence/check`・`/uncheck`（保存の競合は ADR 0021 の版で扱う） |
 | `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |
@@ -585,7 +590,7 @@ rows = [FormRow({field.key: form.get(f"loans-{n}-{field.key}", "") for field in 
 - フォームのポップアップは、利用者を1人指定すれば、どのページからでも開ける部品にする。利用者選択にも、開いた元のページにも依存させない。ホームのポップアップで利用者を選んでから移る形は作らない。
 - パンくずは「esona › ツール › 機能の名前」とし、ページの URL の階層を示す。ホームへのリンクにしない。
 
-クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`）と BMI の計算（`/tools/bmi/`）は、この形の見本。ページは `tool_page.html` を共通に使い、計算ごとの違いは `app/main.py` の `TOOL_PAGES`（タイトル・ポップアップの部品・呼び出し名）で決める。
+クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`）と BMI の計算（`/tools/bmi/`）は、この形の見本。ページは `tool_page.html` を共通に使い、計算ごとの違いは `app/main.py` の `TOOL_PAGES`（タイトル・ポップアップの部品・呼び出し名・読み込む CSS）で決める。計算以外のツールには、処方薬の一覧（`/tools/prescriptions/`）がある。
 理由と経緯: docs/adr/0031-tools-fixed-url-resident-picker-popup.md
 
 ## 6.13 画面の値と単位は「値と単位」の部品で表示する

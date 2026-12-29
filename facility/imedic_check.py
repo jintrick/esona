@@ -32,7 +32,8 @@ READ_ONLY_OPTIONS = "-c default_transaction_read_only=on -c statement_timeout=12
 # i-MEDIC DB であることの判定に使うテーブル（利用者、利用者ID、入所・SS の履歴）
 IMEDIC_TABLES = ("tbl_ptinf", "tbl_ptcnv", "ktbl_riyorireki")
 # アプリが i-MEDIC に実行しない SQL（開発用、調査用、他のファイルに差し込む断片）
-NOT_EXECUTED = {"setup_public_views.sql", "schema_inspection.sql", "admission_records.cte.sql"}
+NOT_EXECUTED = {"setup_public_views.sql", "schema_inspection.sql", "admission_records.cte.sql",
+                "prescriptions.cte.sql"}
 
 PATIENTS_SQL = """
     SELECT ptid, pt_num FROM tbl_ptcnv WHERE NULLIF(BTRIM(pt_num), '') IS NOT NULL

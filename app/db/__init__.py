@@ -144,6 +144,10 @@ def load_sql(name: str) -> str:
         # 両方の SELECT で同じ入所記録を使う。i-MEDIC 側への定義追加は不要。
         admission_records = (config.SQL_DIR / "admission_records.cte.sql").read_text(encoding="utf-8")
         text = f"{admission_records}\n{text}"
+    if name in ("patient_prescriptions.sql", "facesheet_complete.sql"):
+        # 表とフェイスシートの用量・用法を、同じ定義から作る。
+        prescriptions = (config.SQL_DIR / "prescriptions.cte.sql").read_text(encoding="utf-8")
+        text = f"{prescriptions}\n{text}"
     lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("--")]
     body = "\n".join(lines).strip().rstrip(";")
     body = re.sub(r"--[^\n]*", "", body)       # 行末コメント（: を含むことがある）

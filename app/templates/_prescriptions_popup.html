@@ -1,0 +1,6 @@
+{% import "_ui.html" as ui %}
+{# 処方薬の表のポップアップ（部品）。利用者を1人指定すれば、どのページからでも開ける（docs/adr/0031）。
+   このテンプレートを含めると static/js/prescriptions.js も読み込まれ、window.Prescriptions.open(利用者の ptid) で開ける。
+   このテンプレートを含めるページは、css/pages/prescriptions.css を page_css で読み込む。 #}
+{{ ui.dialog("prescriptions-dialog", "処方薬の一覧", content_id="prescriptions-content", content_attrs='data-prescriptions-url-prefix="/tools/prescriptions/"') }}
+<script src="{{ static('js/prescriptions.js') }}" defer></script>

@@ -11,7 +11,7 @@ Phase 1〜5 で解明した「基本属性」「最新身体情報」「家族�
 |---|---|---|---|
 | [`sql/facesheet_complete.sql`](../sql/facesheet_complete.sql) | **統合総合フェイスシートSQL**<br>（全2,271名または指定利用者） | 基本属性＋キーパーソン＋現在ベッド＋身体測定＋主病名＋現病名一覧＋既往歴一覧＋処方サマリ | **242 ms** |
 | [`sql/active_residents_roster.sql`](../sql/active_residents_roster.sql) | **現在在所者一覧・病棟配置管理台帳SQL**<br>（現在入所中の193名） | 病棟・居室・ベッド順の在所者名簿、入所日、在所日数、キーパーソンTEL、主病名、最新BMI | **150 ms** |
-| [`sql/patient_prescriptions.sql`](../sql/patient_prescriptions.sql) | **利用者別現在処方・内服薬明細SQL**<br>（処方オーダ詳細） | 用法（朝/昼/夕/眠前）、薬品名、1回量、日数、剤形、YJコード、薬価 | **120 ms** |
+| [`sql/patient_prescriptions.sql`](../sql/patient_prescriptions.sql) | **利用者の処方薬の明細SQL**<br>（服用中と次の処方） | 用法、薬品名、量（1日量・総量・1回量）、開始日、終了日、区分 | **120 ms** |
 
 ---
 

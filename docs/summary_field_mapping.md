@@ -49,7 +49,7 @@
 | 褥瘡の有無と部位 | `ktbl_jokuso_care_r6`（`jokuso_umu`、`senkotu`、`zakotu`、`bikotu`、`chokotu`、`daitensi`、`choubu`、`sonota`） | 192 | 数か月ごとの評価。サマリーの部位（後頭部・肩甲骨部・仙骨部・踵部）とは区分が異なる |
 | 寝返り・座位・立ち上がり・立位・入浴・食事・更衣 | `ktbl_jokuso_care_r6`（`negaeri`、`zai`、`standup`、`ritsui`、`nyuyoku`、`syokuji`、`koui`） | 192 | 0〜3のコード。自立・一部介助・全介助との対応は未確認 |
 | 排せつ（トイレ・オムツ・ポータブル・カテーテル） | `ktbl_haisetu_sien_r6`（`adl_toilet`、`omutsu`、`portable_toilet`、`catheter`） | 189 | 0〜3のコード。名称未確認 |
-| 現在処方薬 | `tbl_order_head` ほか | | 既存 `sql/patient_prescriptions.sql`。下剤の抽出に使える |
+| 現在処方薬 | `tbl_order_head` ほか | | `sql/patient_prescriptions.sql`（服用中と次の処方の薬の明細。読み方は `docs/imedic_db.md` の「処方」）。下剤の抽出に使える |
 
 ### 3.1 LIFE提出データから取り込める項目
 

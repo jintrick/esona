@@ -94,6 +94,20 @@
 - 本番DBでは、職員が i-MEDIC の「居宅サービス実績管理」から書いた「休み連絡」がこの表に入る（Issue #336）。`imedic_dev` の本文は匿名化でダミーの文になっている。
 - 取り込みは `sql/daycare_absences.sql`（デイケア休み連絡の一覧）が行う。本文の中の語で絞るため、「【休み連絡】」の書き方に依らず、語が入っていれば拾う。
 
+## 処方（2026-12-29 に `imedic_dev` で確認）
+
+読み方の定義は `sql/prescriptions.cte.sql` に置き、`sql/patient_prescriptions.sql` と `sql/facesheet_complete.sql` が使う。
+
+- 結合: `tbl_order_head` と `tbl_order_rp` は `kikan_cd`・`ptid`・`sinsatuymd`・`sinsatuid`・`orderid`・`orderkbn` の6列、`tbl_order_data` はそれに分包番号 `bunpou` を加えた7列。`bunpou` を外すと、薬と用法の誤った組み合わせが生じる。
+- 処方は `orderkbn = 8`。取消は `ordered = '2'`。`mtbl_fukuyaku` には取消済みの処方の予定も残る。
+- `tbl_order_rp.stdkbn`: `1` は服用日数を指定した処方（`suryo` は1日量、`kaisuu` は日数）。`2` は総量（主に外用薬。`suryo` が総量）。`3` は頓服（`suryo` が1回量、`tbl_order_data.kaisuu` が回数）。`2`・`3` の意味は推測。
+- 日付を決めずに登録された処方は、`start_datetime`・`end_datetime` が `4000-01-01`。
+- 服用タイミングは `you23_kisyou`・`you23_asa`・`you23_hiru`・`you23_yu`・`you23_minmae`。用法「任意１回量分配用法」では時間帯ごとに量が異なり、1回量は `suryo` × 値 ÷ 値の合計。時刻を指定する用法「時間指定（均等分割）」の時刻は `you5_hms1`〜`6`。
+- 食事との関係 `you23_hukuyoutype` の `1` 食前、`2` 食間、`3` 食後、`4` 食直前は、用法の名称との対応からの推測。`0` は指定なし。`5` は意味を確認していない。
+- 臨時は `tbl_yakuzai_wk.teiki_rinji = 1`（推測）。一部の処方しか記録されていない。
+- 点眼薬は `v_yaku_m.yaku_kijun` の先頭3桁が `131`。剤形 `v_yaku_m.zaikei_kbn` は `1` 内服、`4` 注射、`6` 外用（薬品名からの判断）。
+- 持参薬は `tbl_order_head.shoho_kbn = 6` とする（推測）。`mtbl_jisanyaku` に対応する処方は全期間ですべて `shoho_kbn = 6` だが、`shoho_kbn = 6` で `mtbl_jisanyaku` に無い明細が約2,000件あり、同じ注文の一部の明細だけが `mtbl_jisanyaku` にある注文もある（392件中42件）。
+
 ## 日ごとの在所の記録（施設業務日誌）
 
 - `tbl_nyuin_kihon_d` は、日付（`beddate`）ごとの在所の記録。1日1人1行で、病棟（`byoutou_id`）・長期か短期か（`tyoutan_flg`）・入退所の区分（`nyuutai_flg`、`2` は退所日）を持つ。施設業務日誌の人数はここから数える。

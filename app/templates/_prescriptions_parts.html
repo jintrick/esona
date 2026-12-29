@@ -1,0 +1,55 @@
+{% import "_ui.html" as ui %}
+{# 処方薬の時系列の表の部品。ポップアップの断片（prescriptions_fragment.html）と印刷用のページ（prescriptions_print.html）が使う。
+   表の規則は app/prescription_timeline.py。 #}
+{% macro amount(p) -%}
+{% if p.amount_text is not none %}<span class="prescriptions__amount">
+  {% if p.amount_kind == "total" %}<span>総量</span>{% elif p.amount_kind == "per_use" %}<span>1回</span>{% endif %}
+  {% call ui.with_unit(p.amount_unit) %}{{ p.amount_text }}{% endcall %}
+  {% if p.amount_kind == "per_use" and p.use_count is not none %}<span>×</span>{% call ui.with_unit("回分") %}{{ p.use_count }}{% endcall %}{% endif %}
+</span>{% endif %}
+{%- endmacro %}
+
+{# 表の前に置く説明と知らせ、印の意味 #}
+{% macro notes(as_of, unreadable) -%}
+<p>i-MEDIC に処方として登録された薬を表示しています。</p>
+{% if as_of %}{% call ui.notice("caution") %}基準日 <time datetime="{{ as_of.isoformat() }}">{{ as_of.year }}/{{ as_of.month }}/{{ as_of.day }}</time> を今日とみなして表示しています。{% endcall %}{% endif %}
+{% for item in unreadable %}{{ ui.message("warning", item.message, label=item.drug_name) }}{% endfor %}
+<p>● 服用の開始日　― 継続中　○ 最終日</p>
+{%- endmacro %}
+
+{% macro table(timeline) -%}
+{% set category_labels = {"regular": "定", "temporary": "臨", "as_needed": "頓"} %}
+{% set mark_labels = {"start": "●", "continuing": "―", "end": "○", "": ""} %}
+{% if timeline.rows %}
+{# 並べ替えを切る理由: 日付の列は印の位置を読むためのもので、並べ替える意味が無い。 #}
+<table class="data-table prescriptions" data-sort="off">
+  <thead>
+    <tr>
+      <th>区分</th>
+      <th>薬</th>
+      {% for day in timeline.days %}
+      <th class="prescriptions__day{% if day.is_today %} prescriptions__today{% endif %}"{% if day.is_today %} aria-current="date"{% endif %}><span class="prescriptions__date">{{ day.date.month }}/{{ day.date.day }}</span><span class="prescriptions__weekday">({{ day.weekday }})</span>{% if day.is_today %}<span class="prescriptions__today-label">今日</span>{% endif %}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in timeline.rows %}
+    {% set p = row.prescription %}
+    <tr>
+      <td>{{ category_labels[p.category] }}</td>
+      <td class="prescriptions__drug">
+        <div><span class="prescriptions__name">{{ p.drug_name }}</span>{{ amount(p) }}</div>
+        <div><span class="prescriptions__usage">{{ p.usage_text or "" }}</span>{% if p.dose_breakdown %}<span class="prescriptions__breakdown">{{ p.dose_breakdown }}</span>{% endif %}</div>
+        {% if row.start_date_before_table %}<div class="prescriptions__start"><span>開始日</span><span>{{ row.start_date_before_table.month }}/{{ row.start_date_before_table.day }}</span></div>{% endif %}
+      </td>
+      {% for mark in row.marks %}
+      <td class="prescriptions__day{% if timeline.days[loop.index0].is_today %} prescriptions__today{% endif %}">{{ mark_labels[mark] }}</td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+{% call ui.notice("info") %}この期間に該当する薬はありません。{% endcall %}
+{% endif %}
+{%- endmacro %}

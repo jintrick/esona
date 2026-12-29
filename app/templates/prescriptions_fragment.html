@@ -1,0 +1,11 @@
+{% import "_ui.html" as ui %}
+{% import "_prescriptions_parts.html" as parts %}
+{# 処方薬の時系列の表（HTML 断片。ページではない。ポップアップに入れる）。 #}
+<h2 class="dialog__title">処方薬の一覧 {{ ui.resident_label(basic.resident_number, basic.name or "") }}</h2>
+{% call ui.toolbar(print=false) %}
+  {{ ui.button("印刷", href="/tools/prescriptions/print?ptid=" ~ ptid ~ "&page=" ~ page ~ ("&as_of=" ~ as_of.isoformat() if as_of else ""), kind="secondary") }}
+  {{ ui.button("前の28日", kind="secondary", attrs='data-prescriptions-page="' ~ (page - 1) ~ '"' ~ (' disabled' if page == 0 else '')) }}
+  {{ ui.button("次の28日", kind="secondary", attrs='data-prescriptions-page="' ~ (page + 1) ~ '"') }}
+{% endcall %}
+{{ parts.notes(as_of, unreadable) }}
+{{ parts.table(timeline) }}

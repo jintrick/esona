@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "_prescriptions_parts.html" as parts %}
+{# 処方薬の表の印刷用のページ。開くたびに i-MEDIC から読む。操作の部品は no-print で印刷されない。 #}
+{% block title %}処方薬の一覧 印刷{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("ツール", "/tools/"), ("処方薬の一覧", "/tools/prescriptions/"), ("印刷", none)]) }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/prescriptions.css') }}">{% endblock %}
+{% block main %}
+{% if failed %}
+  {% call ui.notice("danger") %}処方を読み込めませんでした。接続を確認して、もう一度開いてください。{% endcall %}
+{% else %}
+{% call ui.toolbar(print=false) %}
+  {{ ui.button("印刷", attrs='onclick="window.print()"') }}
+{% endcall %}
+<div class="prescriptions-print">
+  {% set first = timeline.days[0].date %}
+  {% set last = timeline.days[-1].date %}
+  {{ ui.page_title("処方薬の一覧 " ~ (basic.resident_number or "") ~ " " ~ (basic.name or "") ~ " 様", first.year ~ "/" ~ first.month ~ "/" ~ first.day ~ "〜" ~ last.year ~ "/" ~ last.month ~ "/" ~ last.day) }}
+  {{ parts.notes(as_of, unreadable) }}
+  {{ parts.table(timeline) }}
+</div>
+{% endif %}
+{% endblock %}
