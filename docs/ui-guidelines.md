@@ -406,7 +406,7 @@ document.querySelector("[data-creatinine-open]")
 
 - **クリップボードに入れる操作**は、`app/templates/_ui.html` の次のどちらかのマクロで作る。ボタン文言は部品側が「クリップボードにコピー」を付け、案内や完了・エラー表示（`app/static/js/clipboard.js` を含む）でも「クリップボードにコピー」を使い、「コピー」とだけ書かない。
   - `copy_panel`: 複数行の連絡文を表示し、職員が編集してからコピーする。使う側は `target` で何をコピーするか（例: `target="連絡文を"` →「連絡文をクリップボードにコピー」、省略時は「クリップボードにコピー」）だけを渡す。
-  - `copy_value`: 計算結果など、編集させない短い値を表示してコピーする。使う側は `label`（値の項目名）・`value`・`unit`（単位。例: `mL/min`）を渡す。部品は値と単位を別の要素（`data-copy-value-number`・`data-copy-value-unit`）に表示し、`data-copy-text` の textContent は値と単位を続けた文字列（例: `41.67mL/min`）になる。`value` が空のときは単位も空になり、コピーのボタンが無効になる。画面のスクリプトで値を変えるときは、`data-copy-value-number` の内容を変え、単位は部品の `data-unit` を使って `data-copy-value-unit` に入れ、値が空なら単位を空にする（計算の画面の動きは `static/js/creatinine-clearance.js`）。項目名には単位を書かない。見本は `/styleguide/copy-value`。
+  - `copy_value`: 計算結果など、編集させない短い値を表示してコピーする。使う側は `label`（値の項目名）・`value`・`unit`（単位。例: `mL/min`）を渡す。部品は値と単位を `ui.with_unit` で並べ、値を `data-copy-value-number`、単位を `.unit` の要素に出す。`data-copy-text` の textContent は値と単位を続けた文字列（例: `41.67mL/min`）になる。`value` が空のときは単位も空になり、コピーのボタンが無効になる。画面のスクリプトで値を変えるときは、`data-copy-value-number` の内容を変え、単位は `data-copy-text` の `data-unit` を使って `.unit` に入れ、値が空なら単位を空にする（計算の画面の動きは `static/js/creatinine-clearance.js`）。項目名には単位を書かない。見本は `/styleguide/copy-value`。
 - **帳票の値を複製・引き継ぐ操作**: 「写す」「複写」など自然な語を使い、何をどこへ写すかを書く（例: 「前回の文章を写す」「この内容を送りに複写」）。
 - **ボタンで写す前の確認**: 値を写すボタン（`FormAction`）は、写し先に入力済みの別の値があるときだけ `window.confirm` で確認し、やめると何も変えない。写す値がすべて空のときは何も変えず、トーストで知らせる。動きは `static/js/form.js` が共通で行う。過去の記録を選んで写すラジオボタン（`ui.saved_record_choice`）は確認しない。
 - **紙の書類の複写**: 添付書類の控えなど紙の複写は、「お薬手帳（コピー）」のように書類名と組み合わせて区別する。
@@ -582,6 +582,15 @@ rows = [FormRow({field.key: form.get(f"loans-{n}-{field.key}", "") for field in 
 
 クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`）は、この形の見本。
 理由と経緯: docs/adr/0031-tools-fixed-url-resident-picker-popup.md
+
+## 6.13 画面の値と単位は「値と単位」の部品で表示する
+
+画面で値と単位を並べる箇所（入力欄・計算欄・数値タイル・コピーする値など）は、すべて `app/templates/_ui.html` の `ui.with_unit` で作る。HTML を直接書かない。見本は `/styleguide/with-unit`。
+
+- 使い方: `{% call ui.with_unit("kg") %}<input ...>{% endcall %}`。値は文字でも入力欄でもよい。単位が無いときは `ui.with_unit()` か `none` を渡す（単位の要素は出ない）。
+- 部品は値と単位を囲むだけで、見た目や入力欄の属性を決める引数を持たない。
+- 単位の見た目は CSS の `.unit` で決める。部品ごとに違う見た目が要るときは、`.stat .unit` のように CSS で指定する。
+- 印刷の単位（`data-print-role="unit"`）と、一覧表の見出しの単位（「体重(kg)」など）は対象外。
 
 ## 7. 決まり
 

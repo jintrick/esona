@@ -81,7 +81,8 @@
     const resultButton = root.querySelector('[data-copy-trigger]');
     const resultStatus = root.querySelector('[data-copy-status]');
     const resultNumber = root.querySelector('[data-copy-value-number]');
-    const resultUnit = root.querySelector('[data-copy-value-unit]');
+    const resultOutput = root.querySelector('[data-copy-text]');
+    const resultUnit = resultOutput.querySelector('.unit');
     const processBox = root.querySelector('[data-creatinine-process]');
 
     const initialWeight = parse(root.dataset.initialWeight || "");
@@ -117,10 +118,10 @@
       for (const el of root.querySelectorAll(`[data-calc-value="${name}"]`)) el.textContent = text;
     }
 
-    // 結果の数値。単位は部品が data-unit で持つ。結果が無いときは単位も空にする。
+    // 結果の数値。単位は部品が output の data-unit で持つ。結果が無いときは単位も空にする。
     function showResult(number) {
       resultNumber.textContent = number;
-      resultUnit.textContent = number === "" ? "" : resultUnit.dataset.unit;
+      resultUnit.textContent = number === "" ? "" : resultOutput.dataset.unit;
       resultButton.disabled = number === "";
       if (resultStatus) resultStatus.textContent = "";
     }

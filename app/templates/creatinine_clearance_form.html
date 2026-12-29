@@ -36,8 +36,8 @@
     <div class="form-field kind-text{% if weight is not none %} imported{% endif %}" data-key="creatinine-clearance-weight" data-print-id="weight" id="creatinine-clearance-weight">
       <label class="field-label" for="creatinine-clearance-weight-input">体重</label>
       <div class="form-field__controls">
-        <span class="with-unit"><input class="input input--num" id="creatinine-clearance-weight-input" name="weight" type="text" inputmode="decimal" autocomplete="off"
-               value="{{ weight if weight is not none else '' }}" data-creatinine-input="weight"><span class="unit">kg</span></span>
+        {% call ui.with_unit("kg") %}<input class="input input--num" id="creatinine-clearance-weight-input" name="weight" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ weight if weight is not none else '' }}" data-creatinine-input="weight">{% endcall %}
         {% if weight is not none %}
         <span class="text-note" data-weight-source>測定日 {{ weight_date|ymd }}{% if stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</span>
         {% endif %}
@@ -50,8 +50,8 @@
     <div class="form-field kind-text" data-key="creatinine-clearance-serum" data-print-id="creatinine" id="creatinine-clearance-serum">
       <label class="field-label" for="creatinine-clearance-serum-input">血清クレアチニン値</label>
       <div class="form-field__controls">
-        <span class="with-unit"><input class="input input--num" id="creatinine-clearance-serum-input" name="creatinine" type="text" inputmode="decimal" autocomplete="off"
-               value="" data-creatinine-input="creatinine" autofocus><span class="unit">mg/dL</span></span>
+        {% call ui.with_unit("mg/dL") %}<input class="input input--num" id="creatinine-clearance-serum-input" name="creatinine" type="text" inputmode="decimal" autocomplete="off"
+               value="" data-creatinine-input="creatinine" autofocus>{% endcall %}
       </div>
     </div>
     <div class="field-group__messages"></div>

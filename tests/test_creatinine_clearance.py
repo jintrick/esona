@@ -176,4 +176,4 @@ def test_process_gets_the_resident_age_and_the_unit_comes_from_the_template(clie
     soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
 
     assert soup.select_one('[data-calc-value="age"]').get_text() == "80"
-    assert soup.select_one("[data-copy-value-unit]")["data-unit"] == "mL/min"
+    assert soup.select_one("[data-copy-text]")["data-unit"] == "mL/min"

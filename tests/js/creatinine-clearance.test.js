@@ -36,7 +36,7 @@ function fragment({ sex = "男", age = "80", initialWeight = "50.0", weight = "5
       <div class="copy-value" data-ui="copy_value" data-copy-panel>
         <label class="copy-value__field">
           <span class="copy-value__label">クレアチニンクリアランス</span>
-          <output class="copy-value__value" data-copy-text><span data-copy-value-number></span><span class="unit" data-copy-value-unit data-unit="mL/min"></span></output>
+          <output class="copy-value__value" data-copy-text data-unit="mL/min"><span class="with-unit"><span data-copy-value-number></span><span class="unit"></span></span></output>
         </label>
         <button type="button" data-copy-trigger disabled>クリップボードにコピー</button>
         <span data-copy-status></span>
@@ -468,7 +468,7 @@ describe("creatinine clearance process", () => {
 
     expect(process().hidden).toBe(true);
     expect(calcValue("result")).toBe("");
-    expect(document.querySelector("[data-copy-value-unit]").textContent).toBe("");
+    expect(document.querySelector("[data-copy-text] .unit").textContent).toBe("");
     expect(button().disabled).toBe(true);
   });
 });

@@ -96,8 +96,10 @@
 .stat { background: var(--color-surface); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); }
 .stat__label { font-size: var(--font-sm); color: var(--color-muted); }
 .stat__value { font-size: var(--font-2xl); font-weight: 700; line-height: 1.2; }
-.stat__unit { font-size: var(--font-md); font-weight: normal; margin-left: var(--space-1); }
 .stat__note { font-size: var(--font-xs); color: var(--color-muted); }
+/* 数値タイルの単位（ui.stat は ui.with_unit で単位を出す）。大きさ・太さ・色は数値に合わせる */
+.stat .with-unit { align-items: baseline; }
+.stat .unit { color: inherit; font-size: var(--font-md); font-weight: normal; }
 
 /* --- 一覧表 --- */
 .data-table { width: auto; border-collapse: collapse; background: var(--color-surface); }
@@ -287,7 +289,7 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 .copy-value__label { font-weight: 600; }
 .copy-value__value { font-size: var(--font-lg); font-weight: 700; }
 .copy-value__number { font-variant-numeric: tabular-nums; }
-.copy-value .unit { margin-inline-start: var(--space-1); }
+.copy-value .with-unit { align-items: baseline; }
 
 /* --- トースト通知（static/js/toast.js） --- */
 .toast-region { position: fixed; top: var(--space-3); right: var(--space-3); z-index: 1000; display: flex; flex-direction: column; gap: var(--space-2); width: min(24rem, calc(100% - var(--space-4))); max-height: calc(100% - var(--space-4)); overflow: auto; }
