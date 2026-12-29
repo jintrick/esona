@@ -1,0 +1,54 @@
+/* 療養録（完全版）の構造が成り立つための最小限の見た目。仕上げは css-handoff で行う。
+   利用者のページもこの CSS を読むので、すべての規則を療養録の中に限り、用紙には名前を付ける。 */
+@page ryoyoroku {
+  size: A4 portrait;
+  margin: var(--space-print-page-inset);
+  @bottom-right {
+    content: counter(page) "/" counter(pages);
+    font-family: var(--font-family);
+    font-size: var(--font-print-label);
+    color: var(--print-ink);
+  }
+}
+
+#ryoyoroku-dialog { width: min(60rem, calc(100% - var(--space-4))); max-width: calc(100% - var(--space-4)); }
+
+.ryoyoroku { page: ryoyoroku; color: var(--print-ink); font-size: var(--font-print-sm); }
+.ryoyoroku .print-frame { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ryoyoroku .print-frame > * > tr > td { padding: 0; }
+.ryoyoroku .print-frame > thead { display: table-header-group; }
+.ryoyoroku [data-print-id="ryoyoroku-running"] [data-print-role="cell"] { margin-right: var(--space-3); }
+
+/* 表題の行の右上に、印刷日を枠で囲んで本文より大きく出す */
+.ryoyoroku [data-print-id="ryoyoroku-header"] { display: flex; justify-content: space-between; align-items: flex-start; }
+.ryoyoroku [data-print-id="ryoyoroku-printed-on"] {
+  border: var(--border-width-medium) solid var(--print-ink);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-print-heading);
+  font-weight: 700;
+}
+
+.ryoyoroku [data-print-role="row"].print-node,
+.ryoyoroku [data-print-role="cell"].print-node { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.ryoyoroku [data-print-id="ryoyoroku-insurance-1"],
+.ryoyoroku [data-print-id="ryoyoroku-insurance-2"],
+.ryoyoroku__diseases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); align-items: start; }
+.ryoyoroku [data-print-id^="ryoyoroku-insurance-"] h2 { font-size: var(--font-print-label); margin: var(--space-1) 0; }
+.ryoyoroku [data-print-id="ryoyoroku-memo-value"] .print-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ryoyoroku .data-table { width: 100%; margin-bottom: var(--space-2); }
+.ryoyoroku .data-table :is(th, td) { padding: var(--space-0-25) var(--space-1); white-space: normal; overflow-wrap: anywhere; position: static; }
+.ryoyoroku .data-table tr { break-inside: avoid; height: 1.8em; }
+.ryoyoroku [data-print-part="kind"],
+.ryoyoroku [data-print-role="label"],
+.ryoyoroku [data-print-id="ryoyoroku-running"] .print-label:first-child { margin-right: var(--space-1); }
+
+/* 様式の括弧と「～」 */
+.ryoyoroku [data-print-id="ryoyoroku-age"] { display: inline-flex; }
+.ryoyoroku [data-print-id="ryoyoroku-age"]::before,
+.ryoyoroku [data-print-id="ryoyoroku-name-kana"] .print-label::before,
+.ryoyoroku .ryoyoroku__parenthesized:not(:empty)::before { content: "（"; }
+.ryoyoroku [data-print-id="ryoyoroku-age"]::after,
+.ryoyoroku [data-print-id="ryoyoroku-name-kana"] .print-label::after,
+.ryoyoroku .ryoyoroku__parenthesized:not(:empty)::after { content: "）"; }
+.ryoyoroku [data-print-part="ends-on"]:not(:empty)::before { content: "～"; }

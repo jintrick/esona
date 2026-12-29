@@ -28,6 +28,8 @@ nintei AS (
         h.st_date,
         h.end_date,
         h.todoke,
+        h.hokenja,
+        h.hihokenja,
         CASE
             WHEN :as_of_date IS NULL THEN false
             ELSE h.st_date <= :as_of_date
@@ -61,6 +63,10 @@ SELECT
     date_part('year', age(COALESCE(:age_as_of_date, CURRENT_DATE), p.pt_birthday))::int AS age,
     p.pt_sex AS sex_code,
     p.pt_adrs1                    AS address,
+    p.pt_zip1                     AS zip,
+    p.pt_tel1                     AS phone,
+    nintei.hokenja                AS insurer_number,
+    nintei.hihokenja              AS insured_number,
     (SELECT k.kaigodo_name FROM ktbl_kbngendo_m k
       WHERE k.kaigodo_cd::text = nintei.kaigodo::text LIMIT 1) AS kaigodo_name,
     nintei.kaigodo::text          AS kaigodo_cd,

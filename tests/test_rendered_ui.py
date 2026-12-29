@@ -199,6 +199,13 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
                   "html": _insert_into_empty_element(prescriptions_page, "prescriptions-content",
                                                      prescriptions_table.text)})
     get_page("prescriptions-print", f"/tools/prescriptions/print?ptid={ptid}&as_of=2026-09-01")
+    # 療養録（完全版）の固定の URL のページ、ポップアップに読み込む断片を入れた状態、印刷用のページも検査する
+    ryoyoroku_page = get_page("ryoyoroku", "/tools/ryoyoroku/")
+    ryoyoroku_fragment = client.get(f"/tools/ryoyoroku/{ptid}")
+    assert ryoyoroku_fragment.status_code == 200
+    pages.append({"name": "ryoyoroku-dialog",
+                  "html": _insert_into_empty_element(ryoyoroku_page, "ryoyoroku-content", ryoyoroku_fragment.text)})
+    get_page("ryoyoroku-print", f"/tools/ryoyoroku/print?ptid={ptid}")
     weight_list = get_page("weight-list", "/weights/")
     # 体重推移表のポップアップにカードの断片を入れた状態も検査する（ptid は利用者の名簿にある人）
     weight_card = client.get(f"/weights/{ptid}")

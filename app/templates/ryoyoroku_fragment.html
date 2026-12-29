@@ -1,0 +1,8 @@
+{% import "_ui.html" as ui %}
+{% import "_ryoyoroku_parts.html" as parts %}
+{# 療養録（完全版）の断片（HTML 断片。ページではない。ポップアップに入れる）。 #}
+<h2 class="dialog__title">療養録（完全版） {{ ui.resident_label(doc["values"].resident_number, doc["values"].name or "") }}</h2>
+{% call ui.toolbar(print=false) %}
+  {{ ui.button("印刷", href="/tools/ryoyoroku/print?ptid=" ~ ptid, kind="secondary") }}
+{% endcall %}
+{{ parts.document(doc) }}

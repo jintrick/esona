@@ -38,6 +38,7 @@ from app import (
     resident_picker,
     store,
     transport_schedule,
+    ryoyoroku,
     weight_list,
 )
 from app.calendars import (
@@ -1870,6 +1871,14 @@ TOOL_PAGES = {
         "popup_name": "Prescriptions",
         "page_css": ("css/pages/prescriptions.css",),
     },
+    "ryoyoroku": {
+        "title": "療養録（完全版）の印刷",
+        "href": "/tools/ryoyoroku/",
+        "lead": "利用者を選ぶと、療養録を開きます",
+        "popup_template": "_ryoyoroku_popup.html",
+        "popup_name": "Ryoyoroku",
+        "page_css": ("css/pages/ryoyoroku.css",),
+    },
 }
 
 
@@ -2015,6 +2024,48 @@ def prescriptions_fragment(request: Request, ptid: int, page: int = _PRESCRIPTIO
             "処方を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
         )
     return templates.TemplateResponse(request, "prescriptions_fragment.html", view)
+
+
+@app.get("/tools/ryoyoroku/", response_class=HTMLResponse)
+def ryoyoroku_page(request: Request):
+    """療養録（完全版）の印刷の固定の URL のページ（docs/adr/0031）。"""
+    return _tool_page(request, "ryoyoroku")
+
+
+def _ryoyoroku_view(ptid: int) -> dict[str, Any]:
+    """療養録の断片と印刷用のページが表示する値。開くたびに i-MEDIC を読み、結果は保持しない。
+    利用者が無いときの LookupError と、i-MEDIC の psycopg2.Error は、呼び出し元が応答に直す。"""
+    today = japan_today()
+    return {"ptid": ptid, "doc": ryoyoroku.build(importer.fetch_ryoyoroku(ptid, today), today)}
+
+
+# "/tools/ryoyoroku/{ptid}" より前に登録する（後にすると print が ptid として扱われる）。
+@app.get("/tools/ryoyoroku/print", response_class=HTMLResponse)
+def ryoyoroku_print_page(request: Request, ptid: int):
+    """療養録（完全版）の印刷用のページ。"""
+    try:
+        view = _ryoyoroku_view(ptid)
+    except LookupError as error:
+        raise HTTPException(404, str(error))
+    except psycopg2.Error:
+        logger.exception("療養録の印刷の i-MEDIC の読み取りに失敗しました")
+        return templates.TemplateResponse(request, "ryoyoroku_print.html", {"failed": True}, status_code=503)
+    return templates.TemplateResponse(request, "ryoyoroku_print.html", {"failed": False, **view})
+
+
+@app.get("/tools/ryoyoroku/{ptid}", response_class=HTMLResponse)
+def ryoyoroku_fragment(request: Request, ptid: int):
+    """療養録（完全版）の断片（ポップアップに読み込む）。"""
+    try:
+        view = _ryoyoroku_view(ptid)
+    except LookupError as error:
+        return PlainTextResponse(str(error), status_code=404)
+    except psycopg2.Error:
+        logger.exception("療養録の i-MEDIC の読み取りに失敗しました")
+        return PlainTextResponse(
+            "療養録の情報を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
+        )
+    return templates.TemplateResponse(request, "ryoyoroku_fragment.html", view)
 
 
 _DAYCARE_VIEWS = ("pending", "done")
