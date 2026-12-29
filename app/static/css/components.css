@@ -97,7 +97,7 @@
 .stat__label { font-size: var(--font-sm); color: var(--color-muted); }
 .stat__value { font-size: var(--font-2xl); font-weight: 700; line-height: 1.2; }
 .stat__note { font-size: var(--font-xs); color: var(--color-muted); }
-/* 数値タイルの単位（ui.stat は ui.with_unit で単位を出す）。大きさ・太さ・色は数値に合わせる */
+/* 数値タイルの単位（ui.stat は ui.with_unit で単位を表示する）。大きさ・太さ・色は数値に合わせる */
 .stat .with-unit { align-items: baseline; }
 .stat .unit { color: inherit; font-size: var(--font-md); font-weight: normal; }
 

@@ -8,7 +8,7 @@
   <p>入力欄の値:
     {% call ui.with_unit("mL/min") %}<input type="text" class="input input--num" value="41.67">{% endcall %}
   </p>
-  <p>単位の無い値（単位の要素を出さない）:
+  <p>単位の無い値（単位の要素を出力しない）:
     {% call ui.with_unit() %}<input type="text" class="input input--long" value="単位の無い入力欄">{% endcall %}
   </p>
   <pre class="sg-code">{% raw %}{% call ui.with_unit("kg") %}<input type="text" class="input input--num" value="50.0">{% endcall %}{% endraw %}</pre>

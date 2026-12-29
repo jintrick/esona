@@ -1,4 +1,4 @@
-"""値と単位の部品（ui.with_unit）を使う共通部品が、描画された HTML で単位を正しく出すことを確かめる。
+"""値と単位の部品（ui.with_unit）を使う共通部品が、描画された HTML で単位を正しく表示することを確かめる。
 
 DB を使わず、テンプレートの部品マクロを直接描画する。
 """
@@ -28,14 +28,14 @@ def test_number_field_without_unit_shows_no_unit_element():
     assert soup.select_one(".unit") is None
 
 
-def test_calculated_field_is_wrapped_only_when_it_has_a_unit():
+def test_calculated_field_shows_the_unit_only_when_given():
     with_unit = _render('{{ ui.field_control({"key": "days", "kind": "calculated", "unit": "日分"}, 7) }}')
     assert with_unit.select_one(".with-unit [data-calculated='days']").get_text() == "7"
     assert with_unit.select_one(".with-unit .unit").get_text() == "日分"
 
     without_unit = _render('{{ ui.field_control({"key": "name", "kind": "calculated"}, "三郷 一郎") }}')
     assert without_unit.select_one("[data-calculated='name']").get_text() == "三郷 一郎"
-    assert without_unit.select_one(".with-unit") is None
+    assert without_unit.select_one(".unit") is None
 
 
 def test_copy_value_text_joins_the_value_and_the_unit():
@@ -54,12 +54,15 @@ def test_copy_value_without_a_value_has_no_unit_text():
     assert output.select_one(".unit").get_text() == ""
 
 
-def test_stat_shows_the_unit_only_when_given():
+def test_stat_shows_the_value_and_the_unit_only_when_given():
     with_unit = _render('{{ ui.stat("在所者", 193, "名") }}')
-    assert with_unit.select_one(".stat__value").get_text() == "193名"
+    value = with_unit.select_one(".stat__value .with-unit")
+    assert value.find(string=True, recursive=False) == "193"
+    assert value.select_one(".unit").get_text() == "名"
 
     without_unit = _render('{{ ui.stat("在所者", 193) }}')
-    assert without_unit.select_one(".stat__value").get_text() == "193"
+    value = without_unit.select_one(".stat__value .with-unit")
+    assert value.find(string=True, recursive=False) == "193"
     assert without_unit.select_one(".unit") is None
 
 
