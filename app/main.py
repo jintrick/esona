@@ -590,14 +590,23 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
     })
 
 
+def _page_icon(page_key: str) -> dict[str, Any] | None:
+    """base.html に渡すアイコン。設定されていなければ None。"""
+    meta = page_icons.get_icon_metadata(page_key)
+    return {"key": page_key, "version": meta["version"]} if meta else None
+
+
 @app.get("/", response_class=HTMLResponse)
+@app.get("/home/", response_class=HTMLResponse)
 def home(request: Request):
     """最後に表示したグループのページへ移る。覚えたグループが無ければ、グループを選ぶページ。"""
     _version, groups = home_groups.read_groups()
     group = home_groups.remembered_group(request, groups)
     if group is not None:
         return RedirectResponse(f"/home/{group.id}", status_code=303)
-    return templates.TemplateResponse(request, "home_select.html", {"groups": groups})
+    return templates.TemplateResponse(request, "home_select.html", {
+        "groups": groups, "page_icon": _page_icon(page_icons.HOME_PAGE_KEY),
+    })
 
 
 @app.get("/home/{group_id}", response_class=HTMLResponse)
@@ -633,6 +642,7 @@ def _render_home(
         "group": group,
         "groups": groups,
         "sections": home_items.sections_for(group.item_keys),
+        "page_icon": _page_icon(page_icons.HOME_PAGE_KEY),
     })
 
 
@@ -1336,9 +1346,7 @@ def calendar_page(request: Request, calendar_key: str):
         view = {"days_view": _days_data(definition, None)}
     else:
         view = {"month": _calendar_data(definition, today_month())}
-    icon_key = page_icons.calendar_page_key(definition.key)
-    icon_meta = page_icons.get_icon_metadata(icon_key)
-    page_icon = {"key": icon_key, "version": icon_meta["version"]} if icon_meta else None
+    page_icon = _page_icon(page_icons.calendar_page_key(definition.key))
     return templates.TemplateResponse(request, "calendar.html", {
         "calendar": definition, "page_icon": page_icon, **view,
     })
@@ -1883,11 +1891,9 @@ def _tool_page(request: Request, tool_key: str):
 @app.get("/tools/", response_class=HTMLResponse)
 def tools_page(request: Request):
     """計算ツールの一覧ページ。"""
-    icon_meta = page_icons.get_icon_metadata(page_icons.TOOLS_PAGE_KEY)
-    page_icon = {"key": page_icons.TOOLS_PAGE_KEY, "version": icon_meta["version"]} if icon_meta else None
     return templates.TemplateResponse(request, "tools.html", {
         "tools": tuple(TOOL_PAGES.values()),
-        "page_icon": page_icon,
+        "page_icon": _page_icon(page_icons.TOOLS_PAGE_KEY),
     })
 
 

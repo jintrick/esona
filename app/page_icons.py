@@ -29,6 +29,7 @@ class InvalidIconError(ValueError):
     """受け付けられないアイコン画像が渡された。"""
 
 
+HOME_PAGE_KEY = "home"
 TOOLS_PAGE_KEY = "tools"
 
 
@@ -38,6 +39,13 @@ def calendar_page_key(calendar_key: str) -> str:
 
 def list_targets() -> tuple[PageIconTarget, ...]:
     return (
+        # ホームのどのグループのページ（/home/<番号>）にも、同じアイコンを使う。
+        PageIconTarget(
+            key=HOME_PAGE_KEY,
+            title="ホーム",
+            start_url="/home/",
+            scope="/home/",
+        ),
         *(
             PageIconTarget(
                 key=calendar_page_key(cal.key),
