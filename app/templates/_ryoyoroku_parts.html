@@ -31,14 +31,14 @@
 {% macro certification_table(rows) -%}
 <section data-print-role="section" data-print-id="ryoyoroku-certifications">
   <table class="data-table" data-sort="off" aria-label="認定履歴">
-    <thead><tr><th>要介護度</th><th>認定年月日</th><th>有効期間</th><th>備考</th></tr></thead>
+    <thead><tr data-print-role="row" data-print-id="ryoyoroku-certification-head"><th data-print-role="cell" data-print-id="ryoyoroku-certification-head-care-level">要介護度</th><th data-print-role="cell" data-print-id="ryoyoroku-certification-head-certified-on">認定年月日</th><th data-print-role="cell" data-print-id="ryoyoroku-certification-head-period">有効期間</th><th data-print-role="cell" data-print-id="ryoyoroku-certification-head-note">備考</th></tr></thead>
     <tbody>
     {% for row in rows %}
       {% set row_id = "ryoyoroku-certification-" ~ loop.index %}
       <tr data-print-role="row" data-print-id="{{ row_id }}" data-print-part="certification">
         {{ cell(row_id, "care-level", row.care_level) }}
         {{ cell(row_id, "certified-on", row.certified_on) }}
-        <td data-print-role="cell" data-print-id="{{ row_id }}-period" data-print-part="period"><span data-print-role="value" data-print-part="starts-on">{{ row.starts_on or "" }}</span><span data-print-role="value" data-print-part="ends-on">{{ row.ends_on or "" }}</span></td>
+        <td data-print-role="cell" data-print-id="{{ row_id }}-period" data-print-part="period"><span data-print-role="value" data-print-part="starts-on">{{ row.starts_on or "" }}</span>{% if row.starts_on or row.ends_on %}<span data-print-role="separator">～</span>{% endif %}<span data-print-role="value" data-print-part="ends-on">{{ row.ends_on or "" }}</span></td>
         {{ cell(row_id, "note", row.note) }}
       </tr>
     {% endfor %}
@@ -50,7 +50,7 @@
 {% macro disease_table(rows) -%}
 <section data-print-role="section" data-print-id="ryoyoroku-diseases">
   <table class="data-table" data-sort="off" aria-label="傷病名">
-    <thead><tr><th>傷病名</th><th>開始年月日</th></tr></thead>
+    <thead><tr data-print-role="row" data-print-id="ryoyoroku-disease-head"><th data-print-role="cell" data-print-id="ryoyoroku-disease-head-disease-name">傷病名</th><th data-print-role="cell" data-print-id="ryoyoroku-disease-head-started-on">開始年月日</th></tr></thead>
     <tbody>
     {% for row in rows %}
       {% set row_id = "ryoyoroku-disease-" ~ loop.index %}
@@ -67,7 +67,7 @@
 {% macro past_disease_table(rows) -%}
 <section data-print-role="section" data-print-id="ryoyoroku-past-diseases">
   <table class="data-table" data-sort="off" aria-label="既往歴">
-    <thead><tr><th>既往歴</th><th>年月</th></tr></thead>
+    <thead><tr data-print-role="row" data-print-id="ryoyoroku-past-disease-head"><th data-print-role="cell" data-print-id="ryoyoroku-past-disease-head-name">既往歴</th><th data-print-role="cell" data-print-id="ryoyoroku-past-disease-head-when">年月</th></tr></thead>
     <tbody>
     {% for row in rows %}
       {% set row_id = "ryoyoroku-past-disease-" ~ loop.index %}
@@ -84,16 +84,16 @@
 {% macro contact_table(contacts) -%}
 <section data-print-role="section" data-print-id="ryoyoroku-contacts">
   <table class="data-table" data-sort="off">
-    <thead><tr><th>連絡先</th><th><span>氏名</span><span class="ryoyoroku__parenthesized">続柄</span></th><th>住所</th><th>電話</th><th>備考</th></tr></thead>
+    <thead><tr data-print-role="row" data-print-id="ryoyoroku-contact-head"><th data-print-role="cell" data-print-id="ryoyoroku-contact-head-number">連絡先</th><th data-print-role="cell" data-print-id="ryoyoroku-contact-head-contact-name"><span>氏名</span><span class="ryoyoroku__parenthesized">続柄</span></th><th data-print-role="cell" data-print-id="ryoyoroku-contact-head-contact-address">住所</th><th data-print-role="cell" data-print-id="ryoyoroku-contact-head-contact-phone">電話</th><th data-print-role="cell" data-print-id="ryoyoroku-contact-head-note">備考</th></tr></thead>
     <tbody>
     {% for contact in contacts %}
       {% set row_id = "ryoyoroku-contact-" ~ loop.index %}
       <tr data-print-role="row" data-print-id="{{ row_id }}" data-print-part="contact">
         {{ cell(row_id, "number", "①②③"[loop.index0]) }}
-        <td data-print-role="cell" data-print-id="{{ row_id }}-name" data-print-part="contact-name"><span data-print-role="value" data-print-part="name">{{ contact.name }}</span>{% if contact.name %}<span data-print-role="suffix">様</span>{% endif %}<span class="ryoyoroku__parenthesized" data-print-role="value" data-print-part="relationship">{{ contact.relationship }}</span></td>
-        <td data-print-role="cell" data-print-id="{{ row_id }}-address" data-print-part="contact-address"><span data-print-role="prefix">〒</span><span data-print-role="value" data-print-part="zip">{{ contact.zip }}</span><span data-print-role="value" data-print-part="address-1">{{ contact.address1 }}</span><span data-print-role="value" data-print-part="address-2">{{ contact.address2 }}</span></td>
-        <td data-print-role="cell" data-print-id="{{ row_id }}-phone" data-print-part="contact-phone"><div data-print-role="group" data-print-id="{{ row_id }}-phone-1"><span data-print-role="label">電話1</span><span data-print-role="value" data-print-part="phone-1">{{ contact.phone1 }}</span></div><div data-print-role="group" data-print-id="{{ row_id }}-phone-2"><span data-print-role="label">電話2</span><span data-print-role="value" data-print-part="phone-2">{{ contact.phone2 }}</span></div></td>
-        {{ cell(row_id, "note", contact.note) }}
+        <td data-print-role="cell" data-print-id="{{ row_id }}-name" data-print-part="contact-name">{% if contact.name %}<span data-print-role="value" data-print-part="name">{{ contact.name }}</span><span data-print-role="suffix">様</span><span class="ryoyoroku__parenthesized" data-print-role="value" data-print-part="relationship">{{ contact.relationship }}</span>{% endif %}</td>
+        <td data-print-role="cell" data-print-id="{{ row_id }}-address" data-print-part="contact-address">{% if contact.name %}<span data-print-role="prefix">〒</span><span data-print-role="value" data-print-part="zip">{{ contact.zip }}</span><span data-print-role="value" data-print-part="address-1">{{ contact.address1 }}</span><span data-print-role="value" data-print-part="address-2">{{ contact.address2 }}</span>{% endif %}</td>
+        <td data-print-role="cell" data-print-id="{{ row_id }}-phone" data-print-part="contact-phone">{% if contact.name %}<div data-print-role="group" data-print-id="{{ row_id }}-phone-1"><span data-print-role="label">電話1</span><span data-print-role="value" data-print-part="phone-1">{{ contact.phone1 }}</span></div><div data-print-role="group" data-print-id="{{ row_id }}-phone-2"><span data-print-role="label">電話2</span><span data-print-role="value" data-print-part="phone-2">{{ contact.phone2 }}</span></div>{% endif %}</td>
+        {{ cell(row_id, "note", contact.note if contact.name else "") }}
       </tr>
     {% endfor %}
     </tbody>

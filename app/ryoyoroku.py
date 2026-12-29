@@ -58,14 +58,24 @@ def _top_nodes(public_expense_count: int) -> tuple[PrintNode, ...]:
         _value("birth_date"),
         _group("age", _value("age"), _text("unit", "才")),
     )
-    public_expenses = tuple(
-        _group(
-            f"public-expense-{number}",
-            _cell(f"public-payer-{number}", "負担者番号", f"payer-{number}"),
-            _cell(f"public-recipient-{number}", "受給者番号", f"recipient-{number}"),
-        )
-        for number in range(1, max(public_expense_count, 1) + 1)
-    )
+    insurance = [
+        _section(
+            "care-insurance", "介護保険",
+            _cell("care-insurer-number", "保険者番号", "insurer_number"),
+            _cell("care-insured-number", "被保険者番号", "insured_number"),
+            _cell("meal-charge", "食事標準負担額"),
+        ),
+    ]
+    # 公費は、印刷する行が無ければ区分ごと出さない
+    if public_expense_count:
+        insurance.append(_section("public-expense", "公費", *(
+            _group(
+                f"public-expense-{number}",
+                _cell(f"public-payer-{number}", "負担者番号", f"payer-{number}"),
+                _cell(f"public-recipient-{number}", "受給者番号", f"recipient-{number}"),
+            )
+            for number in range(1, public_expense_count + 1)
+        )))
     return (
         _row(
             "header",
@@ -84,33 +94,7 @@ def _top_nodes(public_expense_count: int) -> tuple[PrintNode, ...]:
                 _cell("phone", "電話", "phone"),
             ),
         ),
-        _group(
-            "insurance-1",
-            _section(
-                "care-insurance", "介護保険",
-                _cell("care-insurer-number", "保険者番号", "insurer_number"),
-                _cell("care-insured-number", "被保険者番号", "insured_number"),
-                _cell("meal-charge", "食事標準負担額"),
-            ),
-            _section(
-                "elderly-health", "老人保健",
-                _cell("elderly-municipality-number", "市町村番号"),
-                _cell("elderly-recipient-number", "受給者番号"),
-                _cell("elderly-copayment", "窓口負担"),
-            ),
-        ),
-        _group(
-            "insurance-2",
-            _section(
-                "health-insurance", "健康保険",
-                _cell("health-insurer-number", "保険者番号"),
-                _cell("health-symbol-number", "記号・番号", "", _value(""), _text("separator", "・"), _value("")),
-                _cell("health-expiry", "有効期限"),
-                _cell("health-insured-name", "被保険者氏名"),
-                _cell("health-acquired", "資格取得"),
-            ),
-            _section("public-expense", "公費", *public_expenses),
-        ),
+        _group("insurance", *insurance),
     )
 
 

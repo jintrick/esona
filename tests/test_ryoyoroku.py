@@ -279,6 +279,58 @@ def test_date_public_expenses_contacts_and_memo_are_printed(client, screen):
     assert document.select_one("[data-print-id='ryoyoroku-memo-value'] .print-value").get_text() == record["memo"]
 
 
+@pytest.mark.parametrize("expenses", [0, 2])
+def test_public_expense_section_appears_only_when_there_is_data(client, screen, expenses):
+    screen["record"] = _record(expenses=expenses, insurer_number="保険者999", insured_number="被保険者888")
+
+    for url in (f"/tools/ryoyoroku/{PTID}", f"/tools/ryoyoroku/print?ptid={PTID}"):
+        text = _document(client, url).get_text()
+
+        assert "保険者999" in text and "被保険者888" in text
+        assert "老人保健" not in text and "健康保険" not in text
+        for label in ("公費", "負担者番号", "受給者番号"):
+            assert (label in text) == bool(expenses)
+        for i in range(expenses):
+            assert f"負担{i}" in text and f"受給{i}" in text
+
+
+def test_contact_without_a_name_keeps_only_its_number(client, screen):
+    record = _record()
+    record["contacts"][1].update(name="架空 花子", phone1="011")
+    screen["record"] = record
+
+    first, second, _third = _rows(_document(client), "contact")
+
+    assert "".join(first.stripped_strings) == "①"
+    assert all(value in second.get_text() for value in ("架空 花子", "様", "〒", "電話1", "011", "電話2"))
+
+
+def test_period_mark_stands_between_the_two_dates(client, screen):
+    record = _record(certifications=3)
+    record["certifications"][0].update(starts_on="2025-04-01", ends_on="2026-03-31")
+    record["certifications"][1].update(starts_on="2024-04-01")
+    screen["record"] = record
+
+    periods = [row.select_one("[data-print-part='period']") for row in _rows(_document(client), "certification")]
+    parts = [[child.get_text() for child in period.find_all(recursive=False) if child.get_text()]
+             for period in periods]
+
+    assert parts[0][1] == "～" and len(parts[0]) == 3
+    assert parts[1][1] == "～" and len(parts[1]) == 2
+    assert parts[2:] == [[], [], []]
+
+
+def test_print_url_of_an_open_document_returns_the_values_at_that_time(client, screen):
+    screen["record"] = _record(memo="以前のメモ")
+    fragment = BeautifulSoup(client.get(f"/tools/ryoyoroku/{PTID}").text, "html.parser")
+    url = fragment.select_one("button[data-ryoyoroku-print]")["data-ryoyoroku-print"]
+    screen["record"] = _record(memo="直したメモ")
+
+    text = _document(client, url).get_text()
+
+    assert "直したメモ" in text and "以前のメモ" not in text
+
+
 def test_discharged_resident_is_shown_and_printed(client, monkeypatch):
     with db.app_cursor() as cur:
         cur.execute(_TABLES + _BASIC_TABLES)

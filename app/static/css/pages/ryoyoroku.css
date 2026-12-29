@@ -34,10 +34,9 @@
 
 .ryoyoroku [data-print-role="row"].print-node,
 .ryoyoroku [data-print-role="cell"].print-node { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.ryoyoroku [data-print-id="ryoyoroku-insurance-1"],
-.ryoyoroku [data-print-id="ryoyoroku-insurance-2"],
+.ryoyoroku [data-print-id="ryoyoroku-insurance"],
 .ryoyoroku__diseases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); align-items: start; }
-.ryoyoroku [data-print-id^="ryoyoroku-insurance-"] h2 { font-size: var(--font-print-label); margin: var(--space-1) 0; }
+.ryoyoroku [data-print-id="ryoyoroku-insurance"] h2 { font-size: var(--font-print-label); margin: var(--space-1) 0; }
 .ryoyoroku [data-print-id="ryoyoroku-memo-value"] .print-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ryoyoroku .data-table { width: 100%; margin-bottom: var(--space-2); }
@@ -47,7 +46,7 @@
 .ryoyoroku [data-print-role="label"],
 .ryoyoroku [data-print-id="ryoyoroku-running"] .print-label:first-child { margin-right: var(--space-1); }
 
-/* 様式の括弧と「～」 */
+/* 様式の括弧 */
 .ryoyoroku [data-print-id="ryoyoroku-age"] { display: inline-flex; }
 .ryoyoroku [data-print-id="ryoyoroku-age"]::before,
 .ryoyoroku [data-print-id="ryoyoroku-name-kana"] .print-label::before,
@@ -55,4 +54,3 @@
 .ryoyoroku [data-print-id="ryoyoroku-age"]::after,
 .ryoyoroku [data-print-id="ryoyoroku-name-kana"] .print-label::after,
 .ryoyoroku .ryoyoroku__parenthesized:not(:empty)::after { content: "）"; }
-.ryoyoroku [data-print-part="ends-on"]:not(:empty)::before { content: "～"; }
