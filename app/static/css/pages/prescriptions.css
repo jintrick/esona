@@ -3,3 +3,16 @@
 .data-table.prescriptions th, .data-table.prescriptions td { padding: var(--space-1); font-size: var(--font-sm); }
 .data-table.prescriptions .prescriptions__drug { white-space: normal; }
 .data-table.prescriptions .prescriptions__today { background: var(--color-accent-bg); }
+
+/* 日付の見出しは、月日・曜日・「今日」を行に分けて、列の幅を狭くする */
+.prescriptions__date, .prescriptions__weekday, .prescriptions__today-label { display: block; }
+.data-table.prescriptions .prescriptions__day { padding-inline: var(--space-0-25); }
+
+/* 印刷用のページ（prescriptions_print.html）。利用者のページもこの CSS を読むので、用紙には名前を付ける */
+@page prescriptions { size: A4 landscape; margin: var(--space-print-page-inset); }
+.prescriptions-print { page: prescriptions; }
+.prescriptions-print .data-table.prescriptions { width: 100%; }
+.prescriptions-print .data-table.prescriptions :is(th, td) { padding: var(--space-0-25); font-size: var(--font-print-sm); position: static; }
+.prescriptions-print .data-table.prescriptions tr { break-inside: avoid; }
+/* 読み取れない薬の知らせは紙にも残す（components.css は .msg を印刷で隠す）。残さないと、表に無い薬があることが紙から分からない */
+@media print { .prescriptions-print .msg { display: flex !important; } }

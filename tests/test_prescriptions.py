@@ -337,7 +337,7 @@ def test_fragment_shows_28_days_with_today_marked_and_the_drug_amount_and_usage(
 
     headers = soup.select("table thead th")[2:]
     assert len(headers) == 28
-    assert [h.get_text().strip().split("(")[0] for h in headers if h.get("aria-current")] == ["9/10"]
+    assert [h.select_one(".prescriptions__date").get_text() for h in headers if h.get("aria-current")] == ["9/10"]
     drug = soup.select_one("tbody td:nth-of-type(2)").get_text()
     assert "架空薬A" in drug and "1日1回 朝食後" in drug
     assert soup.select_one("tbody [data-ui='with_unit']").get_text() == "1錠"
@@ -395,6 +395,64 @@ def test_home_item_opens_the_picker_and_the_resident_page_opens_that_resident(cl
     resident = _soup(client.get(f"/residents/{PTID}"))
     assert resident.select_one(f"[data-prescriptions-open='{PTID}']") is not None
     assert resident.select_one("#prescriptions-dialog") is not None
+
+
+# ---- 印刷 ----
+
+def _dates(soup):
+    return [e.get_text() for e in soup.select("table thead .prescriptions__date")]
+
+
+def test_print_link_opens_the_same_period_and_base_date(client, screen):
+    screen["prescriptions"] = [
+        rx("架空前期薬", D(9, 1), D(9, 14)), rx("架空後期薬", D(10, 1), D(10, 14)),
+    ]
+    fragment = _soup(client.get(f"/tools/prescriptions/{PTID}", params={"page": 1, "as_of": "2026-09-01"}))
+    [link] = fragment.select("a[href^='/tools/prescriptions/print']")
+
+    response = client.get(link["href"])
+
+    assert response.status_code == 200
+    printed = _soup(response)
+    assert len(_dates(printed)) == 28 and _dates(printed) == _dates(fragment)
+    table = printed.select_one("table").get_text()
+    assert "架空後期薬" in table and "架空前期薬" not in table
+    text = printed.select_one("main").get_text()
+    assert "架空 1" in text and "1001" in text and "基準日 2026/9/1" in text
+    assert "2026/9/29〜2026/10/26" in text
+
+
+def test_print_page_tells_failure_from_no_drugs(client, screen, monkeypatch):
+    url = "/tools/prescriptions/print"
+    screen["prescriptions"] = []
+    empty = client.get(url, params={"ptid": PTID})
+    assert empty.status_code == 200
+    assert _soup(empty).select_one("table") is None
+    assert client.get(url, params={"ptid": 9999}).status_code == 404
+
+    def unreachable(ptid, since_date):
+        raise psycopg2.OperationalError("接続できません")
+
+    monkeypatch.setattr(importer, "fetch_prescriptions", unreachable)
+    failed = client.get(url, params={"ptid": PTID})
+
+    assert failed.status_code == 503
+    soup = _soup(failed)
+    assert soup.select_one("table") is None
+    assert soup.select_one("main button") is None
+    assert "該当する薬はありません" not in failed.text
+
+
+def test_print_page_includes_the_unreadable_drug(client, screen):
+    screen["unreadable"] = [UnreadablePrescription("架空不明薬", "受け取った値: 'xyz'")]
+
+    soup = _soup(client.get("/tools/prescriptions/print", params={"ptid": PTID}))
+
+    for hidden in soup.select(".no-print"):
+        hidden.decompose()
+    text = soup.select_one("main").get_text()
+    assert "架空不明薬" in text and "'xyz'" in text
+    assert "架空薬A" in soup.select_one("table").get_text()
 
 
 # ---- フェイスシート ----

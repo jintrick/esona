@@ -1959,21 +1959,46 @@ def prescriptions_page(request: Request):
     return _tool_page(request, "prescriptions")
 
 
-@app.get("/tools/prescriptions/{ptid}", response_class=HTMLResponse)
-def prescriptions_fragment(
-    request: Request, ptid: int,
-    page: int = Query(0, ge=0, le=prescription_timeline.MAX_PAGE), as_of: str | None = None,
-):
-    """処方薬の時系列の表の断片（ポップアップに読み込む）。開くたびに i-MEDIC を読み、結果は保持しない。
-    as_of を指定すると、その日を今日とみなす。"""
+def _prescriptions_view(ptid: int, page: int, as_of: str | None) -> dict[str, Any]:
+    """処方薬の表の断片と印刷用のページが表示する値。開くたびに i-MEDIC を読み、結果は保持しない。
+    as_of を指定すると、その日を今日とみなす。日付でなければ 422。
+    利用者が無いときの LookupError と、i-MEDIC の psycopg2.Error は、呼び出し元が応答に直す。"""
     try:
         today = japan_today() if as_of is None else dt.date.fromisoformat(as_of)
         since_date = prescription_timeline.oldest_needed(today)
     except (ValueError, OverflowError):
         raise HTTPException(422, "基準日は YYYY-MM-DD で指定してください。")
+    basic = importer.fetch_basic(ptid)
+    prescriptions, unreadable = importer.fetch_prescriptions(ptid, since_date)
+    return {
+        "ptid": ptid, "basic": basic, "page": page, "unreadable": unreadable,
+        "as_of": today if as_of is not None else None,
+        "timeline": prescription_timeline.build(prescriptions, today, page),
+    }
+
+
+_PRESCRIPTIONS_PAGE = Query(0, ge=0, le=prescription_timeline.MAX_PAGE)
+
+
+# "/tools/prescriptions/{ptid}" より前に登録する（後にすると print が ptid として扱われる）。
+@app.get("/tools/prescriptions/print", response_class=HTMLResponse)
+def prescriptions_print_page(request: Request, ptid: int, page: int = _PRESCRIPTIONS_PAGE, as_of: str | None = None):
+    """処方薬の表の印刷用のページ。"""
     try:
-        basic = importer.fetch_basic(ptid)
-        prescriptions, unreadable = importer.fetch_prescriptions(ptid, since_date)
+        view = _prescriptions_view(ptid, page, as_of)
+    except LookupError as error:
+        raise HTTPException(404, str(error))
+    except psycopg2.Error:
+        logger.exception("処方薬の一覧の印刷の i-MEDIC の読み取りに失敗しました")
+        return templates.TemplateResponse(request, "prescriptions_print.html", {"failed": True}, status_code=503)
+    return templates.TemplateResponse(request, "prescriptions_print.html", {"failed": False, **view})
+
+
+@app.get("/tools/prescriptions/{ptid}", response_class=HTMLResponse)
+def prescriptions_fragment(request: Request, ptid: int, page: int = _PRESCRIPTIONS_PAGE, as_of: str | None = None):
+    """処方薬の時系列の表の断片（ポップアップに読み込む）。"""
+    try:
+        view = _prescriptions_view(ptid, page, as_of)
     except LookupError as error:
         return PlainTextResponse(str(error), status_code=404)
     except psycopg2.Error:
@@ -1981,11 +2006,7 @@ def prescriptions_fragment(
         return PlainTextResponse(
             "処方を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
         )
-    return templates.TemplateResponse(request, "prescriptions_fragment.html", {
-        "basic": basic, "page": page, "unreadable": unreadable,
-        "as_of": today if as_of is not None else None,
-        "timeline": prescription_timeline.build(prescriptions, today, page),
-    })
+    return templates.TemplateResponse(request, "prescriptions_fragment.html", view)
 
 
 _DAYCARE_VIEWS = ("pending", "done")
