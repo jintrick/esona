@@ -31,7 +31,7 @@
     const fraction = match[3] ?? match[4] ?? "";
     const digits = BigInt(match[1] ? "-" + (whole + fraction || "0") : (whole + fraction || "0"));
     if (digits <= BigInt(0)) return { state: "nonpositive" };
-    return { state: "ok", digits, scale: fraction.length };
+    return { state: "ok", digits, scale: fraction.length, text };
   }
 
   // 同じ値か（50.0 と 50 は同じ。桁を揃えて整数どうしで比べる）
@@ -81,6 +81,14 @@
     const resultText = root.querySelector('[data-copy-text]');
     const resultButton = root.querySelector('[data-copy-trigger]');
     const resultStatus = root.querySelector('[data-copy-status]');
+    const formula = root.querySelector('[data-creatinine-formula]');
+    const process = root.querySelector('[data-creatinine-process]');
+
+    // 計算式は性別で決まるため、開いた時点で出す。性別が無いときは出さない。
+    const FORMULA = "(140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)";
+    const formulaText = sex === "男" ? FORMULA : sex === "女" ? `${FORMULA} × 0.85` : "";
+    formula.textContent = formulaText;
+    formula.hidden = formulaText === "";
 
     const initialWeight = parse(root.dataset.initialWeight || "");
 
@@ -110,6 +118,11 @@
       if (weightSource) weightSource.hidden = !unchanged;
     }
 
+    function showProcess(text) {
+      process.textContent = text;
+      process.hidden = text === "";
+    }
+
     function showResult(text) {
       resultText.textContent = text;
       resultButton.disabled = text === "";
@@ -136,9 +149,15 @@
 
       if (reasons.length > 0) {
         showResult("");
+        showProcess("");
         return;
       }
-      showResult(`${format(clearanceHundredths(weight, creatinine, sex, age))}mL/min`);
+      const hundredths = clearanceHundredths(weight, creatinine, sex, age);
+      const shown = format(hundredths);
+      showResult(`${shown}mL/min`);
+      // 計算過程は、上の計算に使った値と結果から組み立てる（同じ値を別に計算し直さない）
+      const factor = sex === "女" ? " × 0.85" : "";
+      showProcess(`(140 − ${age}) × ${weight.text} ÷ (72 × ${creatinine.text})${factor} = ${shown}`);
     }
 
     weightInput.addEventListener("input", compute);
