@@ -341,10 +341,10 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 - 手元の内容は `popup.show({ title: "見出し", content: node, initialize: (root) => 初期化(root) })` で渡す。content はノードか信頼済み HTML 文字列。`<template>` の中身は `template.content.cloneNode(true)` で渡せる。マクロの呼び出しブロックに `{% if slot == "body" %}…{% endif %}` と書いた本文を使う場合は content を省く。開いている枠に別の内容を渡すと中身と見出しが入れ替わる。
 - `popup.content` は本文要素、`popup.element` は標準の dialog。`popup.close()` は確認を通さず閉じる。`popup.requestClose()`、閉じるボタン、Esc は `cancel` イベントを通る。確認が必要な画面は `popup.element` の `cancel` で `preventDefault()` する。閉じた後の処理は `close` に登録する。
 - 帳票の見出しの帯（帳票名、`header=True` のまとまり、帳票の操作ボタン `data-dialog-action`）は、`_form_body.html` の `data-form-header` に置く。カレンダーの画面側で利用者の情報と操作ボタンを枠の帯へ移す。全画面ではそのまま帯になる。
-- 利用者を1人指定してどのページからでも開けるポップアップは、クレアチニンクリアランスの計算の部品（`app/templates/_creatinine_clearance_popup.html`）を使う。ページに含めて `static/js/creatinine-clearance.js` を読み込み、`window.CreatinineClearance.open(利用者の ptid)` で開く。利用者選択のページでは、行の `resident-selected` で開く（`creatinine-clearance-page.js`）。`/residents/{ptid}` などから呼び出すときの例は次のとおり。ページの `page_css` に `summary-form.css` を読み込むこと。
+- 利用者を1人指定してどのページからでも開けるポップアップは、クレアチニンクリアランスの計算の部品（`app/templates/_creatinine_clearance_popup.html`）を使う。ページに含めて `static/js/creatinine-clearance.js` を読み込み、`window.CreatinineClearance.open(利用者の ptid)` で開く。利用者選択のページでは、行の `resident-selected` で開く（`creatinine-clearance-page.js`）。`/residents/{ptid}` などから呼び出すときの例は次のとおり。ページの `page_css` に `summary-form.css` と `creatinine-clearance.css` を読み込むこと。
 
 ```jinja
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/creatinine-clearance.css') }}">{% endblock %}
 {{ ui.button("クレアチニンクリアランスの計算", kind="secondary", attrs='data-creatinine-open="' ~ ptid ~ '"') }}
 {% include "_creatinine_clearance_popup.html" %}
 <script src="{{ static('js/このページのスクリプト.js') }}" defer></script>
@@ -406,7 +406,7 @@ document.querySelector("[data-creatinine-open]")
 
 - **クリップボードに入れる操作**は、`app/templates/_ui.html` の次のどちらかのマクロで作る。ボタン文言は部品側が「クリップボードにコピー」を付け、案内や完了・エラー表示（`app/static/js/clipboard.js` を含む）でも「クリップボードにコピー」を使い、「コピー」とだけ書かない。
   - `copy_panel`: 複数行の連絡文を表示し、職員が編集してからコピーする。使う側は `target` で何をコピーするか（例: `target="連絡文を"` →「連絡文をクリップボードにコピー」、省略時は「クリップボードにコピー」）だけを渡す。
-  - `copy_value`: 計算結果など、編集させない短い値を表示してコピーする。使う側は `label`（値の項目名）と `value` だけを渡す。`value` が空のときはコピーのボタンが無効になる。画面のスクリプトで値を変えるときは、`data-copy-text` の内容（textContent）とボタンの無効・有効を合わせて変える。見本は `/styleguide/copy-value`。
+  - `copy_value`: 計算結果など、編集させない短い値を表示してコピーする。使う側は `label`（値の項目名）・`value`・`unit`（単位。例: `mL/min`）を渡す。部品は値と単位を別の要素（`data-copy-value-number`・`data-copy-value-unit`）に表示し、`data-copy-text` の textContent は値と単位を続けた文字列（例: `41.67mL/min`）になる。`value` が空のときは単位も空になり、コピーのボタンが無効になる。画面のスクリプトで値を変えるときは、`data-copy-value-number` の内容を変え、単位は部品の `data-unit` を使って `data-copy-value-unit` に入れ、値が空なら単位を空にする（計算の画面の動きは `static/js/creatinine-clearance.js`）。項目名には単位を書かない。見本は `/styleguide/copy-value`。
 - **帳票の値を複製・引き継ぐ操作**: 「写す」「複写」など自然な語を使い、何をどこへ写すかを書く（例: 「前回の文章を写す」「この内容を送りに複写」）。
 - **ボタンで写す前の確認**: 値を写すボタン（`FormAction`）は、写し先に入力済みの別の値があるときだけ `window.confirm` で確認し、やめると何も変えない。写す値がすべて空のときは何も変えず、トーストで知らせる。動きは `static/js/form.js` が共通で行う。過去の記録を選んで写すラジオボタン（`ui.saved_record_choice`）は確認しない。
 - **紙の書類の複写**: 添付書類の控えなど紙の複写は、「お薬手帳（コピー）」のように書類名と組み合わせて区別する。

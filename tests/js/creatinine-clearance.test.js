@@ -30,14 +30,13 @@ function fragment({ sex = "男", age = "80", initialWeight = "50.0", weight = "5
         </div>
         <div class="field-group__messages"></div>
       </div>
-      <p data-creatinine-formula hidden></p>
       <p data-creatinine-reason></p>
       <div data-creatinine-caution hidden>注意</div>
-      <p data-creatinine-process hidden></p>
+      <div data-creatinine-process hidden><span data-calc-value="weight"></span><span data-calc-value="serum"></span><span data-calc-value="result"></span></div>
       <div class="copy-value" data-ui="copy_value" data-copy-panel>
         <label class="copy-value__field">
-          <span class="copy-value__label">クレアチニンクリアランス（mL/min）</span>
-          <output class="copy-value__value" data-copy-text></output>
+          <span class="copy-value__label">クレアチニンクリアランス</span>
+          <output class="copy-value__value" data-copy-text><span data-copy-value-number></span><span data-copy-value-unit data-unit="mL/min"></span></output>
         </label>
         <button type="button" data-copy-trigger disabled>クリップボードにコピー</button>
         <span data-copy-status></span>
@@ -69,8 +68,8 @@ const type = (name, value) => {
 };
 const result = () => document.querySelector("[data-copy-text]").textContent;
 const button = () => document.querySelector("[data-copy-trigger]");
-const formula = () => document.querySelector("[data-creatinine-formula]");
 const process = () => document.querySelector("[data-creatinine-process]");
+const calcValue = (name) => document.querySelector(`[data-calc-value="${name}"]`).textContent;
 const reason = () => document.querySelector("[data-creatinine-reason]").textContent;
 const caution = () => document.querySelector("[data-creatinine-caution]").hidden;
 const fieldError = (key) => document.querySelector(`[data-msg-key="${key}"][data-msg-kind="error"]`);
@@ -389,62 +388,49 @@ describe("creatinine clearance", () => {
 });
 
 describe("creatinine clearance process", () => {
-  it("shows the male formula when the popup opens, and the female formula with the 0.85 factor", async () => {
-    page({ sex: "男", age: "80", weight: "50.0" });
-    await load();
-    expect(formula().hidden).toBe(false);
-    expect(formula().textContent).not.toContain("0.85");
-
-    page({ sex: "女", age: "80", weight: "50.0" });
-    await load();
-    expect(formula().textContent).toContain("0.85");
-  });
-
-  it("shows no formula when the sex is missing", async () => {
-    page({ sex: "", age: "80", weight: "50.0" });
-    await load();
-
-    expect(formula().hidden).toBe(true);
-  });
-
-  it("shows the male process with the entered values and the result", async () => {
+  it("shows the entered values and the result in the process elements", async () => {
     page({ sex: "男", age: "80", weight: "50.0" });
     await load();
 
     type("creatinine", "1.0");
 
     expect(process().hidden).toBe(false);
-    expect(process().textContent).toBe("(140 − 80) × 50.0 ÷ (72 × 1.0) = 41.67");
+    expect(calcValue("weight")).toBe("50.0");
+    expect(calcValue("serum")).toBe("1.0");
+    expect(calcValue("result")).toBe("41.67");
   });
 
-  it("shows the female process with the 0.85 factor and the result", async () => {
+  it("shows the same result for a woman, with the 0.85 factor applied", async () => {
     page({ sex: "女", age: "80", weight: "50.0" });
     await load();
 
     type("creatinine", "1.0");
 
-    expect(process().textContent).toBe("(140 − 80) × 50.0 ÷ (72 × 1.0) × 0.85 = 35.42");
+    expect(calcValue("result")).toBe("35.42");
   });
 
   it("follows a changed value and shows full-width digits as half-width", async () => {
     page({ sex: "男", age: "80", weight: "50.0" });
     await load();
     type("creatinine", "１．０");
-    expect(process().textContent).toContain("(72 × 1.0)");
+    expect(calcValue("serum")).toBe("1.0");
 
     type("weight", "４５");
 
-    expect(process().textContent).toBe("(140 − 80) × 45 ÷ (72 × 1.0) = 37.5");
+    expect(calcValue("weight")).toBe("45");
+    expect(calcValue("result")).toBe("37.5");
     expect(result()).toBe("37.5mL/min");
   });
 
-  it("shows no process when there is no result", async () => {
+  it("hides the process and clears its values when there is no result", async () => {
     page({ sex: "男", age: "80", weight: "50.0" });
     await load();
     type("creatinine", "1.0");
     type("creatinine", "");
 
     expect(process().hidden).toBe(true);
-    expect(process().textContent).toBe("");
+    expect(calcValue("result")).toBe("");
+    expect(document.querySelector("[data-copy-value-unit]").textContent).toBe("");
+    expect(button().disabled).toBe(true);
   });
 });

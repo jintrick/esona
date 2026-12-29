@@ -3,7 +3,7 @@
 {# クレアチニンクリアランスの計算の固定の URL のページ（docs/adr/0031）。本体は利用者選択。行を押すと、計算のフォームをポップアップで開く。
    動きは static/js/creatinine-clearance-page.js（利用者選択）と static/js/creatinine-clearance.js（ポップアップ）。 #}
 {% block title %}クレアチニンクリアランスの計算{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/creatinine-clearance.css') }}">{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("クレアチニンクリアランスの計算", none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title("クレアチニンクリアランスの計算", "利用者を選ぶと、計算の画面を開きます") }}

@@ -152,3 +152,28 @@ def test_home_tool_item_opens_the_fixed_page(client, directory):
 
     assert response.status_code == 200
     assert _soup(response).select_one("[data-resident-choice]") is not None
+
+
+def test_formula_is_shown_for_a_known_sex_with_the_factor_only_for_women(client, patient):
+    formula = _soup(client.get(f"/tools/creatinine-clearance/{PTID}")).select_one("[data-creatinine-formula]")
+    assert formula is not None
+    assert "0.85" not in formula.get_text()
+
+    patient["basic"]["sex"] = "女"
+    formula = _soup(client.get(f"/tools/creatinine-clearance/{PTID}")).select_one("[data-creatinine-formula]")
+    assert "0.85" in formula.get_text()
+
+
+def test_formula_is_not_shown_without_a_sex(client, patient):
+    patient["basic"]["sex"] = None
+
+    soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
+
+    assert soup.select_one("[data-creatinine-formula]") is None
+
+
+def test_process_gets_the_resident_age_and_the_unit_comes_from_the_template(client, patient):
+    soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
+
+    assert soup.select_one('[data-calc-value="age"]').get_text() == "80"
+    assert soup.select_one("[data-copy-value-unit]")["data-unit"] == "mL/min"

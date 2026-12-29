@@ -78,17 +78,11 @@
     const weightSource = root.querySelector('[data-weight-source]');
     const reason = root.querySelector('[data-creatinine-reason]');
     const caution = root.querySelector('[data-creatinine-caution]');
-    const resultText = root.querySelector('[data-copy-text]');
     const resultButton = root.querySelector('[data-copy-trigger]');
     const resultStatus = root.querySelector('[data-copy-status]');
-    const formula = root.querySelector('[data-creatinine-formula]');
-    const process = root.querySelector('[data-creatinine-process]');
-
-    // 計算式は性別で決まるため、開いた時点で出す。性別が無いときは出さない。
-    const FORMULA = "(140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)";
-    const formulaText = sex === "男" ? FORMULA : sex === "女" ? `${FORMULA} × 0.85` : "";
-    formula.textContent = formulaText;
-    formula.hidden = formulaText === "";
+    const resultNumber = root.querySelector('[data-copy-value-number]');
+    const resultUnit = root.querySelector('[data-copy-value-unit]');
+    const processBox = root.querySelector('[data-creatinine-process]');
 
     const initialWeight = parse(root.dataset.initialWeight || "");
 
@@ -118,14 +112,16 @@
       if (weightSource) weightSource.hidden = !unchanged;
     }
 
-    function showProcess(text) {
-      process.textContent = text;
-      process.hidden = text === "";
+    // 計算過程の値の要素に入れる（式の並びは断片のテンプレートが持つ）
+    function setCalcValue(name, text) {
+      for (const el of root.querySelectorAll(`[data-calc-value="${name}"]`)) el.textContent = text;
     }
 
-    function showResult(text) {
-      resultText.textContent = text;
-      resultButton.disabled = text === "";
+    // 結果の数値。単位は部品が data-unit で持つ。結果が無いときは単位も空にする。
+    function showResult(number) {
+      resultNumber.textContent = number;
+      resultUnit.textContent = number === "" ? "" : resultUnit.dataset.unit;
+      resultButton.disabled = number === "";
       if (resultStatus) resultStatus.textContent = "";
     }
 
@@ -149,15 +145,19 @@
 
       if (reasons.length > 0) {
         showResult("");
-        showProcess("");
+        setCalcValue("weight", "");
+        setCalcValue("serum", "");
+        setCalcValue("result", "");
+        processBox.hidden = true;
         return;
       }
-      const hundredths = clearanceHundredths(weight, creatinine, sex, age);
-      const shown = format(hundredths);
-      showResult(`${shown}mL/min`);
-      // 計算過程は、上の計算に使った値と結果から組み立てる（同じ値を別に計算し直さない）
-      const factor = sex === "女" ? " × 0.85" : "";
-      showProcess(`(140 − ${age}) × ${weight.text} ÷ (72 × ${creatinine.text})${factor} = ${shown}`);
+      const shown = format(clearanceHundredths(weight, creatinine, sex, age));
+      showResult(shown);
+      // 計算過程の値は、上の計算に使った値と結果をそのまま入れる（同じ値を別に計算し直さない）
+      setCalcValue("weight", weight.text);
+      setCalcValue("serum", creatinine.text);
+      setCalcValue("result", shown);
+      processBox.hidden = false;
     }
 
     weightInput.addEventListener("input", compute);
