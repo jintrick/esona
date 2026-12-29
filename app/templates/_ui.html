@@ -475,7 +475,7 @@
     <span class="copy-value__label">{{ label }}</span>
     <output class="copy-value__value" data-copy-text data-unit="{{ unit }}">{% call with_unit(unit if value else "") %}<span class="copy-value__number" data-copy-value-number>{{ value }}</span>{% endcall %}</output>
   </label>
-  {{ button("クリップボードにコピー", kind="secondary", attrs=('data-copy-trigger' ~ (' disabled' if not value else ''))) }}
+  {{ button("クリップボードにコピー", attrs=('data-copy-trigger' ~ (' disabled' if not value else ''))) }}
   <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
 </div>
 {%- endmacro %}

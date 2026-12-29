@@ -287,7 +287,7 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 .copy-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .copy-value__field { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .copy-value__label { font-weight: 600; }
-.copy-value__value { font-size: var(--font-lg); font-weight: 700; }
+.copy-value__value { font-size: var(--font-2xl); font-weight: 700; line-height: 1.2; }
 .copy-value__number { font-variant-numeric: tabular-nums; }
 .copy-value .with-unit { align-items: baseline; }
 
