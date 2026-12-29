@@ -19,6 +19,10 @@ description: 施設の esona の更新バッチを、実物のパッケージを
 - git worktree を作った場合は、終わりに `git worktree remove` で登録を消す。
 - 報告にファイルの中の値を書かない。コードは直さない。
 
+## バンドルの出力先が見つからないとき
+施設へ持っていくバンドルは `scripts\make_bundle.bat` で作る。実行する前に、`site/facility.env` の `BUNDLE_OUTPUT_PARENT` のフォルダがあることを確かめる。
+フォルダまたはそのドライブ（D ドライブなど）が見つからないときは、ほかの作業をせず、最初にユーザーへ確認を求める。USB メモリーが接続されていないことが多いため、見つからなかったパスを示し、接続を依頼する。ユーザーの返答を待たずに、別の場所へバンドルを作ったり、`facility.env` を変えたり、先に試験を始めたりしない。
+
 ## 手順
 1. インストール済みバージョン（`origin/dev`。PR のマージ後なら施設にあるバージョンのコミット）と、新しいバージョン（PR の HEAD）から、それぞれ `scripts/build_bundle.py --output <一時フォルダ内の出力先> --wheels <wheels フォルダ> --clean` を Python で直接実行してバンドルを作る。新しいバージョンでは `--settings-file <facility.env>` も指定し、旧バージョンではリポジトリの `site/facility.env` または共有リポジトリの同じ場所を使う。wheels の既定探索先は実行中のリポジトリの `wheels`、共有リポジトリの `wheels` の順。各バージョンに別の一時出力先を使う。
 2. インストール済みバージョンのバンドルをインストール先へ複写し、`system` で `trial_setup.prepare_python_packages()` と `trial_setup.prepare_access_runtime()` を実行する。
