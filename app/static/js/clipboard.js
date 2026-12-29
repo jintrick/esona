@@ -85,7 +85,7 @@
     if (copied) {
       setStatus(status, "クリップボードにコピーしました", "ok");
     } else {
-      setStatus(status, "クリップボードにコピーできませんでした。連絡文を選択してクリップボードにコピーしてください。", "error");
+      setStatus(status, "クリップボードにコピーできませんでした。内容を選択してクリップボードにコピーしてください。", "error");
     }
   }
 

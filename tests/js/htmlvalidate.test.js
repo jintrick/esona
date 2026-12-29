@@ -149,6 +149,15 @@ describe("rendered UI lint rules", () => {
             '<section class="panel copy-panel" data-ui="copy_panel" data-copy-panel><button type="button" class="btn" data-copy-trigger>コピーする</button></section>',
             '<p>保存すると連絡文をコピーできます。</p>',
             '<button type="button" class="btn" aria-label="結果をコピー">実行</button>',
+          ].join(""),
+        ),
+      },
+      {
+        name: "invalid-copy-value-label",
+        html: pageWith(
+          "",
+          [
+            sharedScripts,
             '<div class="copy-value" data-ui="copy_value" data-copy-panel><label class="copy-value__field"><span class="copy-value__label">計算結果</span><output class="copy-value__value" data-copy-text>41.67mL/min</output></label><button type="button" class="btn btn--secondary" data-copy-trigger>コピーする</button></div>',
           ].join(""),
         ),
@@ -191,6 +200,9 @@ describe("rendered UI lint rules", () => {
     expect(validFindings).toEqual([]);
     const validCopyValue = findings.filter((finding) => finding.page === "valid-copy-value-ui");
     expect(validCopyValue).toEqual([]);
+    // copy_value の中のボタンが「コピーする」なら、ボタンの文言の規約違反として報告される（見逃したら失敗する）
+    const copyValueLabel = findings.filter((finding) => finding.page === "invalid-copy-value-label");
+    expect(copyValueLabel.some((finding) => finding.message.includes('end with "クリップボードにコピー"'))).toBe(true);
   });
 
   it("reports print structure elements that lack or repeat data-print-id", async () => {

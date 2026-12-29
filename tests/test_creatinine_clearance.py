@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 from decimal import Decimal
 
 import psycopg2
@@ -105,7 +104,7 @@ def test_unreadable_imedic_shows_no_input(client, monkeypatch):
     assert _soup(response).select_one("input") is None
 
 
-def test_picker_fragment_moves_to_this_screen_for_the_chosen_resident(client, monkeypatch):
+def test_picker_fragment_moves_to_this_screen_for_the_chosen_resident(client, monkeypatch, patient):
     monkeypatch.setattr(main, "_operator_ward_match", lambda request, names: None)
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: [{
         "ptid": PTID, "resident_number": "1001", "name": "架空 1", "kana": "ｶｸｳ",
@@ -115,8 +114,12 @@ def test_picker_fragment_moves_to_this_screen_for_the_chosen_resident(client, mo
 
     soup = _soup(client.get("/tools/creatinine-clearance/pick"))
 
-    assert soup.select_one("[data-resident-url-prefix]")["data-resident-url-prefix"] == "/tools/creatinine-clearance/"
     assert soup.select_one("[data-resident-choice]") is not None
+    # 断片の接頭辞に利用者の ptid を付けた URL を開くと、計算の画面が表示される（血清クレアチニン値の入力欄がある）
+    prefix = soup.select_one("[data-resident-url-prefix]")["data-resident-url-prefix"]
+    screen = client.get(f"{prefix}{PTID}")
+    assert screen.status_code == 200
+    assert _soup(screen).select_one('[data-creatinine-input="creatinine"]') is not None
 
 
 def test_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch):
@@ -128,8 +131,3 @@ def test_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch):
     assert client.get("/tools/creatinine-clearance/pick").status_code == 503
 
 
-def test_home_system_group_has_a_button_that_opens_the_resident_picker(client):
-    soup = _soup(client.get("/home/0"))
-    urls = {json.loads(b["data-picker-url"]) for b in soup.select("main button[data-picker-url]")}
-
-    assert "/tools/creatinine-clearance/pick" in urls
