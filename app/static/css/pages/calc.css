@@ -1,6 +1,35 @@
-/* クレアチニンクリアランスの計算の計算式・計算過程。見た目の仕上げは行わない（構造と最小限の並び）。 */
-.calc-block { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.calc-block__label { font-size: var(--font-xs); color: var(--color-muted); font-weight: 600; }
+/* 計算のポップアップ（クレアチニンクリアランス・BMI）。 */
+/* 項目群の名前の列が無いので、入力欄を枠の全幅に横に並べる */
+.field-group__fields:first-child { grid-column: 1 / -1; padding: 0; }
+.field-group:has(> .field-group__fields:first-child) { border-bottom: 0; }
+/* 値の変更で計算過程などの表示が変わっても、ポップアップの幅を変えない */
+.calc-form { width: 34rem; max-width: 100%; }
+/* 計算の名前は控えめにし、利用者の氏名を目立たせる */
+.calc-title__tool { margin-right: var(--space-3); color: var(--color-muted); font-size: var(--font-md); }
+/* 結果。このポップアップで最も大事な値なので、枠で囲んで目立たせ、コピーのボタンを右端に置く */
+.calc-form > .copy-value {
+  margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+.calc-form > .copy-value > .copy-value__field { margin-right: auto; }
+.calc-form > .copy-value .copy-value__value { min-height: 1.2em; }
+/* 性別などの参照する項目と、入力欄の間隔 */
+.calc-form > .kv-table { margin-bottom: var(--space-3); }
+/* 結果が表示されない理由。文があるときだけ、入力欄との間を空ける */
+.calc-form > .text-note { margin: 0; }
+.calc-form > .text-note:not(:empty),
+.calc-form > [data-creatinine-caution] { margin-top: var(--space-2); }
+/* 計算の根拠は補足なので、結果より小さく表示する */
+.calc-basis { margin-top: var(--space-3); font-size: var(--font-sm); }
+/* 測定日は、入力欄の下の行に表示する */
+.form-field__controls:has(> .text-note) { flex-direction: column; align-items: flex-start; }
+.calc-block { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.calc-block + .calc-block { margin-top: var(--space-1); }
+/* 「計算式」「計算過程」のラベル。幅を同じにし、右に並ぶ式の左端をそろえる */
+.calc-block__label {
+  min-width: 6em; padding: 0 var(--space-2); border: var(--border-width-thin) solid var(--color-line); border-radius: var(--radius-sm);
+  background: var(--color-surface-alt); color: var(--color-muted); font-size: var(--font-xs); font-weight: 600; text-align: center;
+}
 .calc-expr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .calc-expr__fraction { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .calc-expr__numerator,

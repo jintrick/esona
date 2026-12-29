@@ -1,5 +1,10 @@
 {% import "_ui.html" as ui %}
-{# 計算の数値の入力欄（docs/adr/0031）。クレアチニンクリアランスの体重と BMI の体重・身長が使う。
+{# ポップアップの見出し。計算の名前、氏名、利用者ID。それぞれ別の要素にする。basic: i-MEDIC の利用者の基本情報 #}
+{% macro title(tool, basic) -%}
+<h2 class="dialog__title"><span class="calc-title__tool">{{ tool }}</span> <span data-calc-title="resident"><span data-calc-title="name">{{ basic.name or "" }}</span> <span data-calc-title="honorific">様</span></span>{% if basic.resident_number %} <small data-calc-title="id"><span data-calc-title="id-label">利用者ID</span> <span data-calc-title="id-value">{{ basic.resident_number }}</span></small>{% endif %}</h2>
+{%- endmacro %}
+
+{# 計算の数値の入力欄（docs/adr/0031）。クレアチニンクリアランスと BMI の計算が使う。
    key: 項目の名前（項目のキー・id の元。入力欄の id は key-input）。name: 送る名前・data-print-id。
    input_attr: 入力欄の目印の属性名（動きの static/js/*.js が読む）。値は name。
    value: 初期値（空文字なら空欄）。imported: i-MEDIC の値として印を付けるか。
