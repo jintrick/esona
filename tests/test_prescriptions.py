@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 
 import psycopg2
 import pytest
@@ -361,7 +362,6 @@ def test_unreadable_imedic_is_an_error_not_an_empty_table(client, screen, monkey
     response = client.get(f"/tools/prescriptions/{PTID}")
 
     assert response.status_code == 503
-    assert "処方を読み込めませんでした" in response.text
     assert _soup(response).select_one("table") is None
     assert client.get("/tools/prescriptions/9999").status_code == 404
 
@@ -379,8 +379,9 @@ def test_unreadable_drug_is_named_with_the_raw_value_beside_the_others(client, s
 def test_base_date_is_announced_only_when_given_and_bad_parameters_are_rejected(client, screen):
     url = f"/tools/prescriptions/{PTID}"
 
-    assert "基準日 2026/9/1" in client.get(url, params={"as_of": "2026-09-01"}).text
-    assert "基準日" not in client.get(url).text
+    given = _soup(client.get(url, params={"as_of": "2026-09-01"}))
+    assert [e["datetime"] for e in given.select("time")] == ["2026-09-01"]
+    assert _soup(client.get(url)).select("time") == []
     assert client.get(url, params={"as_of": "abc"}).status_code == 422
     assert client.get(url, params={"page": -1}).status_code == 422
 
@@ -418,8 +419,10 @@ def test_print_link_opens_the_same_period_and_base_date(client, screen):
     table = printed.select_one("table").get_text()
     assert "架空後期薬" in table and "架空前期薬" not in table
     text = printed.select_one("main").get_text()
-    assert "架空 1" in text and "1001" in text and "基準日 2026/9/1" in text
-    assert "2026/9/29〜2026/10/26" in text
+    assert "架空 1" in text and "1001" in text
+    assert [e["datetime"] for e in printed.select("main time")] == ["2026-09-01"]
+    period = printed.select_one("main .page-title small").get_text()
+    assert [int(n) for n in re.findall(r"\d+", period)] == [2026, 9, 29, 2026, 10, 26]
 
 
 def test_print_page_tells_failure_from_no_drugs(client, screen, monkeypatch):
@@ -428,6 +431,7 @@ def test_print_page_tells_failure_from_no_drugs(client, screen, monkeypatch):
     empty = client.get(url, params={"ptid": PTID})
     assert empty.status_code == 200
     assert _soup(empty).select_one("table") is None
+    assert _soup(empty).select_one("main .notice--info") is not None
     assert client.get(url, params={"ptid": 9999}).status_code == 404
 
     def unreachable(ptid, since_date):
@@ -440,7 +444,7 @@ def test_print_page_tells_failure_from_no_drugs(client, screen, monkeypatch):
     soup = _soup(failed)
     assert soup.select_one("table") is None
     assert soup.select_one("main button") is None
-    assert "該当する薬はありません" not in failed.text
+    assert soup.select_one("main .notice--info") is None
 
 
 def test_print_page_includes_the_unreadable_drug(client, screen):

@@ -2,6 +2,13 @@
 #prescriptions-dialog { width: calc(100% - var(--space-4)); max-width: calc(100% - var(--space-4)); }
 .data-table.prescriptions th, .data-table.prescriptions td { padding: var(--space-1); font-size: var(--font-sm); }
 .data-table.prescriptions .prescriptions__drug { white-space: normal; }
+/* 薬の欄の中の間隔と括弧。薬名と量の間は全角1文字分 */
+.prescriptions__name, .prescriptions__usage, .prescriptions__breakdown { overflow-wrap: anywhere; }
+.prescriptions__amount { display: inline-flex; align-items: baseline; column-gap: var(--space-1); }
+.prescriptions__name::after { content: "\3000"; }
+.prescriptions__breakdown::before { content: "（"; }
+.prescriptions__breakdown::after { content: "）"; }
+.prescriptions__start { display: flex; column-gap: var(--space-1); }
 .data-table.prescriptions .prescriptions__today { background: var(--color-accent-bg); }
 
 /* 日付の見出しは、月日・曜日・「今日」を行に分けて、列の幅を狭くする */
