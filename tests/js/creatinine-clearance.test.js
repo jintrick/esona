@@ -36,7 +36,7 @@ function fragment({ sex = "男", age = "80", initialWeight = "50.0", weight = "5
       <div class="copy-value" data-ui="copy_value" data-copy-panel>
         <label class="copy-value__field">
           <span class="copy-value__label">クレアチニンクリアランス</span>
-          <output class="copy-value__value" data-copy-text><span data-copy-value-number></span><span data-copy-value-unit data-unit="mL/min"></span></output>
+          <output class="copy-value__value" data-copy-text><span data-copy-value-number></span><span class="unit" data-copy-value-unit data-unit="mL/min"></span></output>
         </label>
         <button type="button" data-copy-trigger disabled>クリップボードにコピー</button>
         <span data-copy-status></span>
@@ -113,6 +113,44 @@ describe("creatinine clearance popup", () => {
     expect(fetchMock).toHaveBeenCalledWith(`${POPUP_URL_PREFIX}${PTID}`, expect.anything());
     expect(document.getElementById("creatinine-clearance-dialog").open).toBe(true);
     expect(window.location.href).toBe(before);
+  });
+
+  it("opens the next resident in the same popup without showing the previous values, result or errors", async () => {
+    page({ sex: "男", age: "80", weight: "50.0" });
+    await load(PTID);
+    type("creatinine", "1.0");
+    expect(result()).toBe("41.67mL/min");
+    document.getElementById("creatinine-clearance-dialog").close();
+
+    // 同じ DOM と読み込み済みのモジュールのまま、応答の断片だけを次の利用者に切り替えて開く
+    fragmentOptions = { sex: "女", age: "80", weight: "60.0" };
+    await window.CreatinineClearance.open(1002);
+
+    expect(fetchMock).toHaveBeenLastCalledWith(`${POPUP_URL_PREFIX}1002`, expect.anything());
+    expect(input("creatinine").value).toBe("");
+    expect(result()).toBe("");
+    expect(button().disabled).toBe(true);
+    expect(process().hidden).toBe(true);
+    expect(calcValue("result")).toBe("");
+    expect(fieldError(SERUM_KEY)).toBeNull();
+    expect(input("weight").value).toBe("60.0");
+
+    type("creatinine", "2.0");
+
+    expect(result()).toBe("21.25mL/min");
+  });
+
+  it("does not carry the previous resident's field error into the next popup", async () => {
+    page({ sex: "男", age: "80", weight: "50.0" });
+    await load(PTID);
+    type("creatinine", "0");
+    expect(fieldError(SERUM_KEY)).not.toBeNull();
+    document.getElementById("creatinine-clearance-dialog").close();
+
+    fragmentOptions = { sex: "男", age: "80", weight: "50.0" };
+    await window.CreatinineClearance.open(1002);
+
+    expect(fieldError(SERUM_KEY)).toBeNull();
   });
 
   it("puts the cursor in the serum creatinine field when opened", async () => {

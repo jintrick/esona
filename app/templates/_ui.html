@@ -462,7 +462,7 @@
 <div class="copy-value no-print" data-ui="copy_value" data-copy-panel>
   <label class="copy-value__field">
     <span class="copy-value__label">{{ label }}</span>
-    <output class="copy-value__value" data-copy-text><span class="copy-value__number" data-copy-value-number>{{ value }}</span><span class="copy-value__unit" data-copy-value-unit data-unit="{{ unit }}">{{ unit if value else "" }}</span></output>
+    <output class="copy-value__value" data-copy-text><span class="copy-value__number" data-copy-value-number>{{ value }}</span><span class="unit" data-copy-value-unit data-unit="{{ unit }}">{{ unit if value else "" }}</span></output>
   </label>
   {{ button("クリップボードにコピー", kind="secondary", attrs=('data-copy-trigger' ~ (' disabled' if not value else ''))) }}
   <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
