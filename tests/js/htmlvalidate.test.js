@@ -225,6 +225,35 @@ describe("rendered UI lint rules", () => {
     expect(inLines.find(({ offset }) => offset === 3).message).toContain('"a"');
   });
 
+  it("reports print table rows and cells that lack a role or a name", async () => {
+    const lines = [
+      '<table class="kv-table"><tbody><tr><td>印刷の範囲の外</td></tr></tbody></table>',
+      '<article data-print-document><table class="print-frame"><tbody><tr><td>',
+      '<table class="data-table"><thead>',
+      "<tr>",
+      "<th>両方が無い見出し</th>",
+      '<th data-print-role="cell">名前が無い見出し</th>',
+      '<th data-print-id="no-role">役割が無い見出し</th>',
+      '<th data-print-role="cell" data-print-id="head">見出し</th>',
+      "</tr></thead><tbody>",
+      '<tr data-print-role="row" data-print-id="row">',
+      "<td>両方が無い欄</td>",
+      '<td data-print-role="cell" data-print-id="cell">欄</td>',
+      "</tr></tbody></table>",
+      "</td></tr></tbody></table></article>",
+    ];
+    const html = pageWith("", `\n${lines.join("\n")}\n`);
+    const firstLine = html.split("\n").indexOf(lines[0]) + 1;
+    const findings = await validatePages([{ name: "print-table-names", html }]);
+
+    const offsets = findings
+      .filter((finding) => finding.ruleId === "resona/rendered-ui")
+      .map((finding) => finding.line - firstLine)
+      .filter((offset) => offset >= 0 && offset < lines.length)
+      .sort((a, b) => a - b);
+    expect(offsets).toEqual([3, 4, 5, 6, 10]);
+  });
+
   it("requires roles matching common report sections and parts", async () => {
     const report = (sectionRole, groupRole, cellRole) => [
       `<section data-ui="report_section" data-print-id="s" data-print-state="filled" data-print-role="${sectionRole}">`,

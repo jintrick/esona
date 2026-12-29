@@ -251,6 +251,21 @@ export class ResonaUiRule extends Rule {
         }
       }
 
+      // 印刷の表の行と欄は、役割と名前の両方を持つ。余白と紙面の枠を作る print-frame 自身の行と欄は除く。
+      for (const element of document.querySelectorAll(
+        "[data-print-document] tr, [data-print-document] th, [data-print-document] td",
+      )) {
+        if (isCodeSample(element)) continue;
+        const table = element.closest("table");
+        if (table && hasClass(table, "print-frame")) continue;
+        const role = attributeValue(element, "data-print-role").trim();
+        // 名前の無い section・group・row・cell は、上の規則が報告する。
+        if (namedPrintRoles.has(role) && !attributeValue(element, "data-print-id")) continue;
+        if (!role || !attributeValue(element, "data-print-id").trim()) {
+          report(this, element, `Print table ${nodeTagName(element)} must have data-print-role and data-print-id`);
+        }
+      }
+
       // 共通印刷は、名前と中身を持つ部品だけで階層を表す。
       for (const section of document.querySelectorAll('[data-ui="report_section"]')) {
         if (isCodeSample(section)) continue;
