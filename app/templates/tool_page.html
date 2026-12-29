@@ -4,7 +4,7 @@
    ポップアップの呼び出し名は tool.popup_name（data-tool-popup）。動きは static/js/tool-page.js。 #}
 {% block title %}{{ tool.title }}{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calc.css') }}">{% endblock %}
-{% block crumbs %}{{ ui.crumbs([(tool.title, none)]) }}{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("ツール", "/tools/"), (tool.title, none)]) }}{% endblock %}
 {% block main %}
 {{ ui.page_title(tool.title, tool.lead) }}
 {% if unreadable %}

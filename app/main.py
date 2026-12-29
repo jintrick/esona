@@ -1837,12 +1837,14 @@ def weight_card(request: Request, ptid: int):
 TOOL_PAGES = {
     "creatinine": {
         "title": "クレアチニンクリアランスの計算",
+        "href": "/tools/creatinine-clearance/",
         "lead": "利用者を選ぶと、計算の画面を開きます",
         "popup_template": "_creatinine_clearance_popup.html",
         "popup_name": "CreatinineClearance",
     },
     "bmi": {
         "title": "BMIの計算",
+        "href": "/tools/bmi/",
         "lead": "利用者を選ぶと、計算の画面を開きます",
         "popup_template": "_bmi_popup.html",
         "popup_name": "Bmi",
@@ -1862,6 +1864,17 @@ def _tool_page(request: Request, tool_key: str):
         }, status_code=503)
     return templates.TemplateResponse(request, "tool_page.html", {
         "tool": tool, "picker": picker, "unreadable": False,
+    })
+
+
+@app.get("/tools/", response_class=HTMLResponse)
+def tools_page(request: Request):
+    """計算ツールの一覧ページ。"""
+    icon_meta = page_icons.get_icon_metadata(page_icons.TOOLS_PAGE_KEY)
+    page_icon = {"key": page_icons.TOOLS_PAGE_KEY, "version": icon_meta["version"]} if icon_meta else None
+    return templates.TemplateResponse(request, "tools.html", {
+        "tools": tuple(TOOL_PAGES.values()),
+        "page_icon": page_icon,
     })
 
 
