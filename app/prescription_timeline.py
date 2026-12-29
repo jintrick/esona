@@ -28,7 +28,7 @@ class Day:
 class Row:
     prescription: Prescription
     marks: tuple[str, ...]  # 日付ごとに "start" / "continuing" / "end" / ""
-    issued_date: dt.date | None  # 処方日が表より前で、印を付けられない薬の処方日
+    start_date_before_table: dt.date | None  # 開始日が表より前で「●」を付けられない薬の、開始日
 
 
 @dataclass(frozen=True)

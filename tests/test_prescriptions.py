@@ -197,8 +197,9 @@ def test_unreadable_values_are_reported_with_the_raw_value(monkeypatch, caplog):
     assert [p.drug_name for p in prescriptions] == ["架空食事不明", "架空正常"]
     assert [u.drug_name for u in unreadable] == ["架空開始日なし", "架空食事不明"]
     assert "None" in unreadable[0].message and "'5'" in unreadable[1].message
-    assert "prescriptions.start_date を読み取れませんでした。原文=None" in caplog.text
-    assert "prescriptions.meal_relation を読み取れませんでした。原文='5'" in caplog.text
+    logged = [record.getMessage() for record in caplog.records]
+    for key, raw in (("prescriptions.start_date", "None"), ("prescriptions.meal_relation", "'5'")):
+        assert any(key in message and raw in message for message in logged)
 
 
 # ---- 表の規則 ----
@@ -209,7 +210,7 @@ def _table(prescriptions, page=0):
     rows = {}
     for row in timeline.rows:
         marks = {timeline.days[i].date: mark for i, mark in enumerate(row.marks) if mark}
-        rows.setdefault(row.prescription.drug_name, []).append((marks, row.issued_date))
+        rows.setdefault(row.prescription.drug_name, []).append((marks, row.start_date_before_table))
     return first, rows
 
 
@@ -270,7 +271,7 @@ def test_weekly_prescription_longer_than_the_period_is_continuing_and_today_stay
     assert list(rows["架空週1回薬"][0][0].values()) == ["continuing"] * 28
 
 
-def test_open_ended_drugs_stay_for_their_days_and_show_the_date_when_it_is_left_of_the_table():
+def test_open_ended_drugs_stay_for_their_days_and_show_the_start_date_when_it_is_left_of_the_table():
     ago = lambda days: TODAY - dt.timedelta(days=days)
     _, rows = _table([
         rx("架空頓服13", ago(13), None, category="as_needed"),

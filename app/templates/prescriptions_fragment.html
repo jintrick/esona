@@ -38,7 +38,7 @@
       <td class="prescriptions__drug">
         <div>{{ p.drug_name }}　{{ amount(p) }}</div>
         <div>{{ p.usage_text or "" }}{% if p.dose_breakdown %}（{{ p.dose_breakdown }}）{% endif %}</div>
-        {% if row.issued_date %}<div>処方日 {{ row.issued_date.month }}/{{ row.issued_date.day }}</div>{% endif %}
+        {% if row.start_date_before_table %}<div>開始日 {{ row.start_date_before_table.month }}/{{ row.start_date_before_table.day }}</div>{% endif %}
       </td>
       {% for mark in row.marks %}
       <td{% if timeline.days[loop.index0].is_today %} class="prescriptions__today"{% endif %}>{{ mark_labels[mark] }}</td>
