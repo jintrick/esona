@@ -297,9 +297,20 @@ i-MEDIC の処置記録（btbl_syoti など）は、定期的な処置の割り�
 
 ## 17. クレアチニンクリアランスの計算（Issue #366）
 
-従来は Excel `legacy/excel/calculate/calculate.xlsm` で計算し、結果をクリップボードにコピーしていた。esona では、ツールの固定の URL のページ（`/tools/creatinine-clearance/`、`app/templates/creatinine_clearance.html`）で利用者を選び、計算のポップアップ（フォームの断片は `/tools/creatinine-clearance/{ptid}`、`app/templates/creatinine_clearance_form.html`、動きは `app/static/js/creatinine-clearance.js`）で計算する。計算式は Excel と同じ Cockcroft-Gault 式（男性は (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)、女性は 0.85 を掛ける）。
+従来は Excel `legacy/excel/calculate/calculate.xlsm` で計算し、結果をクリップボードにコピーしていた。esona では、ツールの固定の URL のページ（`/tools/creatinine-clearance/`、`app/templates/tool_page.html`）で利用者を選び、計算のポップアップ（フォームの断片は `/tools/creatinine-clearance/{ptid}`、`app/templates/creatinine_clearance_form.html`、動きは `app/static/js/creatinine-clearance.js`。数の読み取りと四捨五入は `app/static/js/calc-popup.js`）で計算する。計算式は Excel と同じ Cockcroft-Gault 式（男性は (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)、女性は 0.85 を掛ける）。
 
 - 性別: `tbl_ptinf` の性別コード（`importer.fetch_basic` の `sex`）。i-MEDIC に無いときは計算しない。
 - 生年月日・年齢: `tbl_ptinf.pt_birthday`。年齢は画面を開いた日の満年齢。
 - 体重: 体重推移表と同じ読み方（`app/importer.py` の `fetch_body_measurements`、900000008 のみ、測定日の新しい方）。栄養アセスメントの体重と、Excel が使っていた LIFE の栄養・摂食嚥下の体重は使わない。測定日が1か月以上前のときは測定日の隣に「1か月以上前」を表示する。
 - 血清クレアチニン値: i-MEDIC に対応するデータは無く、医師が入力する（この画面だけの入力で、保存はしない）。
+
+## 18. BMI の計算
+
+従来は Excel `legacy/excel/calculate/calculate.xlsm` で計算し、結果をクリップボードにコピーしていた。esona では、ツールの固定の URL のページ（`/tools/bmi/`、`app/templates/tool_page.html`）で利用者を選び、計算のポップアップ（フォームの断片は `/tools/bmi/{ptid}`、`app/templates/bmi_form.html`、動きは `app/static/js/bmi.js`）で計算する。計算式は Excel と同じ `体重(kg) ÷ (身長(m) × 身長(m))` で、小数第1位へ四捨五入する（Issue #371、docs/adr/0031）。
+
+- 体重: 体重推移表と同じ読み方（`app/importer.py` の `fetch_body_measurements`、900000008 のみ、測定日の新しい方）。測定日が1か月以上前のときは、測定日の隣に「1か月以上前」を表示する。体重推移表の BMI（小数第2位）とは丸めが異なる。
+- 身長: 栄養アセスメントとバイタル入力のうち、測定日が新しい方（`sql/weight_list.sql`）。身長の測定日は `height_date` として、採用した記録の日付を読む。
+- 退所した利用者も開ける。身長・体重の大きさが妥当かは判定しない（医師が画面で気づく）。
+- 体重と身長は画面で直せる。直すと、その項目の測定日は消え、元の値に戻すと再び表示される。
+- コピーされる文字列は、小数第1位までの数値だけ（例: `22.2`）。計算過程は `50.0 ÷ (1.5 × 1.5) = 22.2` の形で、身長は cm を m にして末尾の 0 を省く。
+- 計算結果の保存・印刷は行わない。

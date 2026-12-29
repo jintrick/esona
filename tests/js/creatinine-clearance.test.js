@@ -81,6 +81,7 @@ async function load(ptid = PTID) {
   vi.resetModules();
   await import("../../app/static/js/form-messages.js");
   await import("../../app/static/js/dialog-content.js");
+  await import("../../app/static/js/calc-popup.js");
   await import("../../app/static/js/creatinine-clearance.js");
   await window.CreatinineClearance.open(ptid);
 }
@@ -185,6 +186,7 @@ describe("creatinine clearance popup", () => {
     vi.resetModules();
     await import("../../app/static/js/form-messages.js");
     await import("../../app/static/js/dialog-content.js");
+    await import("../../app/static/js/calc-popup.js");
     await import("../../app/static/js/creatinine-clearance.js");
 
     const first = window.CreatinineClearance.open(PTID);
@@ -218,6 +220,7 @@ describe("creatinine clearance popup", () => {
     await import("../../app/static/js/form-messages.js");
     await import("../../app/static/js/dialog-content.js");
     await import("../../app/static/js/clipboard.js");
+    await import("../../app/static/js/calc-popup.js");
     await import("../../app/static/js/creatinine-clearance.js");
     await window.CreatinineClearance.open(PTID);
 

@@ -602,7 +602,7 @@ def fetch_body_measurements(ptids: list[int]) -> dict[int, dict[str, Any]]:
     """体重推移表の一覧用。利用者ごとの最新の体重・前回の体重・身長を、開くたびに i-MEDIC から読む。
 
     体重は 900000008 のみ（栄養アセスメントの体重は施設管理からの転記のため使わない）。
-    身長は栄養アセスメントとバイタル入力のうち新しい方。結果は保持しない。
+    身長は栄養アセスメントとバイタル入力のうち新しい方で、その測定日を height_date に入れる。結果は保持しない。
     """
     if not ptids:
         return {}
@@ -619,6 +619,7 @@ def fetch_body_measurements(ptids: list[int]) -> dict[int, dict[str, Any]]:
             "weight_date": _date_str(row.get("weight_date")),
             "previous_weight": _decimal(row.get("previous_weight")),
             "height": _decimal(row.get("height")),
+            "height_date": _date_str(row.get("height_date")),
         }
         for row in rows
     }

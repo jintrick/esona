@@ -74,6 +74,7 @@ def home_items() -> tuple[HomeItem, ...]:
         HomeItem("page:rehab_transport_settings", "リハ送迎の設定", "setting", href="/settings/rehab-transport"),
         HomeItem("tool:creatinine_clearance", "クレアチニンクリアランスの計算", "tool",
                  href="/tools/creatinine-clearance/"),
+        HomeItem("tool:bmi", "BMIの計算", "tool", href="/tools/bmi/"),
     )
 
 
