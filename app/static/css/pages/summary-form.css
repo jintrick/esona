@@ -59,6 +59,8 @@
 .field-group__fields:has(> .form-field:not(.kind-calculated)) > .form-field.kind-calculated { align-self: flex-end; }
 .form-field.kind-calculated > .field-label { line-height: 1.2; font-weight: 400; }
 .calculated-value { min-width: 5ch; font-weight: 600; line-height: 1.25; }
+/* 単位のある計算欄は ui.with_unit で囲む。値と単位の間隔は、囲む前の欄の間隔（--space-2）に合わせる */
+.with-unit:has(> .calculated-value) { gap: var(--space-2); }
 .form-field.imported { background: var(--source-imedic-bg); border-color: var(--source-imedic-line); }
 .form-field.carried { background: var(--source-prev-bg); border-color: var(--source-prev-line); }
 .form-field.has-error { background: var(--color-danger-bg); border-color: var(--color-danger-line); }

@@ -172,8 +172,7 @@ def test_formula_is_not_shown_without_a_sex(client, patient):
     assert soup.select_one("[data-creatinine-formula]") is None
 
 
-def test_process_gets_the_resident_age_and_the_unit_comes_from_the_template(client, patient):
+def test_process_gets_the_resident_age(client, patient):
     soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
 
     assert soup.select_one('[data-calc-value="age"]').get_text() == "80"
-    assert soup.select_one("[data-copy-value-unit]")["data-unit"] == "mL/min"

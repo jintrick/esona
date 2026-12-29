@@ -3222,6 +3222,7 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("kv-table", "kv-table（見出しと値の表）", "共通部品", "styleguide/kv-table.html", _SG_BASE_CSS),
     StyleguidePage("copy-panel", "copy_panel（連絡文をクリップボードにコピーするパネル）", "共通部品", "styleguide/copy-panel.html", _SG_BASE_CSS),
     StyleguidePage("copy-value", "copy_value（編集しない値をクリップボードにコピーする）", "共通部品", "styleguide/copy-value.html", _SG_BASE_CSS),
+    StyleguidePage("with-unit", "with_unit（値と単位を並べて表示する）", "共通部品", "styleguide/with-unit.html", _SG_BASE_CSS),
     StyleguidePage("field-messages", "行の下に出す・FormMessages（入力行の誤りと警告）", "帳票入力部品", "styleguide/field-messages.html", _SG_FORM_CSS),
     StyleguidePage("form-controls", "入力欄・選択肢", "帳票入力部品", "styleguide/form-controls.html", _SG_FORM_CSS),
     StyleguidePage("saved-record-choice", "saved_record_choice（ほかの帳票の記録を選んで写す）", "帳票入力部品", "styleguide/saved-record-choice.html", _SG_FORM_CSS),

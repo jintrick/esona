@@ -6,10 +6,10 @@
     <div class="field-label">投薬</div>
     <div class="field-group__fields">
       <div class="form-field has-error" data-key="sg_row_1" data-print-id="sg_row_1">
-        <span class="with-unit"><input type="text" class="input input--long" value="セフカペンピボキシル塩酸塩錠１００ｍｇ"></span>
+        {% call ui.with_unit() %}<input type="text" class="input input--long" value="セフカペンピボキシル塩酸塩錠１００ｍｇ">{% endcall %}
       </div>
       <div class="form-field has-warning" data-key="sg_row_2" data-print-id="sg_row_2">
-        <span class="with-unit"><input type="text" class="input input--long" value="フラジール内服錠２５０ｍｇ"></span>
+        {% call ui.with_unit() %}<input type="text" class="input input--long" value="フラジール内服錠２５０ｍｇ">{% endcall %}
       </div>
     </div>
     <div class="field-group__messages">
@@ -34,7 +34,7 @@
     <div class="field-group__fields">
       <div class="form-field" data-key="sg_empty" data-print-id="sg_empty" data-empty-warning="付記が空です。">
         <label class="field-label" for="sg_empty_input">薬の付記</label>
-        <span class="with-unit"><input type="text" class="input input--long" id="sg_empty_input"></span>
+        {% call ui.with_unit() %}<input type="text" class="input input--long" id="sg_empty_input">{% endcall %}
       </div>
     </div>
   </div>
@@ -46,7 +46,7 @@
     <div class="field-label">見本の入力欄</div>
     <div class="field-group__fields">
       <div class="form-field" data-key="sg_live" data-print-id="sg_live">
-        <span class="with-unit"><input type="text" class="input input--long" value="ここに入力してみてください"></span>
+        {% call ui.with_unit() %}<input type="text" class="input input--long" value="ここに入力してみてください">{% endcall %}
       </div>
     </div>
   </div>

@@ -1,0 +1,16 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("with_unit（値と単位を並べて表示する）") %}
+  <p class="text-note">画面で「50.0 kg」のように値と単位を並べるときは、この部品を使います。単位の見た目は CSS の <code>.unit</code> で決め、部品ごとの違いも CSS で指定します。</p>
+  <p>文字の値:
+    {% call ui.with_unit("kg") %}50.0{% endcall %}
+  </p>
+  <p>入力欄の値:
+    {% call ui.with_unit("mL/min") %}<input type="text" class="input input--num" value="41.67">{% endcall %}
+  </p>
+  <p>単位の無い値（単位の要素を出力しない）:
+    {% call ui.with_unit() %}<input type="text" class="input input--long" value="単位の無い入力欄">{% endcall %}
+  </p>
+  <pre class="sg-code">{% raw %}{% call ui.with_unit("kg") %}<input type="text" class="input input--num" value="50.0">{% endcall %}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

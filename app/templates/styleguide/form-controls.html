@@ -2,7 +2,7 @@
 {% block styleguide_body %}
 {% call ui.panel("入力欄・選択肢") %}
   <p><input type="text" class="input input--short" value="短い（s）"> <input type="text" class="input input--medium" value="中くらい（m）">
-     <span class="with-unit"><input type="text" class="input input--num" value="36.5"><span class="unit">℃</span></span>
+     {% call ui.with_unit("℃") %}<input type="text" class="input input--num" value="36.5">{% endcall %}
      <input type="text" class="input input--medium" value="入力できない欄" disabled></p>
   <p class="text-note">別の項目に値があるあいだ入力できない欄は、薄い灰色で表示されます（帳票の項目定義の inactive_when で指定します。特定の値のときだけなら inactive_values も）。</p>
   <p><span class="choices">

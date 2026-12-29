@@ -229,12 +229,23 @@
 </div>
 {%- endmacro %}
 
+{# 値と単位を並べて表示する部品。値は呼び出しのブロックに書く（文字でも入力欄でもよい）。
+   unit: 単位の文字。none のときは単位の要素を出力しない。空文字のときは中身が空の単位の要素を出力する（copy_value が後から文字を入れる）。
+   単位の見た目は components.css の .unit。部品ごとの違いは CSS で指定し、引数で見た目を決めない。
+   使い方: {% call ui.with_unit("kg") %}<input ...>{% endcall %} #}
+{% macro with_unit(unit=none) -%}
+<span class="with-unit" data-ui="with_unit">{{ caller() }}{% if unit is not none %}<span class="unit">{{ unit }}</span>{% endif %}</span>
+{%- endmacro %}
+
 {# 帳票入力欄。帳票定義に従い、同じ選択肢・入力・計算表示を共通で描画する。 #}
 {% macro field_control(f, v, inactive=false, time_suggestion=none, value_suggestion=none) -%}
   {% set option_label = f.option_label if f.option_label is defined else none %}
   {% if f.kind == "calculated" %}
+    {% if f.unit %}
+    {% call with_unit(f.unit) %}<span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}" data-ui="field_control">{{ v or "" }}</span>{% endcall %}
+    {% else %}
     <span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}" data-ui="field_control">{{ v or "" }}</span>
-    {% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}
+    {% endif %}
   {% elif f.kind == "textarea" %}
     <textarea class="input input--paragraph" id="f_{{ f.key }}" name="{{ f.key }}" rows="{{ f.rows or [3, [f.maxlen // 110, 9]|min]|max }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}" data-count{% endif %}{% if f.rows %} data-autogrow{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">{{ v or "" }}</textarea>
     {% if f.maxlen %}<span class="character-count" data-for="f_{{ f.key }}"></span>{% endif %}
@@ -304,9 +315,9 @@
       {% for option in suggestions.get(f.key, f.suggestions) %}<option value="{{ option }}">{% endfor %}
     </datalist>
   {% elif f.kind == "number" %}
-    <span class="with-unit" data-ui="field_control"><input type="text" inputmode="decimal" class="input input--num" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v if v is not none else '' }}"{% if inactive %} disabled{% endif %}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+    {% call with_unit(f.unit or none) %}<input type="text" inputmode="decimal" class="input input--num" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v if v is not none else '' }}"{% if inactive %} disabled{% endif %} data-ui="field_control">{% endcall %}
   {% else %}
-    <span class="with-unit" data-ui="field_control"><input type="text" class="input input--{{ {'xs': 'xshort', 's': 'short', 'm': 'medium', 'l': 'long'}.get(f.size, 'long') }}" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or '' }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %}{% if inactive %} disabled{% endif %}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+    {% call with_unit(f.unit or none) %}<input type="text" class="input input--{{ {'xs': 'xshort', 's': 'short', 'm': 'medium', 'l': 'long'}.get(f.size, 'long') }}" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ v or '' }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}"{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">{% endcall %}
   {% endif %}
 {%- endmacro %}
 
@@ -358,7 +369,7 @@
 {% macro stat(label, value, unit="", note="") -%}
 <div class="stat" data-ui="stat">
   <div class="stat__label">{{ label }}</div>
-  <div class="stat__value">{{ value }}{% if unit %}<span class="stat__unit">{{ unit }}</span>{% endif %}</div>
+  <div class="stat__value">{% call with_unit(unit or none) %}{{ value }}{% endcall %}</div>
   {% if note %}<div class="stat__note">{{ note }}</div>{% endif %}
 </div>
 {%- endmacro %}
@@ -462,7 +473,7 @@
 <div class="copy-value no-print" data-ui="copy_value" data-copy-panel>
   <label class="copy-value__field">
     <span class="copy-value__label">{{ label }}</span>
-    <output class="copy-value__value" data-copy-text><span class="copy-value__number" data-copy-value-number>{{ value }}</span><span class="unit" data-copy-value-unit data-unit="{{ unit }}">{{ unit if value else "" }}</span></output>
+    <output class="copy-value__value" data-copy-text data-unit="{{ unit }}">{% call with_unit(unit if value else "") %}<span class="copy-value__number" data-copy-value-number>{{ value }}</span>{% endcall %}</output>
   </label>
   {{ button("クリップボードにコピー", kind="secondary", attrs=('data-copy-trigger' ~ (' disabled' if not value else ''))) }}
   <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
