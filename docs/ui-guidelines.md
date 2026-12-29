@@ -275,7 +275,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/weights/{ptid}` | 体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から全記録を読み、結果は保持しない |
 | `/tools/creatinine-clearance/` | クレアチニンクリアランスの計算の固定の URL のページ。本体は利用者選択で、行を押すとポップアップで計算を開く。ページの URL は変わらない（規約は 6.12） |
 | `/tools/bmi/` | BMIの計算の固定の URL のページ。本体は利用者選択で、行を押すとポップアップで計算を開く。ページの URL は変わらない（規約は 6.12） |
-| `/tools/bmi/{ptid}` | BMI の計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。体重・身長は開くたびに i-MEDIC から読み、結果は保持しない。計算はブラウザ側で行い、保存はしない |
+| `/tools/bmi/{ptid}` | BMI の計算のフォームの断片（ポップアップに読み込む HTML 断片。ページではない）。体重・身長は開くたびに i-MEDIC から読み、結果は保持しない。計算はブラウザ側で行い、保存はしない |
 | `/tools/creatinine-clearance/{ptid}` | 計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。計算はブラウザ側で行い、保存はしない |
 | `/weights/print?kind=&ptids=&period=` | 体重推移表の印刷用のページ。`kind` は `individual`（個別。1利用者）・`all`（全体。一覧で表示されている在所中の利用者全員）・`summary`（簡易全体。グラフと履歴を表示しない）。`ptids` はカンマ区切りの利用者（内部キー）の一覧で、渡された順に並べる。`period` は `1m`（省略時）・`3m`・`6m`・`1y`・`all`。開くたびに i-MEDIC から読み、結果は保持しない |
 | `/daycare-absence/?view=&month=` | デイケア休み連絡。`view` は `pending`（未処理。月に関係なく全部）か `done`（処理済みの履歴。`month` は記載日の月で、省略時は今月）。`/daycare-absence/notice` はホームのお知らせに差し込む件数の断片（ページではない）。開くたびに i-MEDIC と独自DBから読み、結果は保持しない。処理は `POST /daycare-absence/check`・`/uncheck`（保存の競合は ADR 0021 の版で扱う） |

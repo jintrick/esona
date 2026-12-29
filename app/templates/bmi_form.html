@@ -1,40 +1,20 @@
 {% import "_ui.html" as ui %}
-{# BMI の計算のフォーム（HTML 断片。ページではない。ポップアップに入れる）。
-   体重・身長は i-MEDIC の最新の値を開くたびに読む。どちらも画面で直せる。
-   計算式と計算過程の並びはここで決める。計算過程の値は static/js/calc-popup.js が data-calc-value の要素に入れる。
+{% import "_calc.html" as calc %}
+{# BMI の計算のフォーム（HTML 断片。ページではない。ポップアップに読み込む）。
+   体重・身長は i-MEDIC の最新の値を開くたびに読む。どちらも画面で変更できる。
+   計算式と計算過程の並びはここで決める。計算過程の値は static/js/calc-popup.js が data-calc-value の要素に設定する。
    計算の動きは static/js/bmi.js（断片ごとに初期化する）。 #}
-<h2 class="dialog__title">BMIの計算</h2>
+<h2 class="dialog__title">BMIの計算 {{ ui.resident_label(basic.resident_number, basic.name or "") }}</h2>
 <div data-bmi data-initial-weight="{{ weight if weight is not none else '' }}" data-initial-height="{{ height if height is not none else '' }}">
-  <table class="kv-table" data-ui="kv_table">
-    <tr><th>利用者ID</th><td>{{ basic.resident_number or "" }}</td></tr>
-    <tr><th>氏名</th><td>{{ basic.name or "" }}</td></tr>
-  </table>
-
   <div class="field-group" data-print-id="group-weight">
-    <div class="form-field kind-text{% if weight is not none %} imported{% endif %}" data-key="bmi-weight" data-print-id="weight" id="bmi-weight">
-      <label class="field-label" for="bmi-weight-input">体重</label>
-      <div class="form-field__controls">
-        {% call ui.with_unit("kg") %}<input class="input input--num" id="bmi-weight-input" name="weight" type="text" inputmode="decimal" autocomplete="off"
-               value="{{ weight if weight is not none else '' }}" data-calc-input="weight">{% endcall %}
-        {% if weight is not none %}
-        <span class="text-note" data-weight-source>測定日 {{ weight_date|ymd }}{% if stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</span>
-        {% endif %}
-      </div>
-    </div>
+    {{ calc.number_field("bmi-weight", "体重", "kg", "weight", weight if weight is not none else "", weight is not none,
+                         "data-calc-input", "data-weight-source", weight_date if weight is not none else "", stale) }}
     <div class="field-group__messages"></div>
   </div>
 
   <div class="field-group" data-print-id="group-height">
-    <div class="form-field kind-text{% if height is not none %} imported{% endif %}" data-key="bmi-height" data-print-id="height" id="bmi-height">
-      <label class="field-label" for="bmi-height-input">身長</label>
-      <div class="form-field__controls">
-        {% call ui.with_unit("cm") %}<input class="input input--num" id="bmi-height-input" name="height" type="text" inputmode="decimal" autocomplete="off"
-               value="{{ height if height is not none else '' }}" data-calc-input="height">{% endcall %}
-        {% if height is not none and height_date %}
-        <span class="text-note" data-height-source>測定日 {{ height_date|ymd }}</span>
-        {% endif %}
-      </div>
-    </div>
+    {{ calc.number_field("bmi-height", "身長", "cm", "height", height if height is not none else "", height is not none,
+                         "data-calc-input", "data-height-source", height_date if height is not none else "") }}
     <div class="field-group__messages"></div>
   </div>
 

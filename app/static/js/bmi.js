@@ -59,7 +59,7 @@
       const denominator = TEN ** BigInt(weight.scale) * height.digits * height.digits;
       const shown = format(roundScaled(numerator, denominator, 1), 1);
       showCopyValue(result, shown);
-      // 計算過程の値は、上の計算に使った値をそのまま入れる。身長の m は cm の桁を 10^2 で割った値（150.0 cm → 1.5）。
+      // 計算過程の値は、上の計算に使った値をそのまま設定する。身長の m は cm の桁を 10^2 で割った値（150.0 cm → 1.5）。
       setValues(root, 'weight', weight.text);
       setValues(root, 'height_m', format(height.digits, height.scale + 2));
       setValues(root, 'result', shown);

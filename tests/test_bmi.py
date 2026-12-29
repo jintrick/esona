@@ -1,4 +1,4 @@
-"""BMI の計算（docs/adr/0031）。固定の URL のページ、ポップアップに入れる断片、ホームからの入口を確かめる。"""
+"""BMI の計算（docs/adr/0031）。固定の URL のページ、ポップアップに読み込む断片、ホームからの入口を確かめる。"""
 from __future__ import annotations
 
 import datetime as dt

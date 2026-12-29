@@ -51,7 +51,7 @@
     nonpositive: '0より大きい値を入力してください。',
   };
 
-  // 項目の下の誤りを、入力の判定と同じ id（calc）で出す・消す（docs/ui-guidelines.md 6.3）。
+  // 項目の下の誤りを、入力の判定と同じ id（calc）で表示する・消去する（docs/ui-guidelines.md 6.3）。
   function setFieldMessage(key, parsed) {
     if (parsed.state === 'invalid' || parsed.state === 'nonpositive') {
       window.FormMessages.set(key, { kind: 'error', text: FIELD_MESSAGE[parsed.state], id: 'calc' });
@@ -65,13 +65,13 @@
     return parsed.state === 'empty' ? `${label}を入力してください。` : `${label}を直してください。`;
   }
 
-  // 測定日の表示。値が画面を開いたときのままのあいだだけ、項目に「取り込んだ値」の印と測定日を出す。
+  // 測定日の表示。値が画面を開いたときのままのあいだだけ、項目に「取り込んだ値」の印と測定日を表示する。
   function showImported(field, source, unchanged, initial) {
     field.classList.toggle('imported', unchanged && initial.state !== 'empty');
     if (source) source.hidden = !unchanged;
   }
 
-  // 計算過程の値の要素（data-calc-value="名前"）に文字を入れる。式の並びは断片のテンプレートが持つ。
+  // 計算過程の値の要素（data-calc-value="名前"）に文字を設定する。式の並びは断片のテンプレートが持つ。
   function setValues(root, name, text) {
     for (const el of root.querySelectorAll(`[data-calc-value="${name}"]`)) el.textContent = text;
   }
@@ -88,7 +88,7 @@
     };
   }
 
-  // 結果の数値を入れる。単位は output の data-unit を使い、結果が無いときは単位も空にする。
+  // 結果の数値を設定する。単位は output の data-unit を使い、結果が無いときは単位も空にする。
   function showCopyValue(parts, number) {
     parts.number.textContent = number;
     parts.unit.textContent = number === '' ? '' : parts.output.dataset.unit;
@@ -97,7 +97,7 @@
   }
 
   // ポップアップを作る。open(ptid) は、その利用者の計算の断片を読み込んで開く。
-  // 読み込み中の別の指定は無視する（応答の順が入れ替わって、別の利用者の計算が出るのを防ぐ）。
+  // 読み込み中の別の指定は無視する（応答の順が入れ替わって、別の利用者の計算が表示されるのを防ぐ）。
   // initialize は断片の読み込みのたびに呼ばれ、断片ごとに計算を付ける。focusAfterLoad は読み込んだ断片の中の欄へ移る。
   function createOpener({ dialog, urlPrefix, initialize, focusAfterLoad }) {
     const popup = window.DialogContent.attach(dialog);

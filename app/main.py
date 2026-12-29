@@ -1871,20 +1871,28 @@ def creatinine_clearance_page(request: Request):
     return _tool_page(request, "creatinine")
 
 
-@app.get("/tools/creatinine-clearance/{ptid}", response_class=HTMLResponse)
-def creatinine_clearance_form(request: Request, ptid: int):
-    """計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。
-    血清クレアチニン値は医師が入力する（i-MEDIC に無い）。計算はブラウザ側で行う。"""
+def _calc_form_source(ptid: int, failure_log: str):
+    """計算の断片が使う i-MEDIC の値（基本情報と、体重・身長の測定）。読めないときは、その応答を返す。
+    開くたびに読み、結果は保持しない。利用者が無いときは 404、接続できないときは 503 とテキストを返す。"""
     try:
-        basic = importer.fetch_basic(ptid)
-        measured = importer.fetch_body_measurements([ptid]).get(ptid, {})
+        return importer.fetch_basic(ptid), importer.fetch_body_measurements([ptid]).get(ptid, {})
     except LookupError as error:
         return PlainTextResponse(str(error), status_code=404)
     except psycopg2.Error:
-        logger.exception("クレアチニンクリアランスの i-MEDIC の読み取りに失敗しました")
+        logger.exception(failure_log)
         return PlainTextResponse(
             "i-MEDIC の値を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
         )
+
+
+@app.get("/tools/creatinine-clearance/{ptid}", response_class=HTMLResponse)
+def creatinine_clearance_form(request: Request, ptid: int):
+    """計算のフォームの断片（ポップアップに読み込む HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。
+    血清クレアチニン値は医師が入力する（i-MEDIC に無い）。計算はブラウザ側で行う。"""
+    source = _calc_form_source(ptid, "クレアチニンクリアランスの i-MEDIC の読み取りに失敗しました")
+    if isinstance(source, PlainTextResponse):
+        return source
+    basic, measured = source
     weight = measured.get("weight")
     weight_date = measured.get("weight_date") or ""
     return templates.TemplateResponse(request, "creatinine_clearance_form.html", {
@@ -1903,17 +1911,11 @@ def bmi_page(request: Request):
 
 @app.get("/tools/bmi/{ptid}", response_class=HTMLResponse)
 def bmi_form(request: Request, ptid: int):
-    """BMI の計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。体重・身長は開くたびに i-MEDIC の最新を読み、結果は保持しない。"""
-    try:
-        basic = importer.fetch_basic(ptid)
-        measured = importer.fetch_body_measurements([ptid]).get(ptid, {})
-    except LookupError as error:
-        return PlainTextResponse(str(error), status_code=404)
-    except psycopg2.Error:
-        logger.exception("BMI の計算の i-MEDIC の読み取りに失敗しました")
-        return PlainTextResponse(
-            "i-MEDIC の値を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
-        )
+    """BMI の計算のフォームの断片（ポップアップに読み込む HTML 断片。ページではない）。体重・身長は開くたびに i-MEDIC の最新を読み、結果は保持しない。"""
+    source = _calc_form_source(ptid, "BMI の計算の i-MEDIC の読み取りに失敗しました")
+    if isinstance(source, PlainTextResponse):
+        return source
+    basic, measured = source
     weight = measured.get("weight")
     weight_date = measured.get("weight_date") or ""
     height = measured.get("height")

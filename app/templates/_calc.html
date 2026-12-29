@@ -1,0 +1,18 @@
+{% import "_ui.html" as ui %}
+{# 計算の数値の入力欄（docs/adr/0031）。クレアチニンクリアランスの体重と BMI の体重・身長が使う。
+   key: 項目の名前（項目のキー・id の元。入力欄の id は key-input）。name: 送る名前・data-print-id。
+   input_attr: 入力欄の目印の属性名（動きの static/js/*.js が読む）。値は name。
+   value: 初期値（空文字なら空欄）。imported: i-MEDIC の値として印を付けるか。
+   source_attr: 測定日の表示の目印の属性名。source_date が空のときは測定日を表示しない。stale: 1か月以上前のとき札を付ける。 #}
+{% macro number_field(key, label, unit, name, value, imported, input_attr, source_attr="", source_date="", stale=false) -%}
+<div class="form-field kind-text{% if imported %} imported{% endif %}" data-key="{{ key }}" data-print-id="{{ name }}" id="{{ key }}">
+  <label class="field-label" for="{{ key }}-input">{{ label }}</label>
+  <div class="form-field__controls">
+    {% call ui.with_unit(unit) %}<input class="input input--num" id="{{ key }}-input" name="{{ name }}" type="text" inputmode="decimal" autocomplete="off"
+           value="{{ value }}" {{ input_attr }}="{{ name }}">{% endcall %}
+    {% if source_date %}
+    <span class="text-note" {{ source_attr }}>測定日 {{ source_date|ymd }}{% if stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</span>
+    {% endif %}
+  </div>
+</div>
+{%- endmacro %}

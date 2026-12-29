@@ -71,6 +71,7 @@ const result = () => document.querySelector("[data-copy-value-number]").textCont
 const button = () => document.querySelector("[data-copy-trigger]");
 const process = () => document.querySelector("[data-calc-process]");
 const calcValues = (name) => [...document.querySelectorAll(`[data-calc-value="${name}"]`)].map((el) => el.textContent);
+const fieldError = (key) => document.querySelector(`[data-msg-key="${key}"][data-msg-kind="error"]`);
 const reason = () => document.querySelector("[data-calc-reason]").textContent;
 const sourceHidden = (name) => document.querySelector(`[data-${name}-source]`).hidden;
 
@@ -146,7 +147,7 @@ describe("BMI popup", () => {
     expect(result()).toBe("22.2");
   });
 
-  it("shows no result, disables the copy button and names the field when a value is empty, not a number or zero", async () => {
+  it("shows no result and no copy when the height is empty or not a number, and marks the height", async () => {
     page({ weight: "50.0", height: "150.0" });
     await load();
 
@@ -156,12 +157,37 @@ describe("BMI popup", () => {
     expect(reason()).not.toBe("");
     expect(process().hidden).toBe(true);
 
+    type("height", "150.0");
+    expect(button().disabled).toBe(false);
+
     type("height", "abc");
+    expect(result()).toBe("");
     expect(button().disabled).toBe(true);
+    expect(fieldError("bmi-height")).not.toBeNull();
+  });
+
+  it("shows no result and no copy when the weight is zero, with a valid height, and marks the weight", async () => {
+    page({ weight: "50.0", height: "150.0" });
+    await load();
+    type("height", "150.0");
 
     type("weight", "0");
+
+    expect(result()).toBe("");
     expect(button().disabled).toBe(true);
-    expect(reason()).not.toBe("");
+    expect(fieldError("bmi-weight")).not.toBeNull();
+  });
+
+  it("shows no result and no copy when the height is zero, with a valid weight, and marks the height", async () => {
+    page({ weight: "50.0", height: "150.0" });
+    await load();
+    type("weight", "50.0");
+
+    type("height", "0");
+
+    expect(result()).toBe("");
+    expect(button().disabled).toBe(true);
+    expect(fieldError("bmi-height")).not.toBeNull();
   });
 
   it("recalculates the process and the result when a value changes", async () => {
