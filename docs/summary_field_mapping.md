@@ -294,3 +294,12 @@ i-MEDIC の処置記録（btbl_syoti など）は、定期的な処置の割り�
 
 - 初期値は、水曜日の 12:20「リハ迎え」と 15:00「リハ送り」で、利用者の欄の文はどちらも「(複数名・要確認)」である。
 - 出発時刻が同じ予定は、帳票の予定を先、リハ送迎を後にする。
+
+## 17. クレアチニンクリアランスの計算（Issue #366）
+
+従来は Excel `legacy/excel/calculate/calculate.xlsm` で計算し、結果をクリップボードにコピーしていた。esona では、ツールの固定の URL のページ（`/tools/creatinine-clearance/`、`app/templates/creatinine_clearance.html`）で利用者を選び、計算のポップアップ（フォームの断片は `/tools/creatinine-clearance/{ptid}`、`app/templates/creatinine_clearance_form.html`、動きは `app/static/js/creatinine-clearance.js`）で計算する。計算式は Excel と同じ Cockcroft-Gault 式（男性は (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)、女性は 0.85 を掛ける）。
+
+- 性別: `tbl_ptinf` の性別コード（`importer.fetch_basic` の `sex`）。i-MEDIC に無いときは計算しない。
+- 生年月日・年齢: `tbl_ptinf.pt_birthday`。年齢は画面を開いた日の満年齢。
+- 体重: 体重推移表と同じ読み方（`app/importer.py` の `fetch_body_measurements`、900000008 のみ、測定日の新しい方）。栄養アセスメントの体重と、Excel が使っていた LIFE の栄養・摂食嚥下の体重は使わない。測定日が1か月以上前のときは測定日の隣に「1か月以上前」を表示する。
+- 血清クレアチニン値: i-MEDIC に対応するデータは無く、医師が入力する（この画面だけの入力で、保存はしない）。

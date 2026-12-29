@@ -153,6 +153,16 @@ describe("rendered UI lint rules", () => {
         ),
       },
       {
+        name: "invalid-copy-value-label",
+        html: pageWith(
+          "",
+          [
+            sharedScripts,
+            '<div class="copy-value" data-ui="copy_value" data-copy-panel><label class="copy-value__field"><span class="copy-value__label">計算結果</span><output class="copy-value__value" data-copy-text>41.67mL/min</output></label><button type="button" class="btn btn--secondary" data-copy-trigger>コピーする</button></div>',
+          ].join(""),
+        ),
+      },
+      {
         name: "valid-copy-ui",
         html: pageWith(
           "",
@@ -169,15 +179,30 @@ describe("rendered UI lint rules", () => {
           ].join(""),
         ),
       },
+      {
+        name: "valid-copy-value-ui",
+        html: pageWith(
+          "",
+          [
+            sharedScripts,
+            '<div class="copy-value" data-ui="copy_value" data-copy-panel><label class="copy-value__field"><span class="copy-value__label">計算結果</span><output class="copy-value__value" data-copy-text>41.67mL/min</output></label><button type="button" class="btn btn--secondary" data-copy-trigger disabled>クリップボードにコピー</button></div>',
+          ].join(""),
+        ),
+      },
     ]);
 
     const invalidFindings = findings.filter((finding) => finding.page === "invalid-copy-ui");
     const validFindings = findings.filter((finding) => finding.page === "valid-copy-ui");
-    expect(invalidFindings.some((finding) => finding.message.includes("copy_panel shared component"))).toBe(true);
+    expect(invalidFindings.some((finding) => finding.message.includes("shared copy component"))).toBe(true);
     expect(invalidFindings.some((finding) => finding.message.includes('end with "クリップボードにコピー"'))).toBe(true);
     expect(invalidFindings.some((finding) => finding.message.includes("Ambiguous"))).toBe(true);
     expect(invalidFindings.length).toBeGreaterThanOrEqual(7);
     expect(validFindings).toEqual([]);
+    const validCopyValue = findings.filter((finding) => finding.page === "valid-copy-value-ui");
+    expect(validCopyValue).toEqual([]);
+    // copy_value の中のボタンが「コピーする」なら、ボタンの文言の規約違反として報告される（見逃したら失敗する）
+    const copyValueLabel = findings.filter((finding) => finding.page === "invalid-copy-value-label");
+    expect(copyValueLabel.some((finding) => finding.message.includes('end with "クリップボードにコピー"'))).toBe(true);
   });
 
   it("reports print structure elements that lack or repeat data-print-id", async () => {

@@ -455,6 +455,19 @@
   {% endif %}
 </section>
 {%- endmacro %}
+{# 編集させない短い値（計算結果など）を表示し、1回の操作でクリップボードへコピーする共通部品（動きは static/js/clipboard.js）。
+   label: 値の項目名。value が空（計算できない）のときは、コピーのボタンを無効にする。見た目は components.css の .copy-value。
+   値の要素は output（計算結果を表す標準の要素）。画面のスクリプトは data-copy-text の内容（textContent）を書き換える。 #}
+{% macro copy_value(label, value="", unit="") -%}
+<div class="copy-value no-print" data-ui="copy_value" data-copy-panel>
+  <label class="copy-value__field">
+    <span class="copy-value__label">{{ label }}</span>
+    <output class="copy-value__value" data-copy-text><span class="copy-value__number" data-copy-value-number>{{ value }}</span><span class="unit" data-copy-value-unit data-unit="{{ unit }}">{{ unit if value else "" }}</span></output>
+  </label>
+  {{ button("クリップボードにコピー", kind="secondary", attrs=('data-copy-trigger' ~ (' disabled' if not value else ''))) }}
+  <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
+</div>
+{%- endmacro %}
 {% macro dialog(id, label, content_id="", attrs="", content_attrs="", caller=none) %}
 <dialog class="dialog"{% if id %} id="{{ id }}"{% endif %} aria-label="{{ label }}" data-ui="dialog" {{ attrs|safe }}>
   {% if caller %}{{ caller("before_bar") }}{% endif %}

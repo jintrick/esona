@@ -1,0 +1,12 @@
+/* クレアチニンクリアランスの計算の計算式・計算過程。見た目の仕上げは行わない（構造と最小限の並び）。 */
+.calc-block { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.calc-block__label { font-size: var(--font-xs); color: var(--color-muted); font-weight: 600; }
+.calc-expr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.calc-expr__fraction { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.calc-expr__numerator,
+.calc-expr__denominator { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.calc-expr__term,
+.calc-expr__paren,
+.calc-expr__operator,
+.calc-expr__result { font-variant-numeric: tabular-nums; }
+.calc-expr__result { font-weight: 700; }

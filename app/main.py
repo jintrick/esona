@@ -1833,6 +1833,45 @@ def weight_card(request: Request, ptid: int):
     })
 
 
+@app.get("/tools/creatinine-clearance/", response_class=HTMLResponse)
+def creatinine_clearance_page(request: Request):
+    """クレアチニンクリアランスの計算の固定の URL のページ。本体に利用者選択を置き、行を押すとポップアップで計算を開く（docs/adr/0031）。"""
+    try:
+        picker = render_resident_choice(request, resident_picker.by_floor)
+    except psycopg2.Error:
+        logger.exception("クレアチニンクリアランスの利用者選択で、利用者の一覧を読み込めませんでした。")
+        return templates.TemplateResponse(request, "creatinine_clearance.html", {
+            "picker": None, "unreadable": True,
+        }, status_code=503)
+    return templates.TemplateResponse(request, "creatinine_clearance.html", {
+        "picker": picker, "unreadable": False,
+    })
+
+
+@app.get("/tools/creatinine-clearance/{ptid}", response_class=HTMLResponse)
+def creatinine_clearance_form(request: Request, ptid: int):
+    """計算のフォームの断片（ポップアップに入れる HTML 断片。ページではない）。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。
+    血清クレアチニン値は医師が入力する（i-MEDIC に無い）。計算はブラウザ側で行う。"""
+    try:
+        basic = importer.fetch_basic(ptid)
+        measured = importer.fetch_body_measurements([ptid]).get(ptid, {})
+    except LookupError as error:
+        return PlainTextResponse(str(error), status_code=404)
+    except psycopg2.Error:
+        logger.exception("クレアチニンクリアランスの i-MEDIC の読み取りに失敗しました")
+        return PlainTextResponse(
+            "i-MEDIC の値を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
+        )
+    weight = measured.get("weight")
+    weight_date = measured.get("weight_date") or ""
+    return templates.TemplateResponse(request, "creatinine_clearance_form.html", {
+        "basic": basic,
+        "weight": weight_list.round_weight(weight) if weight is not None else None,
+        "weight_date": weight_date,
+        "stale": bool(weight_date) and weight_list.is_stale(weight_date, japan_today()),
+    })
+
+
 _DAYCARE_VIEWS = ("pending", "done")
 
 
@@ -3182,6 +3221,7 @@ STYLEGUIDE_PAGES: tuple[StyleguidePage, ...] = (
     StyleguidePage("summary-table", "summary_table（保存済みの帳票の記録の表）", "共通部品", "styleguide/summary-table.html", _SG_BASE_CSS),
     StyleguidePage("kv-table", "kv-table（見出しと値の表）", "共通部品", "styleguide/kv-table.html", _SG_BASE_CSS),
     StyleguidePage("copy-panel", "copy_panel（連絡文をクリップボードにコピーするパネル）", "共通部品", "styleguide/copy-panel.html", _SG_BASE_CSS),
+    StyleguidePage("copy-value", "copy_value（編集しない値をクリップボードにコピーする）", "共通部品", "styleguide/copy-value.html", _SG_BASE_CSS),
     StyleguidePage("field-messages", "行の下に出す・FormMessages（入力行の誤りと警告）", "帳票入力部品", "styleguide/field-messages.html", _SG_FORM_CSS),
     StyleguidePage("form-controls", "入力欄・選択肢", "帳票入力部品", "styleguide/form-controls.html", _SG_FORM_CSS),
     StyleguidePage("saved-record-choice", "saved_record_choice（ほかの帳票の記録を選んで写す）", "帳票入力部品", "styleguide/saved-record-choice.html", _SG_FORM_CSS),

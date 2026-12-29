@@ -179,6 +179,12 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     calendars_visits = get_page("calendars-visits", "/calendars/visits")
     get_page("resident-detail", f"/residents/{ptid}")
     get_page("resident-list", "/residents/")
+    creatinine_page = get_page("creatinine-clearance", "/tools/creatinine-clearance/")
+    # クレアチニンクリアランスのポップアップに計算のフォームの断片を入れた状態も検査する（ptid は利用者の名簿にある人）
+    creatinine_form = client.get(f"/tools/creatinine-clearance/{ptid}")
+    assert creatinine_form.status_code == 200
+    pages.append({"name": "creatinine-clearance-dialog",
+                  "html": _insert_into_empty_element(creatinine_page, "creatinine-clearance-content", creatinine_form.text)})
     weight_list = get_page("weight-list", "/weights/")
     # 体重推移表のポップアップにカードの断片を入れた状態も検査する（ptid は利用者の名簿にある人）
     weight_card = client.get(f"/weights/{ptid}")

@@ -1,0 +1,8 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("copy_value（編集しない値をクリップボードにコピーする）") %}
+  {{ ui.copy_value("見本の計算結果", "41.67", "mL/min") }}
+  {{ ui.copy_value("計算できないときの見本（値が無いため、ボタンは無効）", "", "mL/min") }}
+  <pre class="sg-code">{% raw %}{{ ui.copy_value("計算結果", value, "mL/min") }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}
