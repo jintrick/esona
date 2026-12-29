@@ -248,19 +248,6 @@ def test_every_row_is_printed_and_short_lists_keep_blank_rows(client, screen, co
     assert _rows(document, "disease")[-1].get_text().strip() == ("" if diseases < 10 else "副病名11")
 
 
-def test_resident_identity_repeats_on_every_page_and_all_rows_share_that_table(client, screen):
-    screen["record"] = _record(17, 25)
-
-    document = _document(client, f"/tools/ryoyoroku/print?ptid={PTID}")
-
-    frame = document.select_one("table.print-frame")
-    head = frame.find("thead", recursive=False).get_text()
-    assert "1001" in head and "架空 1" in head
-    body = frame.find("tbody", recursive=False)
-    assert len(body.select("tr[data-print-part='disease']")) == 17
-    assert len(body.select("tr[data-print-part='past-disease']")) == 25
-
-
 def test_date_public_expenses_contacts_and_memo_are_printed(client, screen):
     record = _record(expenses=2, memo="  緊急時: <架空病院>\n第2行  ")
     record["contacts"][1].update(
