@@ -25,11 +25,14 @@ function page({ sex = "男", age = "80", initialWeight = "50.0", weight = "50.0"
       </div>
       <p data-creatinine-reason></p>
       <div data-creatinine-caution hidden>注意</div>
-      <section data-copy-panel>
+      <div class="copy-value" data-ui="copy_value" data-copy-panel>
+        <label class="copy-value__field">
+          <span class="copy-value__label">クレアチニンクリアランス（mL/min）</span>
+          <output class="copy-value__value" data-copy-text></output>
+        </label>
         <button type="button" data-copy-trigger disabled>クリップボードにコピー</button>
         <span data-copy-status></span>
-        <textarea data-copy-text readonly></textarea>
-      </section>
+      </div>
     </div>`;
 }
 
@@ -38,7 +41,7 @@ const type = (name, value) => {
   input(name).value = value;
   input(name).dispatchEvent(new Event("input", { bubbles: true }));
 };
-const result = () => document.querySelector("[data-copy-text]").value;
+const result = () => document.querySelector("[data-copy-text]").textContent;
 const button = () => document.querySelector("[data-copy-trigger]");
 const reason = () => document.querySelector("[data-creatinine-reason]").textContent;
 const caution = () => document.querySelector("[data-creatinine-caution]").hidden;
@@ -116,6 +119,32 @@ describe("creatinine clearance", () => {
     type("creatinine", "1.0");
 
     expect(result()).toBe("35.47mL/min");
+  });
+
+  it("accepts a number with the integer or the decimal part omitted", async () => {
+    // (140 − 80) × 50.0 ÷ (72 × 0.5) = 83.333… → 83.33
+    page({ sex: "男", age: "80", weight: "50.0" });
+    await load();
+
+    type("creatinine", ".5");
+    expect(result()).toBe("83.33mL/min");
+
+    type("creatinine", "．５");
+    expect(result()).toBe("83.33mL/min");
+
+    type("creatinine", "1.");
+    expect(result()).toBe("41.67mL/min");
+  });
+
+  it("rejects a lone decimal point as a field error", async () => {
+    page({ sex: "男", age: "80", weight: "50.0" });
+    await load();
+
+    type("creatinine", ".");
+
+    expect(fieldError("creatinine")).not.toBeNull();
+    expect(result()).toBe("");
+    expect(button().disabled).toBe(true);
   });
 
   it("shows the caution only below 0.6 mg/dL", async () => {

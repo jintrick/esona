@@ -35,6 +35,26 @@ afterEach(() => {
 });
 
 describe("clipboard copy", () => {
+  it("copies the text of a copy_value output element", async () => {
+    document.body.innerHTML = `
+      <div class="copy-value" data-ui="copy_value" data-copy-panel>
+        <label class="copy-value__field"><span>クレアチニンクリアランス（mL/min）</span><output data-copy-text>41.67mL/min</output></label>
+        <button type="button" data-copy-trigger>クリップボードにコピー</button>
+        <span class="copy-panel__status" data-copy-status role="status"></span>
+      </div>`;
+    window.CopyPanel.initialize();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    document.querySelector("[data-copy-trigger]").click();
+
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("41.67mL/min"));
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-copy-status]").classList.contains("copy-panel__status--ok")).toBe(true),
+    );
+  });
+
   it("copies via navigator.clipboard in a secure context and shows status", async () => {
     renderCopyPanel();
     const writeText = vi.fn().mockResolvedValue(undefined);

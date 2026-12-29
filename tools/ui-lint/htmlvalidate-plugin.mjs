@@ -353,33 +353,37 @@ export class ResonaUiRule extends Rule {
         }
       }
 
+      // クリップボードにコピーする操作は、copy_panel（連絡文）か copy_value（編集しない値）で作る。
+      const copyComponentSelector = '[data-ui="copy_panel"], [data-ui="copy_value"]';
+      const copyComponents = new Set(["copy_panel", "copy_value"]);
+
       for (const panel of document.querySelectorAll("[data-copy-panel]")) {
         if (isCodeSample(panel)) continue;
-        if (attributeValue(panel, "data-ui") !== "copy_panel") {
-          report(this, panel, "Clipboard copy panel must use the copy_panel shared component");
+        if (!copyComponents.has(attributeValue(panel, "data-ui"))) {
+          report(this, panel, "Clipboard copy panel must use a shared copy component (copy_panel or copy_value)");
         }
       }
 
       for (const trigger of document.querySelectorAll("[data-copy-trigger]")) {
         if (isCodeSample(trigger)) continue;
-        if (!trigger.closest('[data-ui="copy_panel"]')) {
-          report(this, trigger, "Clipboard copy button must use the copy_panel shared component");
+        if (!trigger.closest(copyComponentSelector)) {
+          report(this, trigger, "Clipboard copy button must use a shared copy component (copy_panel or copy_value)");
         }
       }
 
-      for (const panel of document.querySelectorAll('[data-ui="copy_panel"]')) {
+      for (const panel of document.querySelectorAll(copyComponentSelector)) {
         if (isCodeSample(panel)) continue;
         const trigger = panel.querySelector("[data-copy-trigger]");
         const label = trigger ? (trigger.textContent ?? "").trim() : "";
         if (!trigger || !label.endsWith("クリップボードにコピー")) {
-          report(this, trigger ?? panel, 'copy_panel button must end with "クリップボードにコピー"');
+          report(this, trigger ?? panel, 'copy component button must end with "クリップボードにコピー"');
         }
       }
 
       for (const button of document.querySelectorAll(
         'button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"], .btn',
       )) {
-        if (isCodeSample(button) || button.closest('[data-ui="copy_panel"]')) continue;
+        if (isCodeSample(button) || button.closest(copyComponentSelector)) continue;
         const label = nodeTagName(button) === "input"
           ? attributeValue(button, "value")
           : `${button.textContent ?? ""} ${attributeValue(button, "aria-label")}`;

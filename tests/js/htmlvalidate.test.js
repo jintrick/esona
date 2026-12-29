@@ -149,6 +149,7 @@ describe("rendered UI lint rules", () => {
             '<section class="panel copy-panel" data-ui="copy_panel" data-copy-panel><button type="button" class="btn" data-copy-trigger>コピーする</button></section>',
             '<p>保存すると連絡文をコピーできます。</p>',
             '<button type="button" class="btn" aria-label="結果をコピー">実行</button>',
+            '<div class="copy-value" data-ui="copy_value" data-copy-panel><label class="copy-value__field"><span class="copy-value__label">計算結果</span><output class="copy-value__value" data-copy-text>41.67mL/min</output></label><button type="button" class="btn btn--secondary" data-copy-trigger>コピーする</button></div>',
           ].join(""),
         ),
       },
@@ -169,15 +170,27 @@ describe("rendered UI lint rules", () => {
           ].join(""),
         ),
       },
+      {
+        name: "valid-copy-value-ui",
+        html: pageWith(
+          "",
+          [
+            sharedScripts,
+            '<div class="copy-value" data-ui="copy_value" data-copy-panel><label class="copy-value__field"><span class="copy-value__label">計算結果</span><output class="copy-value__value" data-copy-text>41.67mL/min</output></label><button type="button" class="btn btn--secondary" data-copy-trigger disabled>クリップボードにコピー</button></div>',
+          ].join(""),
+        ),
+      },
     ]);
 
     const invalidFindings = findings.filter((finding) => finding.page === "invalid-copy-ui");
     const validFindings = findings.filter((finding) => finding.page === "valid-copy-ui");
-    expect(invalidFindings.some((finding) => finding.message.includes("copy_panel shared component"))).toBe(true);
+    expect(invalidFindings.some((finding) => finding.message.includes("shared copy component"))).toBe(true);
     expect(invalidFindings.some((finding) => finding.message.includes('end with "クリップボードにコピー"'))).toBe(true);
     expect(invalidFindings.some((finding) => finding.message.includes("Ambiguous"))).toBe(true);
     expect(invalidFindings.length).toBeGreaterThanOrEqual(7);
     expect(validFindings).toEqual([]);
+    const validCopyValue = findings.filter((finding) => finding.page === "valid-copy-value-ui");
+    expect(validCopyValue).toEqual([]);
   });
 
   it("reports print structure elements that lack or repeat data-print-id", async () => {

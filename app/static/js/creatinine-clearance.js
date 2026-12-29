@@ -24,10 +24,12 @@
   function parse(raw) {
     const text = String(raw ?? "").normalize("NFKC").trim();
     if (text === "") return { state: "empty" };
-    const match = /^(-?)([0-9]+)(?:\.([0-9]+))?$/.exec(text);
+    // 整数部か小数部の一方の省略（.5・5.）は受け付ける（app/value_parsing.py の parse_number_value と同じ）
+    const match = /^(-?)(?:([0-9]+)(?:\.([0-9]*))?|\.([0-9]+))$/.exec(text);
     if (!match) return { state: "invalid" };
-    const fraction = match[3] ?? "";
-    const digits = BigInt(match[1] ? "-" + match[2] + fraction : match[2] + fraction);
+    const whole = match[2] ?? "";
+    const fraction = match[3] ?? match[4] ?? "";
+    const digits = BigInt(match[1] ? "-" + (whole + fraction || "0") : (whole + fraction || "0"));
     if (digits <= BigInt(0)) return { state: "nonpositive" };
     return { state: "ok", digits, scale: fraction.length };
   }
@@ -93,7 +95,7 @@
   }
 
   function showResult(text) {
-    resultText.value = text;
+    resultText.textContent = text;
     resultButton.disabled = text === "";
     if (resultStatus) resultStatus.textContent = "";
   }

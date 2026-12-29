@@ -281,6 +281,12 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 .copy-panel__bytes { font-size: var(--font-xs); color: var(--color-muted); }
 .copy-panel__bytes--over-limit { color: var(--color-danger); font-weight: 700; }
 
+/* --- 編集しない値のコピー（ui.copy_value）。印刷では no-print（base.css）で隠す --- */
+.copy-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.copy-value__field { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.copy-value__label { font-weight: 600; }
+.copy-value__value { font-size: var(--font-lg); font-weight: 700; }
+
 /* --- トースト通知（static/js/toast.js） --- */
 .toast-region { position: fixed; top: var(--space-3); right: var(--space-3); z-index: 1000; display: flex; flex-direction: column; gap: var(--space-2); width: min(24rem, calc(100% - var(--space-4))); max-height: calc(100% - var(--space-4)); overflow: auto; }
 .toast { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2); border: var(--border-width-thin) solid; border-left-width: var(--border-width-thick); border-radius: var(--radius-sm); font-size: var(--font-sm); }

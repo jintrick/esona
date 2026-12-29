@@ -48,7 +48,7 @@
   <p class="text-note" data-creatinine-reason aria-live="polite"></p>
   <div data-creatinine-caution hidden>{{ ui.message("warning", "血清クレアチニン値が0.6未満の場合、クレアチニンクリアランスが腎機能を正しく反映しない可能性があります。") }}</div>
 
-  {{ ui.copy_panel("クレアチニンクリアランス（mL/min）", "", target="", button_attrs="disabled", rows=1, readonly=true, placeholder="計算できると、ここに結果が表示されます。", failure_message="クリップボードにコピーできませんでした。結果を選択してクリップボードにコピーしてください。") }}
+  {{ ui.copy_value("クレアチニンクリアランス（mL/min）") }}
 </div>
 <script src="{{ static('js/creatinine-clearance.js') }}" defer></script>
 {% endif %}

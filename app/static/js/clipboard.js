@@ -81,14 +81,11 @@
     return copied;
   }
 
-  // 失敗時の文言は、コピーする欄の data-copy-failure-message で変えられる（省略時は連絡文の文言）
-  function reportResult(status, copied, textElement) {
+  function reportResult(status, copied) {
     if (copied) {
       setStatus(status, "クリップボードにコピーしました", "ok");
     } else {
-      const message = textElement?.dataset.copyFailureMessage
-        || "クリップボードにコピーできませんでした。連絡文を選択してクリップボードにコピーしてください。";
-      setStatus(status, message, "error");
+      setStatus(status, "クリップボードにコピーできませんでした。連絡文を選択してクリップボードにコピーしてください。", "error");
     }
   }
 
@@ -113,13 +110,13 @@
 
     if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       navigator.clipboard.writeText(text).then(
-        () => reportResult(status, true, textElement),
-        () => reportResult(status, copyWithExecCommand(text, container), textElement),
+        () => reportResult(status, true),
+        () => reportResult(status, copyWithExecCommand(text, container)),
       );
       return;
     }
 
-    reportResult(status, copyWithExecCommand(text, container), textElement);
+    reportResult(status, copyWithExecCommand(text, container));
   });
 
   if (document.readyState === "loading") {
