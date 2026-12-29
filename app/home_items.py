@@ -30,6 +30,7 @@ SECTIONS: tuple[HomeSection, ...] = (
     HomeSection("journal", "日誌", "document"),
     HomeSection("daycare", "デイケア", "document"),
     HomeSection("resident", "利用者", "person"),
+    HomeSection("tool", "ツール", "document"),
     HomeSection("setting", "設定"),
 )
 
@@ -71,6 +72,8 @@ def home_items() -> tuple[HomeItem, ...]:
         HomeItem("page:icon_settings", "ページアイコン設定", "setting", href="/settings/icons"),
         HomeItem("page:home_group_settings", "グループの設定", "setting", href="/settings/home-groups"),
         HomeItem("page:rehab_transport_settings", "リハ送迎の設定", "setting", href="/settings/rehab-transport"),
+        HomeItem("tool:creatinine_clearance", "クレアチニンクリアランスの計算", "tool",
+                 picker_url="/tools/creatinine-clearance/pick"),
     )
 
 

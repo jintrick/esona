@@ -1833,6 +1833,41 @@ def weight_card(request: Request, ptid: int):
     })
 
 
+@app.get("/tools/creatinine-clearance/pick", response_class=HTMLResponse)
+def creatinine_clearance_pick(request: Request):
+    """ホームのポップアップに入れる利用者選択（HTML 断片。ページではない）。選ぶと、その利用者の計算の画面へ移る。"""
+    try:
+        picker = render_resident_choice(request, resident_picker.by_floor)
+    except psycopg2.Error:
+        logger.exception("クレアチニンクリアランスの利用者選択で、利用者の一覧を読み込めませんでした。")
+        return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
+    return templates.TemplateResponse(request, "creatinine_clearance_picker.html", {"picker": picker})
+
+
+@app.get("/tools/creatinine-clearance/{ptid}", response_class=HTMLResponse)
+def creatinine_clearance_page(request: Request, ptid: int):
+    """クレアチニンクリアランスの計算。性別・生年月日・体重は開くたびに i-MEDIC から読み、結果は保持しない。
+    血清クレアチニン値は医師が入力する（i-MEDIC に無い）。計算はブラウザ側で行う。"""
+    try:
+        basic = importer.fetch_basic(ptid)
+        measured = importer.fetch_body_measurements([ptid]).get(ptid, {})
+    except LookupError as error:
+        raise HTTPException(404, str(error))
+    except psycopg2.Error:
+        logger.exception("クレアチニンクリアランスの i-MEDIC の読み取りに失敗しました")
+        return templates.TemplateResponse(request, "creatinine_clearance.html", {
+            "ptid": ptid, "basic": {}, "unreadable": True,
+        }, status_code=503)
+    weight = measured.get("weight")
+    weight_date = measured.get("weight_date") or ""
+    return templates.TemplateResponse(request, "creatinine_clearance.html", {
+        "ptid": ptid, "basic": basic, "unreadable": False,
+        "weight": weight_list.round_weight(weight) if weight is not None else None,
+        "weight_date": weight_date,
+        "stale": bool(weight_date) and weight_list.is_stale(weight_date, japan_today()),
+    })
+
+
 _DAYCARE_VIEWS = ("pending", "done")
 
 

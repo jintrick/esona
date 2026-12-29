@@ -32,6 +32,11 @@ def _round(value: Decimal, unit: Decimal) -> Decimal:
     return value.quantize(unit, rounding=ROUND_HALF_UP)
 
 
+def round_weight(weight: Decimal) -> Decimal:
+    """体重を小数第1位へ四捨五入する（体重推移表の表示と同じ丸め）。"""
+    return _round(weight, ONE_PLACE)
+
+
 def _change(diff: Decimal | None) -> str:
     if not diff:
         return ""
