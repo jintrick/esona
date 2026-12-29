@@ -2,20 +2,65 @@
 {% import "_ui.html" as ui %}
 {% block title %}{{ basic.name or "" }} 様{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/", "person"), (ui.resident_label(basic.resident_number, basic.name or ""), none)]) }}{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/prescriptions.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calc.css') }}"><link rel="stylesheet" href="{{ static('css/pages/prescriptions.css') }}"><link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
 {% block main %}
-{{ ui.page_title((basic.name or "") ~ " 様", (basic.kana or "") ~ "　ID " ~ (basic.resident_number or "")) }}
-<p>{{ basic.sex or "" }}　{{ basic.birth_date|wareki }}{% if basic.age is not none %}（{{ basic.age }}歳）{% endif %}　{{ basic.care_level or "" }}</p>
+{{ ui.page_title((basic.name or "") ~ " 様", "ID " ~ (basic.resident_number or "")) }}
+{# 本人確認に使う情報。枠に分けず、見出しの直下に置く。 #}
+<table class="kv-table">
+  <tr>
+    <th class="field-label">フリガナ</th><td class="field-value">{{ basic.kana or "" }}</td>
+    <th class="field-label">性別</th><td class="field-value">{{ basic.sex or "" }}</td>
+    <th class="field-label">生年月日</th><td class="field-value">{{ basic.birth_date|wareki }}</td>
+    <th class="field-label">年齢</th><td class="field-value">{% if basic.age is not none %}{% call ui.with_unit("歳") %}{{ basic.age }}{% endcall %}{% endif %}</td>
+    <th class="field-label">要介護度</th><td class="field-value">{{ basic.care_level or "" }}</td>
+    <th class="field-label">入所日</th><td class="field-value">{{ basic.admission_date|ymd }}</td>
+    {% if basic.discharge_date %}<th class="field-label">退所日</th><td class="field-value">{{ basic.discharge_date|ymd }}</td>{% endif %}
+  </tr>
+</table>
 
-{% call ui.toolbar() %}
-  {% for key, f in forms.items() if f.show_in_resident %}
-    {#- 帳票ごとの一覧へ移る（新規作成も既存の記録もそこから。記録が無い帳票でも同じ）。 #}
-    {{ ui.button(f.title, href=form_records_url(key, ptid), kind="secondary") }}
-  {% endfor %}
-  {{ ui.button("処方薬の一覧", kind="secondary", attrs='data-prescriptions-open="' ~ ptid ~ '"') }}
+{% call ui.panel("家族・連絡先", "person") %}
+  {% if family_contacts %}
+  <table class="data-table">
+    <thead><tr><th>氏名</th><th>続柄</th><th>電話番号</th><th>住所</th></tr></thead>
+    <tbody>
+    {% for contact in family_contacts %}
+      <tr>
+        <td>{{ contact.name }}{% if contact.is_primary_caregiver %} {{ ui.badge("主介護者") }}{% endif %}</td>
+        <td>{{ contact.relationship or "" }}</td>
+        <td>{{ contact.phones|join("、") }}</td>
+        <td>{{ contact.address }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-note">i-MEDIC に家族・連絡先の登録がありません。</p>
+  {% endif %}
+{% endcall %}
+
+{% call ui.panel("帳票の作成", "document") %}
+  {% call ui.toolbar() %}
+    {% for key, f in forms.items() %}
+      {#- 帳票ごとの一覧へ移る（新規作成も既存の記録もそこから。記録が無い帳票でも同じ）。 #}
+      {{ ui.button(f.title, href=form_records_url(key, ptid), kind="secondary") }}
+    {% endfor %}
+  {% endcall %}
+{% endcall %}
+
+{% call ui.panel("ツール", "document") %}
+  {% call ui.toolbar() %}
+    {{ ui.button("処方薬の一覧", kind="secondary", attrs='data-prescriptions-open="' ~ ptid ~ '"') }}
+    {{ ui.button("体重推移表", kind="secondary", attrs='data-weight-open="' ~ ptid ~ '"') }}
+    {{ ui.button("クレアチニンクリアランスの計算", kind="secondary", attrs='data-creatinine-open="' ~ ptid ~ '"') }}
+    {{ ui.button("BMIの計算", kind="secondary", attrs='data-bmi-open="' ~ ptid ~ '"') }}
+  {% endcall %}
 {% endcall %}
 {% include "_prescriptions_popup.html" %}
+{% include "_weight_card_popup.html" %}
+{% include "_creatinine_clearance_popup.html" %}
+{% include "_bmi_popup.html" %}
 
-<h2>作成済みのサマリー</h2>
-{{ ui.summary_table(summaries, ptid, summary_forms) }}
+{% call ui.panel("作成済みの帳票", "document") %}
+  {{ ui.summary_table(summaries, ptid, summary_forms, empty="この方の帳票はまだありません。") }}
+{% endcall %}
 {% endblock %}

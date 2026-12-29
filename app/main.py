@@ -830,6 +830,7 @@ def resident(request: Request, ptid: int):
     summaries = [row for row in store.list_for_resident(ptid) if row["form_type"] in summary_forms]
     return templates.TemplateResponse(request, "resident.html", {
         "ptid": ptid, "basic": basic, "summaries": summaries, "forms": forms,
+        "family_contacts": importer.fetch_family_contacts(ptid),
         "summary_forms": summary_forms,
     })
 
@@ -1739,8 +1740,8 @@ def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: s
 
 @app.get("/residents/", response_class=HTMLResponse)
 def pick_resident(request: Request, ward: str | None = None):
-    """利用者を選ぶ。選ぶと、その方のページ（サマリーの履歴）へ進む。ward はフロアの URL 指定（無ければ覚えたフロア）。"""
-    return _picker(request, title="利用者を選ぶ", crumb="利用者一覧", lead="選ぶと、その方のサマリーの履歴を開きます",
+    """利用者を選ぶ。選ぶと、その方のページへ進む。ward はフロアの URL 指定（無ければ覚えたフロア）。"""
+    return _picker(request, title="利用者を選ぶ", crumb="利用者一覧", lead="選ぶと、その方のページを開きます",
                    href_base="/residents/", url_ward=ward)
 
 
@@ -1831,6 +1832,7 @@ def weight_card(request: Request, ptid: int):
     card = weight_list.build_card(history, height)
     return templates.TemplateResponse(request, "weight_card.html", {
         "person": person, "room_bed": weight_list.room_bed(person), "card": card,
+        "stale": weight_list.is_latest_stale(person, card["latest"], japan_today()),
     })
 
 

@@ -236,6 +236,11 @@ def _chart(key: str, period: Sequence[Mapping[str, Any]], latest: dt.date) -> di
     }
 
 
+def is_latest_stale(person: Mapping[str, Any], latest: Mapping[str, Any] | None, today: dt.date) -> bool:
+    """カードと印刷で、最新の測定に「1か月以上前」の札を付けるか。在所中の人だけが対象。"""
+    return bool(person["in_residence"] and latest is not None and is_stale(latest["date"], today))
+
+
 def build_card(history: Sequence[Mapping[str, Any]], height: Decimal | None) -> dict[str, Any]:
     """1人分のカード。history は fetch_weight_history の結果（測定日の古い順）、height は最新の身長。
 
@@ -295,7 +300,7 @@ def print_cards(people: Sequence[Mapping[str, Any]], histories: Mapping[int, Seq
             "room": person.get("room") or "",
             "bed": person.get("bed") or "",
             "in_residence": bool(person["in_residence"]),
-            "stale": bool(person["in_residence"] and latest is not None and is_stale(latest["date"], today)),
+            "stale": is_latest_stale(person, latest, today),
             "latest": latest,
             "ranges": card["ranges"],
             "period": selected,

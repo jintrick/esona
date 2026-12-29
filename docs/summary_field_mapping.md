@@ -32,6 +32,7 @@
 |---|---|---|---|
 | 氏名・フリガナ・生年月日・年齢・性別・住所 | `tbl_ptinf` | 193 | 既存 `sql/facesheet_complete.sql` |
 | キーパーソン（氏名・続柄・電話1） | `ktbl_ptprofile` + `ktbl_zokugara_m` | 193 | 同上。電話2は未取得 |
+| 家族・連絡先（利用者のページ。氏名・続柄・電話1〜3・住所・主介護者） | `ktbl_ptprofile` の介護者1〜3 + `ktbl_zokugara_m` | 194 | `sql/resident_family_contacts.sql`。2人目は183名、3人目は96名に登録がある。家族の情報は、i-MEDIC の「要介護者台帳」の画面で、生年月日・性別と同じ所に記載されている（2026-12-29 確認）。この画面と表の対応は、列の構成からの推定 |
 | 現病名と開始日（最大10件） | `mtbl_byoreki` + `mtbl_byomei_all` | | 既存SQLは1行に集約しているため、1件ずつ返すSQLが必要 |
 | 既往歴と年月（最大10件） | `ktbl_ptbyoreki` | | 同上 |
 | 入所期間 | `tbl_inout` | | 既存SQL |

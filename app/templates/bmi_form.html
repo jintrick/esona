@@ -6,7 +6,7 @@
    計算の動きは static/js/bmi.js（断片ごとに初期化する）。 #}
 {{ calc.title("BMIの計算", basic) }}
 <div class="calc-form" data-bmi data-initial-weight="{{ weight if weight is not none else '' }}" data-initial-height="{{ height if height is not none else '' }}">
-  <div class="field-group" data-print-id="group-measurements">
+  <div class="field-group" data-print-id="group-bmi-measurements">
     <div class="field-group__fields">
       {{ calc.number_field("bmi-weight", "体重", "kg", "weight", weight if weight is not none else "", weight is not none,
                            "data-calc-input", "data-weight-source", weight_date if weight is not none else "", stale) }}

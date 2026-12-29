@@ -62,6 +62,19 @@ describe("weight card dialog", () => {
     expect(dialog.querySelector(".dialog__title")).toBeNull();
   });
 
+  it("opens the resident's card from a button on a page without the list", async () => {
+    const dialog = listPage();
+    document.getElementById("weight-list").outerHTML = '<button type="button" data-weight-open="2">体重推移表</button>';
+    const fetchMock = vi.fn().mockResolvedValue(okResponse(cardHtml("架空 2")));
+    vi.stubGlobal("fetch", fetchMock);
+    await loadScripts();
+
+    document.querySelector("[data-weight-open]").click();
+    await vi.waitFor(() => expect(dialog.open).toBe(true));
+
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/weights/2");
+  });
+
   it("keeps the chosen period for the next card and resets to one month on a new page", async () => {
     const dialog = listPage();
     const content = dialog.querySelector("#weight-card-content");

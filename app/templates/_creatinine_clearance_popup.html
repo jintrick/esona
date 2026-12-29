@@ -1,6 +1,8 @@
 {% import "_ui.html" as ui %}
 {# クレアチニンクリアランスの計算のポップアップ（部品）。利用者を1人指定すれば、どのページからでも開ける（docs/adr/0031）。
    このテンプレートを含めると、static/js/creatinine-clearance.js も読み込まれ、window.CreatinineClearance.open(利用者の ptid) で開ける。
+   ページに置いた data-creatinine-open="利用者の ptid" のボタンからも開く。
+   このテンプレートを含めるページは、css/pages/summary-form.css と css/pages/calc.css を page_css で読み込む。
    見出しと本文は、読み込んだ断片（creatinine_clearance_form.html）が持つ。 #}
 {{ ui.dialog("creatinine-clearance-dialog", "クレアチニンクリアランスの計算", content_id="creatinine-clearance-content", content_attrs='data-creatinine-url-prefix="/tools/creatinine-clearance/"') }}
 <script src="{{ static('js/calc-popup.js') }}" defer></script>

@@ -89,4 +89,9 @@
       focusAfterLoad,
     }),
   };
+
+  // ページに置いたボタン（data-bmi-open="利用者の ptid"）から開く。
+  for (const button of document.querySelectorAll('[data-bmi-open]')) {
+    button.addEventListener('click', () => window.Bmi.open(Number(button.dataset.bmiOpen)));
+  }
 })();

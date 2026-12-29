@@ -446,6 +446,23 @@ def card_readings(monkeypatch):
     return readings, measurements
 
 
+@pytest.mark.parametrize("ptid, today, expected", [
+    (1, dt.date(2026, 10, 9), False),
+    (1, dt.date(2026, 10, 10), True),
+    (3, dt.date(2026, 10, 10), False),   # 退所した人には付けない
+])
+def test_weight_card_marks_only_the_stale_latest_date(card_readings, monkeypatch, ptid, today, expected):
+    readings, _ = card_readings
+    readings[3] = readings[1]
+    monkeypatch.setattr(main, "japan_today", lambda: today)
+    with TestClient(main.app) as client:
+        card = BeautifulSoup(client.get(f"/weights/{ptid}").text, "html.parser")
+
+    latest, previous = card.select(".weight-facts__date")
+    assert ("1か月以上前" in latest.get_text()) is expected
+    assert "1か月以上前" not in previous.get_text()
+
+
 def test_weight_card_matches_the_list_row_and_shows_selected_period_only(card_readings):
     with TestClient(main.app) as client:
         listing = BeautifulSoup(client.get("/weights/", params={"ward": "2Fフロア"}).text, "html.parser")

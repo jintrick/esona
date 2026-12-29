@@ -862,3 +862,15 @@ def test_blood_pressure_inputs_reject_non_numeric_and_non_finite_values():
     assert "vital_bp_systolic" not in finite_errors
     assert infinite.get("vital_bp_diastolic") is None
     assert "vital_bp_diastolic" in infinite_errors
+
+
+def test_family_contacts_drop_blanks_and_repeated_phone_numbers(monkeypatch):
+    row = {"name": " 架空 花子 ", "relationship": "長女", "is_primary_caregiver": True,
+           "tel1": "000-1", "tel2": "000-1", "tel3": " ", "address1": "架空市", "address2": None}
+    monkeypatch.setattr(importer.db, "imedic_query", lambda *_args, **_params: [row])
+
+    [contact] = importer.fetch_family_contacts(1)
+
+    assert contact["name"] == "架空 花子"
+    assert contact["phones"] == ["000-1"]
+    assert contact["address"] == "架空市"
