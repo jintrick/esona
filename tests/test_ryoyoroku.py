@@ -331,5 +331,6 @@ def test_home_item_and_resident_page_open_the_same_document(client, screen, monk
     assert resident.select_one(f"[data-ryoyoroku-open='{PTID}']") is not None
     assert resident.select_one("#ryoyoroku-dialog") is not None
     fragment = BeautifulSoup(client.get(f"/tools/ryoyoroku/{PTID}").text, "html.parser")
-    link = fragment.select_one("a[href^='/tools/ryoyoroku/print']")
-    assert "架空 1" in _document(client, link["href"]).get_text()
+    button = fragment.select_one("button[data-ryoyoroku-print]")
+    assert fragment.select_one("a[href^='/tools/ryoyoroku/print']") is None
+    assert "架空 1" in _document(client, button["data-ryoyoroku-print"]).get_text()

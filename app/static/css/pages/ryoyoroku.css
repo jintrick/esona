@@ -1,8 +1,11 @@
 /* 療養録（完全版）の構造が成り立つための最小限の見た目。仕上げは css-handoff で行う。
    利用者のページもこの CSS を読むので、すべての規則を療養録の中に限り、用紙には名前を付ける。 */
+/* 上の余白を0にするのは、Chrome の既定のヘッダー（日時と題名）を印刷させないため（print.css と同じ考え方）。
+   代わりに、全ページに繰り返す thead の欄の上で余白を取る。 */
 @page ryoyoroku {
   size: A4 portrait;
   margin: var(--space-print-page-inset);
+  margin-top: 0;
   @bottom-right {
     content: counter(page) "/" counter(pages);
     font-family: var(--font-family);
@@ -17,6 +20,7 @@
 .ryoyoroku .print-frame { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .ryoyoroku .print-frame > * > tr > td { padding: 0; }
 .ryoyoroku .print-frame > thead { display: table-header-group; }
+@media print { .ryoyoroku .print-frame > thead > tr > td { padding-top: var(--space-print-page-inset); } }
 .ryoyoroku [data-print-id="ryoyoroku-running"] [data-print-role="cell"] { margin-right: var(--space-3); }
 
 /* 表題の行の右上に、印刷日を枠で囲んで本文より大きく出す */
