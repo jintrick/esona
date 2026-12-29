@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import re
 
 import psycopg2
 import pytest
@@ -42,6 +43,16 @@ CREATE TEMP TABLE ktbl_ptprofile (
 CREATE TEMP TABLE ktbl_zokugara_m (zokugara_id numeric, zokugara_nm text) ON COMMIT DROP;
 INSERT INTO ktbl_kbngendo_m VALUES ('23', '要介護３'), ('21', '要介護１');
 INSERT INTO ktbl_zokugara_m VALUES (1, '長女');
+"""
+
+# summary_basic.sql が読む表。ほかのテストが接続に残した同じ名前の一時テーブルは、先に消す。
+_BASIC_TABLES = """
+DROP TABLE IF EXISTS pg_temp.tbl_ptinf, pg_temp.tbl_inout, pg_temp.tbl_ptcnv;
+CREATE TEMP TABLE tbl_ptinf (ptid numeric, pt_name text, pt_kana text, pt_birthday date, pt_sex text,
+    pt_adrs1 text, pt_zip1 text, pt_tel1 text, pt_memo1 text) ON COMMIT DROP;
+CREATE TEMP TABLE tbl_inout (ptid numeric, io_nyuin_ymd date, io_ymd2 date, ioid numeric,
+    io_ymd1 date, io_seq numeric, rec_sts text, io_kbn text) ON COMMIT DROP;
+CREATE TEMP TABLE tbl_ptcnv (ptid numeric, pt_num text) ON COMMIT DROP;
 """
 
 
@@ -115,15 +126,7 @@ def test_certifications_are_newest_first_without_cancelled_ones(imedic):
 
 def test_insurance_numbers_belong_to_the_same_certification_as_the_care_level():
     with db.app_cursor() as cur:
-        # ほかのテストが接続に残した同じ名前の一時テーブルを先に消す。
-        cur.execute("DROP TABLE IF EXISTS pg_temp.tbl_ptinf, pg_temp.tbl_inout, pg_temp.tbl_ptcnv")
-        cur.execute(_TABLES + """
-            CREATE TEMP TABLE tbl_ptinf (ptid numeric, pt_name text, pt_kana text, pt_birthday date, pt_sex text,
-                pt_adrs1 text, pt_zip1 text, pt_tel1 text, pt_memo1 text) ON COMMIT DROP;
-            CREATE TEMP TABLE tbl_inout (ptid numeric, io_nyuin_ymd date, io_ymd2 date, ioid numeric,
-                io_ymd1 date, io_seq numeric, rec_sts text, io_kbn text) ON COMMIT DROP;
-            CREATE TEMP TABLE tbl_ptcnv (ptid numeric, pt_num text) ON COMMIT DROP;
-        """)
+        cur.execute(_TABLES + _BASIC_TABLES)
         _insert(cur, "tbl_ptinf", ptid=PTID, pt_name="架空 1")
         _insert(cur, "ktbl_pthkninf", hkn_no=1, kaigodo="21", st_date=dt.date(2023, 1, 1),
                 hokenja="111111", hihokenja="0000000001")
@@ -267,7 +270,8 @@ def test_date_public_expenses_contacts_and_memo_are_printed(client, screen):
 
     document = _document(client)
 
-    assert "2026/9/10" in document.select_one("[data-print-id='ryoyoroku-printed-on']").get_text()
+    printed_on = document.select_one("[data-print-id='ryoyoroku-printed-on']").get_text()
+    assert [int(number) for number in re.findall(r"\d+", printed_on)] == [TODAY.year, TODAY.month, TODAY.day]
     text = document.get_text()
     assert all(value in text for value in ("負担0", "負担1", "受給0", "受給1"))
     second = _rows(document, "contact")[1].get_text()
@@ -275,12 +279,20 @@ def test_date_public_expenses_contacts_and_memo_are_printed(client, screen):
     assert document.select_one("[data-print-id='ryoyoroku-memo-value'] .print-value").get_text() == record["memo"]
 
 
-def test_discharged_resident_is_shown_and_printed(client, screen):
-    screen["record"] = _record(1)
-    screen["record"]["basic"]["discharge_date"] = "2026-08-01"
+def test_discharged_resident_is_shown_and_printed(client, monkeypatch):
+    with db.app_cursor() as cur:
+        cur.execute(_TABLES + _BASIC_TABLES)
+        _insert(cur, "tbl_ptinf", ptid=PTID, pt_name="架空 退所")
+        _insert(cur, "tbl_inout", ptid=PTID, ioid=1, io_seq=1, io_ymd1=dt.date(2025, 1, 1),
+                io_ymd2=dt.date(2026, 8, 1), rec_sts="0", io_kbn="0")
+        _disease(cur, 1, "架空退所者の病名", dt.date(2020, 1, 1))
 
-    for url in (f"/tools/ryoyoroku/{PTID}", f"/tools/ryoyoroku/print?ptid={PTID}"):
-        assert "病名0" in _document(client, url).get_text()
+        monkeypatch.setattr(db, "imedic_cursor", lambda: contextlib.nullcontext(cur))
+        monkeypatch.setattr(main, "japan_today", lambda: TODAY)
+
+        for url in (f"/tools/ryoyoroku/{PTID}", f"/tools/ryoyoroku/print?ptid={PTID}"):
+            text = _document(client, url).get_text()
+            assert "架空 退所" in text and "架空退所者の病名" in text
 
 
 def test_reopening_reads_the_new_values(client, screen):
