@@ -476,6 +476,18 @@ def _date_str(value: Any) -> str | None:
         return None
 
 
+# この日以前の日付は、日付が分からない印として扱う（従来の療養録の規則）。
+_UNKNOWN_DATE_LIMIT = dt.date(1910, 12, 31)
+
+
+def _known_date(value: Any) -> str | None:
+    """分かっている日付を YYYY-MM-DD で返す。不詳と未定の番兵日付は None。"""
+    text = _date_str(value)
+    if text is None or not _UNKNOWN_DATE_LIMIT < dt.date.fromisoformat(text) < dt.date(3000, 1, 1):
+        return None
+    return text
+
+
 def _warning(key: str, raw: Any, warnings: dict[str, str]) -> None:
     logger.warning("i-MEDIC の項目 %s を読み取れませんでした。原文=%r", key, raw)
     warnings[key] = f"i-MEDIC の値を読み取れませんでした。受け取った値: {raw!r}"
@@ -790,6 +802,75 @@ def fetch_family_contacts(ptid: int) -> list[dict[str, Any]]:
         "phones": list(dict.fromkeys(filled(row, "tel1", "tel2", "tel3"))),
         "address": " ".join(filled(row, "address1", "address2")),
     } for row in db.imedic_query("resident_family_contacts.sql", ptid=ptid)]
+
+
+def fetch_ryoyoroku(ptid: int, today: dt.date) -> dict[str, Any]:
+    """療養録（完全版）の印刷が使う i-MEDIC の値を、呼ばれるたびに読む。
+
+    利用者が無ければ LookupError、読めなければ psycopg2.Error。一部だけを空にして返さない。
+    """
+    row = _fetch_basic_row(ptid)
+    with db.imedic_cursor() as cur:
+        certifications = db.run_sql(cur, "ryoyoroku_certifications.sql", ptid=ptid)
+        public_expenses = db.run_sql(cur, "ryoyoroku_public_expenses.sql", ptid=ptid, today=today)
+        disease_rows = db.run_sql(cur, "summary_diseases.sql", ptid=ptid, as_of_date=today)
+        contact_rows = db.run_sql(cur, "resident_family_contacts.sql", ptid=ptid)
+
+    def text(value: Any) -> str:
+        return str(value or "").strip()
+
+    # 主病名を先頭にし、残りは開始日の古い順。変換前の日付で並べるので、開始日が不詳のものは主病名の直後に並ぶ。
+    current = sorted(
+        (row_ for row_ in disease_rows if row_["kind"] == "current"),
+        key=lambda item: (not item["is_main"], item["onset_date"] or dt.date.min, item["record_seq"]),
+    )
+    by_position = {int(contact["position"]): contact for contact in contact_rows}
+
+    def contact(position: int) -> dict[str, str]:
+        item = by_position.get(position) or {}
+        postal = text(item.get("zip"))
+        return {
+            "name": text(item.get("name")),
+            "relationship": text(item.get("relationship")),
+            "zip": postal if any(c.isdigit() for c in postal) else "",
+            "address1": text(item.get("address1")),
+            "address2": text(item.get("address2")),
+            "phone1": text(item.get("tel1")),
+            "phone2": text(item.get("tel2")),
+            "note": text(item.get("note")),
+        }
+
+    postal = text(row.get("zip"))
+    return {
+        "basic": _basic_from_row(row, {}),
+        "zip": postal if any(c.isdigit() for c in postal) else "",
+        "phone": text(row.get("phone")),
+        "insurer_number": text(row.get("insurer_number")),
+        "insured_number": text(row.get("insured_number")),
+        # 職員が入力した自由記述。加工しない。
+        "memo": row.get("ledger_memo") or "",
+        "certifications": [{
+            "care_level": text(item.get("care_level")),
+            "certified_on": _known_date(item.get("certified_on")),
+            "starts_on": _known_date(item.get("starts_on")),
+            "ends_on": _known_date(item.get("ends_on")),
+            "note": text(item.get("note")),
+        } for item in certifications],
+        "public_expenses": [
+            {"payer": text(item.get("payer")), "recipient": text(item.get("recipient"))}
+            for item in public_expenses
+        ],
+        "diseases": [{
+            "primary": bool(item["is_main"]),
+            "name": text(item.get("disease_name")),
+            "started_on": _known_date(item.get("onset_date")),
+        } for item in current],
+        "past_diseases": [
+            {"name": text(item.get("disease_name")), "when": item.get("onset_text") or ""}
+            for item in disease_rows if item["kind"] == "past"
+        ],
+        "contacts": [contact(position) for position in (1, 2, 3)],
+    }
 
 
 def fetch_resident_display_number(ptid: int) -> str | None:
@@ -1412,7 +1493,7 @@ def normalize_import(
         kind = _jsonable(row.get("kind"))
         name = _jsonable(row.get("disease_name"))
         onset_date = _date_str(row.get("onset_date"))
-        onset_unknown = kind == "current" and onset_date is not None and onset_date <= "1910-12-31"
+        onset_unknown = kind == "current" and onset_date is not None and onset_date <= _UNKNOWN_DATE_LIMIT.isoformat()
         if not _is_missing(row.get("onset_date")) and onset_date is None:
             _warning("diseases.current", row.get("onset_date"), disease_warnings)
         if _is_missing(row.get("disease_name")):

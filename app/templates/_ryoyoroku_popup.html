@@ -1,0 +1,6 @@
+{% import "_ui.html" as ui %}
+{# 療養録（完全版）のポップアップ（部品）。利用者を1人指定すれば、どのページからでも開ける（docs/adr/0031）。
+   このテンプレートを含めると static/js/ryoyoroku.js も読み込まれ（印刷は base.html の window.RecordActions を使う）、window.Ryoyoroku.open(利用者の ptid) で開ける。
+   このテンプレートを含めるページは、css/pages/ryoyoroku.css を page_css で読み込む。 #}
+{{ ui.dialog("ryoyoroku-dialog", "療養録（完全版）", content_id="ryoyoroku-content", content_attrs='data-ryoyoroku-url-prefix="/tools/ryoyoroku/"') }}
+<script src="{{ static('js/ryoyoroku.js') }}" defer></script>

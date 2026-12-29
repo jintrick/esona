@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui %}
 {% block title %}{{ basic.name or "" }} 様{% endblock %}
 {% block crumbs %}{{ ui.crumbs([("利用者一覧", "/residents/", "person"), (ui.resident_label(basic.resident_number, basic.name or ""), none)]) }}{% endblock %}
-{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calc.css') }}"><link rel="stylesheet" href="{{ static('css/pages/prescriptions.css') }}"><link rel="stylesheet" href="{{ static('css/pages/weight.css') }}">{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calc.css') }}"><link rel="stylesheet" href="{{ static('css/pages/prescriptions.css') }}"><link rel="stylesheet" href="{{ static('css/pages/weight.css') }}"><link rel="stylesheet" href="{{ static('css/pages/ryoyoroku.css') }}">{% endblock %}
 {% block main %}
 {{ ui.page_title((basic.name or "") ~ " 様", "ID " ~ (basic.resident_number or "")) }}
 {# 本人確認に使う情報。枠に分けず、見出しの直下に置く。 #}
@@ -53,12 +53,14 @@
     {{ ui.button("体重推移表", kind="secondary", attrs='data-weight-open="' ~ ptid ~ '"') }}
     {{ ui.button("クレアチニンクリアランスの計算", kind="secondary", attrs='data-creatinine-open="' ~ ptid ~ '"') }}
     {{ ui.button("BMIの計算", kind="secondary", attrs='data-bmi-open="' ~ ptid ~ '"') }}
+    {{ ui.button("療養録（完全版）の印刷", kind="secondary", attrs='data-ryoyoroku-open="' ~ ptid ~ '"') }}
   {% endcall %}
 {% endcall %}
 {% include "_prescriptions_popup.html" %}
 {% include "_weight_card_popup.html" %}
 {% include "_creatinine_clearance_popup.html" %}
 {% include "_bmi_popup.html" %}
+{% include "_ryoyoroku_popup.html" %}
 
 {% call ui.panel("作成済みの帳票", "document") %}
   {{ ui.summary_table(summaries, ptid, summary_forms, empty="この方の帳票はまだありません。") }}

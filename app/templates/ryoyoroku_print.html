@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "_ryoyoroku_parts.html" as parts %}
+{# 療養録（完全版）の印刷する中身。ポップアップの「印刷」が隠し iframe に読み込む。画面からこのページへは移動しない。
+   開くたびに i-MEDIC から読む。 #}
+{% block title %}療養録（完全版） 印刷{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("ツール", "/tools/"), ("療養録（完全版）の印刷", "/tools/ryoyoroku/"), ("印刷", none)]) }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/ryoyoroku.css') }}">{% endblock %}
+{% block main %}
+{% if failed %}
+  {% call ui.notice("danger") %}療養録の情報を読み込めませんでした。接続を確認して、もう一度開いてください。{% endcall %}
+{% else %}
+{{ parts.document(doc) }}
+{% endif %}
+{% endblock %}

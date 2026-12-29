@@ -16,7 +16,8 @@ SELECT 'current'                                         AS kind,
        (b.syubyou = 1)                                   AS is_main,
        COALESCE(NULLIF(b.direct_name, ''), m.byomei)     AS disease_name,
        b.kaisi_ymd                                       AS onset_date,
-       NULL::text                                        AS onset_text
+       NULL::text                                        AS onset_text,
+       b.pt_seq                                          AS record_seq
 FROM mtbl_byoreki b
 LEFT JOIN mtbl_byomei_all m ON b.byomei_cd1 = m.byomei_cd
 WHERE b.ptid = :ptid
@@ -26,7 +27,7 @@ WHERE b.ptid = :ptid
 
 UNION ALL
 
-SELECT 'past', h.seq, false, h.byomei, NULL::date, NULLIF(h.hasho_ymd, '')
+SELECT 'past', h.seq, false, h.byomei, NULL::date, NULLIF(h.hasho_ymd, ''), h.seq
 FROM ktbl_ptbyoreki h
 WHERE h.ptid = :ptid
 
