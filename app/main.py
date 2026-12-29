@@ -17,7 +17,7 @@ from typing import Any
 import re
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -34,6 +34,7 @@ from app import (
     importer,
     nursing_care_schedule,
     page_icons,
+    prescription_timeline,
     resident_picker,
     store,
     transport_schedule,
@@ -1841,6 +1842,7 @@ TOOL_PAGES = {
         "lead": "利用者を選ぶと、計算の画面を開きます",
         "popup_template": "_creatinine_clearance_popup.html",
         "popup_name": "CreatinineClearance",
+        "page_css": ("css/pages/summary-form.css", "css/pages/calc.css"),
     },
     "bmi": {
         "title": "BMIの計算",
@@ -1848,6 +1850,15 @@ TOOL_PAGES = {
         "lead": "利用者を選ぶと、計算の画面を開きます",
         "popup_template": "_bmi_popup.html",
         "popup_name": "Bmi",
+        "page_css": ("css/pages/summary-form.css", "css/pages/calc.css"),
+    },
+    "prescriptions": {
+        "title": "処方薬の一覧",
+        "href": "/tools/prescriptions/",
+        "lead": "利用者を選ぶと、処方薬の表を開きます",
+        "popup_template": "_prescriptions_popup.html",
+        "popup_name": "Prescriptions",
+        "page_css": ("css/pages/prescriptions.css",),
     },
 }
 
@@ -1939,6 +1950,41 @@ def bmi_form(request: Request, ptid: int):
         "stale": bool(weight_date) and weight_list.is_stale(weight_date, japan_today()),
         "height": height,
         "height_date": measured.get("height_date") or "",
+    })
+
+
+@app.get("/tools/prescriptions/", response_class=HTMLResponse)
+def prescriptions_page(request: Request):
+    """処方薬の一覧の固定の URL のページ（docs/adr/0031）。"""
+    return _tool_page(request, "prescriptions")
+
+
+@app.get("/tools/prescriptions/{ptid}", response_class=HTMLResponse)
+def prescriptions_fragment(
+    request: Request, ptid: int,
+    page: int = Query(0, ge=0, le=prescription_timeline.MAX_PAGE), as_of: str | None = None,
+):
+    """処方薬の時系列の表の断片（ポップアップに読み込む）。開くたびに i-MEDIC を読み、結果は保持しない。
+    as_of を指定すると、その日を今日とみなす。"""
+    try:
+        today = japan_today() if as_of is None else dt.date.fromisoformat(as_of)
+        since_date = prescription_timeline.oldest_needed(today)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "基準日は YYYY-MM-DD で指定してください。")
+    try:
+        basic = importer.fetch_basic(ptid)
+        prescriptions, unreadable = importer.fetch_prescriptions(ptid, since_date)
+    except LookupError as error:
+        return PlainTextResponse(str(error), status_code=404)
+    except psycopg2.Error:
+        logger.exception("処方薬の一覧の i-MEDIC の読み取りに失敗しました")
+        return PlainTextResponse(
+            "処方を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
+        )
+    return templates.TemplateResponse(request, "prescriptions_fragment.html", {
+        "basic": basic, "page": page, "unreadable": unreadable,
+        "as_of": today if as_of is not None else None,
+        "timeline": prescription_timeline.build(prescriptions, today, page),
     })
 
 

@@ -83,6 +83,7 @@
 | ツールの一覧（`/tools/`） | esona › ツール |
 | クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`） | esona › ツール › クレアチニンクリアランスの計算 |
 | BMIの計算（`/tools/bmi/`） | esona › ツール › BMIの計算 |
+| 処方薬の一覧（`/tools/prescriptions/`） | esona › ツール › 処方薬の一覧 |
 
 - 全ページで `ui.crumbs` を使い、`crumbs` ブロックの中で呼ぶ。上の階層はリンクにし、最後の要素がいまいるページ。帳票の画面の [帳票名] は、その利用者のその帳票の一覧へのリンク（`form_records_url()`）。
 - `ui.crumbs` は根の `esona` を自動で先頭に置く。ホームでない画面に出す後続項目は `(文言, href)` または `(文言, href, icon名)` で渡す。アイコンは `ui.icon` を通して文字と並べる。絵は `app/static/icons/`、共通表示は `app/static/css/icons.css` に置く。
@@ -585,7 +586,7 @@ rows = [FormRow({field.key: form.get(f"loans-{n}-{field.key}", "") for field in 
 - フォームのポップアップは、利用者を1人指定すれば、どのページからでも開ける部品にする。利用者選択にも、開いた元のページにも依存させない。ホームのポップアップで利用者を選んでから移る形は作らない。
 - パンくずは「esona › ツール › 機能の名前」とし、ページの URL の階層を示す。ホームへのリンクにしない。
 
-クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`）と BMI の計算（`/tools/bmi/`）は、この形の見本。ページは `tool_page.html` を共通に使い、計算ごとの違いは `app/main.py` の `TOOL_PAGES`（タイトル・ポップアップの部品・呼び出し名）で決める。
+クレアチニンクリアランスの計算（`/tools/creatinine-clearance/`）と BMI の計算（`/tools/bmi/`）は、この形の見本。ページは `tool_page.html` を共通に使い、計算ごとの違いは `app/main.py` の `TOOL_PAGES`（タイトル・ポップアップの部品・呼び出し名・読み込む CSS）で決める。計算以外のツールには、処方薬の一覧（`/tools/prescriptions/`）がある。
 理由と経緯: docs/adr/0031-tools-fixed-url-resident-picker-popup.md
 
 ## 6.13 画面の値と単位は「値と単位」の部品で表示する

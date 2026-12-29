@@ -37,7 +37,7 @@ flowchart TD
 | **5. 入所・退所履歴** | **`tbl_inout`** (6,089件) | `ptid`, `io_kbn`, `io_seq` | 想定していた `btbl_jnyutai` は0件。真のトランザクションは `tbl_inout` であり、入所起算日 `io_nyuin_ymd` から在所日数を正確に算出可能。 |
 | **6. 現病名（コード）** | **`mtbl_byoreki`** (6,345件)<br>JOIN **`mtbl_byomei_all`** | `ptid`<br>`byomei_cd1 = byomei_cd` | 厚労省レセ電算コード（7桁）および正式病名マスタと結合。主病名フラグ `syubyou=1`、未治癒は `tenki_ymd = '4000-01-01'`。 |
 | **7. 既往歴（テキスト）** | **`ktbl_ptbyoreki`** (5,649件) | `ptid`, `seq` | 発症年月（`2025/2/6`, `2002/` 等）と病名テキスト（VARCHAR）による介護用既往歴。 |
-| **8. 現在処方薬・内服薬** | **`tbl_order_head`**<br>JOIN **`tbl_order_rp`**<br>JOIN **`tbl_order_data`**<br>LEFT JOIN **`v_yaku_m`** | `ptid`, `sinsatuymd`, `orderid`<br>`odcode = rece_cd` | オーダヘッダ・処方RP（用法・日数）・薬剤明細の3層構造。最新処方日における重複除外集約により、現在服用中の内服薬・用量を完全特定。 |
+| **8. 現在処方薬・内服薬** | **`tbl_order_head`**<br>JOIN **`tbl_order_rp`**<br>JOIN **`tbl_order_data`**<br>LEFT JOIN **`v_yaku_m`** | `ptid`, `sinsatuymd`, `orderid`<br>`odcode = rece_cd` | オーダヘッダ・処方RP（用法・日数）・薬剤明細の3層構造。服用期間が基準日を含む処方を抽出して、現在服用中の薬と量を特定する。 |
 
 ---
 
@@ -49,7 +49,7 @@ flowchart TD
 2. [`sql/active_residents_roster.sql`](../sql/active_residents_roster.sql)
    - **現在在所者一覧・管理台帳SQL**: 在所中の193名を病棟・居室・ベッド順に整列して出力する名簿クエリ（実行時間: 150 ms）。
 3. [`sql/patient_prescriptions.sql`](../sql/patient_prescriptions.sql)
-   - **利用者別現在処方・内服薬明細SQL**: 直近処方の全薬剤について用法・1回量・日数を抽出する明細クエリ（実行時間: 120 ms）。
+   - **利用者別現在処方・内服薬明細SQL**: 服用中と次の処方の薬について用法・量・服用期間を抽出する明細クエリ。
 
 ### 3.2 調査報告書（`docs/`）
 1. [`docs/table_naming_conventions.md`](./table_naming_conventions.md): 全1,551テーブルの命名規則調査報告書

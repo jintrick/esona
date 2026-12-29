@@ -1,0 +1,5 @@
+/* 処方薬の表のポップアップ。28日分の列が入るように、画面の幅まで広げる */
+#prescriptions-dialog { width: calc(100% - var(--space-4)); max-width: calc(100% - var(--space-4)); }
+.data-table.prescriptions th, .data-table.prescriptions td { padding: var(--space-1); font-size: var(--font-sm); }
+.data-table.prescriptions .prescriptions__drug { white-space: normal; }
+.data-table.prescriptions .prescriptions__today { background: var(--color-accent-bg); }

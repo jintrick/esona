@@ -481,6 +481,69 @@ def _warning(key: str, raw: Any, warnings: dict[str, str]) -> None:
     warnings[key] = f"i-MEDIC の値を読み取れませんでした。受け取った値: {raw!r}"
 
 
+@dataclass(frozen=True)
+class Prescription:
+    """処方の薬1つ。i-MEDIC のコード値と番兵値は含めない。"""
+
+    ptid: int
+    drug_name: str
+    category: str  # regular / temporary / as_needed
+    amount_text: str | None
+    amount_unit: str | None
+    amount_kind: str | None  # daily / total / per_use。読み取れないときは None
+    use_count: str | None  # per_use の回数
+    usage_text: str | None
+    dose_breakdown: str | None
+    order_date: dt.date
+    start_date: dt.date
+    end_date: dt.date | None  # 終わりの日が記録されていないときは None
+    days_supplied: int | None
+    is_brought_in: bool
+    is_eye_drops: bool
+    is_oral: bool
+
+
+@dataclass(frozen=True)
+class UnreadablePrescription:
+    drug_name: str
+    message: str  # 読み取れなかったことと原文
+
+
+def fetch_prescriptions(
+    ptid: int | None, since_date: dt.date,
+) -> tuple[list[Prescription], list[UnreadablePrescription]]:
+    """処方の薬を並び順どおりに返す。読み取れない値は、値なしとして扱い、原文をログと2つ目の戻り値に残す。
+    開始日を読み取れない薬は、表の位置を決められないので1つ目に含めない。DB のエラーはそのまま送出する。"""
+    prescriptions: list[Prescription] = []
+    unreadable: list[UnreadablePrescription] = []
+    for row in db.imedic_query("patient_prescriptions.sql", ptid=ptid, since_date=since_date):
+        name = row["drug_name"] or ""
+        problems: list[tuple[str, Any]] = []
+        if row["start_date"] is None:
+            problems.append(("prescriptions.start_date", row["start_raw"]))
+        elif row["amount_kind"] == "daily" and row["end_date"] is None:
+            problems.append(("prescriptions.end_date", row["end_raw"]))
+        if row["amount_kind"] is None:
+            problems.append(("prescriptions.period_kind", row["stdkbn_raw"]))
+        if row["meal_raw"] not in (None, "0", "1", "2", "3", "4"):
+            problems.append(("prescriptions.meal_relation", row["meal_raw"]))
+        for key, raw in problems:
+            warnings: dict[str, str] = {}
+            _warning(key, raw, warnings)
+            unreadable.append(UnreadablePrescription(name, warnings[key]))
+        if row["start_date"] is None:
+            continue
+        prescriptions.append(Prescription(
+            ptid=int(row["ptid"]), drug_name=name, category=row["category"],
+            amount_text=row["amount_text"], amount_unit=row["amount_unit"], amount_kind=row["amount_kind"],
+            use_count=row["use_count"], usage_text=row["usage_text"], dose_breakdown=row["dose_breakdown"],
+            order_date=row["sinsatuymd"], start_date=row["start_date"], end_date=row["end_date"],
+            days_supplied=row["days_supplied"], is_brought_in=row["is_brought_in"],
+            is_eye_drops=row["is_eye_drops"], is_oral=row["is_oral"],
+        ))
+    return prescriptions, unreadable
+
+
 def _normalize_sex(raw: Any, warning_key: str, warnings: dict[str, str]) -> str | None:
     if _is_missing(raw):
         return None

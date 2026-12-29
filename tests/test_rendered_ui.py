@@ -191,6 +191,13 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     assert bmi_form.status_code == 200
     pages.append({"name": "bmi-dialog",
                   "html": _insert_into_empty_element(bmi_page, "bmi-content", bmi_form.text)})
+    # 処方薬の一覧のページと、開発用DBの処方がある基準日の表を入れたポップアップも検査する
+    prescriptions_page = get_page("prescriptions", "/tools/prescriptions/")
+    prescriptions_table = client.get(f"/tools/prescriptions/{ptid}", params={"as_of": "2026-09-01"})
+    assert prescriptions_table.status_code == 200
+    pages.append({"name": "prescriptions-dialog",
+                  "html": _insert_into_empty_element(prescriptions_page, "prescriptions-content",
+                                                     prescriptions_table.text)})
     weight_list = get_page("weight-list", "/weights/")
     # 体重推移表のポップアップにカードの断片を入れた状態も検査する（ptid は利用者の名簿にある人）
     weight_card = client.get(f"/weights/{ptid}")

@@ -75,6 +75,7 @@ def home_items() -> tuple[HomeItem, ...]:
         HomeItem("tool:creatinine_clearance", "クレアチニンクリアランスの計算", "tool",
                  href="/tools/creatinine-clearance/"),
         HomeItem("tool:bmi", "BMIの計算", "tool", href="/tools/bmi/"),
+        HomeItem("tool:prescriptions", "処方薬の一覧", "tool", href="/tools/prescriptions/"),
     )
 
 

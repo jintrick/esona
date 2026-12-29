@@ -1,17 +1,20 @@
 -- ==============================================================================
 -- i-MEDIC 統合総合フェイスシート抽出SQL
 -- ファイル名: facesheet_complete.sql
--- 
+--
+-- 単独では実行できない。app/db の load_sql が prescriptions.cte.sql を前に付ける。
+-- :ptid は NULL なら全利用者。:as_of_date は基準日で、NULL なら今日。
+--
 -- 【抽出項目】
 -- 1. 基本属性: ptid, 氏名, カナ, 生年月日, 年齢, 性別, 死亡状態
 -- 2. 家族・キーパーソン: 主介護者氏名, 続柄, TEL, 住所, 基本台帳緊急TEL, 請求先氏名・TEL, 家族状況メモ
 -- 3. 現在病床配置: 病棟名, 居室号数, ベッド名, 入所起算日, 在所日数
 -- 4. 身体情報: 最新測定日, 身長, 体重, BMI
 -- 5. 病名・医療情報: 主病名(コード), 継続中現病名一覧(コード), 既往歴一覧(テキスト), アレルギー, 感染症
--- 6. 現在処方薬: 最新処方日, 処方薬サマリ(薬品名・用量・用法)
+-- 6. 現在処方薬: 基準日に服用期間中の内服薬の、最新処方日と処方薬サマリ(薬品名・用量・用法)
 -- ==============================================================================
 
-WITH latest_body AS (
+, latest_body AS (
     -- 最新の身体測定値（栄養アセスメント明細）
     SELECT 
         ptid,
@@ -82,7 +85,7 @@ active_diseases AS (
     FROM mtbl_byoreki b
     LEFT JOIN mtbl_byomei_all m ON b.byomei_cd1 = m.byomei_cd
     WHERE (b.del_flg = 0 OR b.del_flg IS NULL)
-      AND (b.tenki_ymd >= CURRENT_DATE OR b.tenki_ymd IS NULL)
+      AND (b.tenki_ymd >= COALESCE(:as_of_date, CURRENT_DATE) OR b.tenki_ymd IS NULL)
     GROUP BY b.ptid
 ),
 text_histories AS (
@@ -99,39 +102,22 @@ text_histories AS (
     FROM ktbl_ptbyoreki
     GROUP BY ptid
 ),
-latest_order_date AS (
-    -- 最新処方オーダ日
-    SELECT ptid, max(sinsatuymd) as max_date
-    FROM tbl_order_head
-    GROUP BY ptid
-),
-distinct_drugs AS (
-    -- 重複排除した最新処方薬明細
-    SELECT DISTINCT ON (h.ptid, d.odname, r.youname)
-        h.ptid,
-        h.sinsatuymd,
-        d.odname,
-        d.suryo,
-        d.suryo_unit,
-        r.youname
-    FROM latest_order_date lp
-    JOIN tbl_order_head h ON lp.ptid = h.ptid AND lp.max_date = h.sinsatuymd
-    JOIN tbl_order_rp r ON h.kikan_cd = r.kikan_cd AND h.ptid = r.ptid AND h.sinsatuymd = r.sinsatuymd AND h.sinsatuid = r.sinsatuid AND h.orderid = r.orderid
-    JOIN tbl_order_data d ON r.kikan_cd = d.kikan_cd AND r.ptid = d.ptid AND r.sinsatuymd = d.sinsatuymd AND r.sinsatuid = d.sinsatuid AND r.orderid = d.orderid
-    ORDER BY h.ptid, d.odname, r.youname, h.orderid DESC
-),
 drug_summary AS (
-    -- 最新処方薬サマリ（スラッシュ区切り集約）
-    SELECT 
+    -- 基準日に服用期間中の内服薬（スラッシュ区切り集約）
+    SELECT
         ptid,
-        sinsatuymd as latest_order_date,
+        max(sinsatuymd) as latest_order_date,
         count(*) as drug_count,
         string_agg(
-            odname || ' ' || suryo::text || suryo_unit || ' (' || COALESCE(youname, '用法指示') || ')',
-            ' / ' ORDER BY youname, odname
+            drug_name || ' ' || COALESCE(amount_text, '') || COALESCE(amount_unit, '')
+                || ' (' || COALESCE(usage_text, '用法指示') || COALESCE('（' || dose_breakdown || '）', '') || ')',
+            ' / ' ORDER BY usage_text, drug_name
         ) as drug_list
-    FROM distinct_drugs
-    GROUP BY ptid, sinsatuymd
+    FROM prescription
+    WHERE is_oral
+      AND start_date <= COALESCE(:as_of_date, CURRENT_DATE)
+      AND end_date >= COALESCE(:as_of_date, CURRENT_DATE)
+    GROUP BY ptid
 )
 SELECT 
     -- 1. 基本属性
@@ -139,7 +125,7 @@ SELECT
     p.pt_name,
     p.pt_kana,
     p.pt_birthday,
-    date_part('year', age(CURRENT_DATE, p.pt_birthday))::int as age,
+    date_part('year', age(COALESCE(:as_of_date, CURRENT_DATE), p.pt_birthday))::int as age,
     CASE p.pt_sex 
         WHEN '1' THEN '男' 
         WHEN '2' THEN '女' 
@@ -166,7 +152,7 @@ SELECT
     bm.bed_name,
     io.io_nyuin_ymd as admission_date,
     bed.current_bed_enter_date,
-    CURRENT_DATE - io.io_nyuin_ymd as stay_days,
+    COALESCE(:as_of_date, CURRENT_DATE) - io.io_nyuin_ymd as stay_days,
 
     -- 4. 身体測定値
     b.measure_date,
@@ -199,5 +185,5 @@ LEFT JOIN primary_disease pd ON p.ptid = pd.ptid AND pd.rn = 1
 LEFT JOIN active_diseases ad ON p.ptid = ad.ptid
 LEFT JOIN text_histories th ON p.ptid = th.ptid
 LEFT JOIN drug_summary ds ON p.ptid = ds.ptid
--- WHERE p.ptid = 10000004 -- 特定利用者指定時はここを有効化
+WHERE CAST(:ptid AS numeric) IS NULL OR p.ptid = CAST(:ptid AS numeric)
 ORDER BY p.ptid;
