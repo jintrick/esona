@@ -99,4 +99,9 @@
       focusAfterLoad: (form) => form?.querySelector('[data-creatinine-input="creatinine"]')?.focus(),
     }),
   };
+
+  // ページに置いたボタン（data-creatinine-open="利用者の ptid"）から開く。
+  for (const button of document.querySelectorAll('[data-creatinine-open]')) {
+    button.addEventListener('click', () => window.CreatinineClearance.open(Number(button.dataset.creatinineOpen)));
+  }
 })();

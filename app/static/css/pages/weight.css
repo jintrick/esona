@@ -1,4 +1,4 @@
-/* 体重推移表（一覧とカード）だけで使う見た目。読み込みは weight_list.html と、一覧のページの page_css。 */
+/* 体重推移表（一覧・カード・印刷）の見た目。体重推移表の各ページと、カードを開く利用者のページが page_css で読み込む。 */
 
 .weight-list__name { background: none; border: 0; color: var(--color-accent); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
 
@@ -23,11 +23,16 @@
 .weight-chart__point--latest { fill: var(--color-accent); r: 5px; }
 
 .weight-facts dd > span + span, .weight-facts dt > span + span { margin-left: var(--space-1); }
+/* ポップアップのカードでは、日付を値の下の行に置く。印刷は1行のまま（簡易全体印刷の枚数を増やさない）。 */
+.dialog__content .weight-facts dd { display: flex; flex-wrap: wrap; align-items: baseline; }
+.dialog__content .weight-facts dd > .weight-facts__value { margin-left: 0; }
+.dialog__content .weight-facts dd > .weight-facts__date { order: 1; flex-basis: 100%; font-size: var(--font-sm); color: var(--color-muted); }
 .weight-card__room { margin-left: var(--space-1); }
 
 /* 印刷用のページ（weight_print.html）。操作の帯は no-print で印刷されない。 */
-@page { size: A4 portrait; }
-[data-weight-print-kind] { padding-inline: var(--space-0-25); }   /* 枠の左右の線が、用紙の余白との境界で欠けないようにする */
+/* 利用者のページもこの CSS を読むので、用紙には名前を付ける。 */
+@page weight { size: A4 portrait; }
+[data-weight-print-kind] { page: weight; padding-inline: var(--space-0-25); }   /* 枠の左右の線が、用紙の余白との境界で欠けないようにする */
 .weight-card__actions { margin: var(--space-2) 0; }
 .weight-print-card { break-inside: avoid; margin-bottom: var(--space-3); }
 .weight-print-card__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); font-size: var(--font-md); }

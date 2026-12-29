@@ -257,7 +257,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 利用者を見て探すページ（`/residents/`）は、利用者選択ではなく閲覧用の一覧（`picker.html`）で、動きは `static/js/resident-list.js`。体重推移表（`/weights/`）も同じ動きを読み込む。`resident-list.js` は、フロアの切り替えと、打って探す欄の絞り込みを受け持つ。
 
 - 利用者一覧の行は、`data-row-link` に `/residents/{ptid}` を指定する。行を押すと、その利用者のページへ移る（既定の動き。`data-table.js`）。
-- 体重推移表の行は、`data-row-link` に `/weights/{ptid}` を指定する。行を押すと、その利用者の体重の推移のカードをポップアップで開く（`weight-card.js` が `rowlink:open` を受け取る）。
+- 体重推移表の行は、`data-row-link` に `/weights/{ptid}` を指定する。行を押すと、その利用者の体重の推移のカードをポップアップで開く（`weight-card.js` が `rowlink:open` を受け取る）。利用者のページの「体重推移表」のボタン（`data-weight-open`）も同じカードを開く。部品は `app/templates/_weight_card_popup.html`。
 - 利用者を選ぶ場面には使わない（#295）。
 - ツールの利用者選択（`/tools/creatinine-clearance/`）は、ページの本体に `app/resident_picker.py` の部品を置き、`ResidentChoice.initialize(root)` で初期化する。選ばれた人は、同じページのポップアップ（6.4）で開く。規約は 6.12。
 
@@ -273,7 +273,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/calendars/` | カレンダーの一覧 → 各カレンダー（`/calendars/{キー}`）へ |
 | `/calendars/{キー}` | カレンダー。表示する月・日付は URL に含めず、開くたびに今月・今日から表示する（docs/adr/0010）。表示の切り替えは、月のカレンダーは `/calendars/{キー}/month?month=YYYY-MM`、送迎予定表は `/calendars/transport/days?start=YYYY-MM-DD`（省略時は今日。今日より前は 400）の HTML 断片を読み込む（ページではない） |
 | `/residents/?ward=` | 利用者の一覧を見る → その方のページへ。`ward` は選んだフロア（空は「すべて」） |
-| `/residents/{ptid}` | その方のサマリーの履歴 |
+| `/residents/{ptid}` | その方の基本情報、家族・連絡先、帳票・ツールへの入口、作成済みの帳票の一覧。一覧の行を押すと、その記録の修正の画面へ移る |
 | `/weights/?ward=` | 体重推移表。在所者の最新の体重と前回との差を1人1行で見る。打って探すと退所した人も出る（体重・差・測定日・BMI は空で、居室の欄に退所日）。開くたびに i-MEDIC から読み、結果は保持しない。`ward` は選んだフロア（空は「すべて」） |
 | `/weights/{ptid}` | 体重推移表の1人分のカード（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から全記録を読み、結果は保持しない |
 | `/tools/` | ツールの一覧（各ツールの固定の URL のページへの入口） |
@@ -357,13 +357,9 @@ FormMessages.clearAll("disease");           // 全項目から、その id の�
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/calc.css') }}">{% endblock %}
 {{ ui.button("クレアチニンクリアランスの計算", kind="secondary", attrs='data-creatinine-open="' ~ ptid ~ '"') }}
 {% include "_creatinine_clearance_popup.html" %}
-<script src="{{ static('js/このページのスクリプト.js') }}" defer></script>
 ```
 
-```js
-document.querySelector("[data-creatinine-open]")
-  .addEventListener("click", (event) => window.CreatinineClearance.open(Number(event.currentTarget.dataset.creatinineOpen)));
-```
+ボタンの動作は部品のスクリプトが付けるので、ページごとのスクリプトは書かない。BMI の計算は `_bmi_popup.html` と `data-bmi-open`、処方薬の一覧は `_prescriptions_popup.html` と `data-prescriptions-open` を使う。
 - 入力を保存せずに閉じる・抜ける操作を「キャンセル」と呼ばない。ポップアップを閉じるのは上の帯の「閉じる」だけで、下のボタン列には閉じるボタンを置かない。「キャンセル」は業務の言葉（「申込キャンセル」など）にだけ使う。
 理由と経緯: docs/adr/0023-no-cancel-label-for-closing.md
 

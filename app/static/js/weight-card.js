@@ -1,4 +1,5 @@
 // 体重推移表（/weights/）の行を押すと、その利用者の体重の推移のカードをポップアップで開く（/weights/{ptid}）。
+// 利用者のページなどでは、data-weight-open="利用者の ptid" のボタンで同じカードを開く。
 // 行の余白でも、氏名のボタンでも開く。ページは移らないので、フロア・検索・並べ替えは開く前のまま。
 // 期間は、開いている間と次に開いたカードに引き継ぐ（最初は1か月）。画面を開き直すと1か月に戻る。
 // 読み込み中に別の行を押しても開き直さない（応答の順が入れ替わって別の利用者のカードが出るのを防ぐ）。
@@ -7,7 +8,7 @@
   const table = document.getElementById('weight-list');
   const dialog = document.getElementById('weight-dialog');
   const content = document.getElementById('weight-card-content');
-  if (!table || !dialog || !content || !window.DialogContent) return;
+  if (!dialog || !content || !window.DialogContent) return;
 
   const popup = window.DialogContent.attach(dialog);
   let range = '1m';
@@ -43,16 +44,24 @@
   });
 
   // 行を押すと開く先は、行の data-row-link（data-table.js が rowlink:open を出す）。ページは移さないので、既定の動きを止める。
-  table.addEventListener('rowlink:open', async (event) => {
+  table?.addEventListener('rowlink:open', (event) => {
     event.preventDefault();
+    open(event.detail.url);
+  });
+
+  for (const button of document.querySelectorAll('[data-weight-open]')) {
+    button.addEventListener('click', () => open('/weights/' + Number(button.dataset.weightOpen)));
+  }
+
+  async function open(url) {
     if (loading) return;
     loading = true;
     try {
-      await popup.load(event.detail.url, { focus: false, initialize });
+      await popup.load(url, { focus: false, initialize });
       // 閉じるボタンへフォーカスを置く（枠の中の入力へ移さない）
       dialog.querySelector('form[method="dialog"] button')?.focus();
     } finally {
       loading = false;
     }
-  });
+  }
 })();

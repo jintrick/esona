@@ -1,0 +1,5 @@
+{% import "_ui.html" as ui %}
+{# 体重の推移のカードのポップアップ（部品）。体重推移表では行を押すと開き、ほかのページでは data-weight-open="利用者の ptid" のボタンで開く。
+   このテンプレートを含めるページは、css/pages/weight.css を page_css で読み込む。 #}
+{{ ui.dialog("weight-dialog", "体重の推移", content_id="weight-card-content") }}
+<script src="{{ static('js/weight-card.js') }}" defer></script>

@@ -409,7 +409,8 @@
 </span>
 {%- endmacro %}
 
-{# 保存済みの帳票の記録の表（利用者のページの「作成済みのサマリー」と、利用者ごとの帳票の一覧）。
+{# 保存済みの帳票の記録の表（利用者のページの「作成済みの帳票」と、利用者ごとの帳票の一覧）。
+   行を押すと、その記録の修正の画面へ移る（data-row-link）。
    summaries: store.list_for_resident の行（記載日の新しい順）
    forms    : 帳票キー → FormDefinition（行の帳票の名前と、出す操作の判定に使う）
               カレンダーからだけ作る帳票（created_from_calendar）には「これを元に新規作成」を出さない
@@ -422,7 +423,7 @@
   <tbody>
   {% for s in summaries %}
     {%- set f = forms[s.form_type] %}
-    <tr>
+    <tr data-row-link="{{ summary_url(s.form_type, ptid, s.id) }}">
       {% if show_form %}{% set records_url = form_records_url(s.form_type, ptid) %}<td>{% if records_url %}<a href="{{ records_url }}">{{ f.title }}</a>{% else %}{{ f.title }}{% endif %}</td>{% endif %}
       <td data-sort-value="{{ s.written_on or '' }}">{{ s.written_on|ymd }}</td>
       <td>{{ s.writer }}</td>

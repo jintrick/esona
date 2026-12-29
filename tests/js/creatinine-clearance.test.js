@@ -105,6 +105,21 @@ afterEach(() => {
 });
 
 describe("creatinine clearance popup", () => {
+  it("opens the resident's form from a button on the page", async () => {
+    page();
+    document.querySelector("main").insertAdjacentHTML("afterbegin", '<button type="button" data-creatinine-open="1001">開く</button>');
+    vi.resetModules();
+    await import("../../app/static/js/form-messages.js");
+    await import("../../app/static/js/dialog-content.js");
+    await import("../../app/static/js/calc-popup.js");
+    await import("../../app/static/js/creatinine-clearance.js");
+
+    document.querySelector("[data-creatinine-open]").click();
+    await vi.waitFor(() => expect(document.querySelector("dialog").open).toBe(true));
+
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`${POPUP_URL_PREFIX}1001`);
+  });
+
   it("requests the form of the chosen resident and opens it without changing the page URL", async () => {
     page({ sex: "男", age: "80", weight: "50.0" });
     const before = window.location.href;

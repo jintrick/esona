@@ -1126,7 +1126,7 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     def imedic_query(sql_file, **params):
         if sql_file == "waiting_list_import.sql":
             return [{"previous_admission_date": previous_date}]
-        if sql_file == "waiting_list_schedules.sql":
+        if sql_file in ("waiting_list_schedules.sql", "resident_family_contacts.sql"):
             return []
         raise AssertionError(f"Unexpected i-MEDIC query: {sql_file}")
 

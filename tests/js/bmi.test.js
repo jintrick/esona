@@ -105,6 +105,21 @@ afterEach(() => {
 });
 
 describe("BMI popup", () => {
+  it("opens the resident's form from a button on the page", async () => {
+    page();
+    document.querySelector("main").insertAdjacentHTML("afterbegin", '<button type="button" data-bmi-open="1001">開く</button>');
+    vi.resetModules();
+    await import("../../app/static/js/form-messages.js");
+    await import("../../app/static/js/dialog-content.js");
+    await import("../../app/static/js/calc-popup.js");
+    await import("../../app/static/js/bmi.js");
+
+    document.querySelector("[data-bmi-open]").click();
+    await vi.waitFor(() => expect(document.querySelector("dialog").open).toBe(true));
+
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`${POPUP_URL_PREFIX}1001`);
+  });
+
   it("opens the form of the chosen resident with the values in place", async () => {
     page({ weight: "50.0", height: "150.0" });
 

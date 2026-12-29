@@ -46,9 +46,8 @@
   </table>
 </div>
 {# 行を押すと、その人の体重の推移のカードをポップアップで開く（/weights/{ptid}）。行の主要なリンク先は data-row-link（動きは data-table.js）。ポップアップで開く動きは weight-card.js。 #}
-{{ ui.dialog("weight-dialog", "体重の推移", content_id="weight-card-content") }}
+{% include "_weight_card_popup.html" %}
 <script src="{{ static('js/resident-list.js') }}" defer></script>
-<script src="{{ static('js/weight-card.js') }}" defer></script>
 <script src="{{ static('js/weight-print.js') }}" defer></script>
 {% endif %}
 {% endblock %}

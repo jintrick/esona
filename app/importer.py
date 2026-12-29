@@ -778,6 +778,20 @@ def fetch_basic(
     )
 
 
+def fetch_family_contacts(ptid: int) -> list[dict[str, Any]]:
+    """家族・連絡先（最大3名）。同じ電話番号は1回だけ返し、空の値は除く。"""
+    def filled(row: dict[str, Any], *keys: str) -> list[str]:
+        return [text for key in keys if (text := str(row.get(key) or "").strip())]
+
+    return [{
+        "name": row["name"].strip(),
+        "relationship": _jsonable(row.get("relationship")),
+        "is_primary_caregiver": bool(row.get("is_primary_caregiver")),
+        "phones": list(dict.fromkeys(filled(row, "tel1", "tel2", "tel3"))),
+        "address": " ".join(filled(row, "address1", "address2")),
+    } for row in db.imedic_query("resident_family_contacts.sql", ptid=ptid)]
+
+
 def fetch_resident_display_number(ptid: int) -> str | None:
     """保存済み記録の表示に使う利用者番号だけを取得する。"""
     rows = db.imedic_query("resident_display_number.sql", ptid=ptid)
