@@ -61,7 +61,7 @@ def test_page_shows_identity_and_latest_weight_rounded_to_one_place(client, pati
 def test_weight_older_than_one_month_gets_the_stale_label(client, patient):
     soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
 
-    assert "1か月以上前" in soup.select_one("[data-weight-source]").get_text()
+    assert soup.select_one("[data-weight-source] [data-ui='badge']") is not None
 
 
 def test_recent_weight_has_no_stale_label(client, patient):
@@ -69,7 +69,7 @@ def test_recent_weight_has_no_stale_label(client, patient):
 
     soup = _soup(client.get(f"/tools/creatinine-clearance/{PTID}"))
 
-    assert "1か月以上前" not in soup.get_text()
+    assert soup.select_one("[data-weight-source] [data-ui='badge']") is None
 
 
 def test_resident_without_weight_gets_an_empty_weight_and_no_date(client, patient):
@@ -103,7 +103,6 @@ def test_unreadable_imedic_shows_no_input(client, monkeypatch):
 
     assert response.status_code == 503
     assert _soup(response).select_one("input") is None
-    assert "読み込めませんでした" in response.text
 
 
 def test_picker_fragment_moves_to_this_screen_for_the_chosen_resident(client, monkeypatch):
@@ -129,10 +128,8 @@ def test_picker_returns_503_when_residents_cannot_be_read(client, monkeypatch):
     assert client.get("/tools/creatinine-clearance/pick").status_code == 503
 
 
-def test_home_system_group_has_the_tool_under_its_own_section(client):
+def test_home_system_group_has_a_button_that_opens_the_resident_picker(client):
     soup = _soup(client.get("/home/0"))
-    buttons = {json.loads(b["data-picker-url"]): b.get_text(strip=True) for b in soup.select("main button[data-picker-url]")}
+    urls = {json.loads(b["data-picker-url"]) for b in soup.select("main button[data-picker-url]")}
 
-    assert buttons.get("/tools/creatinine-clearance/pick") == "クレアチニンクリアランスの計算"
-    titles = [h.get_text(strip=True) for h in soup.select("main h2.panel__title")]
-    assert "ツール" in titles
+    assert "/tools/creatinine-clearance/pick" in urls

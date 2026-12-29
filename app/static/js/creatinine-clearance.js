@@ -1,13 +1,13 @@
 // クレアチニンクリアランスの計算（Issue #366）。計算・注意・結果のコピー欄の状態を、ブラウザ側で決める。
 // 性別・年齢・初期の体重は、サーバーが data 属性に入れた i-MEDIC の値。結果は保持しない。
 // 計算式は Excel（calculate.xlsm）と同じ Cockcroft-Gault 式: (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)、女性は 0.85 を掛ける。
+// 浮動小数点は使わない。入力の十進数は「整数の桁（digits）÷ 10^小数の桁数（scale）」として持ち、BigInt で計算する。
 (() => {
   const root = document.querySelector("[data-creatinine-clearance]");
   if (!root) return;
 
   const sex = root.dataset.sex || "";
   const age = root.dataset.age === "" ? null : Number(root.dataset.age);
-  const initialWeight = root.dataset.initialWeight || "";
   const weightInput = root.querySelector('[data-creatinine-input="weight"]');
   const creatinineInput = root.querySelector('[data-creatinine-input="creatinine"]');
   const weightField = weightInput.closest(".form-field");
@@ -18,15 +18,53 @@
   const resultButton = root.querySelector("[data-copy-trigger]");
   const resultStatus = root.querySelector("[data-copy-status]");
 
-  // 空・数値でない・0以下を分けて判定する。全角の数字は NFKC で半角にそろえてから見る。
+  const TEN = BigInt(10);
+
+  // 空・数値でない・0以下を分けて判定する。全角の数字は NFKC で半角にそろえてから読む。
   function parse(raw) {
     const text = String(raw ?? "").normalize("NFKC").trim();
     if (text === "") return { state: "empty" };
-    if (!/^-?[0-9]+(\.[0-9]+)?$/.test(text)) return { state: "invalid" };
-    const value = Number(text);
-    if (!(value > 0)) return { state: "nonpositive" };
-    return { state: "ok", value };
+    const match = /^(-?)([0-9]+)(?:\.([0-9]+))?$/.exec(text);
+    if (!match) return { state: "invalid" };
+    const fraction = match[3] ?? "";
+    const digits = BigInt(match[1] ? "-" + match[2] + fraction : match[2] + fraction);
+    if (digits <= BigInt(0)) return { state: "nonpositive" };
+    return { state: "ok", digits, scale: fraction.length };
   }
+
+  // 同じ値か（50.0 と 50 は同じ。桁を揃えて整数どうしで比べる）
+  function sameValue(a, b) {
+    const scale = Math.max(a.scale, b.scale);
+    return a.digits * TEN ** BigInt(scale - a.scale) === b.digits * TEN ** BigInt(scale - b.scale);
+  }
+
+  // 0.6 未満か。値 = digits / 10^scale なので、10 × digits < 6 × 10^scale と比べる。
+  function belowZeroPointSix(value) {
+    return TEN * value.digits < BigInt(6) * TEN ** BigInt(value.scale);
+  }
+
+  // 結果 = (140 − 年齢) × 体重 ÷ (72 × 血清クレアチニン値)。女性は × 0.85（= 85 ÷ 100）。
+  // 小数第2位への四捨五入（0.5 は上へ）を、整数の割り算で行う。戻り値は小数第2位までの整数（結果 × 100）。
+  function clearanceHundredths(weight, creatinine) {
+    let numerator = BigInt(140 - age) * weight.digits * TEN ** BigInt(creatinine.scale);
+    let denominator = BigInt(72) * creatinine.digits * TEN ** BigInt(weight.scale);
+    if (sex === "女") {
+      numerator *= BigInt(85);
+      denominator *= BigInt(100);
+    }
+    // round(numerator × 100 ÷ denominator)。正の数なので、(2 × 分子 + 分母) ÷ (2 × 分母) の切り捨てで 0.5 を上へ丸める。
+    const scaled = BigInt(100) * numerator;
+    return (BigInt(2) * scaled + denominator) / (BigInt(2) * denominator);
+  }
+
+  // 小数第2位の整数を、末尾の 0 を省いた十進数の文字列にする（41.67・41.5・40）
+  function format(hundredths) {
+    const whole = hundredths / BigInt(100);
+    const fraction = String(hundredths % BigInt(100)).padStart(2, "0").replace(/0+$/, "");
+    return fraction ? `${whole}.${fraction}` : `${whole}`;
+  }
+
+  const initialWeight = parse(root.dataset.initialWeight || "");
 
   const FIELD_MESSAGE = {
     invalid: "数値を入力してください。",
@@ -42,10 +80,16 @@
     }
   }
 
-  function updateWeightSource() {
-    const changed = weightInput.value !== initialWeight;
-    weightField.classList.toggle("imported", !changed && initialWeight !== "");
-    if (weightSource) weightSource.hidden = changed;
+  // 体重が、画面を開いたときの値に戻っているか。戻っていれば、測定日とラベルを出す。
+  function weightIsInitial(current) {
+    if (initialWeight.state === "empty") return current.state === "empty";
+    return current.state === "ok" && initialWeight.state === "ok" && sameValue(current, initialWeight);
+  }
+
+  function updateWeightSource(weight) {
+    const unchanged = weightIsInitial(weight);
+    weightField.classList.toggle("imported", unchanged && initialWeight.state !== "empty");
+    if (weightSource) weightSource.hidden = !unchanged;
   }
 
   function showResult(text) {
@@ -59,27 +103,24 @@
     const creatinine = parse(creatinineInput.value);
     setFieldMessage("weight", weight);
     setFieldMessage("creatinine", creatinine);
-    updateWeightSource();
+    updateWeightSource(weight);
 
     const reasons = [];
     if (sex !== "男" && sex !== "女") reasons.push("i-MEDIC に性別が無いため、計算できません。");
-    if (age === null || Number.isNaN(age)) reasons.push("i-MEDIC に生年月日が無いため、計算できません。");
+    if (!Number.isInteger(age)) reasons.push("i-MEDIC に生年月日が無いため、計算できません。");
     if (weight.state === "empty") reasons.push("体重を入力してください。");
     else if (weight.state !== "ok") reasons.push("体重を直してください。");
     if (creatinine.state === "empty") reasons.push("血清クレアチニン値を入力してください。");
     else if (creatinine.state !== "ok") reasons.push("血清クレアチニン値を直してください。");
     reason.textContent = reasons.join(" ");
 
-    caution.hidden = !(creatinine.state === "ok" && creatinine.value < 0.6);
+    caution.hidden = !(creatinine.state === "ok" && belowZeroPointSix(creatinine));
 
     if (reasons.length > 0) {
       showResult("");
       return;
     }
-    const base = ((140 - age) * weight.value) / (72 * creatinine.value);
-    const adjusted = sex === "女" ? base * 0.85 : base;
-    const rounded = Math.round(adjusted * 100 + Number.EPSILON) / 100;
-    showResult(`${rounded}mL/min`);
+    showResult(`${format(clearanceHundredths(weight, creatinine))}mL/min`);
   }
 
   weightInput.addEventListener("input", compute);

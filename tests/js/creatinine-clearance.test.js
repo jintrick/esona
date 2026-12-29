@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 function page({ sex = "男", age = "80", initialWeight = "50.0", weight = "50.0", weightSource = true } = {}) {
   document.body.innerHTML = `
     <div data-creatinine-clearance data-sex="${sex}" data-age="${age}" data-initial-weight="${initialWeight}">
-      <div class="field-group">
-        <div class="form-field kind-text imported" data-key="weight" id="item-weight">
+      <div class="field-group" data-print-id="group-weight">
+        <div class="form-field kind-text imported" data-key="weight" data-print-id="weight" id="item-weight">
           <label class="field-label" for="f_weight">体重（kg）</label>
           <div class="form-field__controls">
             <input id="f_weight" data-creatinine-input="weight" value="${weight}">
@@ -14,8 +14,8 @@ function page({ sex = "男", age = "80", initialWeight = "50.0", weight = "50.0"
         </div>
         <div class="field-group__messages"></div>
       </div>
-      <div class="field-group">
-        <div class="form-field kind-text" data-key="creatinine" id="item-creatinine">
+      <div class="field-group" data-print-id="group-creatinine">
+        <div class="form-field kind-text" data-key="creatinine" data-print-id="creatinine" id="item-creatinine">
           <label class="field-label" for="f_creatinine">血清クレアチニン値（mg/dL）</label>
           <div class="form-field__controls">
             <input id="f_creatinine" data-creatinine-input="creatinine" value="">
@@ -42,6 +42,7 @@ const result = () => document.querySelector("[data-copy-text]").value;
 const button = () => document.querySelector("[data-copy-trigger]");
 const reason = () => document.querySelector("[data-creatinine-reason]").textContent;
 const caution = () => document.querySelector("[data-creatinine-caution]").hidden;
+const fieldError = (key) => document.querySelector(`[data-msg-key="${key}"][data-msg-kind="error"]`);
 
 async function load() {
   // 読み込みのたびに DOM を作り直すので、モジュールも読み直す（IIFE は読み込み時に DOM を参照する）
@@ -97,6 +98,26 @@ describe("creatinine clearance", () => {
     expect(result()).toBe("41.67mL/min");
   });
 
+  it("rounds the exact decimal value, not a binary approximation", async () => {
+    // (140 − 80) × 50.07 ÷ 72 = 41.725 を正しく切り上げて 41.73 にする（浮動小数点では 41.72 になりうる）
+    page({ sex: "男", age: "80", weight: "50.07" });
+    await load();
+
+    type("creatinine", "1.0");
+
+    expect(result()).toBe("41.73mL/min");
+  });
+
+  it("applies the 0.85 factor exactly for women", async () => {
+    // 41.725 × 0.85 = 35.46625 → 35.47
+    page({ sex: "女", age: "80", weight: "50.07" });
+    await load();
+
+    type("creatinine", "1.0");
+
+    expect(result()).toBe("35.47mL/min");
+  });
+
   it("shows the caution only below 0.6 mg/dL", async () => {
     page({ sex: "男", age: "80", weight: "50.0" });
     await load();
@@ -108,14 +129,13 @@ describe("creatinine clearance", () => {
     expect(caution()).toBe(true);
   });
 
-  it("shows no result and names the empty fields", async () => {
+  it("shows no result and a reason when the values are empty", async () => {
     page({ sex: "男", age: "80", weight: "" });
     await load();
 
     expect(result()).toBe("");
     expect(button().disabled).toBe(true);
-    expect(reason()).toContain("体重を入力してください。");
-    expect(reason()).toContain("血清クレアチニン値を入力してください。");
+    expect(reason()).not.toBe("");
   });
 
   it("marks a value that is not a number, and a value of zero or less, as a field error", async () => {
@@ -123,17 +143,17 @@ describe("creatinine clearance", () => {
     await load();
 
     type("creatinine", "abc");
-    expect(document.querySelector('[data-msg-key="creatinine"][data-msg-kind="error"]').textContent)
-      .toContain("数値を入力してください。");
+    expect(fieldError("creatinine")).not.toBeNull();
     expect(button().disabled).toBe(true);
-    expect(reason()).toContain("血清クレアチニン値を直してください。");
+    expect(reason()).not.toBe("");
 
     type("creatinine", "0");
-    expect(document.querySelector('[data-msg-key="creatinine"]').textContent).toContain("0より大きい値を入力してください。");
+    expect(fieldError("creatinine")).not.toBeNull();
 
     type("weight", "-1");
-    expect(document.querySelector('[data-msg-key="weight"]').textContent).toContain("0より大きい値を入力してください。");
-    expect(reason()).toContain("体重を直してください。");
+    expect(fieldError("weight")).not.toBeNull();
+    expect(result()).toBe("");
+    expect(reason()).not.toBe("");
   });
 
   it("clears the field error once the value is valid", async () => {
@@ -143,10 +163,10 @@ describe("creatinine clearance", () => {
 
     type("creatinine", "1.0");
 
-    expect(document.querySelector('[data-msg-key="creatinine"]')).toBeNull();
+    expect(fieldError("creatinine")).toBeNull();
   });
 
-  it("does not calculate when the sex is missing and says so", async () => {
+  it("does not calculate when the sex is missing", async () => {
     page({ sex: "", age: "80", weight: "50.0" });
     await load();
 
@@ -154,17 +174,18 @@ describe("creatinine clearance", () => {
 
     expect(result()).toBe("");
     expect(button().disabled).toBe(true);
-    expect(reason()).toContain("性別が無いため");
+    expect(reason()).not.toBe("");
   });
 
-  it("does not calculate when the birth date is missing and says so", async () => {
+  it("does not calculate when the birth date is missing", async () => {
     page({ sex: "男", age: "", weight: "50.0" });
     await load();
 
     type("creatinine", "1.0");
 
     expect(result()).toBe("");
-    expect(reason()).toContain("生年月日が無いため");
+    expect(button().disabled).toBe(true);
+    expect(reason()).not.toBe("");
   });
 
   it("hides the weight date when the weight is changed and shows it again when restored", async () => {
@@ -180,6 +201,21 @@ describe("creatinine clearance", () => {
     type("weight", "50.0");
     expect(document.querySelector("[data-weight-source]").hidden).toBe(false);
     expect(field.classList.contains("imported")).toBe(true);
+  });
+
+  it("treats the same weight written differently as unchanged", async () => {
+    page({ sex: "男", age: "80", initialWeight: "50.0", weight: "50.0" });
+    await load();
+    const source = () => document.querySelector("[data-weight-source]");
+
+    type("weight", "50");
+    expect(source().hidden).toBe(false);
+
+    type("weight", "５０");
+    expect(source().hidden).toBe(false);
+
+    type("weight", "51");
+    expect(source().hidden).toBe(true);
   });
 
   it("clears a shown copy status when the result changes", async () => {

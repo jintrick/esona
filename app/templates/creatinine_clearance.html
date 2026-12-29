@@ -20,8 +20,8 @@
     <tr><th>年齢（今日の満年齢）</th><td>{{ basic.age if basic.age is not none else "" }}</td></tr>
   </table>
 
-  <div class="field-group">
-    <div class="form-field kind-text{% if weight is not none %} imported{% endif %}" data-key="weight" id="item-weight">
+  <div class="field-group" data-print-id="group-weight">
+    <div class="form-field kind-text{% if weight is not none %} imported{% endif %}" data-key="weight" data-print-id="weight" id="item-weight">
       <label class="field-label" for="f_weight">体重（kg）</label>
       <div class="form-field__controls">
         <input class="input input--short" id="f_weight" name="weight" type="text" inputmode="decimal" autocomplete="off"
@@ -34,8 +34,8 @@
     <div class="field-group__messages"></div>
   </div>
 
-  <div class="field-group">
-    <div class="form-field kind-text" data-key="creatinine" id="item-creatinine">
+  <div class="field-group" data-print-id="group-creatinine">
+    <div class="form-field kind-text" data-key="creatinine" data-print-id="creatinine" id="item-creatinine">
       <label class="field-label" for="f_creatinine">血清クレアチニン値（mg/dL）</label>
       <div class="form-field__controls">
         <input class="input input--short" id="f_creatinine" name="creatinine" type="text" inputmode="decimal" autocomplete="off"
