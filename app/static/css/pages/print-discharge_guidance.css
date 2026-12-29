@@ -1,1 +1,578 @@
-/* 退所指導計画書固有の印刷スタイル。 */
+/* 退所時指導書固有の印刷スタイル。 */
+.report-sheet[data-print-form="discharge_guidance"] {
+  line-height: 1.4;
+
+  /* 共通リセット・小ラベル */
+  dl,
+  dd,
+  ul,
+  ol {
+    margin: 0;
+  }
+
+  ul,
+  ol {
+    padding: 0;
+    list-style: none;
+  }
+
+  .report-section {
+    margin-top: 0;
+  }
+
+  :is(
+    [data-print-id="resident"] > dl > div,
+    [data-print-id="doctor-and-pharmacist"] > dl > div,
+    [data-print-id="from-nursing-summary"] > dl > div
+  ) > dt {
+    font-size: var(--font-print-discharge-9-5);
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  /* ヘッダー */
+  .report-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-0-5);
+    margin-bottom: var(--space-0-5);
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .report-header__title {
+    justify-content: center;
+  }
+
+  .report-title {
+    letter-spacing: 0;
+  }
+
+  [data-print-id="discharge_guidance-report-meta"] {
+    justify-content: space-between;
+    align-items: baseline;
+    width: 100%;
+  }
+
+  [data-print-id="discharge_guidance-report-resident-id"] {
+    order: -1;
+    gap: 0;
+    font-size: var(--font-print-discharge-10-5);
+  }
+
+  /* 利用者 */
+  [data-print-id="resident"] {
+    border: var(--border-width-thin) solid var(--print-ink);
+
+    > .section-heading {
+      display: none;
+    }
+
+    > dl {
+      grid-template-columns: minmax(0, 26fr) minmax(0, 9fr) minmax(0, 16fr) minmax(0, 15fr) minmax(0, 34fr);
+
+      /* 1行目と2行目の間の線 */
+      &::after {
+        content: "";
+        grid-area: 1 / 2 / 2 / 6;
+        border-bottom: var(--border-width-thin) solid var(--print-ink);
+      }
+
+      > div {
+        padding: var(--space-0-5) var(--space-1);
+      }
+    }
+
+    :is(
+      [data-print-id="resident-birth-date"],
+      [data-print-id="resident-sex"],
+      [data-print-id="resident-care-level"],
+      [data-print-id="resident-address"]
+    ) {
+      display: flex;
+      align-items: flex-end;
+      gap: var(--space-1-5);
+
+      > dt {
+        align-self: flex-start;
+      }
+
+      > dd {
+        padding-top: var(--space-1-5);
+      }
+    }
+
+    [data-print-id="resident-name"] {
+      grid-row: 1 / span 2;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-right: var(--border-width-thin) solid var(--print-ink);
+
+      > dd {
+        display: flex;
+        justify-content: center;
+        align-items: baseline;
+        gap: var(--space-1);
+        padding-bottom: var(--space-0-5);
+        font-size: var(--font-print-value);
+      }
+
+      rt {
+        font-size: var(--font-print-discharge-9-5);
+      }
+    }
+
+    [data-print-id="resident-birth-date"] {
+      grid-column: 2 / 4;
+      grid-row: 2;
+      width: auto;
+      padding-right: var(--space-0-5);
+    }
+
+    [data-print-id="resident-age"] {
+      grid-column: 4;
+      grid-row: 2;
+      display: flex;
+      align-items: flex-end;
+      width: auto;
+      justify-self: stretch;
+      padding-left: var(--space-0-5);
+      border-right: var(--border-width-thin) solid var(--print-ink);
+
+      > dt {
+        display: none;
+      }
+
+      > dd {
+        display: inline-flex;
+        align-items: baseline;
+        padding-top: var(--space-1-5);
+
+        &::before {
+          content: "(";
+        }
+
+        &::after {
+          content: ")";
+        }
+      }
+
+      [data-print-role="unit"] {
+        font-size: var(--font-print-label);
+      }
+    }
+
+    > dl:not(:has([data-print-id="resident-age"]:not([data-print-state="empty"]))) [data-print-id="resident-birth-date"] {
+      grid-column: 2 / 5;
+      border-right: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    [data-print-id="resident-sex"] {
+      grid-column: 2;
+      border-right: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    [data-print-id="resident-care-level"] {
+      grid-column: 5;
+      grid-row: 2;
+    }
+
+    [data-print-id="resident-address"] {
+      grid-column: 3 / 6;
+      grid-row: 1;
+    }
+  }
+
+  /* 医師・薬剤師 */
+  [data-print-id="doctor-and-pharmacist"] {
+    border-inline: var(--border-width-thin) solid var(--print-ink);
+
+    > .section-heading {
+      display: none;
+    }
+
+    > dl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: var(--space-2) var(--space-4);
+      padding: var(--space-0-5) var(--space-2) var(--space-5) var(--space-1);
+    }
+
+    :is([data-print-id="医師名"], [data-print-id="薬剤師名"]) {
+      display: flex;
+      align-items: flex-end;
+      gap: var(--space-1-5);
+
+      > dt {
+        align-self: flex-start;
+      }
+
+      > dd {
+        padding-top: var(--space-1-5);
+      }
+    }
+
+    [data-print-id="指導内容_医師薬剤師"] {
+      flex-basis: 100%;
+      padding-left: var(--space-3);
+
+      > dt {
+        margin-bottom: var(--space-0-5);
+      }
+    }
+  }
+
+  /* 看護師・相談員・介護支援専門員 */
+  :is(
+    [data-print-id="nursing"],
+    [data-print-id="counseling"],
+    [data-print-id="section-指導内容_介護支援専門員"]
+  ) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-3) var(--space-1-5);
+    position: relative;
+    padding: var(--space-0-5) var(--space-2) var(--space-5) var(--space-1);
+    border-inline: var(--border-width-thin) solid var(--print-ink);
+
+    /* 破線を左右の実線と同じ要素の border にすると、Chrome の PDF で左の実線が消える */
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      border-top: var(--border-width-thin) dashed var(--print-ink);
+    }
+
+    > .section-heading {
+      grid-column: 1;
+      width: auto;
+      margin: 0;
+      padding: 0;
+      border-top: 0;
+      font-size: var(--font-print-discharge-9-5);
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    > dl {
+      display: contents;
+    }
+  }
+
+  :is([data-print-id="kango_writer"], [data-print-id="相談員名"]) {
+    grid-column: 2;
+    padding-top: var(--space-1-5);
+
+    > dt {
+      display: none;
+    }
+  }
+
+  :is(
+    [data-print-id="kango_kazoku_shido"],
+    [data-print-id="指導内容_相談員"],
+    [data-print-id="指導内容_介護支援専門員"]
+  ) {
+    grid-column: 1 / -1;
+    padding-left: var(--space-3);
+
+    > dt {
+      display: none;
+    }
+  }
+
+  /* 看護サマリーより */
+  [data-print-id="from-nursing-summary"] {
+    display: grid;
+    grid-template-columns: minmax(0, 33fr) minmax(0, 29fr) minmax(0, 38fr);
+
+    > .section-heading {
+      margin: 0;
+      padding: var(--space-5) 0 var(--space-0-5);
+      border-top: 0;
+      border-bottom: var(--border-width-thin) solid var(--print-ink);
+      font-size: var(--font-print-discharge-17);
+      text-align: center;
+    }
+
+    > dl {
+      display: contents;
+    }
+
+    > .section-heading,
+    > ul[data-print-part="laxative"],
+    :is(
+      [data-print-id="infections"],
+      [data-print-id="next-visits"],
+      [data-print-id="medication-method"],
+      [data-print-id="kango_shochi"]
+    ) {
+      grid-column: 1 / -1;
+      border-inline: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    :is(
+      [data-print-id="infections"],
+      [data-print-id="kango_allergy_drug"],
+      [data-print-id="kango_allergy_food"],
+      [data-print-id="corona-vaccine"],
+      [data-print-id="kango_vac_haien_date"],
+      [data-print-id="medication-method"]
+    ) {
+      display: flex;
+      align-items: flex-end;
+      gap: var(--space-2);
+      padding: var(--space-0-5) var(--space-1);
+
+      > dt {
+        align-self: flex-start;
+      }
+
+      > dd {
+        padding-top: var(--space-1-5);
+      }
+    }
+
+    > ul[data-print-part="laxative"],
+    :is(
+      [data-print-id="kango_allergy_drug"],
+      [data-print-id="kango_allergy_food"],
+      [data-print-id="corona-vaccine"],
+      [data-print-id="kango_vac_haien_date"],
+      [data-print-id="next-visits"],
+      [data-print-id="medication-method"],
+      [data-print-id="kango_shochi"]
+    ) {
+      position: relative;
+
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        border-top: var(--border-width-thin) dashed var(--print-ink);
+      }
+    }
+
+    /* 注記（外枠の下に置く。上の線が外枠の下の線になる） */
+    [data-print-id="guidance-notes"] {
+      grid-column: 1 / -1;
+      order: 1;
+      padding-top: var(--space-1);
+      border-top: var(--border-width-thin) solid var(--print-ink);
+
+      > dt {
+        display: none;
+      }
+
+      ul {
+        line-height: 1.35;
+      }
+    }
+
+    [data-print-id="infections"] > dd > dl {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-0-5) var(--space-4);
+
+      > div {
+        display: inline-flex;
+        align-items: baseline;
+      }
+
+      [data-print-role="value"] {
+        &::before {
+          content: "(";
+        }
+
+        &::after {
+          content: ")";
+        }
+      }
+    }
+
+    [data-print-id="kango_allergy_drug"] {
+      grid-column: 1 / 3;
+      border-left: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    [data-print-id="kango_allergy_food"] {
+      grid-column: 3;
+      border-right: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    [data-print-id="corona-vaccine"] {
+      grid-column: 1;
+      border-left: var(--border-width-thin) solid var(--print-ink);
+
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-0-5) var(--space-2);
+
+        dt {
+          display: none;
+        }
+      }
+
+      [data-print-id="kango_vac_corona_count"] > dd {
+        display: inline-flex;
+        align-items: baseline;
+        gap: var(--space-0-5);
+      }
+    }
+
+    [data-print-id="kango_vac_haien_date"] {
+      grid-column: 2 / 4;
+      border-right: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    &:not(:has([data-print-id="kango_allergy_food"]:not([data-print-state="empty"]))) [data-print-id="kango_allergy_drug"],
+    &:not(:has([data-print-id="kango_allergy_drug"]:not([data-print-state="empty"]))) [data-print-id="kango_allergy_food"],
+    &:not(:has([data-print-id="kango_vac_haien_date"]:not([data-print-state="empty"]))) [data-print-id="corona-vaccine"],
+    &:not(:has([data-print-id="corona-vaccine"]:not([data-print-state="empty"]))) [data-print-id="kango_vac_haien_date"] {
+      grid-column: 1 / -1;
+      border-inline: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    [data-print-id="next-visits"] {
+      padding: var(--space-0-5) var(--space-1) var(--space-1);
+
+      > dd {
+        padding-left: var(--space-3);
+      }
+
+      ol {
+        dt {
+          display: none;
+        }
+
+        :is(li, dl, dl > div, dd) {
+          display: inline;
+        }
+
+        li:not(:last-child) > dl > div:not([data-print-state="empty"]):not(:has(~ div:not([data-print-state="empty"]))) [data-print-role="value"]::after {
+          content: "、";
+        }
+      }
+    }
+
+    [data-print-id="medication-method"] {
+      > dd > dl {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+
+        dt {
+          display: none;
+        }
+      }
+
+      [data-print-id="kango_fukuyaku"] :is(ul, li) {
+        display: inline;
+      }
+
+      [data-print-id="kango_fukuyaku"] li:not(:last-child)::after {
+        content: "、";
+      }
+
+      [data-print-id="kango_fukuyaku_other"] [data-print-role="value"] {
+        &::before {
+          content: "（";
+        }
+
+        &::after {
+          content: "）";
+        }
+      }
+    }
+
+    [data-print-id="kango_shochi"] {
+      padding: var(--space-0-5) var(--space-1) var(--space-4);
+
+      > dd {
+        padding-left: var(--space-3);
+      }
+    }
+
+    > ul[data-print-part="laxative"] {
+      margin-top: 0;
+      padding: var(--space-1) var(--space-1) var(--space-1-5) var(--space-5);
+      font-size: var(--font-print);
+
+      > li {
+        display: inline-flex;
+        align-items: baseline;
+
+        &:has(~ li [data-print-part]:not([data-print-state="empty"], [data-print-state="unchecked"]))::after {
+          content: ",";
+          margin-right: var(--space-1);
+        }
+      }
+
+      /* 使用していない下剤は、薬剤名だけが残って使用中と読めないように、行ごと隠す */
+      &:not(:has(> li [data-print-part]:not([data-print-state="empty"], [data-print-state="unchecked"]))),
+      > li:not(:has([data-print-part]:not([data-print-state="empty"], [data-print-state="unchecked"]))) {
+        display: none;
+      }
+
+      h3 {
+        margin: 0;
+        font-size: var(--font-print);
+        font-weight: 400;
+      }
+
+      dl {
+        display: contents;
+      }
+
+      dt,
+      li[data-print-state="filled"] [data-print-part="presence"] {
+        display: none;
+      }
+
+      :is([data-print-part="amount"], [data-print-part="days"]) > dd {
+        display: inline-flex;
+        align-items: baseline;
+      }
+
+      [data-print-role="unit"] {
+        font-size: var(--font-print);
+      }
+
+      [data-print-part="days"] > dd {
+        &::before {
+          content: "(－";
+        }
+
+        &::after {
+          content: ")";
+        }
+      }
+    }
+  }
+
+  /* 値の無い項目（上の display より優先して隠す） */
+  .report-section[data-print-id] :is(
+    [data-print-state="empty"]:not([data-print-has-reference]),
+    [data-print-hidden="true"]
+  ) {
+    display: none;
+  }
+
+  /* フッター */
+  .report-footer {
+    justify-content: flex-start;
+    margin-top: var(--space-3);
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  [data-print-id="report-revision"] {
+    gap: 0;
+  }
+}
