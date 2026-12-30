@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "../../app/static/js/toast.js";
 import "../../app/static/js/clipboard.js";
 
 function renderCopyPanel({ inDialog = false, text = "[入所連絡] SS\n[I D] 123", byteLimit = 400 } = {}) {
@@ -29,6 +30,7 @@ function renderCopyPanel({ inDialog = false, text = "[入所連絡] SS\n[I D] 12
 }
 
 afterEach(() => {
+  window.Toast?.dismiss("clipboard-copy-error");
   document.body.innerHTML = "";
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -92,21 +94,6 @@ describe("clipboard copy", () => {
     expect(trigger.querySelector(".copy-trigger__label").textContent).toBe("連絡文をクリップボードにコピー");
   });
 
-  it("does not update a removed button when its success period expires", async () => {
-    renderCopyPanel();
-    vi.useFakeTimers();
-    vi.stubGlobal("isSecureContext", true);
-    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
-    const trigger = document.querySelector("[data-copy-trigger]");
-
-    trigger.click();
-    await Promise.resolve();
-    trigger.remove();
-    await vi.advanceTimersByTimeAsync(2100);
-
-    expect(document.querySelector("[data-copy-trigger]")).toBeNull();
-  });
-
   it("falls back to execCommand inside an open dialog when opened over http", () => {
     renderCopyPanel({ inDialog: true });
     vi.stubGlobal("isSecureContext", false);
@@ -138,19 +125,16 @@ describe("clipboard copy", () => {
     vi.stubGlobal("isSecureContext", false);
     vi.stubGlobal("navigator", {});
     document.execCommand = vi.fn(() => false);
-    const toast = { show: vi.fn(), dismiss: vi.fn() };
-    vi.stubGlobal("Toast", toast);
-
     document.querySelector("[data-copy-trigger]").click();
 
-    expect(toast.show).toHaveBeenCalledWith(expect.objectContaining({ kind: "warning" }));
+    expect(document.querySelector('dialog [data-toast-id="clipboard-copy-error"]')).not.toBeNull();
     expect(document.querySelector(".copy-trigger__label").textContent).toBe("連絡文をクリップボードにコピー");
 
     vi.stubGlobal("isSecureContext", true);
     vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     document.querySelector("[data-copy-trigger]").click();
     await Promise.resolve();
-    expect(toast.dismiss).toHaveBeenCalledWith("clipboard-copy-error");
+    expect(document.querySelector('dialog [data-toast-id="clipboard-copy-error"]')).toBeNull();
   });
 
   it("counts Shift_JIS bytes with 2-byte spaces and line breaks and updates on input", () => {

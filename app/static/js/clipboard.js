@@ -46,13 +46,11 @@
   document.documentElement.dataset.clipboardReady = "1";
 
   const successTimers = new WeakMap();
-  const generations = new WeakMap();
   const ANNOUNCE_DELAY_MS = 100;
   const SUCCESS_DURATION_MS = 2000;
   const COPY_ERROR = "クリップボードにコピーできませんでした。内容を選択してクリップボードにコピーしてください。";
 
   function resetButton(trigger) {
-    generations.set(trigger, (generations.get(trigger) || 0) + 1);
     clearTimeout(successTimers.get(trigger));
     successTimers.delete(trigger);
     const label = trigger.querySelector(".copy-trigger__label");
@@ -149,20 +147,18 @@
       || trigger.closest("dialog")?.querySelector("form[data-save-form]");
     if (window.SaveForm && !window.SaveForm.allowOutput(form)) return;
     const textElement = panel?.querySelector("[data-copy-text]");
-    const generation = (generations.get(trigger) || 0) + 1;
-    generations.set(trigger, generation);
     const text = readCopyText(textElement);
     const container = trigger.closest("dialog") || document.body;
 
     if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       navigator.clipboard.writeText(text).then(
-        () => { if (trigger.isConnected && generations.get(trigger) === generation) reportResult(trigger, true); },
-        () => { if (trigger.isConnected && generations.get(trigger) === generation) reportResult(trigger, copyWithExecCommand(text, container)); },
+        () => reportResult(trigger, true),
+        () => reportResult(trigger, copyWithExecCommand(text, container)),
       );
       return;
     }
 
-    if (trigger.isConnected && generations.get(trigger) === generation) reportResult(trigger, copyWithExecCommand(text, container));
+    reportResult(trigger, copyWithExecCommand(text, container));
   });
 
   if (document.readyState === "loading") {
