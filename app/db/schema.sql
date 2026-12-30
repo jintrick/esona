@@ -155,3 +155,9 @@ CREATE TABLE IF NOT EXISTS rehab_transport_settings (
     id      smallint PRIMARY KEY CHECK (id = 1),
     version bigint   NOT NULL DEFAULT 1
 );
+
+CREATE TABLE IF NOT EXISTS home_intro_settings (
+    id smallint PRIMARY KEY CHECK (id = 1),
+    version bigint NOT NULL DEFAULT 1,
+    description text
+);

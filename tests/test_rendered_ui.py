@@ -149,6 +149,10 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
                   "html": _insert_into_empty_element(dashboard, "picker-dialog-content", picker.text)})
     get_page("settings-home-groups", "/settings/home-groups")
     get_page("settings-rehab-transport", "/settings/rehab-transport")
+    get_page("settings-home-intro", "/settings/home-intro")
+    intro_conflict = client.post("/settings/home-intro", data={"_save_version": "0", "description": "入力"})
+    assert intro_conflict.status_code == 409
+    pages.append({"name": "settings-home-intro-conflict", "html": intro_conflict.text})
     # リハ送迎の設定を保存できなかった画面（422・409）
     for name, data, status in (
         ("rehab-transport-error", {"transports-0-saved": "1"}, 422),

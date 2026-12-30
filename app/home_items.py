@@ -72,6 +72,7 @@ def home_items() -> tuple[HomeItem, ...]:
         HomeItem("page:icon_settings", "ページアイコン設定", "setting", href="/settings/icons"),
         HomeItem("page:home_group_settings", "グループの設定", "setting", href="/settings/home-groups"),
         HomeItem("page:rehab_transport_settings", "リハ送迎の設定", "setting", href="/settings/rehab-transport"),
+        HomeItem("page:home_intro_settings", "ホームの説明文の設定", "setting", href="/settings/home-intro"),
         HomeItem("tool:creatinine_clearance", "クレアチニンクリアランスの計算", "tool",
                  href="/tools/creatinine-clearance/"),
         HomeItem("tool:bmi", "BMIの計算", "tool", href="/tools/bmi/"),
