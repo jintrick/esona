@@ -817,7 +817,7 @@ def test_rendered_daycare_absence_pages_follow_ui_rules(client, monkeypatch):
         fragment = client.get("/daycare-absence/notice").text
         dashboard = client.get("/home/0").text
         dashboard_with_notice = re.sub(
-            r'(<div data-daycare-absence-notice>).*?(</div>)',
+            r'(<div data-async-notice="/daycare-absence/notice"[^>]*>).*?(</div>)',
             lambda match: match.group(1) + fragment + match.group(2), dashboard, count=1, flags=re.S,
         )
         pages.append({"name": "dashboard-daycare-notice", "html": dashboard_with_notice})
@@ -825,3 +825,62 @@ def test_rendered_daycare_absence_pages_follow_ui_rules(client, monkeypatch):
     finally:
         with db.app_cursor() as cur:
             cur.execute("DELETE FROM daycare_absence_check WHERE ptid = %s", (ptid,))
+
+
+def test_rendered_renal_dose_pages_follow_ui_rules(client, monkeypatch):
+    """腎機能低下のお知らせ断片を差し込んだ利用者のページと用法用量一覧ページを検査する。"""
+    import datetime as dt
+
+    rows = db.imedic_query("active_residents_roster.sql")
+    assert rows
+    ptid = int(rows[0]["ptid"])
+    today = dt.date.today()
+
+    monkeypatch.setattr(
+        importer,
+        "fetch_latest_ccr",
+        lambda _ptid: importer.CcrRecord(value=45.0, value_text="45", recorded_date=today, quote="CCr=45ml/min"),
+    )
+    monkeypatch.setattr(
+        importer,
+        "fetch_prescriptions",
+        lambda _ptid, _since: (
+            [
+                importer.Prescription(
+                    ptid=ptid,
+                    drug_name="架空レボフロキサシン錠500mg",
+                    category="regular",
+                    amount_text="1",
+                    amount_unit="錠",
+                    amount_kind="daily",
+                    use_count=None,
+                    usage_text="1日1回朝食後",
+                    dose_breakdown=None,
+                    order_date=today,
+                    start_date=today,
+                    end_date=today + dt.timedelta(days=5),
+                    days_supplied=5,
+                    is_brought_in=False,
+                    is_eye_drops=False,
+                    is_oral=True,
+                    drug_price_code="6241013F3100",
+                )
+            ],
+            [],
+        ),
+    )
+
+    resident_html = client.get(f"/residents/{ptid}").text
+    fragment = client.get(f"/residents/{ptid}/renal-dose-notice").text
+    resident_with_notice = re.sub(
+        r'(<div data-async-notice="/residents/' + str(ptid) + r'/renal-dose-notice"[^>]*>).*?(</div>)',
+        lambda match: match.group(1) + fragment + match.group(2),
+        resident_html,
+        count=1,
+        flags=re.S,
+    )
+    guide_html = client.get("/renal-dose-guide/").text
+    _validate_rendered_pages([
+        {"name": "resident-renal-dose-notice", "html": resident_with_notice},
+        {"name": "renal-dose-guide", "html": guide_html},
+    ])

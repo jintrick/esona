@@ -522,12 +522,24 @@ class Prescription:
     is_brought_in: bool
     is_eye_drops: bool
     is_oral: bool
+    drug_price_code: str | None = None
 
 
 @dataclass(frozen=True)
 class UnreadablePrescription:
     drug_name: str
     message: str  # 読み取れなかったことと原文
+    drug_price_code: str | None = None
+
+
+@dataclass(frozen=True)
+class CcrRecord:
+    """経過記録から読み取ったクレアチニンクリアランス。"""
+
+    value: float
+    value_text: str
+    recorded_date: dt.date
+    quote: str
 
 
 def fetch_prescriptions(
@@ -551,7 +563,7 @@ def fetch_prescriptions(
         for key, raw in problems:
             warnings: dict[str, str] = {}
             _warning(key, raw, warnings)
-            unreadable.append(UnreadablePrescription(name, warnings[key]))
+            unreadable.append(UnreadablePrescription(name, warnings[key], drug_price_code=row.get("yaku_kijun")))
         if row["start_date"] is None:
             continue
         prescriptions.append(Prescription(
@@ -561,8 +573,31 @@ def fetch_prescriptions(
             order_date=row["sinsatuymd"], start_date=row["start_date"], end_date=row["end_date"],
             days_supplied=row["days_supplied"], is_brought_in=row["is_brought_in"],
             is_eye_drops=row["is_eye_drops"], is_oral=row["is_oral"],
+            drug_price_code=row.get("yaku_kijun"),
         ))
     return prescriptions, unreadable
+
+
+def fetch_latest_ccr(ptid: int) -> CcrRecord | None:
+    """経過記録から数値を読み取れる最新の CCr 記載を返す。無ければ None。DB エラーは送出する。"""
+    from app import renal_dose
+
+    for row in db.imedic_query("patient_ccr_records.sql", ptid=ptid):
+        parsed = renal_dose.parse_ccr_from_text(row["subject"] or "")
+        if parsed is None:
+            continue
+        recorded_date = row["recorded_date"]
+        if isinstance(recorded_date, dt.datetime):
+            recorded_date = recorded_date.date()
+        elif not isinstance(recorded_date, dt.date):
+            recorded_date = dt.date.fromisoformat(str(recorded_date)[:10])
+        return CcrRecord(
+            value=parsed.value,
+            value_text=parsed.value_text,
+            recorded_date=recorded_date,
+            quote=parsed.quote,
+        )
+    return None
 
 
 def _normalize_sex(raw: Any, warning_key: str, warnings: dict[str, str]) -> str | None:

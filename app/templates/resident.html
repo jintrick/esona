@@ -18,6 +18,16 @@
   </tr>
 </table>
 
+<div data-async-notice-host hidden>
+  {% call ui.panel("お知らせ") %}
+    <div data-async-notice="/residents/{{ ptid }}/renal-dose-notice"
+         data-async-notice-hide-empty
+         data-async-notice-error="腎機能低下による用量の注意を確認できませんでした。">
+      <p class="text-note">お知らせを確認しています。</p>
+    </div>
+  {% endcall %}
+</div>
+
 {% call ui.panel("家族・連絡先", "person") %}
   {% if family_contacts %}
   <table class="data-table">

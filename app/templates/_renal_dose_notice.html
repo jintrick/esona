@@ -1,0 +1,32 @@
+{% import "_ui.html" as ui %}
+{% import "_prescriptions_parts.html" as rx %}
+{# 利用者のページの「お知らせ」に差し込む断片（ページではない）。 #}
+{% if unreadable %}
+  {% call ui.notice("danger") %}経過記録または処方を読み取れなかったため、腎機能低下による用量の注意を確認できませんでした。接続を確認して、もう一度開いてください。{% endcall %}
+{% elif result %}
+  {% call ui.notice("danger") %}
+    <p data-renal-dose-heading data-stale="{{ 'true' if result.is_stale else 'false' }}">
+      {% if result.is_stale %}以前の記録に、腎機能低下の可能性を示す記載があります。現在の腎機能を確認してください。{% else %}腎機能低下の可能性があります。医師の記載を確認してください。{% endif %}
+    </p>
+    <p data-renal-dose-ccr>
+      腎機能（CCr: {{ result.ccr.value_text }}）　経過記録 {{ result.ccr.recorded_date.isoformat() }}「{{ result.ccr.quote }}」
+    </p>
+    {% for item in result.warnings %}
+    <div data-renal-dose-item>
+      <p>
+        <span>{{ item.prescription.drug_name }}</span>{% if item.spec_note %}<span>（{{ item.spec_note }}）</span>{% endif %}:
+        CCr {{ result.ccr.value_text }} の場合の用量は、{{ item.dosage_summary }}
+      </p>
+      <p>
+        現在の処方: {{ rx.amount(item.prescription) }}{% if item.prescription.usage_text %} {{ item.prescription.usage_text }}{% endif %}{% if item.prescription.dose_breakdown %} {{ item.prescription.dose_breakdown }}{% endif %}
+      </p>
+    </div>
+    {% endfor %}
+    {% for item in result.unreadable_targets %}
+    <div data-renal-dose-unreadable>
+      <p>{{ item.prescription.drug_name }}（{{ item.guide_entry.drug_name }}）の処方を読み取れませんでした（{{ item.prescription.message }}）。</p>
+    </div>
+    {% endfor %}
+    <p><a href="/renal-dose-guide/">用法用量一覧を開く</a></p>
+  {% endcall %}
+{% endif %}

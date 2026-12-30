@@ -66,7 +66,7 @@ from app.forms.records import (
     snapshot as _snapshot,
 )
 from app.forms.printing import _ymd, display, format_print_date, format_short_time, resident_print_context, wareki
-from app import backup, floor_choice, wizard_store
+from app import backup, floor_choice, renal_dose, wizard_store
 
 BASE = Path(__file__).parent
 
@@ -877,6 +877,39 @@ def resident(request: Request, ptid: int):
         "ptid": ptid, "basic": basic, "summaries": summaries, "forms": forms,
         "family_contacts": importer.fetch_family_contacts(ptid),
         "summary_forms": summary_forms,
+    })
+
+
+@app.get("/residents/{ptid}/renal-dose-notice", response_class=HTMLResponse)
+def resident_renal_dose_notice(request: Request, ptid: int):
+    """利用者のページの「お知らせ」に差し込む断片（ページではない）。読めないときは 503 を返す。"""
+    today = dt.date.today()
+    try:
+        ccr = importer.fetch_latest_ccr(ptid)
+        prescriptions, unreadable = importer.fetch_prescriptions(ptid, today)
+    except psycopg2.Error:
+        logger.exception("腎機能低下による用量の注意の確認に失敗しました (ptid=%s)", ptid)
+        return templates.TemplateResponse(
+            request, "_renal_dose_notice.html", {"unreadable": True, "result": None}, status_code=503,
+        )
+    result = renal_dose.evaluate_warnings(ccr, prescriptions, unreadable, today)
+    if result is None:
+        return HTMLResponse("")
+    return templates.TemplateResponse(
+        request, "_renal_dose_notice.html", {"unreadable": False, "result": result},
+    )
+
+
+@app.get("/renal-dose-guide/", response_class=HTMLResponse)
+def renal_dose_guide(request: Request):
+    """腎機能低下時の抗菌薬・抗ウイルス薬の用法用量一覧（根拠のページ）。"""
+    return templates.TemplateResponse(request, "renal_dose_guide.html", {
+        "main_title": renal_dose.MAIN_GUIDE_TITLE,
+        "main_rows": renal_dose.MAIN_GUIDE_ROWS,
+        "main_notes": renal_dose.MAIN_GUIDE_NOTES,
+        "peramivir_title": renal_dose.PERAMIVIR_GUIDE_TITLE,
+        "peramivir_rows": renal_dose.PERAMIVIR_GUIDE_ROWS,
+        "peramivir_notes": renal_dose.PERAMIVIR_GUIDE_NOTES,
     })
 
 
