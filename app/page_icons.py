@@ -121,7 +121,7 @@ def validate_svg_icon(data: bytes) -> bytes:
     try:
         # 標準の ElementTree は外部エンティティを展開せず、未定義/外部エンティティ参照を ParseError にする。
         root = ET.fromstring(data)
-    except (ET.ParseError, UnicodeDecodeError, ValueError) as exc:
+    except (ET.ParseError, UnicodeDecodeError, LookupError, ValueError) as exc:
         raise InvalidIconError(_INVALID_FORMAT_MESSAGE) from exc
     if root.tag != _SVG_ROOT_TAG:
         raise InvalidIconError(_INVALID_FORMAT_MESSAGE)

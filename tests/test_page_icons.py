@@ -439,9 +439,16 @@ def test_svg_delivery_includes_script_blocking_csp_and_preserves_content(client)
     assert svg_res.headers["content-type"].startswith("image/svg+xml")
     assert svg_res.headers["cache-control"] == "no-cache"
     assert svg_res.headers["x-content-type-options"] == "nosniff"
-    csp = svg_res.headers["content-security-policy"]
-    assert "default-src 'none'" in csp
-    assert "sandbox" in csp
+    directives: dict[str, list[str]] = {}
+    for raw_directive in svg_res.headers["content-security-policy"].split(";"):
+        parts = raw_directive.strip().split()
+        if not parts:
+            continue
+        directives.setdefault(parts[0].lower(), parts[1:])
+    script_policy = directives.get("script-src", directives.get("default-src"))
+    assert script_policy == ["'none'"]
+    assert "sandbox" in directives
+    assert "allow-scripts" not in directives["sandbox"]
 
 
 def test_rejects_invalid_xml_and_non_svg_xml_without_overwriting(client):
@@ -465,6 +472,11 @@ def test_rejects_invalid_xml_and_non_svg_xml_without_overwriting(client):
             "xxe.svg",
             b'<!DOCTYPE svg [<!ENTITY ext SYSTEM "file:///etc/passwd">]>'
             b'<svg xmlns="http://www.w3.org/2000/svg">&ext;</svg>',
+            "image/svg+xml",
+        ),
+        (
+            "unknown-encoding.svg",
+            b'<?xml version="1.0" encoding="nonsense"?><svg xmlns="http://www.w3.org/2000/svg"/>',
             "image/svg+xml",
         ),
     ]
