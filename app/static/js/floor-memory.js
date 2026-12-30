@@ -49,13 +49,15 @@
     const value = input.value;
 
     // 設定に無いフロア（日誌で、設定から外れて記録だけが残るフロア）は覚えない。URL にはそのまま反映する。
-    if (value === '') {
-      write('');
-    } else if (group.dataset.floorWards !== undefined) {
-      const floors = JSON.parse(group.dataset.floorWards);
-      if (Object.hasOwn(floors, value)) write(wardFor(value, floors[value]));
-    } else {
-      write(value);
+    if (!input.hasAttribute('data-floor-memory-skip')) {
+      if (value === '') {
+        write('');
+      } else if (group.dataset.floorWards !== undefined) {
+        const floors = JSON.parse(group.dataset.floorWards);
+        if (Object.hasOwn(floors, value)) write(wardFor(value, floors[value]));
+      } else {
+        write(value);
+      }
     }
 
     if (group.dataset.floorUrl) reflectInUrl(group.dataset.floorUrl, value);
