@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from contextlib import contextmanager
 
 import psycopg2
 import pytest
@@ -326,15 +327,40 @@ def test_resident_page_and_notice_endpoints(monkeypatch):
 
 
 def test_fetch_latest_ccr_selects_latest_valid_on_same_day(monkeypatch):
-    """同日の複数記載や非数値記載が並ぶ場合に、最初の有効な記載（新しい順の先頭）を選ぶ。"""
+    """実 SQL (patient_ccr_records.sql) を一時テーブルの架空データへ実行し、日付・時刻の降順・取消除外・非CCr除外を検証する。"""
     day = dt.date(2026, 8, 20)
-    rows = [
-        {"recorded_date": day, "subject": "Ccrはcre 0.49"},
-        {"recorded_date": day, "subject": "CCr=38ml/min 減量検討"},
-        {"recorded_date": day - dt.timedelta(days=1), "subject": "CCr=50ml/min"},
-    ]
-    monkeypatch.setattr(db, "imedic_query", lambda sql_name, **_kw: rows if sql_name == "patient_ccr_records.sql" else [])
-    actual = importer.fetch_latest_ccr(1)
+    with db.app_cursor() as cur:
+        cur.execute(
+            """
+            CREATE TEMP TABLE tbl_keika_kiroku (
+                sid numeric,
+                ptid numeric,
+                kikan_cd varchar,
+                kdt date,
+                kti time without time zone,
+                subject varchar,
+                torikesi_flg numeric
+            ) ON COMMIT DROP
+            """
+        )
+        cur.executemany(
+            "INSERT INTO tbl_keika_kiroku (sid, ptid, kikan_cd, kdt, kti, subject, torikesi_flg) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            [
+                (1, 9001, "01", day - dt.timedelta(days=1), dt.time(15, 0), "CCr=60ml/min", 0),
+                (2, 9001, "01", day, dt.time(9, 0), "CCr=50ml/min", 0),
+                (3, 9001, "01", day, dt.time(14, 0), "CCr=38ml/min 減量検討", 0),
+                (4, 9001, "01", day, dt.time(15, 0), "Ccrはcre 0.49", 0),
+                (5, 9001, "01", day + dt.timedelta(days=1), dt.time(10, 0), "CCr=25ml/min", 1),
+            ],
+        )
+
+        @contextmanager
+        def _temp_imedic_cursor():
+            yield cur
+
+        monkeypatch.setattr(db, "imedic_cursor", _temp_imedic_cursor)
+        actual = importer.fetch_latest_ccr(9001)
+
     assert actual is not None
     assert actual.recorded_date == day
     assert actual.value == 38.0
