@@ -12,7 +12,7 @@
     <tbody><tr><td>
       {% for node in doc.top %}{{ ui.print_node(node, doc["values"]) }}{% endfor %}
       {{ certification_table(doc.certifications) }}
-      <div class="ryoyoroku__diseases" data-print-role="group" data-print-id="ryoyoroku-disease-lists">
+      <div data-print-role="group" data-print-id="ryoyoroku-disease-lists">
         {{ disease_table(doc.diseases) }}
         {{ past_disease_table(doc.past_diseases) }}
       </div>

@@ -488,6 +488,15 @@ def _known_date(value: Any) -> str | None:
     return text
 
 
+def _known_onset_text(value: Any) -> str | None:
+    """既往歴の発症時期を入力された文字のまま返す。不詳の番兵日付（1901/2/1 など）は None、未入力は空文字。"""
+    text = str(value or "")
+    year = re.match(r"\s*(\d{4})(?!\d)", text)
+    if year and int(year.group(1)) <= _UNKNOWN_DATE_LIMIT.year:
+        return None
+    return text
+
+
 def _warning(key: str, raw: Any, warnings: dict[str, str]) -> None:
     logger.warning("i-MEDIC の項目 %s を読み取れませんでした。原文=%r", key, raw)
     warnings[key] = f"i-MEDIC の値を読み取れませんでした。受け取った値: {raw!r}"
@@ -866,7 +875,7 @@ def fetch_ryoyoroku(ptid: int, today: dt.date) -> dict[str, Any]:
             "started_on": _known_date(item.get("onset_date")),
         } for item in current],
         "past_diseases": [
-            {"name": text(item.get("disease_name")), "when": item.get("onset_text") or ""}
+            {"name": text(item.get("disease_name")), "when": _known_onset_text(item.get("onset_text"))}
             for item in disease_rows if item["kind"] == "past"
         ],
         "contacts": [contact(position) for position in (1, 2, 3)],

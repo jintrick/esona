@@ -16,6 +16,8 @@ MINIMUM_CERTIFICATION_ROWS = 5
 MINIMUM_DISEASE_ROWS = 10
 MINIMUM_PAST_DISEASE_ROWS = 10
 
+_UNKNOWN = "不明"
+
 _PREFIX = "ryoyoroku-"
 
 
@@ -134,8 +136,12 @@ def build(record: dict[str, Any], today: dt.date) -> dict[str, Any]:
         for item in record["certifications"]
     ]
     diseases = [
-        {"kind": "主" if item["primary"] else "副", "name": item["name"], "started_on": _ymd(item["started_on"])}
+        {"kind": "主" if item["primary"] else "副", "name": item["name"], "started_on": _ymd(item["started_on"]) or _UNKNOWN}
         for item in record["diseases"]
+    ]
+    past_diseases = [
+        {"name": item["name"], "when": _UNKNOWN if item["when"] is None else item["when"]}
+        for item in record["past_diseases"]
     ]
     return {
         "top": _top_nodes(len(record["public_expenses"])),
@@ -143,6 +149,6 @@ def build(record: dict[str, Any], today: dt.date) -> dict[str, Any]:
         "values": values,
         "certifications": _padded(certifications, MINIMUM_CERTIFICATION_ROWS),
         "diseases": _padded(diseases, MINIMUM_DISEASE_ROWS),
-        "past_diseases": _padded(record["past_diseases"], MINIMUM_PAST_DISEASE_ROWS),
+        "past_diseases": _padded(past_diseases, MINIMUM_PAST_DISEASE_ROWS),
         "contacts": record["contacts"],
     }
