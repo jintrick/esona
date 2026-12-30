@@ -156,6 +156,30 @@ def test_amounts_lose_trailing_zeros_only_after_the_decimal_point():
     assert {r["drug_name"]: r["amount_text"] for r in _read(setup)} == {"架空薬A": "10", "架空薬B": "0.5"}
 
 
+def test_amounts_are_read_correctly_when_the_imedic_server_treats_backslashes_as_escapes(monkeypatch):
+    app_db = config.app_db()
+    with db.app_cursor() as cur:
+        cur.execute(f'ALTER DATABASE "{app_db.name}" SET standard_conforming_strings = off')
+    try:
+        # i-MEDIC の接続方法で、設定が off のテスト用 DB につなぐ
+        monkeypatch.setattr(config, "imedic_db", lambda: app_db)
+        with db.imedic_cursor() as cur:
+            cur.connection.set_session(readonly=False, autocommit=False)   # 一時テーブルを作るため
+            try:
+                cur.execute(_TABLES)
+                for orderid, amount in enumerate(("7.500", "1.250", "10"), start=1):
+                    _order(cur, orderid, f"架空薬{orderid}", data={"suryo": amount})
+                rows = db.run_sql(cur, "patient_prescriptions.sql", ptid=PTID, since_date=D(1, 1))
+            finally:
+                cur.connection.rollback()
+    finally:
+        monkeypatch.undo()
+        with db.app_cursor() as cur:
+            cur.execute(f'ALTER DATABASE "{app_db.name}" RESET standard_conforming_strings')
+
+    assert [r["amount_text"] for r in rows] == ["7.5", "1.25", "10"]
+
+
 def test_since_date_drops_only_prescriptions_that_ended_before_it():
     def setup(cur):
         _order(cur, 1, "架空前日終了", rp={"end_datetime": "2026-09-09"})

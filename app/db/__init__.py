@@ -30,7 +30,10 @@ def _raise_readable(e: BaseException, s: config.DbSettings, what: str) -> None:
     raise ConnectError(problem.message) from e
 
 
-_IMEDIC_OPTIONS = "-c default_transaction_read_only=on -c statement_timeout=30000"
+# standard_conforming_strings が off の接続先では、SQL の '\1' が制御文字になり、処方の量などが壊れる。
+_IMEDIC_OPTIONS = (
+    "-c default_transaction_read_only=on -c statement_timeout=30000 -c standard_conforming_strings=on"
+)
 _IMEDIC_MAX_CONNECTIONS = 4
 _APP_OPTIONS: str | None = None
 _APP_MAX_CONNECTIONS = 100
