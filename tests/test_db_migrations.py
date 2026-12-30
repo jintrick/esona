@@ -422,3 +422,55 @@ def test_startup_migrates_legacy_summaries_repeatably_and_keeps_them_usable(monk
                 cur.execute(psycopg2.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(psycopg2.sql.Identifier(schema_name)))
         finally:
             admin.close()
+
+
+def test_page_icon_migration_preserves_legacy_png_rows_and_is_idempotent(monkeypatch):
+    from app import page_icons
+
+    settings = config.app_db()
+    schema_name = f"page_icon_{uuid.uuid4().hex}"
+    admin = _connect(settings)
+    admin.autocommit = True
+    try:
+        with admin.cursor() as cur:
+            cur.execute(psycopg2.sql.SQL("CREATE SCHEMA {}").format(psycopg2.sql.Identifier(schema_name)))
+
+        with _connect(settings, search_path=schema_name) as connection:
+            with connection.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE page_icon (
+                        page_key   text        PRIMARY KEY,
+                        icon_192   bytea       NOT NULL,
+                        icon_512   bytea       NOT NULL,
+                        version    bigint      NOT NULL DEFAULT 0,
+                        updated_at timestamptz NOT NULL DEFAULT now()
+                    )
+                """)
+                cur.execute(
+                    "INSERT INTO page_icon (page_key, icon_192, icon_512, version) "
+                    "VALUES (%s, %s, %s, %s)",
+                    ("home", psycopg2.Binary(b"legacy-192"), psycopg2.Binary(b"legacy-512"), 3),
+                )
+
+        monkeypatch.setattr(db, "_APP_OPTIONS", f"-c search_path={schema_name}")
+        db.init_app_db()
+        db.init_app_db()
+
+        assert page_icons.get_icon_binary("home", 192) == b"legacy-192"
+        assert page_icons.get_icon_binary("home", 512) == b"legacy-512"
+        assert page_icons.get_svg_icon_binary("home") is None
+        meta = page_icons.get_icon_metadata("home")
+        assert meta is not None
+        assert meta["version"] == 3
+        assert meta["is_svg"] is False
+
+        svg_bytes = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>'
+        new_version = page_icons.save_icon("home", svg_bytes, expected_version=3)
+        assert new_version == 4
+        assert page_icons.get_icon_binary("home", 192) is None
+        assert page_icons.get_icon_binary("home", 512) is None
+        assert page_icons.get_svg_icon_binary("home") == svg_bytes
+    finally:
+        with admin.cursor() as cur:
+            cur.execute(psycopg2.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(psycopg2.sql.Identifier(schema_name)))
+        admin.close()

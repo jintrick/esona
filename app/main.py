@@ -594,7 +594,9 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
 def _page_icon(page_key: str) -> dict[str, Any] | None:
     """base.html に渡すアイコン。設定されていなければ None。"""
     meta = page_icons.get_icon_metadata(page_key)
-    return {"key": page_key, "version": meta["version"]} if meta else None
+    if not meta:
+        return None
+    return {"key": page_key, "version": meta["version"], "is_svg": meta["is_svg"]}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -1367,6 +1369,7 @@ def _render_settings_icons(
         {
             "target": target,
             "version": metadata[target.key]["version"] if target.key in metadata else 0,
+            "is_svg": metadata[target.key]["is_svg"] if target.key in metadata else False,
         }
         for target in targets
     ]
@@ -1431,6 +1434,24 @@ def get_page_icon_png(page_key: str, size: int):
     return Response(content=data, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/page-icons/{page_key}/icon.svg")
+def get_page_icon_svg(page_key: str):
+    if page_icons.get_target(page_key) is None:
+        raise HTTPException(404, "指定されたページは見つかりません。")
+    data = page_icons.get_svg_icon_binary(page_key)
+    if data is None:
+        raise HTTPException(404, "アイコンは設定されていません。")
+    return Response(
+        content=data,
+        media_type="image/svg+xml",
+        headers={
+            "Cache-Control": "no-cache",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @app.get("/page-icons/{page_key}/manifest.webmanifest")
 def get_page_icon_manifest(page_key: str):
     target = page_icons.get_target(page_key)
@@ -1440,6 +1461,15 @@ def get_page_icon_manifest(page_key: str):
     if meta is None:
         raise HTTPException(404, "アイコンは設定されていません。")
     v = meta["version"]
+    if meta["is_svg"]:
+        icons = [
+            {"src": f"/page-icons/{target.key}/icon.svg?v={v}", "sizes": "any", "type": "image/svg+xml"},
+        ]
+    else:
+        icons = [
+            {"src": f"/page-icons/{target.key}/icon-192.png?v={v}", "sizes": "192x192", "type": "image/png"},
+            {"src": f"/page-icons/{target.key}/icon-512.png?v={v}", "sizes": "512x512", "type": "image/png"},
+        ]
     manifest = {
         "id": target.start_url,
         "name": target.title,
@@ -1447,10 +1477,7 @@ def get_page_icon_manifest(page_key: str):
         "start_url": target.start_url,
         "scope": target.scope,
         "display": "standalone",
-        "icons": [
-            {"src": f"/page-icons/{target.key}/icon-192.png?v={v}", "sizes": "192x192", "type": "image/png"},
-            {"src": f"/page-icons/{target.key}/icon-512.png?v={v}", "sizes": "512x512", "type": "image/png"},
-        ],
+        "icons": icons,
     }
     return JSONResponse(
         content=manifest,

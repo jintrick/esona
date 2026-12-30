@@ -258,6 +258,27 @@ def _ensure_floor_day_subject(cur: Any) -> None:
     )
 
 
+def _ensure_page_icon_svg(cur: Any) -> None:
+    """ページアイコンを PNG（192/512）または SVG のどちらか1形式で保存する。"""
+    cur.execute("ALTER TABLE page_icon ALTER COLUMN icon_192 DROP NOT NULL")
+    cur.execute("ALTER TABLE page_icon ALTER COLUMN icon_512 DROP NOT NULL")
+    cur.execute("ALTER TABLE page_icon ADD COLUMN IF NOT EXISTS icon_svg bytea")
+    cur.execute("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = to_regclass('page_icon') AND conname = 'page_icon_format_check'
+            ) THEN
+                ALTER TABLE page_icon ADD CONSTRAINT page_icon_format_check CHECK (
+                    (icon_svg IS NOT NULL AND icon_192 IS NULL AND icon_512 IS NULL)
+                    OR (icon_svg IS NULL AND icon_192 IS NOT NULL AND icon_512 IS NOT NULL)
+                );
+            END IF;
+        END $$
+    """)
+
+
 # ホームのグループの初期値（Issue #356）。後で項目の定義が変わっても意味が変わらないように、キーは文字列で書く。
 _INITIAL_HOME_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("入所", (
@@ -369,6 +390,7 @@ def initialize_schema(cur: Any, schema_sql: str) -> CopyMigrationReport:
     cur.execute("ALTER TABLE summary_revision ALTER COLUMN writer DROP NOT NULL, ALTER COLUMN writer DROP DEFAULT")
     _ensure_form_type_constraint(cur)
     _ensure_floor_day_subject(cur)
+    _ensure_page_icon_svg(cur)
     cur.execute("""
         DO $$
         BEGIN

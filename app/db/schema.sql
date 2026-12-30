@@ -78,10 +78,15 @@ CREATE INDEX IF NOT EXISTS wizard_session_expires_idx ON wizard_session (expires
 
 CREATE TABLE IF NOT EXISTS page_icon (
     page_key   text        PRIMARY KEY,
-    icon_192   bytea       NOT NULL,
-    icon_512   bytea       NOT NULL,
+    icon_192   bytea,
+    icon_512   bytea,
+    icon_svg   bytea,
     version    bigint      NOT NULL DEFAULT 0,
-    updated_at timestamptz NOT NULL DEFAULT now()
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT page_icon_format_check CHECK (
+        (icon_svg IS NOT NULL AND icon_192 IS NULL AND icon_512 IS NULL)
+        OR (icon_svg IS NULL AND icon_192 IS NOT NULL AND icon_512 IS NOT NULL)
+    )
 );
 
 -- デイケア休み連絡の処理の記録。i-MEDIC の経過記録1件につき1行（一意キーは i-MEDIC の記録の一意キー）。
