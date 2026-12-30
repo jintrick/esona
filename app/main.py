@@ -1832,10 +1832,29 @@ def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: s
             url_ward: str | None = None) -> HTMLResponse:
     """利用者一覧のページ（/residents/）。利用者を見て探し、その方のページへ進む。"""
     people = importer.fetch_resident_directory()
-    wards, default_ward = _picker_values(request, people, url_ward)
+    weekdays = importer.fetch_daycare_weekdays(japan_today().replace(day=1))
+    for person in people:
+        person["daycare_weekdays"] = tuple(
+            weekday for weekday in nursing_care_schedule.WEEKDAYS
+            if (person["ptid"], weekday) in weekdays
+        )
+    wards, floor_default = _picker_values(request, people)
+    choices: dict[str, tuple[str, ...]] = {"": tuple(ward["name"] for ward in wards)}
+    choices.update({ward["name"]: (ward["name"],) for ward in wards})
+    choices.update({f"daycare-{weekday}": () for weekday in range(1, 7)})
+    default_ward = floor_choice.initial_floor(request, url_ward, choices, floor_default)
+    daycare_options = [
+        {
+            "value": f"daycare-{weekday}",
+            "label": f"デイケア {nursing_care_schedule.WEEKDAYS[weekday]}",
+            "count": len({ptid for ptid, day in weekdays if day == weekday}),
+            "remember": False,
+        }
+        for weekday in range(1, 7)
+    ]
     return templates.TemplateResponse(request, "picker.html", {
         "title": title, "crumb": crumb, "lead": lead, "href_base": href_base,
-        "people": people, "wards": wards, "default_ward": default_ward,
+        "people": people, "wards": wards, "default_ward": default_ward, "daycare_options": daycare_options,
     })
 
 

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
 
-from app import db
+from app import calendars, db
 
 logger = logging.getLogger(__name__)
 
@@ -706,6 +706,21 @@ def fetch_resident_directory() -> list[dict[str, Any]]:
         "discharge_date": _date_str(row.get("discharge_date")),
         "registration_date": _date_str(row.get("registration_date")),
     } for row in rows]
+
+
+def fetch_daycare_weekdays(month_start: dt.date) -> set[tuple[int, int]]:
+    """指定月の通所リハ利用予定を、利用者IDとISO曜日の組で返す。"""
+    rows = db.imedic_query(
+        "daycare_weekdays.sql",
+        month_start=month_start,
+        next_month_start=calendars.next_month_start(month_start),
+    )
+    return {
+        (ptid, weekday)
+        for row in rows
+        if (ptid := _int(row.get("ptid"))) is not None
+        and (weekday := _int(row.get("weekday"))) is not None
+    }
 
 
 def _decimal(value: Any) -> Decimal | None:

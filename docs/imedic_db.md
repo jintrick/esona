@@ -94,6 +94,13 @@
 - 本番DBでは、職員が i-MEDIC の「居宅サービス実績管理」から書いた「休み連絡」がこの表に入る（Issue #336）。`imedic_dev` の本文は匿名化でダミーの文になっている。
 - 取り込みは `sql/daycare_absences.sql`（デイケア休み連絡の一覧）が行う。本文の中の語で絞るため、「【休み連絡】」の書き方に依らず、語が入っていれば拾う。
 
+## 通所リハの利用予定（利用者一覧の曜日切り替え）
+
+- 日ごとの予定日は `ktbl_riyo_head.service_day`、利用者は `ptid`、サービス種類は `syurui_cd`、利用先事業所番号は `do_jigyosyo_no`、削除フラグは `del_flg` に記録される。
+- 利用者一覧では `syurui_cd` が `16`（通所リハ）または `66`（介護予防通所リハ）、`del_flg = 0` の予定を使う。月初以上・翌月初未満の日付から ISO 曜日を求める。
+- 自施設の事業所番号は `ktbl_riyorireki.jigyosyo_no` から取得する。履歴の `syurui_cd` が `16`・`66`・`52`・`22`・`25` の番号を予定の `do_jigyosyo_no` と照合する。具体的な SQL は `sql/daycare_weekdays.sql`。
+- 利用者ごと・曜日ごとに当月の予定が1回以上あれば、曜日一覧の対象とする。結果は保持せず、利用者一覧を開くたびに読む。
+
 ## 経過記録 `tbl_keika_kiroku`（医師の記載。2026-12-30 に `imedic_dev` で確認）
 
 - 医師の経過記録は `tbl_keika_kiroku` にある。病棟・看護ケアの経過記録 `btbl_keika_kiroku` や通所リハの経過記録 `ktbl_keikakiroku` とは別の表である。

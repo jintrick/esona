@@ -387,7 +387,7 @@
       {%- if target %} data-switch-rows="{{ target }}"{% endif %}{% if floor_memory %} data-floor-memory{% endif %}
       {%- if floor_wards is not none %} data-floor-wards="{{ floor_wards|tojson|forceescape }}"{% endif %}{% if floor_url %} data-floor-url="{{ floor_url }}"{% endif %}>
   {% for o in options %}
-  <label class="pill"><input type="radio" name="{{ name }}" value="{{ o.value }}" autocomplete="off"{% if o.value == selected %} checked{% endif %}><span>{{ o.label }}{% if o.count is defined and o.count is not none %} <small class="pill__count">{{ o.count }}</small>{% endif %}</span></label>
+  <label class="pill"><input type="radio" name="{{ name }}" value="{{ o.value }}" autocomplete="off"{% if o.remember is defined and not o.remember %} data-floor-memory-skip{% endif %}{% if o.value == selected %} checked{% endif %}><span>{{ o.label }}{% if o.count is defined and o.count is not none %} <small class="pill__count">{{ o.count }}</small>{% endif %}</span></label>
   {% endfor %}
 </span>
 {%- endmacro %}

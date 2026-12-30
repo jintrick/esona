@@ -73,6 +73,32 @@ describe("floor memory: the cookie", () => {
     expect(remembered()).toBeNull();
   });
 
+  it("reflects a weekday in the URL without changing the remembered floor", () => {
+    setRemembered("２Fフロア");
+    window.history.replaceState(null, "", "/residents/?ward=２Fフロア");
+    document.body.innerHTML = radios("ward", ["", "２Fフロア", "daycare-1"], "２Fフロア",
+      'data-floor-memory data-floor-url="ward"');
+    document.querySelector('input[value="daycare-1"]').setAttribute("data-floor-memory-skip", "");
+
+    clickRadio("daycare-1");
+
+    expect(new window.URL(window.location.href).searchParams.get("ward")).toBe("daycare-1");
+    expect(remembered()).toBe("２Fフロア");
+  });
+
+  it("does not change the URL's unrelated query values while reflecting a weekday", () => {
+    window.history.replaceState(null, "", "/residents/?ward=&source=home");
+    document.body.innerHTML = radios("ward", ["", "daycare-1"], "",
+      'data-floor-memory data-floor-url="ward"');
+    document.querySelector('input[value="daycare-1"]').setAttribute("data-floor-memory-skip", "");
+
+    clickRadio("daycare-1");
+
+    const url = new window.URL(window.location.href);
+    expect(url.searchParams.get("ward")).toBe("daycare-1");
+    expect(url.searchParams.get("source")).toBe("home");
+  });
+
   it("does not store anything when the page only opens", () => {
     setRemembered("２Fフロア");
     document.body.innerHTML = radios("ward", ["", "２Fフロア", SHINKAN], SHINKAN, "data-floor-memory");

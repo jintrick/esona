@@ -3899,21 +3899,86 @@ def test_resident_list_page_lists_everyone_and_links_to_each_resident(client, pt
     assert page.status_code == 200
     html = page.text
     assert "data-picker-query" in html and _checked_floor(html) == ""
-    rows = re.findall(r'<tr class="([^"]*)" data-row-link="([^"]+)" data-id="(\d*)"[^>]*data-in="([01])"( hidden)?>', html)
     directory = db.imedic_query("resident_directory.sql")
-    assert len(rows) == len(directory)                              # 台帳の全員が入っている
     rendered_rows = _soup(html).select("tr[data-row-link]")
-    assert [row_href for _, row_href, _, _, _ in rows] == [f"/residents/{row['ptid']}" for row in directory]
-    assert [resident_id for _, _, resident_id, _, _ in rows] == [row["resident_number"] or "" for row in directory]
+    assert len(rendered_rows) == len(directory)
+    assert [row["data-row-link"] for row in rendered_rows] == [f"/residents/{row['ptid']}" for row in directory]
+    assert [row["data-id"] for row in rendered_rows] == [row["resident_number"] or "" for row in directory]
     assert [row.select_one("td.num").get_text(strip=True) for row in rendered_rows] == [
         row["resident_number"] or "" for row in directory
     ]
     # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
-    assert all(hidden == "" for _, _, _, inres, hidden in rows if inres == "1")
-    assert all(hidden == " hidden" and "is-muted" in cls for cls, _, _, inres, hidden in rows if inres == "0")
+    assert all(not row.has_attr("hidden") for row in rendered_rows if row["data-in"] == "1")
+    assert all(row.has_attr("hidden") and "is-muted" in row.get("class", [])
+               for row in rendered_rows if row["data-in"] == "0")
     # 在所中 → 退所済み の順
-    flags = [inres for _, _, _, inres, _ in rows]
+    flags = [row["data-in"] for row in rendered_rows]
     assert flags == sorted(flags, reverse=True)
+
+
+def test_daycare_weekday_query_reads_distinct_residents_and_excludes_other_schedules(monkeypatch):
+    monday = dt.date(2031, 5, 5) - dt.timedelta(days=dt.date(2031, 5, 5).isoweekday() - 1)
+    next_monday = monday + dt.timedelta(days=7)
+    with db.app_cursor() as cur:
+        cur.execute("CREATE TEMP TABLE ktbl_riyorireki (jigyosyo_no varchar, syurui_cd varchar) ON COMMIT DROP")
+        cur.execute("CREATE TEMP TABLE ktbl_riyo_head (ptid numeric, service_day date, syurui_cd varchar, del_flg integer, do_jigyosyo_no varchar) ON COMMIT DROP")
+        cur.execute("INSERT INTO ktbl_riyorireki VALUES ('LOCAL', '52')")
+        cur.executemany(
+            "INSERT INTO ktbl_riyo_head VALUES (%s, %s, %s, %s, %s)",
+            [
+                (7001, monday, "16", 0, "LOCAL"),
+                (7001, next_monday, "16", 0, "LOCAL"),
+                (7001, monday + dt.timedelta(days=1), "66", 0, "LOCAL"),
+                (7002, monday + dt.timedelta(days=1), "16", 0, "LOCAL"),
+                (7003, monday, "16", 1, "LOCAL"),
+                (7004, monday, "16", 0, "OTHER"),
+                (7005, monday - dt.timedelta(days=1), "16", 0, "LOCAL"),
+                (7006, monday, "14", 0, "LOCAL"),
+                (7007, monday + dt.timedelta(days=6), "16", 0, "LOCAL"),
+                (7008, monday - dt.timedelta(days=7), "16", 0, "LOCAL"),
+                (7009, monday + dt.timedelta(days=28), "16", 0, "LOCAL"),
+            ],
+        )
+
+        from contextlib import contextmanager
+
+        @contextmanager
+        def temp_cursor():
+            yield cur
+
+        monkeypatch.setattr(db, "imedic_cursor", temp_cursor)
+        actual = importer.fetch_daycare_weekdays(dt.date(2031, 5, 1))
+
+    assert actual == {(7001, 1), (7001, 2), (7002, 2)}
+
+def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hidden(client, monkeypatch):
+    people = [
+        {"ptid": 8101, "resident_number": "101", "name": "在所利用者", "kana": "ｻﾞｲｼｮ", "age": 80,
+         "sex": "女", "in_residence": True, "ward_name": "A病棟", "room": "101", "bed": "1",
+         "admission_date": "2026-08-01", "discharge_date": None},
+        {"ptid": 8102, "resident_number": "102", "name": "退所利用者", "kana": "ﾀｲｼｮ", "age": 81,
+         "sex": "男", "in_residence": False, "ward_name": "A病棟", "room": None, "bed": None,
+         "admission_date": None, "discharge_date": "2026-07-31"},
+        {"ptid": 8103, "resident_number": "103", "name": "別曜日利用者", "kana": "ﾍﾞﾂ", "age": 82,
+         "sex": "女", "in_residence": True, "ward_name": "B病棟", "room": "202", "bed": "1",
+         "admission_date": "2026-08-01", "discharge_date": None},
+    ]
+    monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
+    monkeypatch.setattr(importer, "fetch_daycare_weekdays", lambda _month: {(8101, 1), (8102, 1), (8101, 2)})
+    monkeypatch.setattr(importer, "current_operator", lambda *_args, **_kwargs: None)
+    monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")
+
+    page = _soup(client.get("/residents/?ward=daycare-1").text)
+    selected = page.select_one('input[name="ward"][value="daycare-1"]')
+    assert selected is not None and selected.has_attr("checked")
+    choices = {radio["value"]: radio for radio in page.select('input[name="ward"]')}
+    assert choices["daycare-1"].parent.select_one(".pill__count").get_text(strip=True) == "2"
+    assert choices["daycare-2"].parent.select_one(".pill__count").get_text(strip=True) == "1"
+    displayed = [row for row in page.select("tr[data-row-link]") if not row.has_attr("hidden")]
+    assert [row["data-row-link"] for row in displayed] == ["/residents/8101", "/residents/8102"]
+    discharged = displayed[1]
+    assert "is-muted" not in discharged.get("class", [])
+    assert discharged.select_one("[data-room-cell]").get_text(strip=True) == ""
 
 
 def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, cleanup):
