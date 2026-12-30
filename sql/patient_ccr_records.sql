@@ -16,5 +16,6 @@ WHERE ptid = :ptid
   AND (
       subject ~* '[cｃ][cｃ][rｒ]'
       OR subject LIKE '%クレアチニンクリアランス%'
+      OR subject LIKE '%ｸﾚｱﾁﾆﾝｸﾘｱﾗﾝｽ%'
   )
 ORDER BY kdt DESC, kti DESC, sid DESC;

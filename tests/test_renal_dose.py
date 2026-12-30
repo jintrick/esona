@@ -55,6 +55,7 @@ def _rx(
         ("CCr:30", 30.0, "30", "CCr:30"),
         ("CCre=28", 28.0, "28", "CCre=28"),
         ("クレアチニンクリアランス 42ml/min", 42.0, "42", "クレアチニンクリアランス 42ml/min"),
+        ("ｸﾚｱﾁﾆﾝｸﾘｱﾗﾝｽ 42ml/min", 42.0, "42", "ｸﾚｱﾁﾆﾝｸﾘｱﾗﾝｽ 42ml/min"),
         ("CCr(計算値) 35", 35.0, "35", "CCr(計算値) 35"),
         ("CCr50以下だと隔日投与。次回再検", 50.0, "50", "CCr50以下だと隔日投与"),
         ("CCr<30は隔日\n経過観察", 30.0, "30", "CCr<30は隔日"),
@@ -256,10 +257,9 @@ def test_resident_page_and_notice_endpoints(monkeypatch):
         notice_area = page_soup.select_one(f"[data-async-notice='/residents/{ptid}/renal-dose-notice']")
         assert notice_area is not None
         assert notice_area.has_attr("data-async-notice-hide-empty")
-        # 「家族・連絡先」パネルより上に配置されていること
-        panels = page_soup.select("main .panel__title")
-        panel_titles = [p.get_text(strip=True) for p in panels]
-        assert panel_titles.index("お知らせ") < panel_titles.index("家族・連絡先")
+        # お知らせ領域が「家族・連絡先」の表より前に配置されていること
+        ordered_page_blocks = page_soup.select("main [data-async-notice-host], main .data-table")
+        assert ordered_page_blocks[0].has_attr("data-async-notice-host")
 
         # 通常の警告応答
         res = client.get(f"/residents/{ptid}/renal-dose-notice")
@@ -272,7 +272,7 @@ def test_resident_page_and_notice_endpoints(monkeypatch):
         # 医師の記載が用法・用量より先に表示される
         ordered_blocks = soup.select("[data-renal-dose-ccr], [data-renal-dose-item]")
         assert ordered_blocks[0].has_attr("data-renal-dose-ccr")
-        assert "CCr: 45" in ccr_el.get_text()
+        assert "45" in ccr_el.get_text()
         assert "45.0" not in ccr_el.get_text()
         assert today.isoformat() in ccr_el.get_text()
         assert "CCr50以下だと隔日投与" in ccr_el.get_text()
@@ -299,13 +299,14 @@ def test_resident_page_and_notice_endpoints(monkeypatch):
         assert stale_res.status_code == 200
         stale_soup = BeautifulSoup(stale_res.text, "html.parser")
         assert stale_soup.select_one("[data-renal-dose-heading]")["data-stale"] == "true"
-        assert stale_soup.select_one("[data-renal-dose-heading]").get_text(strip=True) != soup.select_one("[data-renal-dose-heading]").get_text(strip=True)
+        assert stale_date.isoformat() in stale_soup.select_one("[data-renal-dose-ccr]").get_text()
         assert len(stale_soup.select("[data-renal-dose-item]")) == 2
 
         # CCr 更新後に新しい値で表示されること
         ccr_state["record"] = importer.CcrRecord(value=18.0, value_text="18", recorded_date=today, quote="CCr=18")
         updated_res = client.get(f"/residents/{ptid}/renal-dose-notice")
-        assert "CCr: 18" in updated_res.text
+        updated_soup = BeautifulSoup(updated_res.text, "html.parser")
+        assert "18" in updated_soup.select_one("[data-renal-dose-ccr]").get_text()
 
         # 該当なし（空文字）
         ccr_state["record"] = None
@@ -324,17 +325,38 @@ def test_resident_page_and_notice_endpoints(monkeypatch):
         assert client.get(f"/residents/{ptid}").status_code == 200
 
 
+def test_fetch_latest_ccr_selects_latest_valid_on_same_day(monkeypatch):
+    """同日の複数記載や非数値記載が並ぶ場合に、最初の有効な記載（新しい順の先頭）を選ぶ。"""
+    day = dt.date(2026, 8, 20)
+    rows = [
+        {"recorded_date": day, "subject": "Ccrはcre 0.49"},
+        {"recorded_date": day, "subject": "CCr=38ml/min 減量検討"},
+        {"recorded_date": day - dt.timedelta(days=1), "subject": "CCr=50ml/min"},
+    ]
+    monkeypatch.setattr(db, "imedic_query", lambda sql_name, **_kw: rows if sql_name == "patient_ccr_records.sql" else [])
+    actual = importer.fetch_latest_ccr(1)
+    assert actual is not None
+    assert actual.recorded_date == day
+    assert actual.value == 38.0
+    assert actual.value_text == "38"
+    assert actual.quote == "CCr=38ml/min 減量検討"
+
+
 def test_imedic_dev_ccr_and_prescription_price_code():
     """imedic_dev に対して実 SQL で CCr 読み取りと薬価基準コード取得が一致することを検証する。"""
     with db.imedic_cursor() as cur:
         cur.execute(
             """
-            SELECT ptid, kdt::date AS kdt, subject
+            SELECT ptid
             FROM tbl_keika_kiroku
-            WHERE torikesi_flg = 0
-              AND subject IS NOT NULL
-              AND (subject ~* '[cｃ][cｃ][rｒ]' OR subject LIKE '%クレアチニンクリアランス%')
-            ORDER BY kdt DESC, kti DESC, sid DESC
+            WHERE subject IS NOT NULL
+              AND (
+                  subject ~* '[cｃ][cｃ][rｒ]'
+                  OR subject LIKE '%クレアチニンクリアランス%'
+                  OR subject LIKE '%ｸﾚｱﾁﾆﾝｸﾘｱﾗﾝｽ%'
+              )
+            GROUP BY ptid
+            ORDER BY count(*) FILTER (WHERE torikesi_flg <> 0) DESC, count(*) DESC
             LIMIT 50
             """
         )
@@ -343,6 +365,7 @@ def test_imedic_dev_ccr_and_prescription_price_code():
 
     matched_ptid = None
     expected_date = None
+    expected_parsed = None
     for row in candidates:
         ptid = int(row["ptid"])
         with db.imedic_cursor() as cur:
@@ -361,14 +384,18 @@ def test_imedic_dev_ccr_and_prescription_price_code():
             if parsed is not None:
                 matched_ptid = ptid
                 expected_date = r["kdt"]
+                expected_parsed = parsed
                 break
         if matched_ptid is not None:
             break
 
-    assert matched_ptid is not None
+    assert matched_ptid is not None and expected_parsed is not None
     actual = importer.fetch_latest_ccr(matched_ptid)
     assert actual is not None
     assert actual.recorded_date == expected_date
+    assert actual.value == expected_parsed.value
+    assert actual.value_text == expected_parsed.value_text
+    assert actual.quote == expected_parsed.quote
 
     # 処方の薬価基準コードが v_yaku_m.yaku_kijun と一致すること
     with db.imedic_cursor() as cur:

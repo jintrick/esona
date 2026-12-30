@@ -92,4 +92,9 @@ it("hides host when data-async-notice-hide-empty receives whitespace-only respon
   await showPage(area);
   expect(host.hidden).toBe(false);
   expect(area.querySelector(".notice--danger")).not.toBeNull();
+
+  vi.stubGlobal("fetch", vi.fn(async () => ({ status: 503, text: async () => "   " })));
+  await showPage(area);
+  expect(host.hidden).toBe(false);
+  expect(area.querySelector(".notice--danger")).not.toBeNull();
 });

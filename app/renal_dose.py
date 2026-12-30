@@ -30,7 +30,7 @@ for _code in range(0xFF01, 0xFF5F):
 for _code in range(ord("A"), ord("Z") + 1):
     _TRANS_MAP[_code] = _code + 32
 
-_TERM_RE = re.compile(r"(?<![a-z])(?:ccre|ccr)(?![a-z])|クレアチニンクリアランス")
+_TERM_RE = re.compile(r"(?<![a-z])(?:ccre|ccr)(?![a-z])|クレアチニンクリアランス|ｸﾚｱﾁﾆﾝｸﾘｱﾗﾝｽ")
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 _PARENS_RE = re.compile(r"\([^)]*\)")
 _OTHER_LAB_RE = re.compile(r"[a-z]+|クレアチニン|血清|尿素|推算|クリアランス|体重")
@@ -330,10 +330,14 @@ MAIN_GUIDE_ROWS: tuple[tuple[str, str, tuple[RegimenRule, ...]], ...] = tuple(
     for p in entry.purposes
 )
 
-PERAMIVIR_GUIDE_ROWS: tuple[tuple[str, str, str], ...] = (
-    ("CCr≧50", "300mg（2V；30mL）", "600mg（4V；60mL）"),
-    ("30≦CCr<50", "100mg（0.7V；10mL）", "200mg（1.3V；20mL）"),
-    ("10≦CCr<30", "50mg（0.3V；5mL）", "100mg（0.7V；10mL）"),
+_PERAMIVIR_GUIDE = _GUIDE_BY_PREFIX7["6250405"]
+PERAMIVIR_GUIDE_ROWS: tuple[tuple[str, str, str], ...] = tuple(
+    (normal.condition_label, normal.dosage, severe.dosage)
+    for normal, severe in zip(
+        _PERAMIVIR_GUIDE.purposes[0].regimens,
+        _PERAMIVIR_GUIDE.purposes[1].regimens,
+        strict=True,
+    )
 )
 
 

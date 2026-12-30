@@ -35,10 +35,16 @@
         return;
       }
       const html = await response.text();
-      if (hideEmpty && html.trim() === "") {
-        area.replaceChildren();
-        host.hidden = true;
-        return;
+      if (html.trim() === "") {
+        if (response.status !== 200) {
+          showFailure(area, host, hideEmpty);
+          return;
+        }
+        if (hideEmpty) {
+          area.replaceChildren();
+          host.hidden = true;
+          return;
+        }
       }
       if (hideEmpty) {
         host.hidden = false;
