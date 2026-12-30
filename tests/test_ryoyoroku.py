@@ -104,6 +104,19 @@ def test_diseases_are_main_first_then_oldest_and_unknown_dates_are_blank(imedic)
     ]
 
 
+def test_past_disease_placeholder_years_are_unknown_and_other_texts_are_kept(imedic):
+    unknown = ["1901/2/1", "1901/02/01", "1901年2月1日", "1901.2.1", "1900"]
+    kept = ["2019/03/09", "1945年頃", "H21.6", "19歳", "不明"]
+
+    def setup(cur):
+        for seq, text in enumerate([*unknown, *kept, None], start=1):
+            _insert(cur, "ktbl_ptbyoreki", seq=seq, byomei=f"架空既往{seq}", hasho_ymd=text)
+
+    whens = [item["when"] for item in imedic(setup)["past_diseases"]]
+
+    assert whens == [None] * len(unknown) + kept + [""]
+
+
 def test_existing_forms_keep_the_newest_first_order():
     with db.app_cursor() as cur:
         cur.execute(_TABLES)
@@ -245,7 +258,23 @@ def test_every_row_is_printed_and_short_lists_keep_blank_rows(client, screen, co
         for i in range(count):
             assert f"{prefix}{i}" in texts[i]
         assert not any(prefix in text for text in texts[count:])
-    assert _rows(document, "disease")[-1].get_text().strip() == ("" if diseases < 10 else "副病名11")
+    last_name = _rows(document, "disease")[-1].select_one("[data-print-part='disease-name']").get_text()
+    assert last_name == ("" if diseases < 10 else "副病名11")
+
+
+def test_unknown_onsets_are_printed_as_unknown_but_blank_rows_stay_blank(client, screen):
+    record = _record(diseases=2, past=3)
+    record["diseases"][1]["started_on"] = "2024-06-19"
+    record["past_diseases"][0]["when"] = None
+    record["past_diseases"][1]["when"] = ""
+    screen["record"] = record
+
+    document = _document(client)
+
+    started = [row.select_one("[data-print-part='started-on']").get_text() for row in _rows(document, "disease")]
+    when = [row.select_one("[data-print-part='when']").get_text() for row in _rows(document, "past-disease")]
+    assert started == ["不明", "2024/6/19"] + [""] * 8
+    assert when == ["不明", "", "H21.6"] + [""] * 7
 
 
 def test_date_public_expenses_contacts_and_memo_are_printed(client, screen):

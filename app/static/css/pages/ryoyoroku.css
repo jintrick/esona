@@ -1,7 +1,7 @@
-/* 療養録（完全版）の構造が成り立つための最小限の見た目。仕上げは css-handoff で行う。
-   利用者のページもこの CSS を読むので、すべての規則を療養録の中に限り、用紙には名前を付ける。 */
-/* 上の余白を0にするのは、Chrome の既定のヘッダー（日時と題名）を印刷させないため（print.css と同じ考え方）。
-   代わりに、全ページに繰り返す thead の欄の上で余白を取る。 */
+/* 療養録（完全版）の印刷用スタイル。
+   利用者のページでも読み込まれるため、@page ryoyoroku と #ryoyoroku-dialog 以外は .ryoyoroku の中に限る。 */
+
+/* 用紙設定（上の余白を 0 にしてブラウザ既定ヘッダーを抑え、thead 側で余白を取る） */
 @page ryoyoroku {
   size: A4 portrait;
   margin: var(--space-print-page-inset);
@@ -14,43 +14,591 @@
   }
 }
 
-#ryoyoroku-dialog { width: min(60rem, calc(100% - var(--space-4))); max-width: calc(100% - var(--space-4)); }
-
-.ryoyoroku { page: ryoyoroku; color: var(--print-ink); font-size: var(--font-print-sm); }
-.ryoyoroku .print-frame { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.ryoyoroku .print-frame > * > tr > td { padding: 0; }
-.ryoyoroku .print-frame > thead { display: table-header-group; }
-@media print { .ryoyoroku .print-frame > thead > tr > td { padding-top: var(--space-print-page-inset); } }
-.ryoyoroku [data-print-id="ryoyoroku-running"] [data-print-role="cell"] { margin-right: var(--space-3); }
-
-/* 表題の行の右上に、印刷日を枠で囲んで本文より大きく出す */
-.ryoyoroku [data-print-id="ryoyoroku-header"] { display: flex; justify-content: space-between; align-items: flex-start; }
-.ryoyoroku [data-print-id="ryoyoroku-printed-on"] {
-  border: var(--border-width-medium) solid var(--print-ink);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--font-print-heading);
-  font-weight: 700;
+/* プレビューダイアログの幅 */
+#ryoyoroku-dialog {
+  width: min(60rem, calc(100% - var(--space-4)));
+  max-width: calc(100% - var(--space-4));
 }
 
-.ryoyoroku [data-print-role="row"].print-node,
-.ryoyoroku [data-print-role="cell"].print-node { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.ryoyoroku [data-print-id="ryoyoroku-insurance"],
-.ryoyoroku__diseases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); align-items: start; }
-.ryoyoroku [data-print-id="ryoyoroku-insurance"] h2 { font-size: var(--font-print-label); margin: var(--space-1) 0; }
-.ryoyoroku [data-print-id="ryoyoroku-memo-value"] .print-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ryoyoroku {
+  page: ryoyoroku;
+  background: var(--color-surface);
+  color: var(--print-ink);
+  font-size: var(--font-print-sm);
+  line-height: 1.35;
+  print-color-adjust: exact;
 
-.ryoyoroku .data-table { width: 100%; margin-bottom: var(--space-2); }
-.ryoyoroku .data-table :is(th, td) { padding: var(--space-0-25) var(--space-1); white-space: normal; overflow-wrap: anywhere; position: static; }
-.ryoyoroku .data-table tr { break-inside: avoid; height: 1.8em; }
-.ryoyoroku [data-print-part="kind"],
-.ryoyoroku [data-print-role="label"],
-.ryoyoroku [data-print-id="ryoyoroku-running"] .print-label:first-child { margin-right: var(--space-1); }
+  /* ページ全体枠・繰り返しヘッダー */
+  .print-frame {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
 
-/* 様式の括弧 */
-.ryoyoroku [data-print-id="ryoyoroku-age"] { display: inline-flex; }
-.ryoyoroku [data-print-id="ryoyoroku-age"]::before,
-.ryoyoroku [data-print-id="ryoyoroku-name-kana"] .print-label::before,
-.ryoyoroku .ryoyoroku__parenthesized:not(:empty)::before { content: "（"; }
-.ryoyoroku [data-print-id="ryoyoroku-age"]::after,
-.ryoyoroku [data-print-id="ryoyoroku-name-kana"] .print-label::after,
-.ryoyoroku .ryoyoroku__parenthesized:not(:empty)::after { content: "）"; }
+    /* 右は罫線1本分を空ける。本文の幅の端数で、右端の罫線が用紙の印刷範囲の外に出て切れるため */
+    > * > tr > td {
+      padding: 0 var(--space-0-25) 0 0;
+    }
+
+    > thead {
+      display: table-header-group;
+
+      > tr > td {
+        padding-bottom: var(--space-1);
+      }
+
+      @media print {
+        > tr > td {
+          padding-top: var(--space-print-page-inset);
+        }
+      }
+    }
+  }
+
+  [data-print-id="ryoyoroku-running"] {
+    td {
+      color: var(--print-muted);
+      font-size: var(--font-print-discharge-10);
+      text-align: right;
+    }
+
+    [data-print-id="ryoyoroku-running-id"] {
+      margin-right: var(--space-3);
+
+      .print-label {
+        margin-right: var(--space-1);
+      }
+    }
+  }
+
+  /* 表題・印刷日 */
+  [data-print-id="ryoyoroku-header"] {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: var(--space-1-5);
+  }
+
+  [data-print-id="ryoyoroku-title"] h1 {
+    margin: 0;
+    font-size: var(--font-print-title);
+    font-weight: 700;
+    letter-spacing: 0.8em;
+    text-indent: 0.2em;
+  }
+
+  [data-print-id="ryoyoroku-printed-on"] {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-0-5) var(--space-2-5);
+    border: var(--border-width-medium) solid var(--print-ink);
+    font-size: var(--font-print-value);
+    font-weight: 700;
+  }
+
+  /* 基本情報 */
+  [data-print-id="ryoyoroku-basic"] {
+    margin-bottom: var(--space-2-5);
+    border: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="ryoyoroku-basic-1"] {
+    display: grid;
+    grid-template-columns: 14fr 26fr 7fr 38fr 15fr;
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="ryoyoroku-basic-2"] {
+    display: grid;
+    grid-template-columns: 74fr 26fr;
+  }
+
+  :is(
+    [data-print-id="ryoyoroku-id"],
+    [data-print-id="ryoyoroku-name"],
+    [data-print-id="ryoyoroku-sex"],
+    [data-print-id="ryoyoroku-birth"],
+    [data-print-id="ryoyoroku-care-level"],
+    [data-print-id="ryoyoroku-address"],
+    [data-print-id="ryoyoroku-phone"]
+  ) {
+    display: grid;
+
+    > .print-label:not([data-print-role="prefix"]) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-0-5) 0;
+      background: var(--print-fill);
+      border-right: var(--border-width-thin) solid var(--print-ink);
+      line-height: 1.1;
+    }
+
+    > .print-value {
+      display: flex;
+      align-items: center;
+      padding: var(--space-0-5) var(--space-1);
+    }
+  }
+
+  :is(
+    [data-print-id="ryoyoroku-id"],
+    [data-print-id="ryoyoroku-name"],
+    [data-print-id="ryoyoroku-sex"],
+    [data-print-id="ryoyoroku-birth"],
+    [data-print-id="ryoyoroku-address"]
+  ) {
+    border-right: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  :is(
+    [data-print-id="ryoyoroku-id"],
+    [data-print-id="ryoyoroku-name"],
+    [data-print-id="ryoyoroku-sex"],
+    [data-print-id="ryoyoroku-care-level"],
+    [data-print-id="ryoyoroku-phone"]
+  ) {
+    grid-template-columns: 1.8em 1fr;
+  }
+
+  :is(
+    [data-print-id="ryoyoroku-id"],
+    [data-print-id="ryoyoroku-sex"],
+    [data-print-id="ryoyoroku-birth"],
+    [data-print-id="ryoyoroku-care-level"],
+    [data-print-id="ryoyoroku-phone"]
+  ) > .print-value {
+    justify-content: center;
+  }
+
+  :is(
+    [data-print-id="ryoyoroku-name"],
+    [data-print-id="ryoyoroku-sex"],
+    [data-print-id="ryoyoroku-birth"],
+    [data-print-id="ryoyoroku-care-level"],
+    [data-print-id="ryoyoroku-address"],
+    [data-print-id="ryoyoroku-phone"]
+  ) > .print-label:not([data-print-role="prefix"]) {
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+  }
+
+  :is(
+    [data-print-id="ryoyoroku-name"],
+    [data-print-id="ryoyoroku-sex"],
+    [data-print-id="ryoyoroku-address"],
+    [data-print-id="ryoyoroku-phone"]
+  ) > .print-label:not([data-print-role="prefix"]) {
+    font-size: var(--font-print-discharge-10);
+    letter-spacing: 0.2em;
+    text-indent: 0.2em;
+  }
+
+  :is([data-print-id="ryoyoroku-birth"], [data-print-id="ryoyoroku-care-level"]) > .print-label {
+    font-size: var(--font-print-discharge-8);
+  }
+
+  [data-print-id="ryoyoroku-id"] {
+    > .print-label {
+      font-size: var(--font-print-discharge-8-5);
+    }
+
+    > .print-value {
+      font-size: var(--font-print-value);
+      font-weight: 700;
+    }
+  }
+
+  [data-print-id="ryoyoroku-name"] {
+    grid-template-rows: auto 1fr;
+
+    > .print-label {
+      grid-row: 1 / -1;
+    }
+  }
+
+  [data-print-id="ryoyoroku-name-kana"] {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    padding: var(--space-0-5) var(--space-1) 0;
+    font-size: var(--font-print-discharge-9);
+  }
+
+  [data-print-id="ryoyoroku-name-value"] {
+    display: flex;
+    align-items: baseline;
+    padding: 0 var(--space-1-5) var(--space-0-5);
+
+    .print-value {
+      margin: 0 auto;
+      font-size: var(--font-print-value);
+      font-weight: 700;
+    }
+
+    [data-print-role="suffix"] {
+      font-size: var(--font-print-sm);
+    }
+  }
+
+  :is(
+    [data-print-id="ryoyoroku-sex"],
+    [data-print-id="ryoyoroku-birth"],
+    [data-print-id="ryoyoroku-care-level"],
+    [data-print-id="ryoyoroku-address"]
+  ) > .print-value {
+    font-size: var(--font-md);
+  }
+
+  [data-print-id="ryoyoroku-care-level"] > .print-value {
+    font-weight: 700;
+  }
+
+  [data-print-id="ryoyoroku-birth"] {
+    grid-template-columns: 1.8em 1fr auto;
+
+    > .print-value {
+      white-space: nowrap;
+    }
+  }
+
+  [data-print-id="ryoyoroku-age"] {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-0-5) var(--space-1-5) var(--space-0-5) 0;
+    font-size: var(--font-md);
+    white-space: nowrap;
+
+    [data-print-role="value"] {
+      margin: 0 var(--space-0-5);
+      font-weight: 700;
+    }
+
+    [data-print-role="unit"] {
+      font-size: var(--font-print-sm);
+    }
+  }
+
+  [data-print-id="ryoyoroku-address"] {
+    grid-template-columns: 1.8em auto auto 1fr;
+
+    > [data-print-role="prefix"] {
+      display: flex;
+      align-items: center;
+      padding-left: var(--space-1-5);
+      font-size: var(--font-print);
+    }
+  }
+
+  [data-print-id="ryoyoroku-phone"] > .print-value {
+    font-size: var(--font-print-value);
+  }
+
+  /* 介護保険・公費 */
+  [data-print-id="ryoyoroku-insurance"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    margin-bottom: var(--space-2-5);
+  }
+
+  :is([data-print-id="ryoyoroku-care-insurance"], [data-print-id="ryoyoroku-public-expense"]) {
+    border: var(--border-width-thin) solid var(--print-ink);
+
+    h2 {
+      margin: 0;
+      padding: var(--space-0-5) var(--space-1);
+      background: var(--print-fill);
+      border-bottom: var(--border-width-medium) solid var(--print-ink);
+      font-size: var(--font-print);
+      font-weight: 400;
+      text-align: center;
+      letter-spacing: 2em;
+      text-indent: 2em;
+    }
+
+    [data-print-role="cell"] {
+      display: grid;
+      grid-template-columns: 8.5em 1fr;
+      border-top: var(--border-width-thin) solid var(--print-muted);
+
+      .print-label {
+        padding: var(--space-0-5) var(--space-1-5);
+        border-right: var(--border-width-thin) solid var(--print-ink);
+        font-size: var(--font-print-sm);
+        text-align: justify;
+        text-align-last: justify;
+      }
+
+      .print-value {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 1.6em;
+        padding: var(--space-0-25) var(--space-2);
+        font-size: var(--font-lg);
+      }
+    }
+  }
+
+  [data-print-id="ryoyoroku-public-expense"] {
+    margin-left: calc(-1 * var(--border-width-thin));
+  }
+
+  /* 一覧表の共通見た目 */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    border: var(--border-width-thin) solid var(--print-ink);
+    background: var(--color-surface);
+
+    :is(th, td) {
+      position: static;
+      padding: var(--space-0-5) var(--space-1);
+      border: var(--border-width-thin) solid var(--print-ink);
+      font-size: var(--font-print);
+      text-align: center;
+      vertical-align: middle;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    th {
+      background: var(--print-fill);
+      border-bottom-width: var(--border-width-medium);
+      color: var(--print-ink);
+      font-weight: 400;
+    }
+
+    tbody tr {
+      break-inside: avoid;
+      height: 1.9em;
+
+      &:hover {
+        background: var(--color-surface);
+      }
+
+      td {
+        border-block-color: var(--print-muted);
+      }
+
+      &:last-child td {
+        border-bottom-color: var(--print-ink);
+      }
+    }
+  }
+
+  /* 認定履歴 */
+  [data-print-id="ryoyoroku-certifications"] {
+    margin-bottom: var(--space-2-5);
+  }
+
+  [data-print-id="ryoyoroku-certification-head-care-level"] { width: 12%; }
+  [data-print-id="ryoyoroku-certification-head-certified-on"] { width: 16%; }
+  [data-print-id="ryoyoroku-certification-head-period"] { width: 42%; }
+  [data-print-id="ryoyoroku-certification-head-note"] { width: 30%; }
+
+  [data-print-part="period"] {
+    :is([data-print-part="starts-on"], [data-print-part="ends-on"]) {
+      display: inline-block;
+      min-width: 6.5em;
+    }
+
+    [data-print-role="separator"] {
+      margin: 0 var(--space-4);
+    }
+  }
+
+  /* 傷病名・既往歴 */
+  [data-print-id="ryoyoroku-disease-lists"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    margin-bottom: var(--space-2-5);
+  }
+
+  [data-print-id="ryoyoroku-past-diseases"] {
+    margin-left: calc(-1 * var(--border-width-thin));
+  }
+
+  [data-print-id="ryoyoroku-disease-head-disease-name"] {
+    width: 76%;
+    letter-spacing: 3em;
+    text-indent: 3em;
+  }
+
+  [data-print-id="ryoyoroku-disease-head-started-on"] { width: 24%; }
+
+  [data-print-id="ryoyoroku-past-disease-head-name"] {
+    width: 80%;
+    letter-spacing: 3em;
+    text-indent: 3em;
+  }
+
+  [data-print-id="ryoyoroku-past-disease-head-when"] {
+    width: 20%;
+    letter-spacing: 0.6em;
+    text-indent: 0.6em;
+  }
+
+  .data-table td[data-print-part="disease-name"] {
+    position: relative;
+    padding-left: var(--space-6);
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: var(--space-5-5);
+      border-right: var(--border-width-thin) solid var(--print-ink);
+    }
+
+    [data-print-part="kind"] {
+      position: absolute;
+      inset: 0 auto 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--space-5-5);
+      font-size: var(--font-print-discharge-10);
+    }
+  }
+
+  /* 連絡先 */
+  [data-print-id="ryoyoroku-contacts"] {
+    margin-bottom: var(--space-2-5);
+
+    [data-print-id="ryoyoroku-contact-head-number"] {
+      width: 5%;
+      font-size: var(--font-print-discharge-10);
+      line-height: 1.15;
+    }
+
+    :is(
+      [data-print-id="ryoyoroku-contact-head-contact-name"],
+      [data-print-id="ryoyoroku-contact-head-contact-address"],
+      [data-print-id="ryoyoroku-contact-head-contact-phone"],
+      [data-print-id="ryoyoroku-contact-head-note"]
+    ) {
+      background: var(--color-surface);
+    }
+
+    [data-print-id="ryoyoroku-contact-head-contact-name"] { width: 23%; }
+
+    :is(
+      [data-print-id="ryoyoroku-contact-head-contact-address"],
+      [data-print-id="ryoyoroku-contact-head-contact-phone"],
+      [data-print-id="ryoyoroku-contact-head-note"]
+    ) {
+      letter-spacing: 0.8em;
+      text-indent: 0.8em;
+    }
+
+    [data-print-id="ryoyoroku-contact-head-contact-address"] { width: 32%; }
+    [data-print-id="ryoyoroku-contact-head-contact-phone"] { width: 22%; }
+    [data-print-id="ryoyoroku-contact-head-note"] { width: 18%; }
+
+    [data-print-part="contact"] {
+      height: 3.8em;
+    }
+
+    [data-print-part="contact-name"] {
+      [data-print-part="name"] {
+        margin-right: var(--space-1-5);
+      }
+
+      [data-print-role="suffix"] {
+        margin-right: var(--space-1-5);
+        font-size: var(--font-print-discharge-10);
+      }
+    }
+
+    [data-print-part="contact-address"] {
+      padding: var(--space-0-5) var(--space-1-5);
+      text-align: left;
+      vertical-align: top;
+
+      [data-print-part="zip"] {
+        margin-left: var(--space-0-5);
+
+        &::after {
+          content: "\A";
+          white-space: pre;
+        }
+      }
+
+      [data-print-part="address-2"]:not(:empty)::before {
+        content: " ";
+      }
+    }
+
+    [data-print-part="contact-phone"] {
+      padding: var(--space-0-5) var(--space-1-5);
+      text-align: left;
+
+      [data-print-role="group"] {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-1-5);
+      }
+
+      [data-print-role="label"] {
+        white-space: nowrap;
+        color: var(--print-muted);
+        font-size: var(--font-print-discharge-9-5);
+      }
+    }
+  }
+
+  /* 備考 */
+  [data-print-id="ryoyoroku-memo"] {
+    display: grid;
+    grid-template-columns: 2.2em 1fr;
+    min-height: 9em;
+    border: var(--border-width-thin) solid var(--print-ink);
+    break-inside: auto;
+
+    > .print-label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0;
+      padding: var(--space-2) 0;
+      background: var(--print-fill);
+      border-right: var(--border-width-thin) solid var(--print-ink);
+      font-size: var(--font-print);
+      font-weight: 400;
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      letter-spacing: 2em;
+      text-indent: 2em;
+    }
+
+    [data-print-id="ryoyoroku-memo-value"] {
+      padding: var(--space-1-5) var(--space-2);
+
+      .print-value {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: var(--font-print);
+        line-height: 1.45;
+      }
+    }
+  }
+
+  /* 様式の括弧 */
+  :is(
+    [data-print-id="ryoyoroku-name-kana"] .print-label,
+    [data-print-id="ryoyoroku-age"],
+    .ryoyoroku__parenthesized:not(:empty)
+  ) {
+    &::before {
+      content: "（";
+    }
+
+    &::after {
+      content: "）";
+    }
+  }
+}
