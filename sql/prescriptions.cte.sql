@@ -7,7 +7,8 @@ WITH prescription_drug AS (
     -- rece_cd の重複があっても明細の行が増えないように、1行にまとめる
     SELECT rece_cd,
            bool_or(left(yaku_kijun, 3) = '131') AS is_eye_drops,
-           bool_or(zaikei_kbn = 1) AS is_oral
+           bool_or(zaikei_kbn = 1) AS is_oral,
+           NULLIF(btrim(min(yaku_kijun)), '') AS yaku_kijun
     FROM v_yaku_m
     GROUP BY rece_cd
 ),
@@ -107,7 +108,8 @@ prescription AS (
         CASE WHEN l.stdkbn = '1' THEN l.rp_kaisuu::int END AS days_supplied,
         COALESCE(l.shoho_kbn = 6, false) AS is_brought_in,
         COALESCE(m.is_eye_drops, false) AS is_eye_drops,
-        COALESCE(m.is_oral, false) AS is_oral
+        COALESCE(m.is_oral, false) AS is_oral,
+        m.yaku_kijun
     FROM prescription_line l
     LEFT JOIN prescription_timing t
       ON t.kikan_cd = l.kikan_cd AND t.ptid = l.ptid AND t.sinsatuymd = l.sinsatuymd AND t.sinsatuid = l.sinsatuid

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}腎機能低下時の用法用量一覧{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("腎機能低下時の用法用量一覧", none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title("腎機能低下時の用法用量一覧") }}
+
+{% call ui.panel(main_title) %}
+  {# 並べ替えを切る理由: 用法用量一覧の薬剤は元の並び順で読むため、並べ替えない。 #}
+  <table class="data-table" data-sort="off">
+    <thead>
+      <tr>
+        <th>薬剤名 規格</th>
+        <th>区分と用法・用量</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for label, _purpose, regimens in main_rows %}
+      <tr>
+        <td>{{ label }}</td>
+        <td>
+          {% for r in regimens %}
+            <div>{{ r.condition_label }}: {{ r.dosage }}</div>
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <ul>
+    {% for note in main_notes %}
+    <li>{{ note }}</li>
+    {% endfor %}
+  </ul>
+{% endcall %}
+
+{% call ui.panel(peramivir_title) %}
+  {# 並べ替えを切る理由: 腎機能の目安の段階順に読む表であるため、並べ替えない。 #}
+  <table class="data-table" data-sort="off">
+    <thead>
+      <tr>
+        <th>腎機能の目安</th>
+        <th>通常の場合（V；吸引量mL※）</th>
+        <th>重症化する恐れのある場合※※</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ccr_range, normal_dose, severe_dose in peramivir_rows %}
+      <tr>
+        <td>{{ ccr_range }}</td>
+        <td>{{ normal_dose }}</td>
+        <td>{{ severe_dose }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <ul>
+    {% for note in peramivir_notes %}
+    <li>{{ note }}</li>
+    {% endfor %}
+  </ul>
+{% endcall %}
+{% endblock %}

@@ -94,6 +94,13 @@
 - 本番DBでは、職員が i-MEDIC の「居宅サービス実績管理」から書いた「休み連絡」がこの表に入る（Issue #336）。`imedic_dev` の本文は匿名化でダミーの文になっている。
 - 取り込みは `sql/daycare_absences.sql`（デイケア休み連絡の一覧）が行う。本文の中の語で絞るため、「【休み連絡】」の書き方に依らず、語が入っていれば拾う。
 
+## 経過記録 `tbl_keika_kiroku`（医師の記載。2026-12-30 に `imedic_dev` で確認）
+
+- 医師の経過記録は `tbl_keika_kiroku` にある。病棟・看護ケアの経過記録 `btbl_keika_kiroku` や通所リハの経過記録 `ktbl_keikakiroku` とは別の表である。
+- 主な列: 一意キー `sid`（numeric）、利用者内部キー `ptid`（numeric）、事業所 `kikan_cd`（varchar）、記載日 `kdt`（date、NULL 無し）、時刻 `kti`（time、NULL 無し）、本文 `subject`（varchar）、取消フラグ `torikesi_flg`（numeric、`0` が有効）。
+- `(ptid, kikan_cd, kdt)` の索引があり、利用者を指定した検索にはこの索引が使われる。
+- 取り込みは `sql/patient_ccr_records.sql` が行い、取消を除いた記載から最新の CCr 記載を読み取る。
+
 ## 処方（2026-12-29 に `imedic_dev` で確認）
 
 読み方の定義は `sql/prescriptions.cte.sql` に置き、`sql/patient_prescriptions.sql` と `sql/facesheet_complete.sql` が使う。
