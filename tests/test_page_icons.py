@@ -285,3 +285,211 @@ def test_unconfigured_calendar_has_no_icon_links_and_returns_404(client):
         data={"version": "0"},
         files={"icon_file": ("a.png", _make_png((1, 2, 3, 255)), "image/png")},
     ).status_code == 404
+
+
+def test_upload_viewbox_only_svg_sets_settings_preview_favicon_and_manifest(client):
+    svg_bytes = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+        b'<circle cx="12" cy="12" r="10" fill="#123456"/>'
+        b"</svg>"
+    )
+    res = client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "0"},
+        files={"icon_file": ("icon.svg", svg_bytes, "image/svg+xml")},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303
+
+    settings_page = client.get("/settings/icons")
+    assert settings_page.status_code == 200
+    preview_img = BeautifulSoup(settings_page.text, "html.parser").select_one(
+        "tr#item-calendar_admissions img"
+    )
+    assert preview_img is not None
+    preview_res = client.get(preview_img["src"])
+    assert preview_res.status_code == 200
+    assert preview_res.headers["content-type"].startswith("image/svg+xml")
+    assert preview_res.content == svg_bytes
+
+    cal_res = client.get("/calendars/admissions")
+    assert cal_res.status_code == 200
+    soup = BeautifulSoup(cal_res.text, "html.parser")
+    icon_link = soup.select_one('head link[rel="icon"]')
+    manifest_link = soup.select_one('head link[rel="manifest"]')
+    assert icon_link is not None
+    assert icon_link["type"] == "image/svg+xml"
+    assert icon_link["sizes"] == "any"
+    assert manifest_link is not None
+
+    linked_icon = client.get(icon_link["href"])
+    assert linked_icon.status_code == 200
+    assert linked_icon.headers["content-type"].startswith("image/svg+xml")
+    assert linked_icon.content == svg_bytes
+
+    linked_manifest = client.get(manifest_link["href"])
+    assert linked_manifest.status_code == 200
+    manifest = linked_manifest.json()
+    assert len(manifest["icons"]) == 1
+    entry = manifest["icons"][0]
+    assert entry["sizes"] == "any"
+    assert entry["type"] == "image/svg+xml"
+    manifest_icon = client.get(entry["src"])
+    assert manifest_icon.status_code == 200
+    assert manifest_icon.content == svg_bytes
+
+    assert client.get("/page-icons/calendar_admissions/icon-192.png").status_code == 404
+    assert client.get("/page-icons/calendar_admissions/icon-512.png").status_code == 404
+
+
+def test_replace_between_png_svg_and_ico_detects_concurrent_save(client):
+    red = (220, 0, 0, 255)
+    green = (0, 200, 0, 255)
+    blue = (0, 0, 220, 255)
+    svg_bytes = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+        b'<rect width="16" height="16" fill="#00aa00"/>'
+        b"</svg>"
+    )
+
+    assert client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "0"},
+        files={"icon_file": ("red.png", _make_png(red), "image/png")},
+        follow_redirects=False,
+    ).status_code == 303
+    assert client.get("/page-icons/calendar_admissions/icon.svg").status_code == 404
+
+    # PNG -> SVG
+    assert client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "1"},
+        files={"icon_file": ("icon.svg", svg_bytes, "image/svg+xml")},
+        follow_redirects=False,
+    ).status_code == 303
+    href_svg = BeautifulSoup(client.get("/calendars/admissions").text, "html.parser").select_one(
+        'head link[rel="icon"]'
+    )["href"]
+    assert client.get(href_svg).content == svg_bytes
+    assert client.get("/page-icons/calendar_admissions/icon-192.png").status_code == 404
+
+    # 旧版 (version=1) での競合は 409 となり SVG が維持される
+    assert client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "1"},
+        files={"icon_file": ("green.png", _make_png(green), "image/png")},
+        follow_redirects=False,
+    ).status_code == 409
+    assert client.get("/page-icons/calendar_admissions/icon.svg").content == svg_bytes
+
+    # SVG -> PNG
+    assert client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "2"},
+        files={"icon_file": ("green.png", _make_png(green), "image/png")},
+        follow_redirects=False,
+    ).status_code == 303
+    href_png = BeautifulSoup(client.get("/calendars/admissions").text, "html.parser").select_one(
+        'head link[rel="icon"]'
+    )["href"]
+    with Image.open(io.BytesIO(client.get(href_png).content)) as img:
+        assert img.convert("RGBA").getpixel((img.width // 2, img.height // 2)) == green
+    assert client.get("/page-icons/calendar_admissions/icon.svg").status_code == 404
+
+    # PNG -> SVG -> ICO
+    assert client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "3"},
+        files={"icon_file": ("icon.svg", svg_bytes, "image/svg+xml")},
+        follow_redirects=False,
+    ).status_code == 303
+    assert client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "4"},
+        files={"icon_file": ("blue.ico", _make_multisize_ico(red, blue), "image/x-icon")},
+        follow_redirects=False,
+    ).status_code == 303
+    href_ico = BeautifulSoup(client.get("/calendars/admissions").text, "html.parser").select_one(
+        'head link[rel="icon"]'
+    )["href"]
+    with Image.open(io.BytesIO(client.get(href_ico).content)) as img:
+        assert img.convert("RGBA").getpixel((img.width // 2, img.height // 2)) == blue
+    assert client.get("/page-icons/calendar_admissions/icon.svg").status_code == 404
+
+
+def test_svg_delivery_includes_script_blocking_csp_and_preserves_content(client):
+    svg_with_script = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+        b"<script>window.executed = true;</script>"
+        b'<rect width="10" height="10"/>'
+        b"</svg>"
+    )
+    # 拡張子・MIME が異なっても内容から SVG として保存される。
+    res = client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "0"},
+        files={"icon_file": ("misnamed.png", svg_with_script, "application/octet-stream")},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303
+
+    svg_res = client.get("/page-icons/calendar_admissions/icon.svg")
+    assert svg_res.status_code == 200
+    assert svg_res.content == svg_with_script
+    assert svg_res.headers["content-type"].startswith("image/svg+xml")
+    assert svg_res.headers["cache-control"] == "no-cache"
+    assert svg_res.headers["x-content-type-options"] == "nosniff"
+    directives: dict[str, list[str]] = {}
+    for raw_directive in svg_res.headers["content-security-policy"].split(";"):
+        parts = raw_directive.strip().split()
+        if not parts:
+            continue
+        directives.setdefault(parts[0].lower(), parts[1:])
+    script_policy = directives.get("script-src", directives.get("default-src"))
+    assert script_policy == ["'none'"]
+    assert "sandbox" in directives
+    assert "allow-scripts" not in directives["sandbox"]
+
+
+def test_rejects_invalid_xml_and_non_svg_xml_without_overwriting(client):
+    original_svg = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+        b'<circle cx="5" cy="5" r="4"/>'
+        b"</svg>"
+    )
+    assert client.post(
+        "/settings/icons/calendar_admissions",
+        data={"version": "0"},
+        files={"icon_file": ("ok.svg", original_svg, "image/svg+xml")},
+        follow_redirects=False,
+    ).status_code == 303
+
+    invalid_payloads = [
+        ("broken.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><circle', "image/svg+xml"),
+        ("other.svg", b'<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>', "image/svg+xml"),
+        ("no-ns.svg", b'<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>', "image/svg+xml"),
+        (
+            "xxe.svg",
+            b'<!DOCTYPE svg [<!ENTITY ext SYSTEM "file:///etc/passwd">]>'
+            b'<svg xmlns="http://www.w3.org/2000/svg">&ext;</svg>',
+            "image/svg+xml",
+        ),
+        (
+            "unknown-encoding.svg",
+            b'<?xml version="1.0" encoding="nonsense"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+            "image/svg+xml",
+        ),
+    ]
+    for filename, payload, mime in invalid_payloads:
+        bad = client.post(
+            "/settings/icons/calendar_admissions",
+            data={"version": "1"},
+            files={"icon_file": (filename, payload, mime)},
+            follow_redirects=False,
+        )
+        assert bad.status_code == 422
+        soup = BeautifulSoup(bad.text, "html.parser")
+        assert soup.select_one('[data-ui="error_summary"]') is not None
+        assert soup.select_one("tr#item-calendar_admissions .msg--error") is not None
+
+    assert client.get("/page-icons/calendar_admissions/icon.svg").content == original_svg

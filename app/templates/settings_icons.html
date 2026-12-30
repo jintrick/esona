@@ -16,7 +16,7 @@
     <tr>
       <th scope="col">ページ</th>
       <th scope="col">現在のアイコン</th>
-      <th scope="col">画像ファイル（ICO / PNG）</th>
+      <th scope="col">画像ファイル（ICO / PNG / SVG）</th>
     </tr>
   </thead>
   <tbody>
@@ -25,7 +25,11 @@
       <th scope="row">{{ row.target.title }}</th>
       <td>
         {% if row.version > 0 %}
+        {% if row.is_svg %}
+        <img src="/page-icons/{{ row.target.key }}/icon.svg?v={{ row.version }}" alt="{{ row.target.title }}のアイコン" width="48" height="48">
+        {% else %}
         <img src="/page-icons/{{ row.target.key }}/icon-192.png?v={{ row.version }}" alt="{{ row.target.title }}のアイコン" width="48" height="48">
+        {% endif %}
         {% else %}
         未設定
         {% endif %}
@@ -33,7 +37,7 @@
       <td>
         <form action="/settings/icons/{{ row.target.key }}" method="post" enctype="multipart/form-data" data-save-form{% if errors.get(row.target.key) %} data-save-error{% endif %}>
           <input type="hidden" name="version" value="{{ row.version }}">
-          <input type="file" name="icon_file" accept=".ico,.png,image/x-icon,image/vnd.microsoft.icon,image/png" aria-label="{{ row.target.title }}のアイコン画像">
+          <input type="file" name="icon_file" accept=".ico,.png,.svg,image/x-icon,image/vnd.microsoft.icon,image/png,image/svg+xml" aria-label="{{ row.target.title }}のアイコン画像">
           {{ ui.save_button(kind="secondary") }}
         </form>
         {% if errors.get(row.target.key) %}
