@@ -34,8 +34,9 @@
     border-collapse: collapse;
     table-layout: fixed;
 
+    /* 右は罫線1本分を空ける。本文の幅の端数で、右端の罫線が用紙の印刷範囲の外に出て切れるため */
     > * > tr > td {
-      padding: 0;
+      padding: 0 var(--space-0-25) 0 0;
     }
 
     > thead {
