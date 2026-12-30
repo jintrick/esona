@@ -1,4 +1,9 @@
-/* ダッシュボードだけで使う見た目。読み込みは dashboard.html の page_css。 */
+/* ダッシュボードだけで使う見た目。読み込みは dashboard.html と home_select.html の page_css。 */
 
 .dashboard__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-2); }
 .dashboard__tiles .btn { display: block; font: inherit; text-align: left; text-decoration: none; }
+
+.home-intro { display: flex; align-items: center; gap: var(--space-4); margin: var(--space-2) 0 var(--space-4); }
+.home-intro__icon { flex: none; object-fit: contain; }
+.home-intro__description { margin: 0; }
+.home-footer { margin-top: var(--space-6); text-align: center; }

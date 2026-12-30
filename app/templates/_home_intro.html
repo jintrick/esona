@@ -1,0 +1,7 @@
+{# ホームの先頭に表示する、ページアイコン設定で登録したアイコンと esona の説明。アイコンが未登録なら説明だけを表示する。 #}
+{% set icon_file = "icon.svg" if page_icon and page_icon.is_svg else "icon-192.png" %}
+<h1 class="visually-hidden">{{ app_name }}</h1>
+<div class="home-intro">
+  {% if page_icon %}<img class="home-intro__icon" src="/page-icons/{{ page_icon.key }}/{{ icon_file }}?v={{ page_icon.version }}" alt="" width="64" height="64">{% endif %}
+  <p class="home-intro__description">i-MEDIC の情報を取り込み、施設の帳票の作成・保存・印刷を行うアプリです。</p>
+</div>

@@ -3,10 +3,11 @@
 {% block title %}ホーム{% endblock %}
 {% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/dashboard.css') }}">{% endblock %}
 {% block main %}
-{{ ui.page_title("ホーム") }}
+{% include "_home_intro.html" %}
 {% call ui.panel("業務グループを選んでください") %}
   <div class="dashboard__tiles">
     {% for g in groups %}{{ ui.button(g.name, href="/home/" ~ g.id, kind="secondary") }}{% endfor %}
   </div>
 {% endcall %}
+{% include "_home_footer.html" %}
 {% endblock %}
