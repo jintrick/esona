@@ -5,5 +5,5 @@
 
 .home-intro { display: flex; align-items: center; gap: var(--space-4); margin: var(--space-2) 0 var(--space-4); }
 .home-intro__icon { flex: none; object-fit: contain; }
-.home-intro__description { margin: 0; }
+.home-intro__description { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .home-footer { margin-top: var(--space-6); text-align: center; }

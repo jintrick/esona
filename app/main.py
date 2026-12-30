@@ -29,6 +29,7 @@ from app import (
     daycare_absence,
     db,
     home_groups,
+    home_intro,
     rehab_transport,
     home_items,
     importer,
@@ -604,11 +605,13 @@ def _page_icon(page_key: str) -> dict[str, Any] | None:
 def home(request: Request):
     """最後に表示したグループのページへ移る。覚えたグループが無ければ、グループを選ぶページ。"""
     _version, groups = home_groups.read_groups()
+    _, intro_description = home_intro.read_description()
     group = home_groups.remembered_group(request, groups)
     if group is not None:
         return RedirectResponse(f"/home/{group.id}", status_code=303)
     return templates.TemplateResponse(request, "home_select.html", {
         "groups": groups, "page_icon": _page_icon(page_icons.HOME_PAGE_KEY),
+        "home_intro_description": intro_description,
     })
 
 
@@ -641,11 +644,13 @@ def _home_group_form_rows(rows: list[FormRow]) -> FormRows:
 def _render_home(
     request: Request, group: home_groups.HomeGroup, groups: list[home_groups.HomeGroup],
 ) -> HTMLResponse:
+    _, intro_description = home_intro.read_description()
     return templates.TemplateResponse(request, "dashboard.html", {
         "group": group,
         "groups": groups,
         "sections": home_items.sections_for(group.item_keys),
         "page_icon": _page_icon(page_icons.HOME_PAGE_KEY),
+        "home_intro_description": intro_description,
     })
 
 
@@ -824,6 +829,33 @@ async def save_rehab_transport(request: Request):
         request, version=raw_version, rows=rows, errors=errors,
         save_conflict=status_code == 409, status_code=status_code,
     )
+
+
+@app.get("/settings/home-intro", response_class=HTMLResponse)
+def settings_home_intro(request: Request):
+    version, description = home_intro.read_description()
+    return templates.TemplateResponse(request, "settings_home_intro.html", {
+        "save_version": version, "description": description, "save_conflict": False,
+        "save_version_missing": False,
+    })
+
+
+@app.post("/settings/home-intro", response_class=HTMLResponse)
+async def save_home_intro(request: Request):
+    form = await request.form()
+    raw_version = str(form.get("_save_version", ""))
+    description = str(form.get("description", ""))
+    conflict = False
+    try:
+        home_intro.save_description(description, expected_version=_parse_save_version(raw_version))
+    except SaveConflict:
+        conflict = True
+    else:
+        return RedirectResponse("/settings/home-intro#saved", status_code=303)
+    return templates.TemplateResponse(request, "settings_home_intro.html", {
+        "save_version": raw_version, "description": description, "save_conflict": conflict,
+        "save_version_missing": _parse_save_version(raw_version) is None,
+    }, status_code=409, headers=_SAVE_CONFLICT_HEADER)
 
 
 @app.get("/residents/{ptid}", response_class=HTMLResponse)

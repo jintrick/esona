@@ -367,11 +367,15 @@ def initialize_schema(cur: Any, schema_sql: str) -> CopyMigrationReport:
     home_groups_missing = cur.fetchone()["missing"]
     cur.execute("SELECT to_regclass('rehab_transport') IS NULL AS missing")
     rehab_transports_missing = cur.fetchone()["missing"]
+    cur.execute("SELECT to_regclass('home_intro_settings') IS NULL AS missing")
+    home_intro_missing = cur.fetchone()["missing"]
     cur.execute(schema_sql)
     if home_groups_missing:
         _insert_initial_home_groups(cur)
     if rehab_transports_missing:
         _insert_initial_rehab_transports(cur)
+    if home_intro_missing:
+        cur.execute("INSERT INTO home_intro_settings (id, description) VALUES (1, NULL)")
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS access_source_id text")
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS external_record_ptid bigint")
     cur.execute("ALTER TABLE summary ADD COLUMN IF NOT EXISTS external_record_id text")

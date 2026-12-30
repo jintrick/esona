@@ -1,6 +1,7 @@
 import { validatePages, getValidatablePageCount } from "./htmlvalidate.mjs";
 
 let input = "";
+process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) input += chunk;
 
 try {
