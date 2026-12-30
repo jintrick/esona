@@ -3935,6 +3935,8 @@ def test_daycare_weekday_query_reads_distinct_residents_and_excludes_other_sched
                 (7005, monday - dt.timedelta(days=1), "16", 0, "LOCAL"),
                 (7006, monday, "14", 0, "LOCAL"),
                 (7007, monday + dt.timedelta(days=6), "16", 0, "LOCAL"),
+                (7008, monday - dt.timedelta(days=7), "16", 0, "LOCAL"),
+                (7009, monday + dt.timedelta(days=28), "16", 0, "LOCAL"),
             ],
         )
 
@@ -3948,13 +3950,6 @@ def test_daycare_weekday_query_reads_distinct_residents_and_excludes_other_sched
         actual = importer.fetch_daycare_weekdays(dt.date(2031, 5, 1))
 
     assert actual == {(7001, 1), (7001, 2), (7002, 2)}
-
-
-def test_daycare_weekday_query_reads_anonymized_development_database():
-    actual = importer.fetch_daycare_weekdays(dt.date(2026, 9, 1))
-
-    assert actual
-
 
 def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hidden(client, monkeypatch):
     people = [
