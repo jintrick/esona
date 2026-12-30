@@ -266,9 +266,10 @@ section.report-section .field-pair-list > .field-pair:not(.field-pair--wide, .fi
 .copy-panel__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: 0; }
 .copy-panel__title { margin: 0; font-size: var(--font-lg); }
 .copy-panel__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.copy-panel__status { font-size: var(--font-sm); font-weight: 600; }
-.copy-panel__status--ok { color: var(--color-ok); }
-.copy-panel__status--error { color: var(--color-danger); }
+.copy-trigger { display: inline-grid; grid-template-areas: "label"; align-items: center; justify-items: center; flex: 0 0 auto; white-space: nowrap; }
+.copy-button { display: inline-block; }
+.copy-trigger__label, .copy-trigger__measure { grid-area: label; min-width: max-content; }
+.copy-trigger__measure { visibility: hidden; }
 .copy-panel > .copy-panel__note { margin: 0; }
 .copy-panel > .copy-panel__unsaved { margin: var(--space-0-5) 0 0; font-size: var(--font-sm); font-weight: 600; color: var(--color-caution-ink); }
 .copy-panel__unsaved[hidden] { display: none; }

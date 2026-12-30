@@ -84,7 +84,6 @@
       unit: output.querySelector('.unit'),
       number: output.querySelector('[data-copy-value-number]'),
       button: root.querySelector('[data-copy-trigger]'),
-      status: root.querySelector('[data-copy-status]'),
     };
   }
 
@@ -93,7 +92,7 @@
     parts.number.textContent = number;
     parts.unit.textContent = number === '' ? '' : parts.output.dataset.unit;
     parts.button.disabled = number === '';
-    if (parts.status) parts.status.textContent = '';
+    parts.output.closest('[data-copy-panel]')?.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
   // ポップアップを作る。open(ptid) は、その利用者の計算の断片を読み込んで開く。

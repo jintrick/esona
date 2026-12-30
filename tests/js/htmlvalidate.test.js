@@ -189,6 +189,20 @@ describe("rendered UI lint rules", () => {
           ].join(""),
         ),
       },
+      {
+        name: "valid-copy-button-ui",
+        html: pageWith("", [
+          sharedScripts,
+          '<span class="copy-button" data-ui="copy_button" data-copy-panel><span data-copy-text>47.6</span><button type="button" data-copy-trigger data-copy-label="数値をクリップボードにコピー"><span class="copy-trigger__label">数値をクリップボードにコピー</span><span class="copy-trigger__measure" aria-hidden="true">✓ クリップボードにコピーしました</span></button></span>',
+        ].join("")),
+      },
+      {
+        name: "invalid-copy-button-label",
+        html: pageWith("", [
+          sharedScripts,
+          '<span data-ui="copy_button" data-copy-panel><button type="button" data-copy-trigger data-copy-label="値をコピーする"><span class="copy-trigger__label">値をコピーする</span><span class="copy-trigger__measure" aria-hidden="true">✓ クリップボードにコピーしました</span></button></span>',
+        ].join("")),
+      },
     ]);
 
     const invalidFindings = findings.filter((finding) => finding.page === "invalid-copy-ui");
@@ -200,6 +214,8 @@ describe("rendered UI lint rules", () => {
     expect(validFindings).toEqual([]);
     const validCopyValue = findings.filter((finding) => finding.page === "valid-copy-value-ui");
     expect(validCopyValue).toEqual([]);
+    expect(findings.filter((finding) => finding.page === "valid-copy-button-ui")).toEqual([]);
+    expect(findings.filter((finding) => finding.page === "invalid-copy-button-label").some((finding) => finding.message.includes('end with "クリップボードにコピー"'))).toBe(true);
     // copy_value の中のボタンが「コピーする」なら、ボタンの文言の規約違反として報告される（見逃したら失敗する）
     const copyValueLabel = findings.filter((finding) => finding.page === "invalid-copy-value-label");
     expect(copyValueLabel.some((finding) => finding.message.includes('end with "クリップボードにコピー"'))).toBe(true);

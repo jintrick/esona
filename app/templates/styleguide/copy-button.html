@@ -1,0 +1,8 @@
+{% extends "styleguide/_layout.html" %}
+{% block styleguide_body %}
+{% call ui.panel("copy_button（値を表示せずクリップボードにコピーする）") %}
+  <p>最新の体重の値を表示せずにクリップボードにコピーする見本です。</p>
+  {{ ui.copy_button("47.6", "数値を") }}
+  <pre class="sg-code">{% raw %}{{ ui.copy_button(latest.weight, "数値を") }}{% endraw %}</pre>
+{% endcall %}
+{% endblock %}

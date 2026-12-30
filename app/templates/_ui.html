@@ -446,6 +446,12 @@
 </ul>
 {%- endmacro %}
 
+{# コピーの状態を保つボタン。二つのラベルを同じセルに重ね、切り替えてもボタン寸法を変えない。 #}
+{% macro copy_trigger(label, kind="secondary", attrs="") -%}
+<button type="button" class="btn btn--{{ kind }} copy-trigger" data-ui="copy_trigger" data-copy-trigger data-copy-label="{{ label }}" {{ attrs|safe }}><span class="copy-trigger__label">{{ label }}</span><span class="copy-trigger__measure" aria-hidden="true">✓ クリップボードにコピーしました</span></button>
+<span class="visually-hidden" data-copy-announcement role="status" aria-live="polite"></span>
+{%- endmacro %}
+
 {# 整形済みの連絡文などを表示し、編集のうえ1回の操作でクリップボードへコピーする共通部品（動きは static/js/clipboard.js）。
    text が空（保存前）のときは、note の代わりに、保存すると表示されることをプレースホルダーで示す #}
 {% macro copy_panel(title, text, note="", target="", button_attrs="", unsaved=false, byte_limit=none) -%}
@@ -454,8 +460,7 @@
   <div class="copy-panel__header">
     <h2 class="copy-panel__title">{{ title }}</h2>
     <div class="copy-panel__actions">
-      {{ button(button_label, kind="secondary", attrs=('data-copy-trigger' ~ (' ' ~ button_attrs if button_attrs else ''))) }}
-      <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
+      {{ copy_trigger(button_label, kind="secondary", attrs=button_attrs) }}
     </div>
   </div>
   {% if note and text %}<p class="text-note copy-panel__note">{{ note }}</p>{% endif %}
@@ -476,9 +481,15 @@
     <span class="copy-value__label">{{ label }}</span>
     <output class="copy-value__value" data-copy-text data-unit="{{ unit }}">{% call with_unit(unit if value else "") %}<span class="copy-value__number" data-copy-value-number>{{ value }}</span>{% endcall %}</output>
   </label>
-  {{ button("クリップボードにコピー", attrs=('data-copy-trigger' ~ (' disabled' if not value else ''))) }}
-  <span class="copy-panel__status" data-copy-status role="status" aria-live="polite"></span>
+  {{ copy_trigger("クリップボードにコピー", attrs=('disabled' if not value else '')) }}
 </div>
+{%- endmacro %}
+{# 短い値を表示せずにコピーする共通部品。 #}
+{% macro copy_button(value, target="") -%}
+<span class="copy-button no-print" data-ui="copy_button" data-copy-panel>
+  <span class="visually-hidden" data-copy-text>{{ value }}</span>
+  {{ copy_trigger((target ~ "クリップボードにコピー") if target else "クリップボードにコピー", kind="secondary btn--small") }}
+</span>
 {%- endmacro %}
 {% macro dialog(id, label, content_id="", attrs="", content_attrs="", caller=none) %}
 <dialog class="dialog"{% if id %} id="{{ id }}"{% endif %} aria-label="{{ label }}" data-ui="dialog" {{ attrs|safe }}>

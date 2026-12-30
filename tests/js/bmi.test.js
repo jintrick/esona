@@ -39,8 +39,8 @@ function fragment({ weight = "50.0", height = "150.0", initialWeight = "50.0", i
           <span class="copy-value__label">BMI</span>
           <output class="copy-value__value" data-copy-text data-unit=""><span class="with-unit"><span data-copy-value-number></span><span class="unit"></span></span></output>
         </label>
-        <button type="button" data-copy-trigger disabled>クリップボードにコピー</button>
-        <span data-copy-status></span>
+        <button type="button" class="copy-trigger" data-copy-trigger data-copy-label="クリップボードにコピー" disabled><span class="copy-trigger__label">クリップボードにコピー</span><span class="copy-trigger__measure" aria-hidden="true">✓ クリップボードにコピーしました</span></button>
+        <span class="visually-hidden" data-copy-announcement role="status" aria-live="polite"></span>
       </div>
     </div>`;
 }

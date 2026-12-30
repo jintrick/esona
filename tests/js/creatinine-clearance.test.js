@@ -38,8 +38,8 @@ function fragment({ sex = "男", age = "80", initialWeight = "50.0", weight = "5
           <span class="copy-value__label">クレアチニンクリアランス</span>
           <output class="copy-value__value" data-copy-text data-unit="mL/min"><span class="with-unit"><span data-copy-value-number></span><span class="unit"></span></span></output>
         </label>
-        <button type="button" data-copy-trigger disabled>クリップボードにコピー</button>
-        <span data-copy-status></span>
+        <button type="button" class="copy-trigger" data-copy-trigger data-copy-label="クリップボードにコピー" disabled><span class="copy-trigger__label">クリップボードにコピー</span><span class="copy-trigger__measure" aria-hidden="true">✓ クリップボードにコピーしました</span></button>
+        <span class="visually-hidden" data-copy-announcement role="status" aria-live="polite"></span>
       </div>
     </div>`;
 }
@@ -431,15 +431,20 @@ describe("creatinine clearance", () => {
     expect(source().hidden).toBe(true);
   });
 
-  it("clears a shown copy status when the result changes", async () => {
+  it("restores the copy button when the calculation changes after success", async () => {
     page({ sex: "男", age: "80", weight: "50.0" });
     await load();
     type("creatinine", "1.0");
-    document.querySelector("[data-copy-status]").textContent = "クリップボードにコピーしました";
+    vi.stubGlobal("isSecureContext", true);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const copyButton = button();
+    copyButton.click();
+    await vi.waitFor(() => expect(copyButton.querySelector(".copy-trigger__label").textContent).toBe("✓ クリップボードにコピーしました"));
 
     type("creatinine", "2.0");
 
-    expect(document.querySelector("[data-copy-status]").textContent).toBe("");
+    expect(copyButton.querySelector(".copy-trigger__label").textContent).toBe("クリップボードにコピー");
   });
 });
 
