@@ -27,6 +27,9 @@
 .dialog__content .weight-facts dd { display: flex; flex-wrap: wrap; align-items: baseline; }
 .dialog__content .weight-facts dd > .weight-facts__value { margin-left: 0; }
 .dialog__content .weight-facts dd > .weight-facts__date { order: 1; flex-basis: 100%; font-size: var(--font-sm); color: var(--color-muted); }
+.dialog__content .weight-facts { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+.dialog__content .weight-facts__item:first-child dt { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); }
+.dialog__content .weight-facts__item:first-child .copy-trigger { flex: 0 0 auto; }
 .weight-card__room { margin-left: var(--space-1); }
 
 /* 印刷用のページ（weight_print.html）。操作の帯は no-print で印刷されない。 */

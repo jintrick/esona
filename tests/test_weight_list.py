@@ -477,6 +477,9 @@ def test_weight_card_matches_the_list_row_and_shows_selected_period_only(card_re
         assert row.select_one('[data-field="weight"]').get_text() == "50.0"
         assert row.select_one('[data-field="bmi"]').get_text() == "19.53"
         assert "50.0" in facts and "19.53" in facts, "一覧の最新の体重・BMI と一致する"
+        copy_value = card.select_one('[data-ui="copy_button"] [data-copy-text]')
+        assert copy_value.get_text(strip=True) == row.select_one('[data-field="weight"]').get_text(strip=True)
+        assert "kg" not in copy_value.get_text(strip=True)
 
         visible = [s["data-weight-period"] for s in card.select("[data-weight-period]") if s.get("hidden") is None]
         assert visible == ["1m"], "最初は1か月だけ見える"

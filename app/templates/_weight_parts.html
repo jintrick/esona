@@ -5,10 +5,10 @@
 {% import "_ui.html" as ui %}
 {# stale が真なら、「最新」の隣に「1か月以上前」のラベルを表示する（印刷）。date_stale が真なら、最新の日付の右隣に表示する（カード）。 #}
 {# 最新・前回・差・BMI。項目の間の空けは CSS の余白で行い、単位（kg）は値と別の要素にする。 #}
-{% macro facts(latest, prefix, stale=false, date_stale=false) -%}
+{% macro facts(latest, prefix, stale=false, date_stale=false, copy_latest=false) -%}
 <dl class="weight-facts" data-print-role="group" data-print-id="{{ prefix }}-facts">
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-latest">
-    <dt><span data-print-role="label">最新</span>{% if stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}</dt>
+    <dt><span data-print-role="label">最新</span>{% if stale %}<span data-print-role="note">{{ ui.badge("1か月以上前", "caution") }}</span>{% endif %}{% if copy_latest %}{{ ui.copy_button(latest.weight, "数値を") }}{% endif %}</dt>
     <dd data-print-role="cell" data-print-id="{{ prefix }}-latest-value"><span class="weight-facts__date"><span data-print-role="value" data-print-part="date">{{ latest.date|ymd }}</span>{% if date_stale %} {{ ui.badge("1か月以上前", "caution") }}{% endif %}</span><span class="weight-facts__value" data-print-role="value">{{ latest.weight }}</span><span data-print-role="unit">kg</span></dd>
   </div>
   <div class="weight-facts__item" data-print-role="row" data-print-id="{{ prefix }}-previous">

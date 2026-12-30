@@ -368,28 +368,28 @@ export class ResonaUiRule extends Rule {
         }
       }
 
-      // クリップボードにコピーする操作は、copy_panel（連絡文）か copy_value（編集しない値）で作る。
-      const copyComponentSelector = '[data-ui="copy_panel"], [data-ui="copy_value"]';
-      const copyComponents = new Set(["copy_panel", "copy_value"]);
+      // クリップボードにコピーする操作は共通部品で作る。
+      const copyComponentSelector = '[data-ui="copy_panel"], [data-ui="copy_value"], [data-ui="copy_button"]';
+      const copyComponents = new Set(["copy_panel", "copy_value", "copy_button"]);
 
       for (const panel of document.querySelectorAll("[data-copy-panel]")) {
         if (isCodeSample(panel)) continue;
         if (!copyComponents.has(attributeValue(panel, "data-ui"))) {
-          report(this, panel, "Clipboard copy panel must use a shared copy component (copy_panel or copy_value)");
+          report(this, panel, "Clipboard copy panel must use a shared copy component (copy_panel, copy_value, or copy_button)");
         }
       }
 
       for (const trigger of document.querySelectorAll("[data-copy-trigger]")) {
         if (isCodeSample(trigger)) continue;
         if (!trigger.closest(copyComponentSelector)) {
-          report(this, trigger, "Clipboard copy button must use a shared copy component (copy_panel or copy_value)");
+          report(this, trigger, "Clipboard copy button must use a shared copy component (copy_panel, copy_value, or copy_button)");
         }
       }
 
       for (const panel of document.querySelectorAll(copyComponentSelector)) {
         if (isCodeSample(panel)) continue;
         const trigger = panel.querySelector("[data-copy-trigger]");
-        const label = trigger ? (trigger.textContent ?? "").trim() : "";
+        const label = trigger ? (attributeValue(trigger, "data-copy-label") || trigger.querySelector(".copy-trigger__label")?.textContent || trigger.textContent || "").trim() : "";
         if (!trigger || !label.endsWith("クリップボードにコピー")) {
           report(this, trigger ?? panel, 'copy component button must end with "クリップボードにコピー"');
         }

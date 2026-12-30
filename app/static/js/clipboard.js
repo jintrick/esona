@@ -45,11 +45,57 @@
   if (document.documentElement.dataset.clipboardReady === "1") return;
   document.documentElement.dataset.clipboardReady = "1";
 
-  function setStatus(status, message, kind) {
-    if (!status) return;
-    status.textContent = message;
-    status.classList.remove("copy-panel__status--ok", "copy-panel__status--error");
-    if (kind) status.classList.add(`copy-panel__status--${kind}`);
+  const successTimers = new WeakMap();
+  const ANNOUNCE_DELAY_MS = 100;
+  const SUCCESS_DURATION_MS = 2000;
+  const COPY_ERROR = "クリップボードにコピーできませんでした。内容を選択してクリップボードにコピーしてください。";
+
+  function resetButton(trigger) {
+    clearTimeout(successTimers.get(trigger));
+    successTimers.delete(trigger);
+    const label = trigger.querySelector(".copy-trigger__label");
+    if (label) label.textContent = trigger.dataset.copyLabel || "";
+    const announcement = trigger.parentElement?.querySelector("[data-copy-announcement]");
+    if (announcement) {
+      clearTimeout(announcement._copyTimer);
+      announcement._copyTimer = undefined;
+      announcement.textContent = "";
+    }
+  }
+
+  function announce(trigger, text) {
+    const announcement = trigger.parentElement?.querySelector("[data-copy-announcement]");
+    if (!announcement) return;
+    clearTimeout(announcement._copyTimer);
+    announcement.textContent = "";
+    announcement._copyTimer = setTimeout(() => {
+      if (trigger.isConnected) announcement.textContent = text;
+      announcement._copyTimer = undefined;
+    }, ANNOUNCE_DELAY_MS);
+  }
+
+  function showSuccess(trigger) {
+    clearTimeout(successTimers.get(trigger));
+    const label = trigger.querySelector(".copy-trigger__label");
+    if (label) label.textContent = "✓ クリップボードにコピーしました";
+    announce(trigger, "✓ クリップボードにコピーしました");
+    successTimers.set(trigger, setTimeout(() => {
+      if (trigger.isConnected) {
+        const label = trigger.querySelector(".copy-trigger__label");
+        if (label) label.textContent = trigger.dataset.copyLabel || "";
+      }
+      successTimers.delete(trigger);
+    }, SUCCESS_DURATION_MS));
+  }
+
+  function reportResult(trigger, copied) {
+    if (copied) {
+      window.Toast?.dismiss?.("clipboard-copy-error");
+      showSuccess(trigger);
+    } else {
+      resetButton(trigger);
+      window.Toast?.show?.({ kind: "warning", id: "clipboard-copy-error", text: COPY_ERROR });
+    }
   }
 
   function copyWithExecCommand(text, container) {
@@ -81,18 +127,15 @@
     return copied;
   }
 
-  function reportResult(status, copied) {
-    if (copied) {
-      setStatus(status, "クリップボードにコピーしました", "ok");
-    } else {
-      setStatus(status, "クリップボードにコピーできませんでした。内容を選択してクリップボードにコピーしてください。", "error");
-    }
-  }
-
   document.addEventListener("input", (event) => {
     const textElement = event.target?.closest?.("[data-copy-text]");
     if (!textElement) return;
     updateByteCount(textElement.closest("[data-copy-panel]"));
+    for (const trigger of textElement.closest("[data-copy-panel]")?.querySelectorAll("[data-copy-trigger]") || []) resetButton(trigger);
+  });
+
+  document.addEventListener("change", (event) => {
+    for (const trigger of event.target?.querySelectorAll?.("[data-copy-trigger]") || []) resetButton(trigger);
   });
 
   document.addEventListener("click", (event) => {
@@ -104,19 +147,18 @@
       || trigger.closest("dialog")?.querySelector("form[data-save-form]");
     if (window.SaveForm && !window.SaveForm.allowOutput(form)) return;
     const textElement = panel?.querySelector("[data-copy-text]");
-    const status = panel?.querySelector("[data-copy-status]");
     const text = readCopyText(textElement);
     const container = trigger.closest("dialog") || document.body;
 
     if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       navigator.clipboard.writeText(text).then(
-        () => reportResult(status, true),
-        () => reportResult(status, copyWithExecCommand(text, container)),
+        () => reportResult(trigger, true),
+        () => reportResult(trigger, copyWithExecCommand(text, container)),
       );
       return;
     }
 
-    reportResult(status, copyWithExecCommand(text, container));
+    reportResult(trigger, copyWithExecCommand(text, container));
   });
 
   if (document.readyState === "loading") {

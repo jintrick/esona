@@ -610,8 +610,8 @@ describe("calendar dialog", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
       <div class="calendar-dialog__form">
         <section class="panel copy-panel" data-copy-panel>
-          <button type="button" data-copy-trigger>連絡文をクリップボードにコピー</button>
-          <span class="copy-panel__status" data-copy-status role="status"></span>
+          <button type="button" class="copy-trigger" data-copy-trigger data-copy-label="連絡文をクリップボードにコピー"><span class="copy-trigger__label">連絡文をクリップボードにコピー</span><span class="copy-trigger__measure" aria-hidden="true">✓ クリップボードにコピーしました</span></button>
+          <span class="visually-hidden" data-copy-announcement role="status" aria-live="polite"></span>
           <p class="copy-panel__unsaved" data-copy-unsaved hidden>未保存の変更があります。</p>
           <textarea class="input input--paragraph copy-panel__text" data-copy-text rows="10" data-copy-byte-limit="400">元の文</textarea>
           <div class="copy-panel__footer"><span class="copy-panel__bytes" data-copy-bytes></span></div>
