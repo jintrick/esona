@@ -266,7 +266,7 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 - `url_param="ward"`: 切り替えで選んだ値を URL のパラメータに反映する。省略すると URL を変えない（ポップアップ）。
 - `extra_groups`: フロアのほかに足す選択肢のまとまり（`resident_picker.ExtraGroup(title, options)`、`options` は `resident_picker.ExtraOption(value, label, ptids)` の並び）。渡すと、切り替えは「入所」（「すべて」と各病棟）と、渡したまとまりに分かれ、それぞれに見出しが付く。選べるのは全体で1つ。足した選択肢を選ぶと、在所中かどうかにかかわらず `ptids` の人を並べる。選んでも `esona_floor` に覚えない。
 
-- `/residents/` の切り替えは「入所」「デイケア」「訪問」の3つのまとまりに分け、「デイケア」と「訪問」には、利用予定の月〜土を置く。曜日は `ward=daycare-<ISO曜日番号>`・`ward=visit-<ISO曜日番号>` として URL に反映し、開き直し・再読み込み・戻る操作で同じ曜日を選ぶ。曜日を選んでも共有の `esona_floor` Cookie は変更しない。
+- `/residents/` の切り替えは「入所」「デイケア」「訪問」の3つのまとまりに分け、「デイケア」と「訪問」には、「すべて」と、利用予定の月〜土を置く。「すべて」は、そのまとまりの全員を指す（入所は在所中の全員、デイケアと訪問は当月に利用予定がある全員。URL の値は `ward=daycare`・`ward=visit`）。曜日は `ward=daycare-<ISO曜日番号>`・`ward=visit-<ISO曜日番号>` として URL に反映し、開き直し・再読み込み・戻る操作で同じ曜日を選ぶ。曜日を選んでも共有の `esona_floor` Cookie は変更しない。
 - 曜日を選ぶと当月にその曜日の通所リハ（デイケア）または訪問リハ（訪問）の利用予定がある利用者を表示する。予定がある退所済み利用者は曜日の一覧では通常の文字で表示し、居室欄を空欄にする。検索中は従来どおり全利用者を対象とし、すべて・病棟の切り替えは在所中の利用者だけを対象にする。
 - 体重推移表（`/weights/`）は、値を見比べる表なので、利用者選択のコンポーネントを使わない。フロアの切り替えと打って探す欄の絞り込みは `static/js/resident-list.js` が受け持つ。行は、`data-row-link` に `/weights/{ptid}` を指定する。行を押すと、その利用者の体重の推移のカードをポップアップで開く（`weight-card.js` が `rowlink:open` を受け取る）。利用者のページの「体重推移表」のボタン（`data-weight-open`）も同じカードを開く。部品は `app/templates/_weight_card_popup.html`。
 - ツールの利用者選択（`/tools/creatinine-clearance/`）は、ページの本体に `app/resident_picker.py` の部品を置き、`ResidentChoice.initialize(root)` で初期化する。選ばれた人は、同じページのポップアップ（6.4）で開く。規約は 6.12。

@@ -1838,14 +1838,17 @@ def delete_calendar_document(
 
 
 def _weekday_group(title: str, key: str, service_codes: tuple[str, ...]) -> resident_picker.ExtraGroup:
-    """居宅サービスの曜日（月〜土）の選択肢のまとまり。今月、その曜日に service_codes の予定がある人を並べる。"""
+    """居宅サービスの選択肢のまとまり。「すべて」は今月 service_codes の予定がある人、月〜土はその曜日に予定がある人。"""
     weekdays = importer.fetch_service_weekdays(japan_today().replace(day=1), service_codes)
-    return resident_picker.ExtraGroup(title, tuple(
-        resident_picker.ExtraOption(
-            f"{key}-{weekday}", nursing_care_schedule.WEEKDAYS[weekday],
-            frozenset(ptid for ptid, day in weekdays if day == weekday),
-        )
-        for weekday in range(1, 7)
+    return resident_picker.ExtraGroup(title, (
+        resident_picker.ExtraOption(key, "すべて", frozenset(ptid for ptid, _day in weekdays)),
+        *(
+            resident_picker.ExtraOption(
+                f"{key}-{weekday}", nursing_care_schedule.WEEKDAYS[weekday],
+                frozenset(ptid for ptid, day in weekdays if day == weekday),
+            )
+            for weekday in range(1, 7)
+        ),
     ))
 
 
@@ -3699,6 +3702,7 @@ def styleguide_page(request: Request, key: str):
             href=lambda person: f"/styleguide/resident-picker#resident-{person['ptid']}",
             extra_groups=[
                 resident_picker.ExtraGroup("デイケア", (
+                    resident_picker.ExtraOption("daycare", "すべて", {5021, 5007}),
                     resident_picker.ExtraOption("daycare-1", "月", {5021}),
                     resident_picker.ExtraOption("daycare-2", "火", {5007}),
                 )),

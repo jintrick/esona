@@ -3978,9 +3978,13 @@ def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hi
     assert "is-muted" not in discharged.get("class", [])
     assert discharged.select_one("[data-away]").has_attr("hidden")
 
-    visiting = _soup(client.get("/residents/?ward=visit-1").text)
-    displayed = [row for row in visiting.select("tr[data-row-link]") if not row.has_attr("hidden")]
-    assert [row["data-row-link"] for row in displayed] == ["/residents/8103"]
+    def displayed_links(ward):
+        rows = _soup(client.get(f"/residents/?ward={ward}").text).select("tr[data-row-link]")
+        return [row["data-row-link"] for row in rows if not row.has_attr("hidden")]
+
+    assert displayed_links("visit-1") == ["/residents/8103"]
+    assert displayed_links("daycare-2") == ["/residents/8101"]
+    assert displayed_links("daycare") == ["/residents/8101", "/residents/8102"]   # どの曜日の人も含む
 
 
 def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, cleanup):
