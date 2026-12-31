@@ -159,6 +159,7 @@
 
 - 見た目は入力画面の選択肢（`pill`）と同じ。アプリの中で「選ぶ」操作の形を1つにそろえる。
 - 選択肢には「すべて」を先頭に置き、件数を添える。
+- 種類の違う選択肢を1つの切り替えに並べるときは、`groups=[{"title": ..., "options": [...]}]` で見出し付きのまとまりに分ける（`role="group"`）。種類の名前を選択肢の文言に繰り返さない。
 - 一覧表の行に `data-filter-value="値"` を付け、切り替えに `target="#表のid"` を渡す。動きは `app/static/js/switcher.js`（`base.html` が全ページで読み込む）。
 - **最初に選ばれている値は、使う人に合わせる。** 順序は、URL の指定 → 覚えたフロア → 職員の初期表示フロア（職員マスタ。その端末で i-MEDIC を最後に操作した職員のもの。サマリーの記載者フロアの初期値と同じ考え方）。分からなければ「すべて」。URL の指定や覚えた値が、その画面の選択肢に無いときは、次の順へ進む。
 - **フロアは、ブラウザーの Cookie（`esona_floor`）に1つだけ覚える。** 利用者一覧のページ・体重推移表・利用者選択のポップアップ・施設業務日誌の記録一覧・看護処置状況の画面が同じ値を使い、どの画面でフロアを選んでも、ほかの画面はそのフロアから始まる。覚える病棟名は `floor_memory=true` を付けた切り替えの選択で書く（動きは `static/js/floor-memory.js`、読む決まりは `app/floor_choice.py`）。
@@ -263,9 +264,9 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 本体は利用者選択のコンポーネントで、`href` に `/residents/{ptid}` を返す関数を渡す。次の2つの引数は、このページのために使う。
 
 - `url_param="ward"`: 切り替えで選んだ値を URL のパラメータに反映する。省略すると URL を変えない（ポップアップ）。
-- `extra_options`: フロアの切り替えに足す選択肢（`resident_picker.ExtraOption(value, label, ptids)`）。選ぶと、在所中かどうかにかかわらず `ptids` の人を並べる。選んでも `esona_floor` に覚えない。
+- `extra_groups`: フロアのほかに足す選択肢のまとまり（`resident_picker.ExtraGroup(title, options)`、`options` は `resident_picker.ExtraOption(value, label, ptids)` の並び）。渡すと、切り替えは「入所」（「すべて」と各病棟）と、渡したまとまりに分かれ、それぞれに見出しが付く。選べるのは全体で1つ。足した選択肢を選ぶと、在所中かどうかにかかわらず `ptids` の人を並べる。選んでも `esona_floor` に覚えない。
 
-- `/residents/` の切り替えには「すべて」と各病棟に加えて、デイケアと訪問リハの利用予定の月〜土を置く。曜日は `ward=daycare-<ISO曜日番号>`・`ward=visit-<ISO曜日番号>` として URL に反映し、開き直し・再読み込み・戻る操作で同じ曜日を選ぶ。曜日を選んでも共有の `esona_floor` Cookie は変更しない。
+- `/residents/` の切り替えは「入所」「デイケア」「訪問」の3つのまとまりに分け、「デイケア」と「訪問」には、利用予定の月〜土を置く。曜日は `ward=daycare-<ISO曜日番号>`・`ward=visit-<ISO曜日番号>` として URL に反映し、開き直し・再読み込み・戻る操作で同じ曜日を選ぶ。曜日を選んでも共有の `esona_floor` Cookie は変更しない。
 - 曜日を選ぶと当月にその曜日の通所リハ（デイケア）または訪問リハ（訪問）の利用予定がある利用者を表示する。予定がある退所済み利用者は曜日の一覧では通常の文字で表示し、居室欄を空欄にする。検索中は従来どおり全利用者を対象とし、すべて・病棟の切り替えは在所中の利用者だけを対象にする。
 - 体重推移表（`/weights/`）は、値を見比べる表なので、利用者選択のコンポーネントを使わない。フロアの切り替えと打って探す欄の絞り込みは `static/js/resident-list.js` が受け持つ。行は、`data-row-link` に `/weights/{ptid}` を指定する。行を押すと、その利用者の体重の推移のカードをポップアップで開く（`weight-card.js` が `rowlink:open` を受け取る）。利用者のページの「体重推移表」のボタン（`data-weight-open`）も同じカードを開く。部品は `app/templates/_weight_card_popup.html`。
 - ツールの利用者選択（`/tools/creatinine-clearance/`）は、ページの本体に `app/resident_picker.py` の部品を置き、`ResidentChoice.initialize(root)` で初期化する。選ばれた人は、同じページのポップアップ（6.4）で開く。規約は 6.12。
