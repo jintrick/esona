@@ -1138,7 +1138,6 @@ def test_waiting_list_is_registered_and_managed_from_admissions_calendar(
     rows = {row["data-ptid"]: row for row in _soup(picker.text).select("tr[data-ptid]")}
     assert "hidden" not in rows[str(ptid)].attrs                  # 在所中でない人は、初めから並ぶ
     assert "hidden" in rows[str(ptid + 1)].attrs                  # 在所中の人は並ばない
-    assert _soup(picker.text).select_one("[role=radiogroup]") is None   # フロアの切り替えは出ない
 
     form_path = f"/calendars/admissions/new/{ptid}?calendar_dialog=1"
     form = client.get(form_path)
@@ -3893,27 +3892,16 @@ def test_resident_list_preselects_the_operators_floor(client, monkeypatch):
 # ---------------------------------------------------------------------------
 # 利用者選択と、帳票ごとのURL
 # ---------------------------------------------------------------------------
-def test_resident_list_page_lists_everyone_and_links_to_each_resident(client, ptid, monkeypatch):
+def test_resident_list_links_everyone_and_hides_discharged_until_searched(client, monkeypatch):
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")          # 操作ログに無い端末 → フロアは「すべて」
     page = client.get("/residents/")
     assert page.status_code == 200
-    html = page.text
-    assert "data-picker-query" in html and _checked_floor(html) == ""
-    directory = db.imedic_query("resident_directory.sql")
-    rendered_rows = _soup(html).select("tr[data-row-link]")
-    assert len(rendered_rows) == len(directory)
-    assert [row["data-row-link"] for row in rendered_rows] == [f"/residents/{row['ptid']}" for row in directory]
-    assert [row["data-id"] for row in rendered_rows] == [row["resident_number"] or "" for row in directory]
-    assert [row.select_one("td.num").get_text(strip=True) for row in rendered_rows] == [
-        row["resident_number"] or "" for row in directory
-    ]
-    # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
-    assert all(not row.has_attr("hidden") for row in rendered_rows if row["data-in"] == "1")
-    assert all(row.has_attr("hidden") and "is-muted" in row.get("class", [])
-               for row in rendered_rows if row["data-in"] == "0")
-    # 在所中 → 退所済み の順
-    flags = [row["data-in"] for row in rendered_rows]
-    assert flags == sorted(flags, reverse=True)
+    rows = {row["data-row-link"]: row for row in _soup(page.text).select("tr[data-row-link]")}
+    people = {f"/residents/{person['ptid']}": person for person in importer.fetch_resident_directory()}
+    assert rows.keys() == people.keys()                           # 退所済みの方も、打って探せるように含む
+    for url, person in people.items():
+        assert rows[url]["data-id"] == (person["resident_number"] or "")
+        assert rows[url].has_attr("hidden") == (not person["in_residence"])
 
 
 def test_daycare_weekday_query_reads_distinct_residents_and_excludes_other_schedules(monkeypatch):
@@ -3978,7 +3966,7 @@ def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hi
     assert [row["data-row-link"] for row in displayed] == ["/residents/8101", "/residents/8102"]
     discharged = displayed[1]
     assert "is-muted" not in discharged.get("class", [])
-    assert discharged.select_one("[data-room-cell]").get_text(strip=True) == ""
+    assert discharged.select_one("[data-away]").has_attr("hidden")
 
 
 def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, cleanup):
@@ -3988,11 +3976,10 @@ def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, clean
     cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", disease.headers["location"]).group(1)))
 
     def picked_row(html, form_slug):
-        # 断片は、選ぶと移る帳票の名前を持つ。行は利用者選択のコンポーネントが描く。
-        wrapper = _soup(html).select_one(f'[data-records-slug="{form_slug}"] [data-resident-choice]')
-        assert wrapper is not None, form_slug
-        row = wrapper.select_one(f'tr[data-ptid="{ptid}"]')
+        # 氏名のリンクと行のリンク先は、どちらもその利用者のその帳票の一覧
+        row = _soup(html).select_one(f'[data-resident-choice] tr[data-ptid="{ptid}"]')
         assert row is not None, form_slug
+        assert row["data-row-link"] == row.select_one("a")["href"] == f"/residents/{ptid}/{form_slug}"
         return row.select("td")[-1].get_text(strip=True)
 
     assert picked_row(client.get("/ns_summary/pick").text, "ns_summary") == "2026/10/3"

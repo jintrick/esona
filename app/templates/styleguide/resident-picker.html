@@ -8,12 +8,20 @@
   <h3>登録の新しい順（在所中でない方）</h3>
   <div data-sg-resident-choice>{{ sg_registration_picker }}</div>
   <p class="text-note" data-sg-selected>行を押すと、ここに選ばれた人の内部キーが出ます。</p>
+  <h3>選んだ後に別のページへ移る（href を渡す）</h3>
+  <p>氏名がリンクになり、行を押すとその URL を開きます。氏名は Ctrl+クリックで別のタブに開けます。見本のリンク先は、このページです。</p>
+  <div>{{ sg_link_picker }}</div>
   <pre class="sg-code">{% raw %}picker = render_resident_choice(request, resident_picker.by_floor)  # 実際の画面は台帳を読む
 picker = render_resident_choice(
     request, resident_picker.by_registration,
     extra_columns=(resident_picker.ExtraColumn("前回の記載日", dates_by_ptid),),
 )
-# 選ばれた人は、ページ側で resident-selected の detail（内部キー ptid）を受け取る{% endraw %}</pre>
+# 選ばれた人は、ページ側で resident-selected の detail（内部キー ptid）を受け取る
+
+# 選んだ後に別のページへ移るときは、1人分のデータから URL を返す関数を渡す（resident-selected は発行されない）
+picker = render_resident_choice(
+    request, resident_picker.by_floor, href=lambda person: f"/residents/{person['ptid']}",
+){% endraw %}</pre>
 {% endcall %}
 {% endblock %}
 {% block styleguide_scripts %}

@@ -82,6 +82,50 @@ describe("resident choice", () => {
     expect(shownIds(host)).toEqual(["102"]);
   });
 
+  it("leaves a linked row to its link instead of returning the ID", () => {
+    const host = place({ floors: true });
+    const row = host.querySelector('tr[data-id="101"]');
+    row.dataset.rowLink = "/residents/4101";
+    const opened = [];
+    const selected = [];
+    host.addEventListener("rowlink:open", (event) => { event.preventDefault(); opened.push(event.detail.url); });
+    host.addEventListener("resident-selected", (event) => selected.push(event.detail));
+    row.querySelector("td").click();
+    expect(opened).toEqual(["/residents/4101"]);
+    expect(selected).toEqual([]);
+  });
+
+  it("lists the people of an extra option as current, and only while it is in effect", () => {
+    document.body.innerHTML = `<main id="host">${fragment({ floors: true })}</main>`;
+    const host = document.querySelector("#host");
+    host.querySelector("[role=radiogroup]").insertAdjacentHTML("beforeend",
+      '<input type="radio" name="floor" value="extra-1" data-floor-memory-skip><input type="radio" name="floor" value="extra-2" data-floor-memory-skip>');
+    const left = host.querySelector('tr[data-id="900"]');
+    left.dataset.faded = "1";
+    left.dataset.options = "extra-1";
+    left.insertAdjacentHTML("beforeend", "<td><span data-away>退所</span></td>");
+    host.querySelector('tr[data-id="102"]').dataset.options = "extra-1";
+    window.ResidentChoice.initialize(host);
+    const choose = (value) => {
+      const radio = host.querySelector(`input[value="${value}"]`);
+      radio.checked = true;
+      radio.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const looksAway = () => [left.classList.contains("is-muted"), !left.querySelector("[data-away]").hidden];
+
+    choose("extra-1");
+    expect(shownIds(host)).toEqual(["102", "900"]);
+    expect(looksAway()).toEqual([false, false]);
+    type(host, "900");
+    expect(looksAway()).toEqual([true, true]);
+    type(host, "");
+    choose("extra-2");                       // 該当する人がいない選択肢
+    expect(shownIds(host)).toEqual([]);
+    choose("A");
+    expect(shownIds(host)).toEqual(["101"]);
+    expect(looksAway()).toEqual([true, true]);
+  });
+
   it("paginates, searches outside the initial list and resets after search and sorting", () => {
     const host = place();
     expect(shownIds(host)).toEqual(ids(101, 110));

@@ -1,6 +1,5 @@
-// 利用者一覧のページ（/residents/）の表（picker.html）と、体重推移表（/weights/）の表（weight_list.html）が読み込む。
-// 行を押すと、その利用者のページへ移る（行の data-row-link。動きは data-table.js）。
-// 利用者を選ぶ場面は、利用者選択のコンポーネント（resident-choice.js）を使う。
+// 体重推移表（/weights/）の表（weight_list.html）が読み込む。
+// 利用者を選ぶ場面と利用者一覧のページ（/residents/）は、利用者選択のコンポーネント（resident-choice.js）を使う。
 //
 // 表は1つだけで、いつも同じ形をしている。
 //   - 何も打っていないとき: 選んだフロアの、在所中の方が並ぶ。
@@ -24,7 +23,6 @@
       row,
       ward: row.dataset.ward || '',
       inResidence: row.dataset.in === '1',
-      weekdays: new Set((row.dataset.daycare || '').split(',').filter(Boolean).map(Number)),
       p: window.Incremental.person(row.dataset.id, row.dataset.kana),
     }));
 
@@ -36,20 +34,11 @@
     function apply(query) {
       const searching = !query.empty;
       const w = ward();
-      const match = /^daycare-([1-6])$/.exec(w);
-      const daycareWeekday = match ? Number(match[1]) : null;
       let shown = 0;
       for (const person of people) {
-        const daycareMatch = daycareWeekday !== null && person.weekdays.has(daycareWeekday);
-        const activeDaycareMatch = !searching && daycareMatch;
-        const visible = searching ? query.matches(person.p)
-          : daycareWeekday !== null ? daycareMatch
-            : person.inResidence && (w === '' || person.ward === w);
+        // 打っていないときは「選んだフロアの在所中の方」、打ったら「全員から一致する方」
+        const visible = searching ? query.matches(person.p) : (person.inResidence && (w === '' || person.ward === w));
         person.row.hidden = !visible;
-        person.row.classList.toggle('is-muted', !person.inResidence && !activeDaycareMatch);
-        const room = person.row.querySelector('[data-room-cell]');
-        if (room) room.textContent = activeDaycareMatch && !person.inResidence
-          ? '' : (person.inResidence ? room.dataset.roomValue : room.dataset.awayValue);
         if (visible) shown += 1;
       }
       picker.classList.toggle('picker--searching', searching);
