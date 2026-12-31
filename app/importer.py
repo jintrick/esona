@@ -5,6 +5,7 @@ import datetime as dt
 import logging
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
@@ -708,10 +709,16 @@ def fetch_resident_directory() -> list[dict[str, Any]]:
     } for row in rows]
 
 
-def fetch_daycare_weekdays(month_start: dt.date) -> set[tuple[int, int]]:
-    """指定月の通所リハ利用予定を、利用者IDとISO曜日の組で返す。"""
+# 居宅サービスの種類（ktbl_riyo_head.syurui_cd）。どちらも介護予防を含む。
+DAYCARE_SERVICE_CODES = ("16", "66")       # 通所リハ
+HOME_VISIT_SERVICE_CODES = ("14", "64")    # 訪問リハ
+
+
+def fetch_service_weekdays(month_start: dt.date, service_codes: Sequence[str]) -> set[tuple[int, int]]:
+    """指定月の、自施設の service_codes の種類の利用予定を、ptid と ISO 曜日（月〜土）の組で返す。"""
     rows = db.imedic_query(
-        "daycare_weekdays.sql",
+        "service_weekdays.sql",
+        service_codes=list(service_codes),
         month_start=month_start,
         next_month_start=calendars.next_month_start(month_start),
     )

@@ -3904,7 +3904,7 @@ def test_resident_list_links_everyone_and_hides_discharged_until_searched(client
         assert rows[url].has_attr("hidden") == (not person["in_residence"])
 
 
-def test_daycare_weekday_query_reads_distinct_residents_and_excludes_other_schedules(monkeypatch):
+def test_service_weekday_query_reads_distinct_residents_and_excludes_other_schedules(monkeypatch):
     monday = dt.date(2031, 5, 5) - dt.timedelta(days=dt.date(2031, 5, 5).isoweekday() - 1)
     next_monday = monday + dt.timedelta(days=7)
     with db.app_cursor() as cur:
@@ -3922,6 +3922,8 @@ def test_daycare_weekday_query_reads_distinct_residents_and_excludes_other_sched
                 (7004, monday, "16", 0, "OTHER"),
                 (7005, monday - dt.timedelta(days=1), "16", 0, "LOCAL"),
                 (7006, monday, "14", 0, "LOCAL"),
+                (7006, monday + dt.timedelta(days=5), "64", 0, "LOCAL"),
+                (7010, monday, "14", 0, "OTHER"),
                 (7007, monday + dt.timedelta(days=6), "16", 0, "LOCAL"),
                 (7008, monday - dt.timedelta(days=7), "16", 0, "LOCAL"),
                 (7009, monday + dt.timedelta(days=28), "16", 0, "LOCAL"),
@@ -3935,9 +3937,13 @@ def test_daycare_weekday_query_reads_distinct_residents_and_excludes_other_sched
             yield cur
 
         monkeypatch.setattr(db, "imedic_cursor", temp_cursor)
-        actual = importer.fetch_daycare_weekdays(dt.date(2031, 5, 1))
+        month = dt.date(2031, 5, 1)
+        daycare = importer.fetch_service_weekdays(month, importer.DAYCARE_SERVICE_CODES)
+        visit = importer.fetch_service_weekdays(month, importer.HOME_VISIT_SERVICE_CODES)
 
-    assert actual == {(7001, 1), (7001, 2), (7002, 2)}
+    assert daycare == {(7001, 1), (7001, 2), (7002, 2)}
+    assert visit == {(7006, 1), (7006, 6)}
+
 
 def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hidden(client, monkeypatch):
     people = [
@@ -3952,7 +3958,11 @@ def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hi
          "admission_date": "2026-08-01", "discharge_date": None},
     ]
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
-    monkeypatch.setattr(importer, "fetch_daycare_weekdays", lambda _month: {(8101, 1), (8102, 1), (8101, 2)})
+    schedules = {
+        importer.DAYCARE_SERVICE_CODES: {(8101, 1), (8102, 1), (8101, 2)},
+        importer.HOME_VISIT_SERVICE_CODES: {(8103, 1)},
+    }
+    monkeypatch.setattr(importer, "fetch_service_weekdays", lambda _month, codes: schedules[codes])
     monkeypatch.setattr(importer, "current_operator", lambda *_args, **_kwargs: None)
     monkeypatch.setenv("DEV_CLIENT_IP", "203.0.113.250")
 
@@ -3967,6 +3977,10 @@ def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hi
     discharged = displayed[1]
     assert "is-muted" not in discharged.get("class", [])
     assert discharged.select_one("[data-away]").has_attr("hidden")
+
+    visiting = _soup(client.get("/residents/?ward=visit-1").text)
+    displayed = [row for row in visiting.select("tr[data-row-link]") if not row.has_attr("hidden")]
+    assert [row["data-row-link"] for row in displayed] == ["/residents/8103"]
 
 
 def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, cleanup):

@@ -1836,12 +1836,12 @@ def delete_calendar_document(
     return JSONResponse({"deleted": True})
 
 
-def _daycare_options() -> list[resident_picker.ExtraOption]:
-    """デイケアの曜日（月〜土）の選択肢。今月、その曜日に通所リハの予定がある人を並べる。"""
-    weekdays = importer.fetch_daycare_weekdays(japan_today().replace(day=1))
+def _weekday_options(key: str, label: str, service_codes: tuple[str, ...]) -> list[resident_picker.ExtraOption]:
+    """居宅サービスの曜日（月〜土）の選択肢。今月、その曜日に service_codes の予定がある人を並べる。"""
+    weekdays = importer.fetch_service_weekdays(japan_today().replace(day=1), service_codes)
     return [
         resident_picker.ExtraOption(
-            f"daycare-{weekday}", f"デイケア {nursing_care_schedule.WEEKDAYS[weekday]}",
+            f"{key}-{weekday}", f"{label} {nursing_care_schedule.WEEKDAYS[weekday]}",
             frozenset(ptid for ptid, day in weekdays if day == weekday),
         )
         for weekday in range(1, 7)
@@ -1854,7 +1854,11 @@ def pick_resident(request: Request):
     picker = render_resident_choice(
         request, resident_picker.by_floor,
         href=lambda person: f"/residents/{person['ptid']}",
-        extra_options=_daycare_options(), switch_label="フロア・デイケア曜日", url_param="ward",
+        extra_options=[
+            *_weekday_options("daycare", "デイケア", importer.DAYCARE_SERVICE_CODES),
+            *_weekday_options("visit", "訪問", importer.HOME_VISIT_SERVICE_CODES),
+        ],
+        switch_label="フロア・デイケア曜日・訪問曜日", url_param="ward",
     )
     return templates.TemplateResponse(request, "picker.html", {"picker": picker})
 
