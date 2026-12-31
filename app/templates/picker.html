@@ -1,47 +1,9 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
-{# 利用者一覧のページ（/residents/）。利用者を見て探し、その方のページへ進む。
-   利用者を選ぶ場面は利用者選択のコンポーネント（app/resident_picker.py）を使う。 #}
-{% block title %}{{ title }}{% endblock %}
-{% block crumbs %}{{ ui.crumbs([(crumb, none, "person")]) }}{% endblock %}
+{# 利用者一覧のページ（/residents/）。本体は利用者選択のコンポーネント（app/resident_picker.py）で、選ぶとその方のページへ進む。 #}
+{% block title %}利用者を選ぶ{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("利用者一覧", none, "person")]) }}{% endblock %}
 {% block main %}
-{{ ui.page_title(title, lead) }}
-{%- set in_count = people|selectattr("in_residence")|list|length -%}
-{%- set options = [{"value": "", "label": "すべて", "count": in_count}] -%}
-{%- for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor %}
-{%- for option in daycare_options %}{% set _ = options.append(option) %}{% endfor %}
-{%- set selected_daycare = default_ward[8:]|int if default_ward.startswith("daycare-") else none -%}
-<div class="picker" data-picker>
-  <div class="toolbar no-print">
-    {{ ui.incremental_input(placeholder="利用者ID または ﾌﾘｶﾞﾅ（ローマ字可）", label="利用者ID または フリガナで探す。ローマ字で打っても半角カタカナになります", attrs="data-picker-query") }}
-    {{ ui.switcher("ward", options, selected=default_ward, label="フロア・デイケア曜日", floor_memory=true, floor_url="ward") }}
-    <span class="text-note">表示 <span data-picker-count>{{ in_count }}</span>名</span>
-  </div>
-  <p class="text-note" data-picker-note hidden></p>
-  <table class="data-table">
-    <thead><tr><th>病棟</th><th>居室</th><th class="num">ID</th><th>氏名</th><th>フリガナ</th><th class="num">年齢</th><th>性別</th><th>入所日</th></tr></thead>
-    <tbody>
-    {% for p in people %}
-      {%- set ward = p.ward_name or "" -%}
-      {%- set daycare_match = selected_daycare in p.daycare_weekdays if selected_daycare else false -%}
-      <tr class="{% if not p.in_residence and not daycare_match %}is-muted{% endif %}" data-row-link="{{ href_base }}{{ p.ptid }}" data-id="{{ p.resident_number or '' }}" data-kana="{{ p.kana or '' }}" data-ward="{{ ward }}" data-in="{{ '1' if p.in_residence else '0' }}" data-daycare="{{ p.daycare_weekdays|join(',') }}"
-          {%- if (selected_daycare and not daycare_match) or (not selected_daycare and not p.in_residence) or (not selected_daycare and default_ward and ward != default_ward) %} hidden{% endif %}>
-        <td>{{ ward }}</td>
-        {% if p.in_residence -%}
-        <td data-room-cell data-room-value="{{ p.room or '' }}{% if p.bed %}-{{ p.bed }}{% endif %}" data-away-value="">{{ p.room or "" }}{% if p.bed %}-{{ p.bed }}{% endif %}</td>
-        {%- else -%}
-        <td data-room-cell data-room-value="" data-away-value="{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}" data-sort-value="~{{ p.discharge_date or '' }}">{% if daycare_match %}{% else %}{% if p.discharge_date %}退所 {{ p.discharge_date|ymd }}{% else %}在所なし{% endif %}{% endif %}</td>
-        {%- endif %}
-        <td class="num">{{ p.resident_number or "" }}</td>
-        <td><a href="{{ href_base }}{{ p.ptid }}">{{ p.name }}</a></td>
-        <td>{{ p.kana or "" }}</td>
-        <td class="num">{{ p.age if p.age is not none else "" }}</td>
-        <td>{{ p.sex }}</td>
-        <td data-sort-value="{{ p.admission_date or '' }}">{{ p.admission_date|ymd }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</div>
-<script src="{{ static('js/resident-list.js') }}" defer></script>
+{{ ui.page_title("利用者を選ぶ", "選ぶと、その方のページを開きます") }}
+{{ picker }}
 {% endblock %}

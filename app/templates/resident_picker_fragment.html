@@ -1,4 +1,4 @@
 {# ダッシュボードのポップアップに入れる利用者選択（HTML 断片。ページではない）。
-   見出しはポップアップの共通部品が「閉じる」の行へ移す。選ぶと、dashboard.js が、この帳票の一覧へ移る。 #}
+   見出しはポップアップの共通部品が「閉じる」の行へ移す。行のリンク先は、その利用者のこの帳票の一覧。 #}
 <h2 class="dialog__title">{{ form.title }}：利用者を選ぶ</h2>
-<div data-records-slug="{{ records_slug }}">{{ picker }}</div>
+{{ picker }}

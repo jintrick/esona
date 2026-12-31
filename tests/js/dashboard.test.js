@@ -36,7 +36,7 @@ describe("dashboard resident picker dialog", () => {
     vi.stubGlobal("ResidentChoice", { initialize });
     const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, status: 200, text: async () => `
       <h2 class="dialog__title">看護サマリー：利用者を選ぶ</h2>
-      <div data-records-slug="ns_summary"><div data-resident-choice></div></div>` });
+      <div data-resident-choice></div>` });
     vi.stubGlobal("fetch", fetchMock);
     await loadScripts();
 
@@ -48,30 +48,6 @@ describe("dashboard resident picker dialog", () => {
     expect(dialog.querySelector("[data-dialog-title]").textContent).toContain("看護サマリー");
     expect(content.querySelector(".dialog__title")).toBeNull();
     expect(initialize).toHaveBeenCalledWith(content);
-  });
-
-  it("moves to the records list of the form for the resident picked in the popup", async () => {
-    const dialog = dashboardPage();
-    const content = dialog.querySelector("[data-picker-dialog-content]");
-    const initialize = vi.fn();
-    const assign = vi.fn();
-    vi.stubGlobal("ResidentChoice", { initialize });
-    vi.stubGlobal("location", { ...window.location, assign });
-    // 前のテストで読み込んだスクリプトの click も走るので、どの呼び出しにも同じ断片を返す
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => `
-      <h2 class="dialog__title">看護サマリー：利用者を選ぶ</h2>
-      <div data-records-slug="ns_summary"><div data-resident-choice></div></div>` }));
-    await loadScripts();
-
-    document.querySelector("[data-picker-url]").click();
-    await vi.waitFor(() => expect(dialog.open).toBe(true));
-    content.querySelector("[data-resident-choice]").dispatchEvent(
-      new window.CustomEvent("resident-selected", { bubbles: true, detail: 421 }),
-    );
-
-    expect(initialize).toHaveBeenCalledWith(content);
-    expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith("/residents/421/ns_summary");
   });
 
   it("keeps the page and shows a notice in the open dialog when loading fails", async () => {

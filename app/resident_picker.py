@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -81,10 +81,25 @@ class ExtraColumn:
     values: Mapping[int, str]
 
 
-def build_rows(people: list[Person], choice: Choice) -> list[Person]:
+@dataclass(frozen=True)
+class ExtraOption:
+    """フロアの切り替えに足す選択肢。選ぶと、在所中かどうかにかかわらず ptids の人を並べる。
+
+    ptids の人は、この選択肢では文字を薄くせず、居室の欄に退所日を表示しない。選んでもフロアの Cookie には覚えない。
+    """
+
+    value: str
+    label: str
+    ptids: Collection[int]
+
+
+def build_rows(people: list[Person], choice: Choice, extra_options: Sequence[ExtraOption] = ()) -> list[Person]:
     """検索できる人を選び方の順に並べ、初期表示の対象と状態を付ける。"""
     return [
-        {**person, "listed": choice.listed(person), "faded": choice.faded(person)}
+        {
+            **person, "listed": choice.listed(person), "faded": choice.faded(person),
+            "options": [option.value for option in extra_options if person["ptid"] in option.ptids],
+        }
         for person in choice.order(people) if choice.searched(person)
     ]
 
@@ -97,18 +112,31 @@ def render(
     floor_values: Callable[[Request, list[Person]], tuple[list[dict[str, Any]], str]],
     extra_columns: Sequence[ExtraColumn] = (),
     people: list[Person] | None = None,
+    href: Callable[[Person], str] | None = None,
+    extra_options: Sequence[ExtraOption] = (),
+    switch_label: str = "フロア",
+    url_param: str = "",
 ) -> Markup:
-    """候補を描く。people を渡せば、その人たちを使う（i-MEDIC を読まない）。渡さなければ台帳の全員を読む。"""
+    """候補を描く。people を渡せば、その人たちを使う（i-MEDIC を読まない）。渡さなければ台帳の全員を読む。
+
+    href: 1人分のデータから URL を返す関数。渡すと、氏名をリンクにし、行を押すとその URL を開く。
+          渡さなければ、選ばれた人の ptid を resident-selected イベントで返す。
+    url_param: 切り替えで選んだ値を反映する、ページの URL のパラメータ名。空なら URL を変えない。
+    """
     if people is None:
         people = importer.fetch_resident_directory()
     wards, default_ward = floor_values(request, people) if choice.floors else ([], "")
     html = templates.env.get_template("_resident_picker.html").render(
         request=request,
         choice=choice,
-        rows=build_rows(people, choice),
+        rows=build_rows(people, choice, extra_options),
+        href=href,
+        extra_options=extra_options,
+        switch_label=switch_label,
+        url_param=url_param,
         wards=wards,
         default_ward=default_ward,
         extra_columns=extra_columns,
-        floor_name=f"resident_picker_ward_{secrets.token_hex(8)}",
+        floor_name=url_param or f"resident_picker_ward_{secrets.token_hex(8)}",
     )
     return Markup(html)

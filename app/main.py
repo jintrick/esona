@@ -10,6 +10,7 @@ import logging
 import secrets
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -1576,9 +1577,11 @@ def calendar_days_fragment(request: Request, calendar_key: str, start: str | Non
 
 def _picker_values(
     request: Request, people: list[dict[str, Any]], url_ward: str | None = None, *, use_operator: bool = True,
+    extra_values: Iterable[str] = (),
 ) -> tuple[list[dict[str, Any]], str]:
     """利用者選択の病棟一覧と、最初に選ぶフロア（「すべて」は ""）。URL の ward・覚えたフロア・職員の初期表示フロアの順。
-    use_operator が偽なら職員の初期表示フロアを読まない（i-MEDIC を読まない見本など）。"""
+    use_operator が偽なら職員の初期表示フロアを読まない（i-MEDIC を読まない見本など）。
+    extra_values は、フロアのほかに URL で指定できる選択肢の値。"""
     wards: list[dict[str, Any]] = []
     for person in people:
         name = person.get("ward_name") or ""
@@ -1589,21 +1592,26 @@ def _picker_values(
         else:
             wards.append({"name": name, "count": 1})
     names = [ward["name"] for ward in wards]
-    choices: dict[str, tuple[str, ...]] = {"": tuple(names), **{name: (name,) for name in names}}
+    choices: dict[str, tuple[str, ...]] = {
+        "": tuple(names), **{name: (name,) for name in names}, **{value: () for value in extra_values},
+    }
     fallback = (_operator_ward_match(request, names) if use_operator else None) or ""
     return wards, floor_choice.initial_floor(request, url_ward, choices, fallback)
 
 
-def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=(), people=None):
-    """利用者選択のコンポーネントを描く。people を渡すと、その人たちを使い、i-MEDIC を読まない（見本）。"""
-    if people is None:
-        floor_values = _picker_values
-    else:
-        def floor_values(request_: Request, listed: list[dict[str, Any]]):
-            return _picker_values(request_, listed, use_operator=False)
+def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=(), people=None,
+                           href=None, extra_options=(), switch_label="フロア", url_param=""):
+    """利用者選択のコンポーネントを描く。people を渡すと、その人たちを使い、i-MEDIC を読まない（見本）。
+    ほかの引数は resident_picker.render と同じ。"""
+    def floor_values(request_: Request, listed: list[dict[str, Any]]):
+        return _picker_values(
+            request_, listed, request_.query_params.get(url_param) if url_param else None,
+            use_operator=people is None, extra_values=[option.value for option in extra_options],
+        )
     return resident_picker.render(
         request, choice, templates=templates, floor_values=floor_values,
         extra_columns=extra_columns, people=people,
+        href=href, extra_options=extra_options, switch_label=switch_label, url_param=url_param,
     )
 
 
@@ -1828,41 +1836,27 @@ def delete_calendar_document(
     return JSONResponse({"deleted": True})
 
 
-def _picker(request: Request, *, title: str, crumb: str, lead: str, href_base: str,
-            url_ward: str | None = None) -> HTMLResponse:
-    """利用者一覧のページ（/residents/）。利用者を見て探し、その方のページへ進む。"""
-    people = importer.fetch_resident_directory()
+def _daycare_options() -> list[resident_picker.ExtraOption]:
+    """デイケアの曜日（月〜土）の選択肢。今月、その曜日に通所リハの予定がある人を並べる。"""
     weekdays = importer.fetch_daycare_weekdays(japan_today().replace(day=1))
-    for person in people:
-        person["daycare_weekdays"] = tuple(
-            weekday for weekday in nursing_care_schedule.WEEKDAYS
-            if (person["ptid"], weekday) in weekdays
+    return [
+        resident_picker.ExtraOption(
+            f"daycare-{weekday}", f"デイケア {nursing_care_schedule.WEEKDAYS[weekday]}",
+            frozenset(ptid for ptid, day in weekdays if day == weekday),
         )
-    wards, floor_default = _picker_values(request, people)
-    choices: dict[str, tuple[str, ...]] = {"": tuple(ward["name"] for ward in wards)}
-    choices.update({ward["name"]: (ward["name"],) for ward in wards})
-    choices.update({f"daycare-{weekday}": () for weekday in range(1, 7)})
-    default_ward = floor_choice.initial_floor(request, url_ward, choices, floor_default)
-    daycare_options = [
-        {
-            "value": f"daycare-{weekday}",
-            "label": f"デイケア {nursing_care_schedule.WEEKDAYS[weekday]}",
-            "count": len({ptid for ptid, day in weekdays if day == weekday}),
-            "remember": False,
-        }
         for weekday in range(1, 7)
     ]
-    return templates.TemplateResponse(request, "picker.html", {
-        "title": title, "crumb": crumb, "lead": lead, "href_base": href_base,
-        "people": people, "wards": wards, "default_ward": default_ward, "daycare_options": daycare_options,
-    })
 
 
 @app.get("/residents/", response_class=HTMLResponse)
-def pick_resident(request: Request, ward: str | None = None):
-    """利用者を選ぶ。選ぶと、その方のページへ進む。ward はフロアの URL 指定（無ければ覚えたフロア）。"""
-    return _picker(request, title="利用者を選ぶ", crumb="利用者一覧", lead="選ぶと、その方のページを開きます",
-                   href_base="/residents/", url_ward=ward)
+def pick_resident(request: Request):
+    """利用者一覧。選ぶと、その方のページへ進む。URL の ward は切り替えの指定（無ければ覚えたフロア）。"""
+    picker = render_resident_choice(
+        request, resident_picker.by_floor,
+        href=lambda person: f"/residents/{person['ptid']}",
+        extra_options=_daycare_options(), switch_label="フロア・デイケア曜日", url_param="ward",
+    )
+    return templates.TemplateResponse(request, "picker.html", {"picker": picker})
 
 
 @app.get("/weights/", response_class=HTMLResponse)
@@ -3061,12 +3055,13 @@ def _register_form_routes(slug: str, form_key: str) -> None:
             picker = render_resident_choice(
                 request, resident_picker.by_floor,
                 extra_columns=(resident_picker.ExtraColumn("前回の記載日", written),),
+                href=lambda person: f"/residents/{person['ptid']}/{slug}",
             )
         except psycopg2.Error:
             logger.exception("利用者選択（%s）の利用者の一覧を読み込めませんでした。", slug)
             return PlainTextResponse(_PICKER_UNREADABLE, status_code=503)
         return templates.TemplateResponse(request, "resident_picker_fragment.html", {
-            "form": f, "picker": picker, "records_slug": slug,
+            "form": f, "picker": picker,
         })
 
     def records(request: Request, ptid: int):
@@ -3693,6 +3688,10 @@ def styleguide_page(request: Request, key: str):
         )
         context["sg_registration_picker"] = render_resident_choice(
             request, resident_picker.by_registration, people=_SG_RESIDENTS,
+        )
+        context["sg_link_picker"] = render_resident_choice(
+            request, resident_picker.by_floor, people=_SG_RESIDENTS,
+            href=lambda person: f"/styleguide/resident-picker#resident-{person['ptid']}",
         )
     if key == "form-rows":
         context.update(_styleguide_form_rows())

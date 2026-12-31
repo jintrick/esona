@@ -223,12 +223,14 @@ IDやフリガナを打って探す欄は、必ず `ui.incremental_input` を使
 
 利用者を選ぶ場面は、すべて `app/resident_picker.py` のコンポーネントを使う。ホームの帳票のボタン、受診予定の「予定を追加」、入所SSカレンダーの「待機者を登録」、今後の画面も同じ。
 
-- サーバー側で `app.main.render_resident_choice(request, choice, extra_columns=())` を呼び、返された HTML をテンプレートに渡す。選び方は `resident_picker.by_floor`（在所中の方をフロア別に並べる）か `resident_picker.by_registration`（在所中でない方を登録日の新しい順に10名ずつ並べる）。検索はどちらも全員を対象にする。
+- サーバー側で `app.main.render_resident_choice(request, choice, extra_columns=(), href=None)` を呼び、返された HTML をテンプレートに渡す。選び方は `resident_picker.by_floor`（在所中の方をフロア別に並べる）か `resident_picker.by_registration`（在所中でない方を登録日の新しい順に10名ずつ並べる）。検索はどちらも全員を対象にする。
 - 動き（`app/static/js/resident-choice.js`）: 表は1つだけで、いつも同じ形。何も打っていないときは、選んだフロアの在所中の方が並ぶ。欄に打つと、全フロアと退所済みの方から探す。欄は「打ちながら絞り込む欄」（6.0）の決まりに従う。進むのは、行を押したときだけ。行のどこを押しても選べる。欄は1つ（IDとフリガナで分けない）。
-- 選ばれた人は、`resident-selected` イベントの `detail`（内部キー ptid）で受け取る。その後どこへ進むかは、使う画面が決める。ホームでは押した帳票のその利用者の一覧（`/residents/{ptid}/{帳票}`）へ移り、受診予定ではポップアップの中でその人の入力を開く。
+- 選んだ後に**別のページへ移る**画面は、`href` に、1人分のデータを受け取って URL を返す関数を渡す（利用者一覧のページと、ホームの帳票のボタン）。氏名がその URL へのリンクになり、行を押しても同じ URL を開く（`data-row-link`）。`resident-selected` は発行されない。
+- 選んだ後に**同じ画面で続ける**画面は、`href` を渡さない（カレンダー・ツール・施設業務日誌）。選ばれた人は、`resident-selected` イベントの `detail`（内部キー ptid）で受け取り、その後の処理は使う画面が決める。受診予定ではポップアップの中でその人の入力を開く。
+- コンポーネントは、渡された URL を氏名と行に設定するだけで、行き先の意味を知らない。特定の画面のための処理を足さない。
 - ホームのポップアップでは、その帳票の「前回の記載日」の列を `ExtraColumn` で足す。選ぶ前に、書いてあるかどうかが分かる。列は日付の順に並べ替えられる。
 
-`app/static/js/resident-choice.js` は `base.html` が全ページで読み込む。ポップアップに入れるときは、取得した断片の中の `[data-resident-choice]` を `ResidentChoice.initialize(root)` で初期化する。
+`app/static/js/resident-choice.js` は `base.html` が全ページで読み込み、ページに最初からある一覧を初期化する。ポップアップに入れるときは、取得した断片の中の `[data-resident-choice]` を `ResidentChoice.initialize(root)` で初期化する。
 
 ```python
 @app.get("/ns_summary/pick", response_class=HTMLResponse)
@@ -258,13 +260,14 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 
 ### 利用者一覧のページ（`/residents/`）
 
-利用者を見て探すページ（`/residents/`）は、利用者選択ではなく閲覧用の一覧（`picker.html`）で、動きは `static/js/resident-list.js`。体重推移表（`/weights/`）も同じ動きを読み込む。`resident-list.js` は、フロアの切り替えと、打って探す欄の絞り込みを受け持つ。
+本体は利用者選択のコンポーネントで、`href` に `/residents/{ptid}` を返す関数を渡す。次の2つの引数は、このページのために使う。
 
-- 利用者一覧の行は、`data-row-link` に `/residents/{ptid}` を指定する。行を押すと、その利用者のページへ移る（既定の動き。`data-table.js`）。
+- `url_param="ward"`: 切り替えで選んだ値を URL のパラメータに反映する。省略すると URL を変えない（ポップアップ）。
+- `extra_options`: フロアの切り替えに足す選択肢（`resident_picker.ExtraOption(value, label, ptids)`）。選ぶと、在所中かどうかにかかわらず `ptids` の人を並べる。選んでも `esona_floor` に覚えない。
+
 - `/residents/` の切り替えには「すべて」と各病棟に加えて、デイケア利用予定の月〜土を置く。曜日は `ward=daycare-<ISO曜日番号>` として URL に反映し、開き直し・再読み込み・戻る操作で同じ曜日を選ぶ。曜日を選んでも共有の `esona_floor` Cookie は変更しない。
 - 曜日を選ぶと当月にその曜日の通所リハ利用予定がある利用者を表示する。予定がある退所済み利用者は曜日の一覧では通常の文字で表示し、居室欄を空欄にする。検索中は従来どおり全利用者を対象とし、すべて・病棟の切り替えは在所中の利用者だけを対象にする。
-- 体重推移表の行は、`data-row-link` に `/weights/{ptid}` を指定する。行を押すと、その利用者の体重の推移のカードをポップアップで開く（`weight-card.js` が `rowlink:open` を受け取る）。利用者のページの「体重推移表」のボタン（`data-weight-open`）も同じカードを開く。部品は `app/templates/_weight_card_popup.html`。
-- 利用者を選ぶ場面には使わない（#295）。
+- 体重推移表（`/weights/`）は、値を見比べる表なので、利用者選択のコンポーネントを使わない。フロアの切り替えと打って探す欄の絞り込みは `static/js/resident-list.js` が受け持つ。行は、`data-row-link` に `/weights/{ptid}` を指定する。行を押すと、その利用者の体重の推移のカードをポップアップで開く（`weight-card.js` が `rowlink:open` を受け取る）。利用者のページの「体重推移表」のボタン（`data-weight-open`）も同じカードを開く。部品は `app/templates/_weight_card_popup.html`。
 - ツールの利用者選択（`/tools/creatinine-clearance/`）は、ページの本体に `app/resident_picker.py` の部品を置き、`ResidentChoice.initialize(root)` で初期化する。選ばれた人は、同じページのポップアップ（6.4）で開く。規約は 6.12。
 
 ## 6.2 URLの形（帳票ごとに分ける）

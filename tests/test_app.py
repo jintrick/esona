@@ -3898,7 +3898,7 @@ def test_resident_list_page_lists_everyone_and_links_to_each_resident(client, pt
     page = client.get("/residents/")
     assert page.status_code == 200
     html = page.text
-    assert "data-picker-query" in html and _checked_floor(html) == ""
+    assert "data-choice-query" in html and _checked_floor(html) == ""
     directory = db.imedic_query("resident_directory.sql")
     rendered_rows = _soup(html).select("tr[data-row-link]")
     assert len(rendered_rows) == len(directory)
@@ -3908,11 +3908,11 @@ def test_resident_list_page_lists_everyone_and_links_to_each_resident(client, pt
         row["resident_number"] or "" for row in directory
     ]
     # 在所中の方は最初から見えていて、退所済みの方は打って探すまで隠れている
-    assert all(not row.has_attr("hidden") for row in rendered_rows if row["data-in"] == "1")
+    assert all(not row.has_attr("hidden") for row in rendered_rows if row["data-listed"] == "1")
     assert all(row.has_attr("hidden") and "is-muted" in row.get("class", [])
-               for row in rendered_rows if row["data-in"] == "0")
+               for row in rendered_rows if row["data-listed"] == "0")
     # 在所中 → 退所済み の順
-    flags = [row["data-in"] for row in rendered_rows]
+    flags = [row["data-listed"] for row in rendered_rows]
     assert flags == sorted(flags, reverse=True)
 
 
@@ -3978,7 +3978,7 @@ def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hi
     assert [row["data-row-link"] for row in displayed] == ["/residents/8101", "/residents/8102"]
     discharged = displayed[1]
     assert "is-muted" not in discharged.get("class", [])
-    assert discharged.select_one("[data-room-cell]").get_text(strip=True) == ""
+    assert discharged.select_one("[data-away]").has_attr("hidden")
 
 
 def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, cleanup):
@@ -3988,11 +3988,10 @@ def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, clean
     cleanup.append(int(re.search(r"/\d+/(\d+)(?:#saved)?$", disease.headers["location"]).group(1)))
 
     def picked_row(html, form_slug):
-        # 断片は、選ぶと移る帳票の名前を持つ。行は利用者選択のコンポーネントが描く。
-        wrapper = _soup(html).select_one(f'[data-records-slug="{form_slug}"] [data-resident-choice]')
-        assert wrapper is not None, form_slug
-        row = wrapper.select_one(f'tr[data-ptid="{ptid}"]')
+        # 氏名のリンクと行のリンク先は、どちらもその利用者のその帳票の一覧
+        row = _soup(html).select_one(f'[data-resident-choice] tr[data-ptid="{ptid}"]')
         assert row is not None, form_slug
+        assert row["data-row-link"] == row.select_one("a")["href"] == f"/residents/{ptid}/{form_slug}"
         return row.select("td")[-1].get_text(strip=True)
 
     assert picked_row(client.get("/ns_summary/pick").text, "ns_summary") == "2026/10/3"
