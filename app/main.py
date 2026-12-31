@@ -37,6 +37,7 @@ from app import (
     nursing_care_schedule,
     page_icons,
     prescription_timeline,
+    resident_targets,
     resident_picker,
     store,
     transport_schedule,
@@ -631,12 +632,18 @@ _HOME_GROUP_FIELD = re.compile(r"groups-(\d+)-\w+")
 
 def _home_group_form_rows(rows: list[FormRow]) -> FormRows:
     items = home_items.home_items()
+    target_options = tuple(target.key for target in resident_targets.TARGETS)
     fields = (
         FieldDefinition("name", "グループ名"),
         FieldDefinition(
             "items", "表示する項目", "multi",
             options=tuple(item.key for item in items),
             option_labels=tuple((item.key, item.title) for item in items),
+        ),
+        FieldDefinition(
+            "resident_targets", "利用者一覧に表示する対象", "multi",
+            options=target_options,
+            option_labels=tuple((target.key, target.label) for target in resident_targets.TARGETS),
         ),
     )
     return FormRows("groups", fields, tuple(rows), hidden_keys=("id",), movable=True, restorable=True)
@@ -679,7 +686,8 @@ def _render_settings_home_groups(
 def settings_home_groups(request: Request):
     version, groups = home_groups.read_groups()
     rows = [
-        FormRow({"id": saved.id, "name": saved.name, "items": sorted(saved.item_keys)})
+        FormRow({"id": saved.id, "name": saved.name, "items": sorted(saved.item_keys),
+                 "resident_targets": sorted(saved.resident_target_keys or ())})
         for saved in groups if saved.item_keys is not None
     ]
     return _render_settings_home_groups(request, version=version, rows=rows)
@@ -698,7 +706,8 @@ async def save_home_groups(request: Request):
         raw_id = str(form.get(f"groups-{number}-id", ""))
         name = str(form.get(f"groups-{number}-name", "")).strip()
         item_keys = [str(value) for value in form.getlist(f"groups-{number}-items")]
-        if not raw_id and not name and not item_keys:
+        target_keys = [str(value) for value in form.getlist(f"groups-{number}-resident_targets")]
+        if not raw_id and not name and not item_keys and not target_keys:
             continue          # 追加しただけで何も入れていない行
         group_id = None
         if raw_id:
@@ -710,8 +719,9 @@ async def save_home_groups(request: Request):
         if not name:
             row_errors["name"] = ["グループ名を入力してください。"]
             errors[f"groups-{len(rows)}-name"] = row_errors["name"]
-        rows.append(FormRow({"id": raw_id, "name": name, "items": item_keys}, row_errors))
-        submitted.append(home_groups.SubmittedGroup(group_id, name, tuple(item_keys)))
+        rows.append(FormRow({"id": raw_id, "name": name, "items": item_keys,
+                             "resident_targets": target_keys}, row_errors))
+        submitted.append(home_groups.SubmittedGroup(group_id, name, tuple(item_keys), tuple(target_keys)))
     raw_version = str(form.get("_save_version", ""))
     status_code = 422
     if not errors:
@@ -1577,7 +1587,7 @@ def calendar_days_fragment(request: Request, calendar_key: str, start: str | Non
 
 def _picker_values(
     request: Request, people: list[dict[str, Any]], url_ward: str | None = None, *, use_operator: bool = True,
-    extra_values: Iterable[str] = (),
+    extra_values: Iterable[str] = (), show_residents: bool = True, fallback_value: str = "",
 ) -> tuple[list[dict[str, Any]], str]:
     """利用者選択の病棟一覧と、最初に選ぶフロア（「すべて」は ""）。URL の ward・覚えたフロア・職員の初期表示フロアの順。
     use_operator が偽なら職員の初期表示フロアを読まない（i-MEDIC を読まない見本など）。
@@ -1593,14 +1603,17 @@ def _picker_values(
             wards.append({"name": name, "count": 1})
     names = [ward["name"] for ward in wards]
     choices: dict[str, tuple[str, ...]] = {
-        "": tuple(names), **{name: (name,) for name in names}, **{value: () for value in extra_values},
+        **({"": tuple(names)} if show_residents else {}),
+        **({name: (name,) for name in names} if show_residents else {}),
+        **{value: () for value in extra_values},
     }
-    fallback = (_operator_ward_match(request, names) if use_operator else None) or ""
+    operator_ward = _operator_ward_match(request, names) if use_operator and show_residents else None
+    fallback = operator_ward or fallback_value
     return wards, floor_choice.initial_floor(request, url_ward, choices, fallback)
 
 
 def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=(), people=None,
-                           href=None, extra_groups=(), url_param=""):
+                           href=None, extra_groups=(), url_param="", show_residents=True):
     """利用者選択のコンポーネントを描く。people を渡すと、その人たちを使い、i-MEDIC を読まない（見本）。
     ほかの引数は resident_picker.render と同じ。"""
     def floor_values(request_: Request, listed: list[dict[str, Any]]):
@@ -1608,11 +1621,15 @@ def render_resident_choice(request: Request, choice: resident_picker.Choice, *, 
             request_, listed, request_.query_params.get(url_param) if url_param else None,
             use_operator=people is None,
             extra_values=[option.value for group in extra_groups for option in group.options],
+            show_residents=show_residents,
+            fallback_value=(extra_groups[0].options[0].value if extra_groups and not show_residents
+                            else ""),
         )
     return resident_picker.render(
         request, choice, templates=templates, floor_values=floor_values,
         extra_columns=extra_columns, people=people,
         href=href, extra_groups=extra_groups, url_param=url_param,
+        show_residents=show_residents,
     )
 
 
@@ -1837,32 +1854,22 @@ def delete_calendar_document(
     return JSONResponse({"deleted": True})
 
 
-def _weekday_group(title: str, key: str, service_codes: tuple[str, ...]) -> resident_picker.ExtraGroup:
-    """居宅サービスの選択肢のまとまり。「すべて」は今月 service_codes の予定がある人、月〜土はその曜日に予定がある人。"""
-    weekdays = importer.fetch_service_weekdays(japan_today().replace(day=1), service_codes)
-    return resident_picker.ExtraGroup(title, (
-        resident_picker.ExtraOption(key, "すべて", frozenset(ptid for ptid, _day in weekdays)),
-        *(
-            resident_picker.ExtraOption(
-                f"{key}-{weekday}", nursing_care_schedule.WEEKDAYS[weekday],
-                frozenset(ptid for ptid, day in weekdays if day == weekday),
-            )
-            for weekday in range(1, 7)
-        ),
-    ))
-
-
 @app.get("/residents/", response_class=HTMLResponse)
 def pick_resident(request: Request):
     """利用者一覧。選ぶと、その方のページへ進む。URL の ward は切り替えの指定（無ければ覚えたフロア）。"""
+    _version, groups = home_groups.read_groups()
+    group = home_groups.remembered_group(request, groups)
+    targets = resident_targets.selected_targets(
+        group.resident_target_keys if group is not None else None
+    )
+    show_residents = any(target.key == "residents" for target in targets)
+    extra_groups = [resident_targets.weekday_group(target) for target in targets if target.service_codes]
     picker = render_resident_choice(
         request, resident_picker.by_floor,
         href=lambda person: f"/residents/{person['ptid']}",
-        extra_groups=[
-            _weekday_group("デイケア", "daycare", importer.DAYCARE_SERVICE_CODES),
-            _weekday_group("訪問", "visit", importer.HOME_VISIT_SERVICE_CODES),
-        ],
+        extra_groups=extra_groups,
         url_param="ward",
+        show_residents=show_residents,
     )
     return templates.TemplateResponse(request, "picker.html", {"picker": picker})
 

@@ -134,6 +134,13 @@ CREATE TABLE IF NOT EXISTS home_group_item (
     PRIMARY KEY (group_id, item_key)
 );
 
+-- 利用者一覧の対象（app/resident_targets.py）。部署名からは推定しない。
+CREATE TABLE IF NOT EXISTS home_group_resident_target (
+    group_id   bigint NOT NULL REFERENCES home_group (id) ON DELETE CASCADE,
+    target_key text   NOT NULL,
+    PRIMARY KEY (group_id, target_key)
+);
+
 -- グループの設定全体の版（docs/adr/0021）。
 CREATE TABLE IF NOT EXISTS home_group_settings (
     id      smallint PRIMARY KEY CHECK (id = 1),

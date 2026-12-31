@@ -20,7 +20,7 @@ FORM_KEY = f"form:{FORM.key}"
 def _reset():
     """グループの表が無い状態（この機能より前の DB）にしてから、起動処理を行う。"""
     with db.app_cursor() as cur:
-        cur.execute("DROP TABLE IF EXISTS home_group_item, home_group, home_group_settings")
+        cur.execute("DROP TABLE IF EXISTS home_group_resident_target, home_group_item, home_group, home_group_settings")
     db.init_app_db()
 
 
@@ -63,6 +63,7 @@ def _form_data(client):
             "id": hidden.get("value", ""),
             "name": field_value(row, f"groups-{number}-name"),
             "items": field_values(row, f"groups-{number}-items"),
+            "resident_targets": field_values(row, f"groups-{number}-resident_targets"),
         })
     return field_value(form, "_save_version"), rows
 
