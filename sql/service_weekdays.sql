@@ -7,7 +7,6 @@ SELECT DISTINCT
 FROM ktbl_riyo_head AS plan
 WHERE plan.service_day >= CAST(:month_start AS date)
   AND plan.service_day < CAST(:next_month_start AS date)
-  AND EXTRACT(ISODOW FROM plan.service_day) BETWEEN 1 AND 6
   AND plan.syurui_cd = ANY(:service_codes)
   AND plan.del_flg = 0
   AND plan.do_jigyosyo_no IN (

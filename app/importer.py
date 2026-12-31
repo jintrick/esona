@@ -715,7 +715,7 @@ HOME_VISIT_SERVICE_CODES = ("14", "64")    # 訪問リハ
 
 
 def fetch_service_weekdays(month_start: dt.date, service_codes: Sequence[str]) -> set[tuple[int, int]]:
-    """指定月の、自施設の service_codes の種類の利用予定を、ptid と ISO 曜日（月〜土）の組で返す。"""
+    """指定月の、自施設の service_codes の種類の利用予定を、ptid と ISO 曜日の組で返す。"""
     rows = db.imedic_query(
         "service_weekdays.sql",
         service_codes=list(service_codes),

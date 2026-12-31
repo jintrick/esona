@@ -3920,7 +3920,6 @@ def test_service_weekday_query_reads_distinct_residents_and_excludes_other_sched
                 (7002, monday + dt.timedelta(days=1), "16", 0, "LOCAL"),
                 (7003, monday, "16", 1, "LOCAL"),
                 (7004, monday, "16", 0, "OTHER"),
-                (7005, monday - dt.timedelta(days=1), "16", 0, "LOCAL"),
                 (7006, monday, "14", 0, "LOCAL"),
                 (7006, monday + dt.timedelta(days=5), "64", 0, "LOCAL"),
                 (7010, monday, "14", 0, "OTHER"),
@@ -3941,7 +3940,7 @@ def test_service_weekday_query_reads_distinct_residents_and_excludes_other_sched
         daycare = importer.fetch_service_weekdays(month, importer.DAYCARE_SERVICE_CODES)
         visit = importer.fetch_service_weekdays(month, importer.HOME_VISIT_SERVICE_CODES)
 
-    assert daycare == {(7001, 1), (7001, 2), (7002, 2)}
+    assert daycare == {(7001, 1), (7001, 2), (7002, 2), (7007, 7)}   # 日曜の予定も「すべて」に数えるため読む
     assert visit == {(7006, 1), (7006, 6)}
 
 
