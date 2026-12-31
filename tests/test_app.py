@@ -3909,23 +3909,25 @@ def test_service_weekday_query_reads_distinct_residents_and_excludes_other_sched
     next_monday = monday + dt.timedelta(days=7)
     with db.app_cursor() as cur:
         cur.execute("CREATE TEMP TABLE ktbl_riyorireki (jigyosyo_no varchar, syurui_cd varchar) ON COMMIT DROP")
-        cur.execute("CREATE TEMP TABLE ktbl_riyo_head (ptid numeric, service_day date, syurui_cd varchar, del_flg integer, do_jigyosyo_no varchar) ON COMMIT DROP")
+        cur.execute("CREATE TEMP TABLE ktbl_riyo_head (ptid numeric, service_day date, syurui_cd varchar, del_flg integer, do_jigyosyo_no varchar, service_cd varchar) ON COMMIT DROP")
         cur.execute("INSERT INTO ktbl_riyorireki VALUES ('LOCAL', '52')")
         cur.executemany(
-            "INSERT INTO ktbl_riyo_head VALUES (%s, %s, %s, %s, %s)",
+            "INSERT INTO ktbl_riyo_head VALUES (%s, %s, %s, %s, %s, %s)",
             [
-                (7001, monday, "16", 0, "LOCAL"),
-                (7001, next_monday, "16", 0, "LOCAL"),
-                (7001, monday + dt.timedelta(days=1), "66", 0, "LOCAL"),
-                (7002, monday + dt.timedelta(days=1), "16", 0, "LOCAL"),
-                (7003, monday, "16", 1, "LOCAL"),
-                (7004, monday, "16", 0, "OTHER"),
-                (7006, monday, "14", 0, "LOCAL"),
-                (7006, monday + dt.timedelta(days=5), "64", 0, "LOCAL"),
-                (7010, monday, "14", 0, "OTHER"),
-                (7007, monday + dt.timedelta(days=6), "16", 0, "LOCAL"),
-                (7008, monday - dt.timedelta(days=7), "16", 0, "LOCAL"),
-                (7009, monday + dt.timedelta(days=28), "16", 0, "LOCAL"),
+                (7001, monday, "16", 0, "LOCAL", "662121"),
+                (7001, next_monday, "16", 0, "LOCAL", "662121"),
+                (7001, monday + dt.timedelta(days=1), "66", 0, "LOCAL", "662121"),
+                (7002, monday + dt.timedelta(days=1), "16", 0, "LOCAL", "662121"),
+                (7003, monday, "16", 1, "LOCAL", "662121"),
+                (7004, monday, "16", 0, "OTHER", "662121"),
+                (7006, monday, "14", 0, "LOCAL", "662121"),
+                (7006, monday + dt.timedelta(days=5), "64", 0, "LOCAL", "662121"),
+                (7010, monday, "14", 0, "OTHER", "662121"),
+                # 日割りの行は通わない日にも並ぶ。7011 は日割りだけ、7002 は通う日の行もある
+                *((7011, monday + dt.timedelta(days=i), "66", 0, "LOCAL", "662122") for i in range(7)),
+                (7002, monday, "66", 0, "LOCAL", "662112"),
+                (7008, monday - dt.timedelta(days=7), "16", 0, "LOCAL", "662121"),
+                (7009, monday + dt.timedelta(days=28), "16", 0, "LOCAL", "662121"),
             ],
         )
 
@@ -3940,7 +3942,7 @@ def test_service_weekday_query_reads_distinct_residents_and_excludes_other_sched
         daycare = importer.fetch_service_weekdays(month, importer.DAYCARE_SERVICE_CODES)
         visit = importer.fetch_service_weekdays(month, importer.HOME_VISIT_SERVICE_CODES)
 
-    assert daycare == {(7001, 1), (7001, 2), (7002, 2), (7007, 7)}   # 日曜の予定も「すべて」に数えるため読む
+    assert daycare == {(7001, 1), (7001, 2), (7002, 2), (7002, None), (7011, None)}
     assert visit == {(7006, 1), (7006, 6)}
 
 
@@ -3958,7 +3960,7 @@ def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hi
     ]
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
     schedules = {
-        importer.DAYCARE_SERVICE_CODES: {(8101, 1), (8102, 1), (8101, 2)},
+        importer.DAYCARE_SERVICE_CODES: {(8101, 1), (8102, 1), (8101, 2), (8103, None)},
         importer.HOME_VISIT_SERVICE_CODES: {(8103, 1)},
     }
     monkeypatch.setattr(importer, "fetch_service_weekdays", lambda _month, codes: schedules[codes])
@@ -3983,7 +3985,8 @@ def test_resident_list_renders_weekday_members_and_counts_with_discharge_room_hi
 
     assert displayed_links("visit-1") == ["/residents/8103"]
     assert displayed_links("daycare-2") == ["/residents/8101"]
-    assert displayed_links("daycare") == ["/residents/8101", "/residents/8102"]   # どの曜日の人も含む
+    # 「すべて」は、どの曜日の人も、通う曜日が分からない人（8103）も含む
+    assert displayed_links("daycare") == ["/residents/8101", "/residents/8102", "/residents/8103"]
 
 
 def test_popup_pickers_show_last_written_date_for_their_form(client, ptid, cleanup):

@@ -714,8 +714,8 @@ DAYCARE_SERVICE_CODES = ("16", "66")       # 通所リハ
 HOME_VISIT_SERVICE_CODES = ("14", "64")    # 訪問リハ
 
 
-def fetch_service_weekdays(month_start: dt.date, service_codes: Sequence[str]) -> set[tuple[int, int]]:
-    """指定月の、自施設の service_codes の種類の利用予定を、ptid と ISO 曜日の組で返す。"""
+def fetch_service_weekdays(month_start: dt.date, service_codes: Sequence[str]) -> set[tuple[int, int | None]]:
+    """指定月の、自施設の service_codes の種類の利用予定を、ptid と ISO 曜日の組で返す。通う曜日が分からない予定は曜日が None。"""
     rows = db.imedic_query(
         "service_weekdays.sql",
         service_codes=list(service_codes),
@@ -723,10 +723,9 @@ def fetch_service_weekdays(month_start: dt.date, service_codes: Sequence[str]) -
         next_month_start=calendars.next_month_start(month_start),
     )
     return {
-        (ptid, weekday)
+        (ptid, _int(row.get("weekday")))
         for row in rows
         if (ptid := _int(row.get("ptid"))) is not None
-        and (weekday := _int(row.get("weekday"))) is not None
     }
 
 
