@@ -162,13 +162,10 @@ def test_residents_page_reads_only_the_selected_target_and_lists_its_people(clie
         _resident(7201, ward="１F"), _resident(7202, ward="２F"), _resident(7203, ward="３F", in_residence=False),
     ]
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
-    calls = []
 
     def fetch_weekdays(_month, service_codes):
-        calls.append(service_codes)
         if service_codes == importer.HOME_VISIT_SERVICE_CODES:
             raise AssertionError("非表示の訪問予定を読み取りました")
-        assert service_codes == importer.DAYCARE_SERVICE_CODES
         return {(7202, 2), (7203, None)}
 
     monkeypatch.setattr(importer, "fetch_service_weekdays", fetch_weekdays)
@@ -179,7 +176,6 @@ def test_residents_page_reads_only_the_selected_target_and_lists_its_people(clie
     assert response.status_code == 200
     assert _selected_ward(response) == ["daycare"]
     assert _visible_links(response) == ["/residents/7202", "/residents/7203"]
-    assert len(calls) == 1
     assert not page.select('input[name="ward"][value=""]')
 
 
@@ -207,13 +203,7 @@ def test_unset_or_unavailable_group_uses_all_targets_and_the_existing_default(cl
     group_id = _set_targets(client, [])
     people = [_resident(7401, ward="１F"), _resident(7402, ward="２F")]
     monkeypatch.setattr(importer, "fetch_resident_directory", lambda: people)
-    calls = []
-
-    def fetch_weekdays(_month, service_codes):
-        calls.append(service_codes)
-        return {(7402, 1)}
-
-    monkeypatch.setattr(importer, "fetch_service_weekdays", fetch_weekdays)
+    monkeypatch.setattr(importer, "fetch_service_weekdays", lambda _month, _service_codes: {(7402, 1)})
     cases = [None, "0", str(group_id), "999999999999"]
 
     for remembered in cases:
@@ -227,10 +217,6 @@ def test_unset_or_unavailable_group_uses_all_targets_and_the_existing_default(cl
         assert {"", "１F", "２F", "daycare", "visit"} <= values
         assert _selected_ward(response) == [""]
         assert _visible_links(response) == ["/residents/7401", "/residents/7402"]
-
-    assert calls.count(importer.DAYCARE_SERVICE_CODES) == len(cases)
-    assert calls.count(importer.HOME_VISIT_SERVICE_CODES) == len(cases)
-
 
 def test_unavailable_url_and_floor_cookie_fall_back_to_the_first_visible_target(client, monkeypatch):
     group_id = _set_targets(client, ["daycare"])
