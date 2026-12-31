@@ -1600,18 +1600,19 @@ def _picker_values(
 
 
 def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=(), people=None,
-                           href=None, extra_options=(), switch_label="フロア", url_param=""):
+                           href=None, extra_groups=(), url_param=""):
     """利用者選択のコンポーネントを描く。people を渡すと、その人たちを使い、i-MEDIC を読まない（見本）。
     ほかの引数は resident_picker.render と同じ。"""
     def floor_values(request_: Request, listed: list[dict[str, Any]]):
         return _picker_values(
             request_, listed, request_.query_params.get(url_param) if url_param else None,
-            use_operator=people is None, extra_values=[option.value for option in extra_options],
+            use_operator=people is None,
+            extra_values=[option.value for group in extra_groups for option in group.options],
         )
     return resident_picker.render(
         request, choice, templates=templates, floor_values=floor_values,
         extra_columns=extra_columns, people=people,
-        href=href, extra_options=extra_options, switch_label=switch_label, url_param=url_param,
+        href=href, extra_groups=extra_groups, url_param=url_param,
     )
 
 
@@ -1836,16 +1837,19 @@ def delete_calendar_document(
     return JSONResponse({"deleted": True})
 
 
-def _daycare_options() -> list[resident_picker.ExtraOption]:
-    """デイケアの曜日（月〜土）の選択肢。今月、その曜日に通所リハの予定がある人を並べる。"""
-    weekdays = importer.fetch_daycare_weekdays(japan_today().replace(day=1))
-    return [
-        resident_picker.ExtraOption(
-            f"daycare-{weekday}", f"デイケア {nursing_care_schedule.WEEKDAYS[weekday]}",
-            frozenset(ptid for ptid, day in weekdays if day == weekday),
-        )
-        for weekday in range(1, 7)
-    ]
+def _weekday_group(title: str, key: str, service_codes: tuple[str, ...]) -> resident_picker.ExtraGroup:
+    """居宅サービスの選択肢のまとまり。「すべて」は今月 service_codes の予定がある人、月〜土はその曜日に予定がある人。"""
+    weekdays = importer.fetch_service_weekdays(japan_today().replace(day=1), service_codes)
+    return resident_picker.ExtraGroup(title, (
+        resident_picker.ExtraOption(key, "すべて", frozenset(ptid for ptid, _day in weekdays)),
+        *(
+            resident_picker.ExtraOption(
+                f"{key}-{weekday}", nursing_care_schedule.WEEKDAYS[weekday],
+                frozenset(ptid for ptid, day in weekdays if day == weekday),
+            )
+            for weekday in range(1, 7)
+        ),
+    ))
 
 
 @app.get("/residents/", response_class=HTMLResponse)
@@ -1854,7 +1858,11 @@ def pick_resident(request: Request):
     picker = render_resident_choice(
         request, resident_picker.by_floor,
         href=lambda person: f"/residents/{person['ptid']}",
-        extra_options=_daycare_options(), switch_label="フロア・デイケア曜日", url_param="ward",
+        extra_groups=[
+            _weekday_group("デイケア", "daycare", importer.DAYCARE_SERVICE_CODES),
+            _weekday_group("訪問", "visit", importer.HOME_VISIT_SERVICE_CODES),
+        ],
+        url_param="ward",
     )
     return templates.TemplateResponse(request, "picker.html", {"picker": picker})
 
@@ -3692,6 +3700,14 @@ def styleguide_page(request: Request, key: str):
         context["sg_link_picker"] = render_resident_choice(
             request, resident_picker.by_floor, people=_SG_RESIDENTS,
             href=lambda person: f"/styleguide/resident-picker#resident-{person['ptid']}",
+            extra_groups=[
+                resident_picker.ExtraGroup("デイケア", (
+                    resident_picker.ExtraOption("daycare", "すべて", {5021, 5007}),
+                    resident_picker.ExtraOption("daycare-1", "月", {5021}),
+                    resident_picker.ExtraOption("daycare-2", "火", {5007}),
+                )),
+                resident_picker.ExtraGroup("訪問", (resident_picker.ExtraOption("visit-1", "月", {5007}),)),
+            ],
         )
     if key == "form-rows":
         context.update(_styleguide_form_rows())

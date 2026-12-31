@@ -83,7 +83,7 @@ class ExtraColumn:
 
 @dataclass(frozen=True)
 class ExtraOption:
-    """フロアの切り替えに足す選択肢。選ぶと、在所中かどうかにかかわらず ptids の人を並べる。
+    """フロアのほかに足す選択肢。選ぶと、在所中かどうかにかかわらず ptids の人を並べる。
 
     ptids の人は、この選択肢では文字を薄くせず、居室の欄に退所日を表示しない。選んでもフロアの Cookie には覚えない。
     """
@@ -93,12 +93,22 @@ class ExtraOption:
     ptids: Collection[int]
 
 
-def build_rows(people: list[Person], choice: Choice, extra_options: Sequence[ExtraOption] = ()) -> list[Person]:
+@dataclass(frozen=True)
+class ExtraGroup:
+    """足す選択肢のまとまり（デイケアの曜日など）。フロアは「入所」のまとまりになり、それぞれ見出しを付けて並べる。"""
+
+    title: str
+    options: tuple[ExtraOption, ...]
+
+
+def build_rows(people: list[Person], choice: Choice, extra_groups: Sequence[ExtraGroup] = ()) -> list[Person]:
     """検索できる人を選び方の順に並べ、初期表示の対象と状態を付ける。"""
     return [
         {
             **person, "listed": choice.listed(person), "faded": choice.faded(person),
-            "options": [option.value for option in extra_options if person["ptid"] in option.ptids],
+            "options": [
+                option.value for group in extra_groups for option in group.options if person["ptid"] in option.ptids
+            ],
         }
         for person in choice.order(people) if choice.searched(person)
     ]
@@ -113,8 +123,7 @@ def render(
     extra_columns: Sequence[ExtraColumn] = (),
     people: list[Person] | None = None,
     href: Callable[[Person], str] | None = None,
-    extra_options: Sequence[ExtraOption] = (),
-    switch_label: str = "フロア",
+    extra_groups: Sequence[ExtraGroup] = (),
     url_param: str = "",
 ) -> Markup:
     """候補を描く。people を渡せば、その人たちを使う（i-MEDIC を読まない）。渡さなければ台帳の全員を読む。
@@ -129,10 +138,9 @@ def render(
     html = templates.env.get_template("_resident_picker.html").render(
         request=request,
         choice=choice,
-        rows=build_rows(people, choice, extra_options),
+        rows=build_rows(people, choice, extra_groups),
         href=href,
-        extra_options=extra_options,
-        switch_label=switch_label,
+        extra_groups=extra_groups,
         url_param=url_param,
         wards=wards,
         default_ward=default_ward,
