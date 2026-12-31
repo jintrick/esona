@@ -12,7 +12,7 @@
       {% for w in wards %}{% set _ = options.append({"value": w.name, "label": w.name, "count": w.count}) %}{% endfor %}
       {% if extra_groups %}
         {% set groups = [] %}
-        {% if show_residents %}{% set _ = groups.append({"title": "入所", "options": options}) %}{% endif %}
+        {% if floor_group_title %}{% set _ = groups.append({"title": floor_group_title, "options": options}) %}{% endif %}
         {% for g in extra_groups %}
           {% set members = [] %}
           {% for o in g.options %}{% set _ = members.append({"value": o.value, "label": o.label, "count": o.ptids|length, "remember": false}) %}{% endfor %}
@@ -20,7 +20,7 @@
         {% endfor %}
         {{ ui.switcher(floor_name, groups=groups, options=options, selected=default_ward, label="表示する利用者", floor_memory=true, floor_url=url_param) }}
       {% else %}
-        {% if show_residents %}{{ ui.switcher(floor_name, options, selected=default_ward, label="フロア", floor_memory=true, floor_url=url_param) }}{% endif %}
+        {% if floor_group_title %}{{ ui.switcher(floor_name, options, selected=default_ward, label="フロア", floor_memory=true, floor_url=url_param) }}{% endif %}
       {% endif %}
     {% endif %}
     <span class="text-note">表示 <span data-choice-count>{{ listed_count }}</span>名</span>

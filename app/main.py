@@ -1613,7 +1613,8 @@ def _picker_values(
 
 
 def render_resident_choice(request: Request, choice: resident_picker.Choice, *, extra_columns=(), people=None,
-                           href=None, extra_groups=(), url_param="", show_residents=True):
+                           href=None, extra_groups=(), url_param="", floor_group_title="入所",
+                           fallback_value=""):
     """利用者選択のコンポーネントを描く。people を渡すと、その人たちを使い、i-MEDIC を読まない（見本）。
     ほかの引数は resident_picker.render と同じ。"""
     def floor_values(request_: Request, listed: list[dict[str, Any]]):
@@ -1621,15 +1622,14 @@ def render_resident_choice(request: Request, choice: resident_picker.Choice, *, 
             request_, listed, request_.query_params.get(url_param) if url_param else None,
             use_operator=people is None,
             extra_values=[option.value for group in extra_groups for option in group.options],
-            show_residents=show_residents,
-            fallback_value=(extra_groups[0].options[0].value if extra_groups and not show_residents
-                            else ""),
+            show_residents=floor_group_title is not None,
+            fallback_value=fallback_value,
         )
     return resident_picker.render(
         request, choice, templates=templates, floor_values=floor_values,
         extra_columns=extra_columns, people=people,
         href=href, extra_groups=extra_groups, url_param=url_param,
-        show_residents=show_residents,
+        floor_group_title=floor_group_title,
     )
 
 
@@ -1859,17 +1859,16 @@ def pick_resident(request: Request):
     """利用者一覧。選ぶと、その方のページへ進む。URL の ward は切り替えの指定（無ければ覚えたフロア）。"""
     _version, groups = home_groups.read_groups()
     group = home_groups.remembered_group(request, groups)
-    targets = resident_targets.selected_targets(
+    selection = resident_targets.picker_selection(
         group.resident_target_keys if group is not None else None
     )
-    show_residents = any(target.key == "residents" for target in targets)
-    extra_groups = [resident_targets.weekday_group(target) for target in targets if target.service_codes]
     picker = render_resident_choice(
         request, resident_picker.by_floor,
         href=lambda person: f"/residents/{person['ptid']}",
-        extra_groups=extra_groups,
+        extra_groups=selection.extra_groups,
         url_param="ward",
-        show_residents=show_residents,
+        floor_group_title=selection.floor_target.label if selection.floor_target else None,
+        fallback_value=selection.fallback_value,
     )
     return templates.TemplateResponse(request, "picker.html", {"picker": picker})
 
