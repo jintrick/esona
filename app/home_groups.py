@@ -17,6 +17,7 @@ from starlette.requests import Request
 from app import db
 from app.db.optimistic_lock import SaveConflict, advance_version
 from app.home_items import home_items
+from app.resident_targets import TARGET_KEYS
 
 COOKIE = "esona_home_group"
 SYSTEM_GROUP_ID = 0
@@ -31,6 +32,7 @@ class HomeGroup:
     name: str
     # None は全部の項目（システム課）。ほかは保存されているキー（一覧に無いキーも含む）。
     item_keys: frozenset[str] | None
+    resident_target_keys: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class SubmittedGroup:
     id: int | None
     name: str
     item_keys: tuple[str, ...]
+    resident_target_keys: tuple[str, ...] = ()
 
 
 def read_groups() -> tuple[int, list[HomeGroup]]:
@@ -51,13 +54,17 @@ def read_groups() -> tuple[int, list[HomeGroup]]:
         version = cur.fetchone()["version"]
         cur.execute(
             """
-            SELECT g.id, g.name, array_remove(array_agg(i.item_key), NULL) AS item_keys
-            FROM home_group g LEFT JOIN home_group_item i ON i.group_id = g.id
+            SELECT g.id, g.name, array_remove(array_agg(DISTINCT i.item_key), NULL) AS item_keys,
+                   array_remove(array_agg(DISTINCT t.target_key), NULL) AS resident_target_keys
+            FROM home_group g
+            LEFT JOIN home_group_item i ON i.group_id = g.id
+            LEFT JOIN home_group_resident_target t ON t.group_id = g.id
             GROUP BY g.id ORDER BY g.position
             """
         )
-        groups = [HomeGroup(row["id"], row["name"], frozenset(row["item_keys"])) for row in cur.fetchall()]
-    groups.append(HomeGroup(SYSTEM_GROUP_ID, SYSTEM_GROUP_NAME, None))
+        groups = [HomeGroup(row["id"], row["name"], frozenset(row["item_keys"]),
+                            frozenset(row["resident_target_keys"])) for row in cur.fetchall()]
+    groups.append(HomeGroup(SYSTEM_GROUP_ID, SYSTEM_GROUP_NAME, None, None))
     return version, groups
 
 
@@ -96,6 +103,17 @@ def save_groups(submitted: Sequence[SubmittedGroup], *, expected_version: int | 
                 "INSERT INTO home_group_item (group_id, item_key) VALUES (%s, %s) "
                 "ON CONFLICT (group_id, item_key) DO NOTHING",
                 [(group_id, key) for key in selected],
+            )
+            selected_targets = [key for key in TARGET_KEYS if key in (group.resident_target_keys or ())]
+            cur.execute(
+                "DELETE FROM home_group_resident_target WHERE group_id = %s "
+                "AND target_key = ANY(%s::text[]) AND NOT (target_key = ANY(%s::text[]))",
+                (group_id, list(TARGET_KEYS), selected_targets),
+            )
+            cur.executemany(
+                "INSERT INTO home_group_resident_target (group_id, target_key) VALUES (%s, %s) "
+                "ON CONFLICT (group_id, target_key) DO NOTHING",
+                [(group_id, key) for key in selected_targets],
             )
 
 

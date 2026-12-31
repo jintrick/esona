@@ -125,6 +125,7 @@ def render(
     href: Callable[[Person], str] | None = None,
     extra_groups: Sequence[ExtraGroup] = (),
     url_param: str = "",
+    floor_group_title: str | None = "入所",
 ) -> Markup:
     """候補を描く。people を渡せば、その人たちを使う（i-MEDIC を読まない）。渡さなければ台帳の全員を読む。
 
@@ -141,6 +142,7 @@ def render(
         rows=build_rows(people, choice, extra_groups),
         href=href,
         extra_groups=extra_groups,
+        floor_group_title=floor_group_title,
         url_param=url_param,
         wards=wards,
         default_ward=default_ward,
