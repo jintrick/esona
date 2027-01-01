@@ -33,6 +33,8 @@ class AccessColumn:
     label: str | None = None
     # converter="choice" で、選択肢に一致しないとき、含む文字から選択肢に直す（含む文字 → 選択肢。先に当たったもの）。
     choice_containing: tuple[tuple[str, str], ...] = ()
+    # converter="boolean" で、真偽値を表す文字列（(真のとき, 偽のとき)）に変換する。
+    boolean_labels: tuple[str, str] = ()
 
 
 @dataclass(frozen=True)
@@ -115,10 +117,19 @@ class AccessDuplicateRule:
 
 
 @dataclass(frozen=True)
+class AccessWeekdayBits:
+    """Access の曜日別整数列のビットフラグから multi 選択肢リストを組み立てる。"""
+
+    columns: tuple[tuple[str, str], ...]
+    field: str
+    bit: int
+
+
+@dataclass(frozen=True)
 class AccessLookup:
     """Select an existing shared i-MEDIC import path for mapped rows."""
 
-    kind: Literal["resident", "admission_history", "floor_day"] = "resident"
+    kind: Literal["resident", "admission_history", "daycare_history", "floor_day"] = "resident"
     date_field: str | None = None
     cancelled_column: str | None = None
     # floor_day（利用者ではなくフロアと日付の記録）のフロアの項目。i-MEDIC の利用者は照合しない。
@@ -135,6 +146,7 @@ class AccessMigration:
     tables: tuple[AccessTable, ...]
     columns: tuple[AccessColumn, ...]
     choice_groups: tuple[AccessChoiceGroup, ...] = ()
+    weekday_bits: tuple[AccessWeekdayBits, ...] = ()
     split_columns: tuple[AccessSplitColumn, ...] = ()
     time_parts: tuple[AccessTimeParts, ...] = ()
     disease_groups: tuple[AccessDiseaseGroup, ...] = ()
@@ -144,6 +156,7 @@ class AccessMigration:
     duplicate_rule: AccessDuplicateRule = AccessDuplicateRule(fields=("access_id",))
     lookup: AccessLookup = AccessLookup()
     access_id_type: Literal["text", "integer"] = "text"
+    source_id_prefix: str = ""
     created_at_column: str = ""
     updated_at_column: str = ""
     required_timestamps: tuple[str, ...] = ()
@@ -183,6 +196,8 @@ class AccessMigration:
             columns.extend(column for column, _value in group.checks)
             if group.summary_column:
                 columns.append(group.summary_column)
+        for group in self.weekday_bits:
+            columns.extend(column for column, _value in group.columns)
         columns.extend(source.column for source in self.split_columns)
         for parts in self.time_parts:
             columns.extend((parts.hour_column, parts.minute_column))

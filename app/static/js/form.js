@@ -172,6 +172,8 @@
       const controls = Array.from(root.querySelectorAll(`[name="${name}"]`));
       const radios = controls.filter((control) => control.type === "radio");
       if (radios.length > 0) return radios.find((radio) => radio.checked)?.value ?? "";
+      const checkboxes = controls.filter((control) => control.type === "checkbox");
+      if (checkboxes.length > 0) return checkboxes.filter((control) => control.checked).map((control) => control.value).join(",");
       return controls[0]?.value ?? "";
     };
     const watch = (name, update) => {
@@ -249,12 +251,27 @@
   // only for visits whose date is not decided, and an urgent visit has no appointment time.
     for (const input of root.querySelectorAll("[data-inactive-when]")) {
       const name = input.dataset.inactiveWhen;
+      if (root.querySelectorAll(`[name="${name}"]`).length === 0) continue;
       const values = input.dataset.inactiveValues ? JSON.parse(input.dataset.inactiveValues) : null;
       const update = () => {
         const current = valueOf(name);
         input.disabled = values ? values.includes(current) : current !== "";
       };
       watch(name, update);
+      update();
+    }
+
+    for (const target of root.querySelectorAll("[data-any-checked-fields]")) {
+      const fields = JSON.parse(target.dataset.anyCheckedFields || "[]");
+      const text = target.dataset.anyCheckedText || "";
+      const update = () => {
+        const anyChecked = fields.some((name) => {
+          const control = root.querySelector(`[name="${name}"][type="checkbox"]`);
+          return Boolean(control && control.checked);
+        });
+        target.textContent = anyChecked ? text : "";
+      };
+      for (const name of fields) watch(name, update);
       update();
     }
 

@@ -39,6 +39,8 @@ class FormHooks:
     input_context: Callable[[], dict[str, Any]] | None = None
     # 入力値から、現在利用できない項目のキーを返す。
     inactive_fields: Callable[[dict[str, Any]], set[str]] | None = None
+    # 入力値から、multi/choice 項目のうち操作できない選択肢（項目キー -> 選択肢の集合）を返す。
+    disabled_options: Callable[[dict[str, Any]], dict[str, set[str]]] | None = None
     # 印刷テンプレートで使う、項目値から組み立てた表示値（キー → 値）。
     print_extras: Callable[[dict[str, Any]], dict[str, str]] | None = None
     dialog_title: Callable[[dict[str, Any]], str] | None = None
@@ -189,6 +191,11 @@ class FormDefinition:
         if self.hooks.inactive_fields is None:
             return set()
         return self.hooks.inactive_fields(values)
+
+    def disabled_options(self, values: dict[str, Any]) -> dict[str, set[str]]:
+        if self.hooks.disabled_options is None:
+            return {}
+        return self.hooks.disabled_options(values)
 
     def apply_source_display_policy(self, provenance: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
         """取り込み元の宣言を、画面と印刷で使う補足表示に適用する（ADR 0011）。"""

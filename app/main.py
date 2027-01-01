@@ -517,6 +517,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
             if external_record_id is not None and not external_cancelled else ()
         ),
         "inactive_fields": form.inactive_fields(values),
+        "disabled_options": form.disabled_options(values),
         "hidden_fields": hidden_fields,
         "wizard_enabled": wizard_state is not None,
         "wizard_id": wizard_state.get("id", "") if wizard_state else "",
@@ -1335,15 +1336,22 @@ def _calendar_data(
         else:
             raise HTTPException(500, "カレンダーの取得先が未定義です。")
         for row in rows:
+            editable = bool(definition.form_key) and (
+                definition.key != "daycare" or row.get("event_type") == "start"
+            )
             row["calendar_edit_url"] = calendar_record_url(
                 definition.key, int(row["ptid"]), row[definition.record_id_field],
-            ) if definition.form_key else None
+            ) if editable else None
         if definition.form_key:
-            keys = [(int(row["ptid"]), str(row[definition.record_id_field])) for row in rows]
+            editable_rows = [
+                row for row in rows
+                if definition.key != "daycare" or row.get("event_type") == "start"
+            ]
+            keys = [(int(row["ptid"]), str(row[definition.record_id_field])) for row in editable_rows]
             saved = store.existing_external_record_keys(
                 definition.form_key, keys, include_deleted=False,
             )
-            for row, key in zip(rows, keys, strict=True):
+            for row, key in zip(editable_rows, keys, strict=True):
                 row["is_unsaved"] = key not in saved
     waiting_list_rows: list[dict[str, Any]] = []
     if isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:

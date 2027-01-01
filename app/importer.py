@@ -156,11 +156,27 @@ class WaitingListImportKey:
     CATEGORY = "waiting_list_category"
 
 
+class DaycareStartImportKey:
+    """通所連絡票（開始）で参照する i-MEDIC 項目。"""
+
+    RESIDENT_ID = "daycare_start_resident_id"
+    RESIDENT_NAME = "daycare_start_resident_name"
+    RESIDENT_KANA = "daycare_start_resident_kana"
+    START_DATE = "daycare_start_start_date"
+    SYURUI_CD = "daycare_start_syurui_cd"
+    SERVICE_CATEGORY = "daycare_start_service_category"
+    CARE_LEVEL = "daycare_start_care_level"
+    CARE_LEVEL_RANK = "daycare_start_care_level_rank"
+    USE_WEEKDAYS = "daycare_start_use_weekdays"
+    IMEDIC_BATHING_WEEKDAYS = "daycare_start_imedic_bathing_weekdays"
+
+
 RESIDENT_ID_IMPORT_KEYS = frozenset((
     VisitImportKey.RESIDENT_ID,
     AdmissionImportKey.RESIDENT_ID,
     WaitingListImportKey.RESIDENT_ID,
     DischargeContactImportKey.RESIDENT_ID,
+    DaycareStartImportKey.RESIDENT_ID,
 ))
 
 
@@ -182,6 +198,9 @@ WAITING_LIST_IMPORT_KEYS = frozenset(
 DISCHARGE_CONTACT_IMPORT_KEYS = frozenset(
     value for name, value in vars(DischargeContactImportKey).items() if name.isupper()
 )
+DAYCARE_START_IMPORT_KEYS = frozenset(
+    value for name, value in vars(DaycareStartImportKey).items() if name.isupper()
+)
 # 施設業務日誌の人数。sql/daily_log_counts.sql の列名が、そのまま項目名の元になる。
 DAILY_LOG_COUNT_COLUMNS = (
     "total", "admit_male", "admit_female", "stay_male", "stay_female",
@@ -201,7 +220,7 @@ def daily_log_import_key(column: str) -> str:
 
 
 DAILY_LOG_IMPORT_KEYS = frozenset(daily_log_import_key(column) for column in DAILY_LOG_COUNT_COLUMNS)
-PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | DISCHARGE_CONTACT_IMPORT_KEYS | DAILY_LOG_IMPORT_KEYS | frozenset((
+PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | DISCHARGE_CONTACT_IMPORT_KEYS | DAYCARE_START_IMPORT_KEYS | DAILY_LOG_IMPORT_KEYS | frozenset((
     VisitImportKey.RESIDENT_ID,
     VisitImportKey.RESIDENT_NAME,
     VisitImportKey.RESIDENT_FLOOR,
@@ -1042,6 +1061,18 @@ def fetch_admission_import_candidates(records: list[dict[str, Any]]) -> list[dic
     )
 
 
+def fetch_daycare_import_candidates(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Access「通所」の開始キーを i-MEDIC 通所利用履歴（16・66）と一括照合する。"""
+    if not records:
+        return []
+    return db.imedic_query(
+        "daycare_import_candidates.sql",
+        ptids=[record["ptid"] for record in records],
+        start_dates=[record["start_date"] for record in records],
+        cancelled=[record["cancelled"] for record in records],
+    )
+
+
 def fetch_waiting_list_import(ptid: int) -> Imported:
     """待機者帳票に必要な利用者情報と、過去の有効な入所・SS履歴を読む。"""
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
@@ -1206,6 +1237,142 @@ def fetch_admission_external_state(ptid: int, record_id: str) -> dict[str, bool]
     row = _admission_record_rows([(int(ptid), str(record_id))]).get((int(ptid), str(record_id)))
     if row is None:
         raise LookupError("入所・SS の予定が i-MEDIC に見つかりません。")
+    return {"cancelled": bool(row.get("is_cancelled"))}
+
+
+_DAYCARE_WEEKDAY_NAMES = {1: "月", 2: "火", 3: "水", 4: "木", 5: "金", 6: "土"}
+
+
+def _daycare_start_record_rows(keys: list[tuple[int, str]]) -> dict[tuple[int, str], dict[str, Any]]:
+    rows = db.imedic_query(
+        "daycare_start_imports.sql",
+        ptids=[str(ptid) for ptid, _ in keys],
+        record_ids=[str(record_id) for _, record_id in keys],
+    )
+    return {(int(row["ptid"]), str(row["record_id"])): row for row in rows}
+
+
+def _daycare_start_schedules(
+    pairs: list[tuple[int, dt.date | None]],
+) -> dict[tuple[int, dt.date], tuple[list[str], list[str]]]:
+    valid_pairs = [(ptid, start_date) for ptid, start_date in dict.fromkeys(pairs) if start_date is not None]
+    if not valid_pairs:
+        return {}
+    rows = db.imedic_query(
+        "daycare_start_schedule.sql",
+        ptids=[ptid for ptid, _ in valid_pairs],
+        start_dates=[start_date for _, start_date in valid_pairs],
+    )
+    grouped: dict[tuple[int, dt.date], tuple[list[str], list[str]]] = {}
+    for row in rows:
+        start_date = row.get("start_date")
+        if isinstance(start_date, str):
+            start_date = dt.date.fromisoformat(start_date[:10])
+        if start_date is None:
+            continue
+        key = (int(row["ptid"]), start_date)
+        use_days, bath_days = grouped.setdefault(key, ([], []))
+        weekday = _DAYCARE_WEEKDAY_NAMES.get(int(row["weekday"]))
+        if not weekday:
+            continue
+        if weekday not in use_days:
+            use_days.append(weekday)
+        if row.get("has_bathing") and weekday not in bath_days:
+            bath_days.append(weekday)
+    return grouped
+
+
+def _daycare_start_imported(
+    row: dict[str, Any],
+    basic: dict[str, Any],
+    use_days: list[str],
+    bath_days: list[str],
+) -> Imported:
+    start_date = _date_str(row.get("date_s"))
+    syurui_cd = str(row.get("syurui_cd") or "")
+    care_level = basic.get("care_level")
+    if care_level and not basic.get("care_level_in_effect"):
+        start = basic.get("care_level_from") or "開始日不明"
+        end = basic.get("care_level_until") or "終了日不明"
+        care_level = f"{care_level}（有効期間 {start}〜{end}）"
+    use_weekdays_text = "・".join(use_days)
+    imedic_bathing_text = "・".join(bath_days) if syurui_cd == "16" else ""
+    service_category = "介護予防通所リハ" if syurui_cd == "66" else "通所リハ" if syurui_cd == "16" else ""
+    values = {
+        DaycareStartImportKey.RESIDENT_ID: basic.get("resident_number"),
+        DaycareStartImportKey.RESIDENT_NAME: basic.get("name"),
+        DaycareStartImportKey.RESIDENT_KANA: basic.get("kana"),
+        DaycareStartImportKey.START_DATE: start_date,
+        DaycareStartImportKey.SYURUI_CD: syurui_cd,
+        DaycareStartImportKey.SERVICE_CATEGORY: service_category,
+        DaycareStartImportKey.CARE_LEVEL: care_level,
+        DaycareStartImportKey.CARE_LEVEL_RANK: basic.get("care_level_rank"),
+        DaycareStartImportKey.USE_WEEKDAYS: use_weekdays_text,
+        DaycareStartImportKey.IMEDIC_BATHING_WEEKDAYS: imedic_bathing_text,
+    }
+    items = {
+        key: ImportedValue(
+            value=value,
+            recorded_on=start_date,
+            source_label="デイケアの予定",
+            date_kind="利用開始日",
+            status="present" if value not in (None, "") else "empty",
+        )
+        for key, value in values.items()
+    }
+    warnings: dict[str, str] = {}
+    if not use_days:
+        warnings[DaycareStartImportKey.USE_WEEKDAYS] = (
+            "利用開始日から4週間以内の予定が i-MEDIC に登録されていません。"
+        )
+    return Imported(
+        basic=basic,
+        diseases=[],
+        items=items,
+        warnings=warnings,
+        external_state={"cancelled": bool(row.get("is_cancelled"))},
+    )
+
+
+def fetch_daycare_start_imports(keys: list[tuple[int, str]]) -> dict[tuple[int, str], Imported]:
+    """デイケア開始予定と、それぞれの利用開始日時点の基本情報・4週間以内の曜日予定をまとめて読む。"""
+    keys = [(int(ptid), str(record_id)) for ptid, record_id in dict.fromkeys(keys)]
+    if not keys:
+        return {}
+    records = _daycare_start_record_rows(keys)
+    missing = [key for key in keys if key not in records]
+    if missing:
+        raise LookupError(f"デイケアの開始予定が i-MEDIC に見つかりません（{len(missing)}件）。")
+
+    def as_of(row: dict[str, Any]) -> dt.date | None:
+        start_date = _date_str(row.get("date_s"))
+        return dt.date.fromisoformat(start_date) if start_date else None
+
+    date_pairs = [(ptid, as_of(records[(ptid, rid)])) for ptid, rid in keys]
+    basics = _basic_rows_as_of(date_pairs)
+    schedules = _daycare_start_schedules(date_pairs)
+    imported = {}
+    for key in keys:
+        row = records[key]
+        start_date = as_of(row)
+        basic_row = basics.get((key[0], start_date))
+        if basic_row is None:
+            raise LookupError("利用者が i-MEDIC に見つかりません。")
+        use_days, bath_days = schedules.get((key[0], start_date), ([], [])) if start_date else ([], [])
+        imported[key] = _daycare_start_imported(row, _basic_from_row(basic_row, {}), use_days, bath_days)
+    return imported
+
+
+def fetch_daycare_start_import(ptid: int, record_id: str) -> Imported:
+    """デイケア開始予定の1件を読み直す。"""
+    return fetch_daycare_start_imports([(ptid, record_id)])[(int(ptid), str(record_id))]
+
+
+def fetch_daycare_start_external_state(ptid: int, record_id: str) -> dict[str, bool]:
+    """デイケア開始予定の現在の取消状態を、i-MEDIC の利用履歴IDから読む。"""
+    row = _daycare_start_record_rows([(int(ptid), str(record_id))]).get((int(ptid), str(record_id)))
+    if row is None:
+        raise LookupError("デイケアの開始予定が i-MEDIC に見つかりません。")
     return {"cancelled": bool(row.get("is_cancelled"))}
 
 
