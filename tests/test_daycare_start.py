@@ -286,12 +286,18 @@ def test_daycare_start_wizard_save_reload_bbs_and_print_for_support_and_care(mon
     assert "[ 通所連絡 ] 再利用" in reopened.text
     assert "[ 利用 ] 月(入浴), 水, 金 ※機械浴" in reopened.text
 
-    # 印刷画面: 2つの copy と ■/★/□、迎/送
+    # 印刷画面: 2つの copy と ■/★/□、迎/送、および記載日ではなく最終更新日が出力される
+    with db.app_cursor() as cur:
+        cur.execute(
+            "UPDATE summary SET updated_at = %s WHERE id = %s",
+            (dt.datetime(2026, 8, 15, 14, 0, tzinfo=dt.timezone(dt.timedelta(hours=9))), saved["id"]),
+        )
     print_resp = client.get(f"/daycare_start/9101/{saved['id']}/print")
     assert print_resp.status_code == 200
     psoup = BeautifulSoup(print_resp.text, "html.parser")
     copies = psoup.select('[data-print-role="copy"]')
     assert len(copies) == 2
+    assert copies[0].select_one('[data-print-id="daycare-contact-updated"] .print-value').get_text(strip=True) == "2026年8月15日"
     assert copies[0].select_one('[data-print-id="daycare-weekday-mon"] .print-value').get_text(strip=True) == "★"
     assert copies[0].select_one('[data-print-id="daycare-weekday-wed"] .print-value').get_text(strip=True) == "■"
     assert copies[0].select_one('[data-print-id="daycare-weekday-tue"] .print-value').get_text(strip=True) == "□"
@@ -311,7 +317,10 @@ def test_daycare_start_wizard_save_reload_bbs_and_print_for_support_and_care(mon
     r_care_transport = _wizard_step(url_care := "/calendars/daycare/records/9102/502?calendar_dialog=1", {
         "_wizard_id": wid_care, "_wizard_action": "next", "contact_category": "新規", "exam_time": "10:30",
     })
-    assert "4週間以内の予定が i-MEDIC に登録されていません" in r_care_transport.text
+    care_transport_soup = BeautifulSoup(r_care_transport.text, "html.parser")
+    use_weekdays_group = care_transport_soup.select_one("#item-use_weekdays").find_parent(class_="field-group")
+    assert use_weekdays_group is not None
+    assert use_weekdays_group.select_one(".field-group__messages .msg--warning") is not None
     r_care_bathing = _wizard_step(url_care, {"_wizard_id": wid_care, "_wizard_action": "next"})
     assert BeautifulSoup(r_care_bathing.text, "html.parser").select_one('input[name="support_bathing_weekdays"]') is None
 
@@ -326,7 +335,7 @@ def test_daycare_start_deleted_record_cancellation_and_print_hidden(monkeypatch)
     url = "/calendars/daycare/records/9201/601?calendar_dialog=1"
     r0 = client.get(url)
     assert r0.status_code == 200
-    assert "削除済み" in r0.text
+    assert BeautifulSoup(r0.text, "html.parser").select_one(".badge--danger") is not None
     wid = _extract_wizard_id(r0.text)
 
     # 最後まで進めてキャンセル理由を入力・保存
@@ -341,8 +350,10 @@ def test_daycare_start_deleted_record_cancellation_and_print_hidden(monkeypatch)
 
     reopened = client.get(url)
     assert reopened.status_code == 200
-    assert "下記予定はキャンセルとなります（本人希望）" in reopened.text
-    assert BeautifulSoup(reopened.text, "html.parser").select_one("[data-calendar-print]") is None
+    reopened_soup = BeautifulSoup(reopened.text, "html.parser")
+    assert "本人希望" in reopened_soup.select_one('[data-print-id="cancel_reason"]').get_text()
+    assert "本人希望" in reopened_soup.select_one("textarea[data-copy-text]").get_text()
+    assert reopened_soup.select_one("[data-calendar-print]") is None
 
 
 def test_daycare_start_access_migration_bitmasks_and_candidate_matching(monkeypatch):

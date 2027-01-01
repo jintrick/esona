@@ -217,7 +217,6 @@ def _has_contact_category(values: Mapping[str, Any]) -> bool:
 
 def _print_extras(values: dict[str, Any]) -> dict[str, Any]:
     extras: dict[str, Any] = {
-        "written_on_display": format_print_date(values.get("written_on"), "ymd"),
         "exam_date_weekday": format_print_date(values.get("start_date"), "weekday_name"),
         "start_date_weekday": format_print_date(values.get("start_date"), "weekday_name"),
         "exam_time_display": format_short_time(values.get("exam_time")),
@@ -249,7 +248,7 @@ def _print_extras(values: dict[str, Any]) -> dict[str, Any]:
 
 _DAYCARE_SLIP = (
     PrintNode("row", identifier="daycare-contact-updated-row", children=(
-        PrintNode("cell", identifier="daycare-contact-updated", value_key="written_on_display"),
+        PrintNode("cell", identifier="daycare-contact-updated", value_key="record_updated_on"),
     )),
     PrintNode("row", identifier="daycare-contact-header", children=(
         PrintNode("cell", identifier="daycare-contact-service", text="デイケア"),
@@ -372,7 +371,7 @@ ACCESS_MIGRATION = AccessMigration(
     weekday_bits=(
         AccessWeekdayBits(_WEEKDAY_ACCESS_COLUMNS, "pickup_weekdays", 16),
         AccessWeekdayBits(_WEEKDAY_ACCESS_COLUMNS, "dropoff_weekdays", 32),
-        AccessWeekdayBits(_WEEKDAY_ACCESS_COLUMNS, "support_bathing_weekdays", 8),
+        AccessWeekdayBits(_WEEKDAY_ACCESS_COLUMNS, "support_bathing_weekdays", 8, only_when=("syurui_cd", ("66",))),
     ),
     lookup=AccessLookup(
         kind="daycare_history", date_field="start_date", cancelled_column="キャンセル",

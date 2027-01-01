@@ -570,9 +570,20 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
         show_resident_basic=form.show_resident_basic,
         stylesheets=form.print_stylesheets,
     )
-    print_context = {}
+    updated_at = summary.get("updated_at")
+    if isinstance(updated_at, dt.datetime):
+        japan = dt.timezone(dt.timedelta(hours=9))
+        updated_date = updated_at.astimezone(japan).date() if updated_at.tzinfo else updated_at.date()
+    elif isinstance(updated_at, dt.date):
+        updated_date = updated_at
+    else:
+        updated_date = None
+
+    print_context = {
+        "record_updated_on": format_print_date(updated_date, "ymd"),
+    }
     if form.print_document_identifier:
-        print_context = {
+        print_context.update({
             "basic.name": basic.get("name") or "",
             "basic.kana": basic.get("kana") or "",
             "basic.resident_number": basic.get("resident_number") or "",
@@ -581,7 +592,7 @@ def _render_print(request: Request, form: FormDefinition, summary: dict[str, Any
             "facility.name": config.facility_name(),
             "facility.tel": config.facility_tel(),
             "facility.fax": config.facility_fax(),
-        }
+        })
     if resolved_form.sections:
         print_context = resident_print_context(basic, diseases, _onset)
         print_context["_print_hidden_fields"] = set(saved_values) - set(values)

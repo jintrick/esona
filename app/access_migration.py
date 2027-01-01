@@ -1178,8 +1178,11 @@ def _build_saved_rows(
 
         values = dict(row["values"])
         provenance = restore_calculated_fields(form, values, imp=imported)
-        if migration.lookup.kind == "daycare_history" and values.get("syurui_cd") != "66":
-            values["support_bathing_weekdays"] = None
+        for group in migration.weekday_bits:
+            if group.only_when is not None:
+                cond_field, cond_values = group.only_when
+                if values.get(cond_field) not in cond_values:
+                    values[group.field] = None
         external_state = getattr(imported, "external_state", {}) if imported else {}
         values = form.prepare_external_input(values, external_state)
         values = form.prepare_input(values)

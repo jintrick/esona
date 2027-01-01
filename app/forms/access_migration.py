@@ -123,6 +123,7 @@ class AccessWeekdayBits:
     columns: tuple[tuple[str, str], ...]
     field: str
     bit: int
+    only_when: tuple[str, tuple[str, ...]] | None = None
 
 
 @dataclass(frozen=True)
