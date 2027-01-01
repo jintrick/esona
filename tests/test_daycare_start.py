@@ -77,7 +77,10 @@ def test_daycare_start_schedule_sql_filters_window_daily_code_and_bathing_join()
             VALUES
                 ('K1', 10, 1001, '2026-08-03', '165301', 0), -- 一致
                 ('K1', 11, 1001, '2026-08-05', '165302', 1), -- del_flg=1 無効
-                ('K1', 11, 1001, '2026-08-04', '165303', 0); -- service_day 不一致
+                ('K1', 11, 1001, '2026-08-04', '165303', 0), -- service_day 不一致
+                ('K2', 11, 1001, '2026-08-05', '165301', 0), -- kikan_cd 不一致
+                ('K1', 99, 1001, '2026-08-05', '165301', 0), -- data_id 不一致
+                ('K1', 11, 9999, '2026-08-05', '165301', 0); -- ptid 不一致
             """
         )
         rows = db.run_sql(cur, "daycare_start_schedule.sql", ptids=[1001], start_dates=[start_date])
@@ -301,9 +304,14 @@ def test_daycare_start_wizard_save_reload_bbs_and_print_for_support_and_care(mon
     assert copies[0].select_one('[data-print-id="daycare-weekday-mon"] .print-value').get_text(strip=True) == "★"
     assert copies[0].select_one('[data-print-id="daycare-weekday-wed"] .print-value').get_text(strip=True) == "■"
     assert copies[0].select_one('[data-print-id="daycare-weekday-tue"] .print-value').get_text(strip=True) == "□"
-    assert copies[0].select_one('[data-print-id="daycare-transport-mon"] .print-value').get_text(strip=True) == "迎送"
-    assert copies[0].select_one('[data-print-id="daycare-transport-wed"] .print-value').get_text(strip=True) == "迎"
-    assert copies[0].select_one('[data-print-id="daycare-transport-fri"] .print-value').get_text(strip=True) == "送"
+    assert copies[0].select_one('[data-print-id="daycare-transport-pickup-mon"] .print-value').get_text(strip=True) == "迎"
+    assert copies[0].select_one('[data-print-id="daycare-transport-dropoff-mon"] .print-value').get_text(strip=True) == "送"
+    assert copies[0].select_one('[data-print-id="daycare-transport-pickup-wed"] .print-value').get_text(strip=True) == "迎"
+    assert copies[0].select_one('[data-print-id="daycare-transport-dropoff-wed"] .print-value').get_text(strip=True) == ""
+    assert copies[0].select_one('[data-print-id="daycare-transport-pickup-fri"] .print-value').get_text(strip=True) == ""
+    assert copies[0].select_one('[data-print-id="daycare-transport-dropoff-fri"] .print-value').get_text(strip=True) == "送"
+    assert copies[0].select_one('[data-print-id="daycare-transport-pickup-tue"] .print-value').get_text(strip=True) == ""
+    assert copies[0].select_one('[data-print-id="daycare-transport-dropoff-tue"] .print-value').get_text(strip=True) == ""
 
     # 2) 要介護（syurui_cd=16）: support_bathing_weekdays は非表示、予定0件時は警告表示
     _patch_daycare_form(

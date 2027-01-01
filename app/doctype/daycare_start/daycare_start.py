@@ -234,15 +234,12 @@ def _print_extras(values: dict[str, Any]) -> dict[str, Any]:
     for weekday, key in zip(WEEKDAYS, WEEKDAY_KEYS, strict=True):
         if weekday not in use_days:
             extras[f"weekday_mark_{key}"] = "□"
-            extras[f"transport_mark_{key}"] = ""
+            extras[f"transport_pickup_{key}"] = ""
+            extras[f"transport_dropoff_{key}"] = ""
         else:
             extras[f"weekday_mark_{key}"] = "★" if weekday in bath_days else "■"
-            marks = ""
-            if weekday in pickup_days:
-                marks += "迎"
-            if weekday in dropoff_days:
-                marks += "送"
-            extras[f"transport_mark_{key}"] = marks
+            extras[f"transport_pickup_{key}"] = "迎" if weekday in pickup_days else ""
+            extras[f"transport_dropoff_{key}"] = "送" if weekday in dropoff_days else ""
     return extras
 
 
@@ -290,7 +287,10 @@ _DAYCARE_SLIP = (
     )),
     PrintNode("row", identifier="daycare-contact-transport-row", children=(
         PrintNode("cell", identifier="daycare-contact-transport", label="送迎", children=tuple(
-            PrintNode("cell", identifier=f"daycare-transport-{key}", label=weekday, value_key=f"transport_mark_{key}")
+            PrintNode("cell", identifier=f"daycare-transport-{key}", label=weekday, children=(
+                PrintNode("value", identifier=f"daycare-transport-pickup-{key}", value_key=f"transport_pickup_{key}"),
+                PrintNode("value", identifier=f"daycare-transport-dropoff-{key}", value_key=f"transport_dropoff_{key}"),
+            ))
             for weekday, key in zip(WEEKDAYS, WEEKDAY_KEYS, strict=True)
         )),
     )),

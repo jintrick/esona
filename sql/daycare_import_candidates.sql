@@ -24,11 +24,11 @@ LEFT JOIN LATERAL (
         count(*) FILTER (WHERE history.syurui_cd IN ('16', '66')) AS target_type_count,
         count(*) FILTER (
             WHERE history.syurui_cd IN ('16', '66')
-              AND history.del_flg = CASE WHEN requested.is_cancelled THEN 1 ELSE 0 END
+              AND CASE WHEN requested.is_cancelled THEN history.del_flg <> 0 ELSE history.del_flg = 0 END
         ) AS matching_cancel_count,
         array_agg(history.rireki_id::text ORDER BY history.rireki_id) FILTER (
             WHERE history.syurui_cd IN ('16', '66')
-              AND history.del_flg = CASE WHEN requested.is_cancelled THEN 1 ELSE 0 END
+              AND CASE WHEN requested.is_cancelled THEN history.del_flg <> 0 ELSE history.del_flg = 0 END
         ) AS record_ids
     FROM ktbl_riyorireki history
     WHERE history.ptid = requested.ptid
