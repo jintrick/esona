@@ -405,3 +405,52 @@ def test_no_false_positive_for_format_differences_or_missing_legacy_keys(client,
     assert "架空病院" in notice.text
     assert csoup.select_one("textarea[data-copy-text]") is None
     assert client.get(f"/discharge_contact/9403/{summary_id}/print").status_code == 409
+
+
+def test_resident_id_with_ptid_is_excluded_from_change_detection(client, monkeypatch, cleanup):
+    state = {"discharge_date": "2026-12-10"}
+    _patch_form(
+        monkeypatch,
+        "discharge_contact",
+        lambda p, _r: _discharge_imported(
+            ptid=p, discharge_date=state["discharge_date"], discharge_time="10:30", destination_name="架空病院",
+        ),
+    )
+    # Access 移行記録のように resident_id に内部キー ptid が保存されている記録を作成する。
+    summary_id = store.create(
+        "discharge_contact",
+        9404,
+        {
+            "resident_id": "9404",
+            "resident_name": "架空退所花子",
+            "resident_floor": "2F",
+            "discharge_date": "2026-12-10",
+            "discharge_time": "10:30",
+            "destination_kind": "医療機関入院",
+            "destination_name": "架空病院",
+            "discharge_transport": "家族",
+            "written_on": "2026-12-01",
+            "writer": "担当",
+        },
+        {"basic": {"ptid": 9404, "resident_number": "9404"}, "diseases": []},
+        external_record_id="805",
+    )
+    cleanup.append(summary_id)
+
+    # ほかの項目が同じなら変更通知は出ず、コピー・印刷ができる。
+    reopened = client.get(f"/discharge_contact/9404/{summary_id}")
+    assert reopened.status_code == 200
+    soup = BeautifulSoup(reopened.text, "html.parser")
+    assert soup.select_one("[data-external-changes-notice]") is None
+    assert soup.select_one("textarea[data-copy-text]") is not None
+    assert client.get(f"/discharge_contact/9404/{summary_id}/print").status_code == 200
+
+    # ほかの項目が変わった場合も、変更通知に ptid は表示されない。
+    state["discharge_date"] = "2026-12-12"
+    changed = client.get(f"/discharge_contact/9404/{summary_id}")
+    assert changed.status_code == 200
+    csoup = BeautifulSoup(changed.text, "html.parser")
+    notice = csoup.select_one("[data-external-changes-notice]")
+    assert notice is not None
+    assert "2026-12-10" in notice.text and "2026-12-12" in notice.text
+    assert "9404" not in notice.text

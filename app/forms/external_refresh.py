@@ -87,6 +87,13 @@ def _sanitize_staff_inputs(form: FormDefinition, values: dict[str, Any]) -> None
             values[key] = None
 
 
+def _is_compared_field(form: FormDefinition, field: Any) -> bool:
+    if field.kind != "calculated" or not field.input_visible:
+        return False
+    source = form.source_keys.get(field.key)
+    return source is not None and source not in importer.RESIDENT_ID_IMPORT_KEYS
+
+
 def imedic_fields_differ(
     form: FormDefinition,
     left_values: Mapping[str, Any],
@@ -94,7 +101,7 @@ def imedic_fields_differ(
 ) -> bool:
     """Return True if any visible i-MEDIC-backed calculated field differs between two value dicts."""
     for field in form.fields:
-        if field.kind != "calculated" or not field.input_visible or field.key not in form.source_keys:
+        if not _is_compared_field(form, field):
             continue
         if _comparable_value(field, left_values.get(field.key)) != _comparable_value(
             field, right_values.get(field.key),
@@ -124,7 +131,7 @@ def refresh_external_values(
 
     changes: list[ExternalChange] = []
     for field in form.fields:
-        if field.kind != "calculated" or not field.input_visible or field.key not in form.source_keys:
+        if not _is_compared_field(form, field):
             continue
         before_val = saved_comparable_values.get(field.key)
         after_val = refreshed_values.get(field.key)
