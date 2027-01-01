@@ -3017,45 +3017,61 @@ def test_admission_external_form_saves_and_reopens_the_imedic_snapshot(client, m
     basic["kaigodo_cd"] = "23"
     basic["kaigodo_name"] = "要介護3"
 
-    def fetch_current_status_only(sql_file, **params):
-        if sql_file == "admission_record.sql":
-            return [{**record, "record_id": str(record["rireki_id"])}]
-        raise AssertionError("保存済みの i-MEDIC 取り込み値を再取得しない")
-
-    monkeypatch.setattr(db, "imedic_query", fetch_current_status_only)
     reopened = client.get(path)
     assert reopened.status_code == 200
     assert 'data-wizard-review' in reopened.text
-    for value in ("10:15", "架空居室1-2", "要介護5", "医療機関（協力）"):
+    reopened_soup = _soup(reopened.text)
+    assert reopened_soup.select_one('[data-wizard-imported] [data-print-id="admission_time"]')
+    for value in ("12:30", "架空居室8-1", "要介護3", "医療機関（協力）"):
         assert value in reopened.text
-    saved_message = re.search(r'<textarea[^>]*data-copy-text[^>]*>(.*?)</textarea>', reopened.text, re.S)
-    assert saved_message and "架空居室1-2" in html.unescape(saved_message.group(1))
-    assert "医療機関（協力）" in html.unescape(saved_message.group(1))
+    notice = reopened_soup.select_one("[data-external-changes-notice]")
+    assert notice is not None
+    assert "10:15" in notice.text and "12:30" in notice.text
+    assert "架空居室1-2" in notice.text and "架空居室8-1" in notice.text
+    assert "要介護5" in notice.text and "要介護3" in notice.text
+    assert reopened_soup.select_one("textarea[data-copy-text]") is None
+    assert reopened_soup.select_one("form[data-wizard-persisted-dirty]") is not None
+    assert "架空送り先" in reopened.text
+
+    blocked_print = client.get(summary_url("admission", ptid, summary_id, "print"))
+    assert blocked_print.status_code == 409
+
+    reopened_wizard_id = reopened_soup.select_one('input[name="_wizard_id"]')["value"]
+    resaved = _calendar_wizard_confirm(client, path, reopened_wizard_id, summary_id=summary_id)
+    assert resaved["summary_id"] == summary_id
+
+    after_resave = client.get(path)
+    assert after_resave.status_code == 200
+    after_soup = _soup(after_resave.text)
+    assert after_soup.select_one("[data-external-changes-notice]") is None
+    saved_message = after_soup.select_one("textarea[data-copy-text]")
+    assert saved_message is not None
+    assert "架空居室8-1" in saved_message.text
+    assert "医療機関（協力）" in saved_message.text
 
     printed = client.get(summary_url("admission", ptid, summary_id, "print"))
     assert printed.status_code == 200
     printable_text = html.unescape(re.sub(r"<[^>]*>", "", printed.text))
-    assert "10時15分" in re.sub(r"\s+", "", printable_text)
-    for value in ("架空居室1-2", "医療機関（協力）", "架空医療機関"):
+    assert "12時30分" in re.sub(r"\s+", "", printable_text)
+    for value in ("架空居室8-1", "医療機関（協力）", "架空医療機関"):
         assert value in printed.text
 
-    change = client.post(path, data={"_wizard_id": _wizard_session_id(reopened),
+    change = client.post(path, data={"_wizard_id": _wizard_session_id(after_resave),
                                      "_wizard_action": "change:notes",
                                      "_external_summary_id": str(summary_id)})
     assert change.status_code == 200
     notes_url = change.json()["next_url"]
     notes_page = client.get(notes_url)
     edited_url, edit_review = _calendar_wizard_advance(
-        client, notes_url, _wizard_session_id(reopened), summary_id=summary_id,
+        client, notes_url, _wizard_session_id(after_resave), summary_id=summary_id,
         notes="更新後の記入例",
     )
-    assert "10:15" in edit_review.text and "架空居室1-2" in edit_review.text
-    _calendar_wizard_confirm(client, edited_url, _wizard_session_id(reopened), summary_id=summary_id)
+    assert "12:30" in edit_review.text and "架空居室8-1" in edit_review.text
+    _calendar_wizard_confirm(client, edited_url, _wizard_session_id(after_resave), summary_id=summary_id)
     current = store.get(summary_id)
     assert current["field_values"]["notes"] == "更新後の記入例"
-    assert current["field_values"]["admission_time"] == "10:15"
-    assert current["field_values"]["room_name"] == "架空居室1-2"
-    assert current["field_provenance"]["admission_time"] == summary["field_provenance"]["admission_time"]
+    assert current["field_values"]["admission_time"] == "12:30"
+    assert current["field_values"]["room_name"] == "架空居室8-1"
 
     assert store.by_external_key("admission", ptid, record_id)["id"] == summary_id
 
@@ -3887,8 +3903,14 @@ def test_admission_transport_reopens_legacy_values_and_uses_saved_address(client
     cleanup.append(summary_id)
     monkeypatch.setattr(
         db, "imedic_query",
-        lambda sql_file, **_: [{"is_cancelled": False, "ptid": ptid, "record_id": str(record_id)}]
-        if sql_file == "admission_record.sql" else [],
+        lambda sql_file, **_: (
+            [{"is_cancelled": False, "ptid": ptid, "record_id": str(record_id)}]
+            if sql_file == "admission_record.sql"
+            else [{"key_ptid": ptid, "key_as_of_date": None, "pt_name": "架空利用者",
+                   "resident_number": "80999992", "address": "架空住所3-4"}]
+            if sql_file == "summary_basic_batch.sql"
+            else []
+        ),
     )
     path = f"/calendars/admissions/records/{ptid}/{record_id}?calendar_dialog=1"
 
@@ -6752,13 +6774,13 @@ def test_discharge_contact_is_created_from_the_calendar_and_keeps_the_saved_valu
     saved = store.by_external_key("discharge_contact", ptid, record_id)
     assert saved["id"] == summary_id
     assert saved["field_values"]["notes"] == "直した備考"
-    assert saved["field_values"]["discharge_time"] == "09:05"
+    assert saved["field_values"]["discharge_time"] == "14:30"
     with db.app_cursor() as cur:
         cur.execute("SELECT field_values FROM summary_revision WHERE summary_id = %s", (summary_id,))
         assert [row["field_values"]["notes"] for row in cur.fetchall()] == [long_text]
 
     copied = _soup(client.get(path).text).select_one("[data-copy-text]").get_text()
-    for value in ("722", "9:05", "医療機関入院", "架空病院", "直した備考"):
+    for value in ("722", "14:30", "居宅", "直した備考"):
         assert value in copied
 
 
