@@ -12,7 +12,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 import re
@@ -54,6 +54,7 @@ from app.db.optimistic_lock import SaveConflict
 from app.forms import input_layout, population, print_layout, saved_form_copy
 from app.forms.definition import FormDefinition, FormHooks
 from app.forms.errors import FormErrors
+from app.forms.external_refresh import ExternalChange, imedic_fields_differ, refresh_external_values
 from app.forms.input import bind_input, resolve_layout as _resolved_input_layout, visible_values
 from app.forms import wizard as form_wizard
 from app.forms.form_rows import FormRow, FormRows
@@ -179,6 +180,15 @@ def _read_external_record_state(form: FormDefinition, ptid: int, record_id: str)
         raise HTTPException(404, str(error)) from error
     except psycopg2.Error as error:
         raise HTTPException(503, "i-MEDIC から予定の状態を確認できませんでした。") from error
+
+
+def _read_external_import(form: FormDefinition, ptid: int, record_id: str) -> importer.Imported:
+    try:
+        return _fetch_for_form(form, ptid, external_record_id=record_id)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except psycopg2.Error as error:
+        raise HTTPException(503, "i-MEDIC から予定の情報を取得できませんでした。") from error
 
 
 def _source_text(item: dict[str, Any], value: Any, kind: str) -> str:
@@ -350,6 +360,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
                  external_calendar_key: str | None = None,
                  external_record_id: str | None = None,
                  external_state: dict[str, Any] | None = None,
+                 external_changes: tuple[ExternalChange, ...] = (),
                  wizard_state: dict[str, Any] | None = None,
                  display_values: dict[str, Any] | None = None,
                  saved_record_choice: dict[str, Any] | None = None,
@@ -455,6 +466,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
     copy_message_view = form.build_copy_message_view(
         copy_values, external_state, has_saved_record=summary is not None,
     )
+    copy_message_text = None if external_changes else copy_message_view.message
     template_name = "form_fragment.html" if calendar_dialog else form.input_template
     form_action = ""
     if calendar_dialog:
@@ -468,7 +480,7 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "form": resolved_form, "ptid": ptid, "basic": basic, "diseases": diseases,
         "form_printable": form.printable,
         "values": rendered_values, "errors": errors, "warnings": warnings, "refs": refs, "summary": summary,
-        "copy_message": copy_message_view.message,
+        "copy_message": copy_message_text,
         "copy_message_available": bool(form.hooks.copy_message or form.hooks.copy_message_view),
         "copy_message_notice": copy_message_view.notice,
         "copy_message_title": form.copy_message_title or "連絡文",
@@ -507,10 +519,11 @@ def _render_form(request: Request, form: FormDefinition, ptid: int | None, value
         "calendar_can_print": (
             (isinstance(calendar_definition, (CalendarDefinition, ImedicCalendarDefinition))
              or external_record_id is not None)
-            and form.printable and not external_cancelled
+            and form.printable and not external_cancelled and not external_changes
         ),
         "external_record_id": external_record_id if external_form else None,
         "external_cancelled": external_cancelled,
+        "external_changes": external_changes,
         # 予定の操作の案内は、予定に結びついた記録なら、ポップアップでも全画面でも出す。
         "external_record_guidance": (
             form.external_record_guidance
@@ -1169,6 +1182,7 @@ def _render_wizard(
         external_calendar_key=payload["target"].get("external_calendar_key"),
         external_record_id=payload["target"].get("external_record_id"),
         external_state=external_state,
+        external_changes=tuple(ExternalChange(**item) for item in payload.get("external_changes", ())),
         wizard_state=render_state,
         display_values=display_values,
         submitted_version=str(payload.get("version") if payload.get("version") is not None else ""),
@@ -1194,6 +1208,7 @@ def _start_wizard(
     external_calendar_key: str | None = None,
     external_record_id: str | None = None,
     external_state: dict[str, Any] | None = None,
+    external_changes: tuple[ExternalChange, ...] = (),
     demo: bool = False,
     start_at_review: bool = False,
 ) -> HTMLResponse:
@@ -1218,7 +1233,7 @@ def _start_wizard(
         "origin": origin or {},
         "offers": offers or {},
         "extra_refs": extra_refs or {},
-        "snapshot": summary["imedic_snapshot"] if summary else (_snapshot(imp) if imp else {}),
+        "snapshot": _snapshot(imp) if imp else (summary["imedic_snapshot"] if summary else {}),
         "import": ({
             "basic": imp.basic,
             "diseases": imp.diseases,
@@ -1227,9 +1242,10 @@ def _start_wizard(
             "disease_warnings": imp.disease_warnings,
         } if imp else {}),
         "external_state": external_state or {},
+        "external_changes": [asdict(change) for change in external_changes],
         "base_summary_id": base["id"] if base else None,
         "has_previous": has_previous,
-        "modified": False,
+        "modified": bool(external_changes),
     }
     browser_id = request.cookies.get(_WIZARD_COOKIE) or secrets.token_urlsafe(32)
     wizard_id = wizard_store.create(browser_id, form.key, payload)
@@ -2594,12 +2610,20 @@ def _wizard_post(
                 summary = store.get(summary_id) if summary_id is not None else None
                 if summary_id is not None and summary is None:
                     return _wizard_conflict()
+                use_saved_calculated = (
+                    summary is not None
+                    and (
+                        external_record_id is None
+                        or form.fetch_external_import is None
+                        or bool(payload.get("external_state", {}).get("cancelled"))
+                    )
+                )
                 bound = bind_input(
                     form, data, layout=layout, previous_values=payload["values"],
                     input_keys=set(page.input_keys), external_state=payload.get("external_state", {}),
                     restore_calculated=(
                         lambda values: _restore_calculated_fields(form, values, summary=summary)
-                    ) if summary is not None else None,
+                    ) if use_saved_calculated else None,
                     retain_invalid_for_display=True,
                 )
                 candidate_values = bound.values
@@ -2636,7 +2660,10 @@ def _wizard_post(
                     _preserve_unknown_checks(form, candidate_values, provenance, baseline_values)
                     payload["provenance"] = provenance
                     payload["origin"] = {key: item.get("origin", "") for key, item in provenance.items()}
-                    payload["modified"] = candidate_values != payload.get("baseline_values", {})
+                    payload["modified"] = (
+                        candidate_values != payload.get("baseline_values", {})
+                        or bool(payload.get("external_changes"))
+                    )
                     payload["invalid_values"] = {}
                     if payload.get("flow") == "change":
                         next_page, asked = _next_new_page(
@@ -2677,6 +2704,14 @@ def _wizard_post(
                         key: saved_values[key]
                         for key in original_page.input_keys if key in saved_values
                     })
+                    use_saved_calculated = (
+                        summary is not None
+                        and (
+                            external_record_id is None
+                            or form.fetch_external_import is None
+                            or bool(payload.get("external_state", {}).get("cancelled"))
+                        )
+                    )
                     bound = bind_input(
                         form, answers, layout=layout, previous_values=page_previous_values,
                         input_keys=set(page.input_keys), external_state=payload.get("external_state", {}),
@@ -2684,7 +2719,7 @@ def _wizard_post(
                             lambda current_values: _restore_calculated_fields(
                                 form, current_values, summary=summary,
                             )
-                        ) if summary is not None else None,
+                        ) if use_saved_calculated else None,
                         retain_invalid_for_display=True,
                     )
                     candidate_values = bound.values
@@ -2749,32 +2784,79 @@ def _wizard_post(
                         save_session(cur, payload)
                         render_errors = confirm_errors
                     else:
-                        if summary is None:
-                            provenance = _matching_provenance(
-                                form, values, payload.get("provenance_state", {}),
-                                recorded_on=values.get("written_on"),
+                        recheck_required = (
+                            summary is not None
+                            and external_record_id is not None
+                            and form.fetch_external_import is not None
+                            and not external_state.get("cancelled")
+                        )
+                        external_changed_again = False
+                        latest_imp: importer.Imported | None = None
+                        latest_refreshed = None
+                        if recheck_required:
+                            latest_imp = _read_external_import(form, ptid, external_record_id)
+                            latest_refreshed = refresh_external_values(
+                                form, summary, latest_imp, current_values=values,
                             )
-                            snapshot = payload["snapshot"]
-                        else:
-                            provenance = _saved_provenance(form, values, summary)
-                            snapshot = summary["imedic_snapshot"]
-                        provenance.update(trusted_provenance)
-                        baseline_values = payload.get("baseline_values", {}) if summary is None else summary["field_values"]
-                        _preserve_unknown_checks(form, values, provenance, baseline_values)
-                        if demo:
-                            demo_answers = [
-                                (field.label, _wizard_display_value(field, values.get(field.key)))
-                                for page in active
-                                for field in page.group.fields if field.key in page.field_keys
+                            external_changed_again = imedic_fields_differ(
+                                form, payload["values"], latest_refreshed.values,
+                            )
+                        if external_changed_again and latest_imp is not None and latest_refreshed is not None:
+                            payload["values"] = latest_refreshed.values
+                            payload["baseline_values"] = latest_refreshed.values
+                            payload["provenance"] = latest_refreshed.provenance
+                            payload["origin"] = {
+                                key: item.get("origin", "")
+                                for key, item in latest_refreshed.provenance.items()
+                            }
+                            payload["snapshot"] = _snapshot(latest_imp)
+                            payload["external_changes"] = [
+                                asdict(change) for change in latest_refreshed.changes
                             ]
+                            payload["stage"] = "review"
+                            payload["current_page"] = None
+                            payload["flow"] = "normal"
+                            payload.pop("change_trail", None)
+                            payload["invalid_values"] = {}
+                            payload["modified"] = True
+                            save_session(cur, payload)
                         else:
-                            saved_id = _persist_form_record(
-                                form, ptid, values, snapshot, provenance,
-                                summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
-                                expected_version=_parse_save_version(payload.get("version")),
+                            if summary is None:
+                                provenance = _matching_provenance(
+                                    form, values, payload.get("provenance_state", {}),
+                                    recorded_on=values.get("written_on"),
+                                )
+                                snapshot = payload["snapshot"]
+                            else:
+                                provenance = _saved_provenance(form, values, summary)
+                                snapshot = summary["imedic_snapshot"]
+                                if latest_imp is not None and latest_refreshed is not None:
+                                    values = latest_refreshed.values
+                                    snapshot = _snapshot(latest_imp)
+                                    for key, item in latest_refreshed.provenance.items():
+                                        field_def = form.schema.all_fields.get(key)
+                                        if field_def is not None and field_def.kind == "calculated":
+                                            provenance[key] = item
+                            provenance.update(trusted_provenance)
+                            baseline_values = (
+                                payload.get("baseline_values", {})
+                                if summary is None else summary["field_values"]
                             )
-                        wizard_store.delete(cur, wizard_id, browser_id)
-                        was_saved = True
+                            _preserve_unknown_checks(form, values, provenance, baseline_values)
+                            if demo:
+                                demo_answers = [
+                                    (field.label, _wizard_display_value(field, values.get(field.key)))
+                                    for page in active
+                                    for field in page.group.fields if field.key in page.field_keys
+                                ]
+                            else:
+                                saved_id = _persist_form_record(
+                                    form, ptid, values, snapshot, provenance,
+                                    summary_id=summary_id, external_record_id=external_record_id, cursor=cur,
+                                    expected_version=_parse_save_version(payload.get("version")),
+                                )
+                            wizard_store.delete(cur, wizard_id, browser_id)
+                            was_saved = True
             else:
                 return _wizard_conflict()
     except SaveConflict as conflict:
@@ -2949,20 +3031,34 @@ def _edit_form_record(
         target = _wizard_target(ptid, summary_id, external_calendar_key, external_record_id)
         session = _wizard_session(request, form, target)
         return _render_wizard(request, form, *session) if session else _wizard_conflict()
-    provenance = dict(s.get("field_provenance") or {})
-    provenance.update(_restore_calculated_fields(form, values, summary=s))
+    imp: importer.Imported | None = None
+    external_changes: tuple[ExternalChange, ...] = ()
+    if (
+        external_record_id is not None
+        and form.fetch_external_import is not None
+        and not (external_state or {}).get("cancelled")
+    ):
+        imp = _read_external_import(form, ptid, external_record_id)
+        refreshed = refresh_external_values(form, s, imp)
+        values = refreshed.values
+        provenance = refreshed.provenance
+        external_changes = refreshed.changes
+    else:
+        provenance = dict(s.get("field_provenance") or {})
+        provenance.update(_restore_calculated_fields(form, values, summary=s))
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
     if form.wizard:
         return _start_wizard(
-            request, form, ptid, values, summary=s, origin=origin, provenance=provenance,
+            request, form, ptid, values, summary=s, imp=imp, origin=origin, provenance=provenance,
             external_calendar_key=external_calendar_key, external_record_id=external_record_id,
-            external_state=external_state,
+            external_state=external_state, external_changes=external_changes,
         )
     return _render_form(
-        request, form, ptid, values, FormErrors(), summary=s, origin=origin,
+        request, form, ptid, values, FormErrors(), imp=imp, summary=s, origin=origin,
         provenance=provenance, external_calendar_key=external_calendar_key,
         external_record_id=external_record_id,
         external_state=external_state,
+        external_changes=external_changes,
     )
 
 
@@ -3013,11 +3109,27 @@ async def _update_form_record(
     origin = {key: item.get("origin", "") for key, item in provenance.items()}
     expected_version = _parse_save_version(data.get("_save_version"))
     save_conflict = expected_version is None
+    snapshot_to_save = s["imedic_snapshot"]
+    if (
+        not errors
+        and not save_conflict
+        and external_record_id is not None
+        and form.fetch_external_import is not None
+        and not external_state.get("cancelled")
+    ):
+        latest_imp = _read_external_import(form, ptid, external_record_id)
+        latest_refreshed = refresh_external_values(form, s, latest_imp, current_values=values)
+        values = latest_refreshed.values
+        snapshot_to_save = _snapshot(latest_imp)
+        for key, item in latest_refreshed.provenance.items():
+            field_def = form.schema.all_fields.get(key)
+            if field_def is not None and field_def.kind == "calculated":
+                provenance[key] = item
     if not errors and not save_conflict:
         try:
             # 基本情報・病名・表示専用項目は作成時点の控えを保つ。
             _persist_form_record(
-                form, ptid, values, s["imedic_snapshot"], provenance, summary_id=summary_id,
+                form, ptid, values, snapshot_to_save, provenance, summary_id=summary_id,
                 expected_version=expected_version,
             )
         except SaveConflict:
@@ -3132,14 +3244,27 @@ def _register_form_routes(slug: str, form_key: str) -> None:
         return await _update_form_record(request, f, ptid, summary_id)
 
     def show(request: Request, ptid: int, summary_id: int):
+        f = _form(form_key)
         s = _owned(f, ptid, summary_id)
         if not s:
             return _to_resident(ptid)
         external_record_id = s.get("external_record_id")
+        external_state: dict[str, Any] = {}
         if external_record_id is not None and f.fetch_external_state is not None:
             external_state = _read_external_record_state(f, ptid, external_record_id)
             if external_state.get("cancelled"):
                 raise HTTPException(409, "削除済みの入所・SS の予定は印刷できません。")
+        if (
+            external_record_id is not None
+            and f.fetch_external_import is not None
+            and not external_state.get("cancelled")
+        ):
+            imp = _read_external_import(f, ptid, external_record_id)
+            if refresh_external_values(f, s, imp).changes:
+                raise HTTPException(
+                    409,
+                    "i-MEDIC の予定が変更されています。内容を確認して保存し直してから印刷してください。",
+                )
         snap = s["imedic_snapshot"]
         basic = dict(snap.get("basic", {}))
         if f.current_basic_fields:
@@ -3156,6 +3281,7 @@ def _register_form_routes(slug: str, form_key: str) -> None:
 
     def external_record_of(ptid: int, summary_id: int) -> tuple[dict[str, Any] | None, str | None]:
         """i-MEDIC の予定に結びついた保存済みの記録と、その予定の ID。記録が無ければ (None, None)。"""
+        f = _form(form_key)
         s = _owned(f, ptid, summary_id)
         if not s:
             return None, None
@@ -3168,6 +3294,7 @@ def _register_form_routes(slug: str, form_key: str) -> None:
     # i-MEDIC の予定の状態（取消など）の読み込み、連絡文・検証はカレンダーのポップアップと同じになる。
     # カレンダーの印（external_calendar_key）は渡さない。画面の作りはポップアップと同じで、「閉じる」だけが無い。
     def edit_external(request: Request, ptid: int, summary_id: int):
+        f = _form(form_key)
         s, record_id = external_record_of(ptid, summary_id)
         if s is None:
             return _to_resident(ptid)
@@ -3177,6 +3304,7 @@ def _register_form_routes(slug: str, form_key: str) -> None:
         )
 
     async def update_external(request: Request, ptid: int, summary_id: int):
+        f = _form(form_key)
         s, record_id = external_record_of(ptid, summary_id)
         if s is None:
             return _to_resident(ptid)
