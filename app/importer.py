@@ -1008,6 +1008,13 @@ def fetch_discharge_calendar(start_date: dt.date, end_date: dt.date) -> list[dic
     )
 
 
+def fetch_daycare_calendar(start_date: dt.date, end_date: dt.date) -> list[dict[str, Any]]:
+    """表示月のデイケア開始・終了予定を i-MEDIC から都度読む。"""
+    return db.imedic_query(
+        "calendar_daycare.sql", start_date=start_date, end_date=end_date,
+    )
+
+
 def fetch_transport_schedules(
     start_date: dt.date, end_date: dt.date, keys: list[tuple[int, str]],
 ) -> dict[tuple[int, str], dict[str, Any]]:
