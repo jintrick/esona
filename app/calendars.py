@@ -107,7 +107,8 @@ CALENDARS: dict[str, AnyCalendarDefinition] = {
         key="discharges", title="退所カレンダー", form_key="discharge_contact", record_id_field="rireki_id",
     ),
     "daycare": ImedicCalendarDefinition(
-        key="daycare", title="デイケアカレンダー",
+        key="daycare", title="デイケアカレンダー", form_key="daycare_start", record_id_field="rireki_id",
+        has_deleted_switch=True,
     ),
     "transport": DaysCalendarDefinition(key="transport", title="送迎予定表"),
 }

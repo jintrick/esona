@@ -29,6 +29,8 @@ def _load_development_environment(app_root: Path) -> None:
 _load_development_environment(Path(__file__).resolve().parent.parent)
 
 from app import access_reader, batch_log, db, importer, store
+
+_HISTORY_LOOKUPS = {"admission_history", "daycare_history"}
 from app.doctype import FORM_DEFINITIONS
 from app.forms.access_migration import (
     AccessChoiceGroup,
@@ -204,7 +206,7 @@ def _read_specs(
                 raise RuntimeError(f"{migration.primary_table}のフロアか日付が帳票の項目にありません。")
         elif not migration.patient_number_column:
             raise RuntimeError(f"{migration.primary_table}の対応表に利用者IDの列がありません。")
-        if migration.lookup.kind == "admission_history":
+        if migration.lookup.kind in _HISTORY_LOOKUPS:
             if not migration.lookup.date_field or not migration.lookup.cancelled_column:
                 raise RuntimeError(f"{migration.primary_table}のi-MEDIC照合条件が不足しています。")
             if migration.lookup.date_field not in form.schema.all_fields:
@@ -260,8 +262,8 @@ def _source_identifier(raw: Any) -> str:
     return "(空欄)" if raw is None or not str(raw).strip() else str(raw).strip()
 
 
-def _source_id(raw: str | int, table: str) -> str:
-    return f"legacy:{table}:{raw}"
+def _source_id(raw: str | int, table: str, prefix: str = "") -> str:
+    return f"legacy:{table}:{prefix}:{raw}" if prefix else f"legacy:{table}:{raw}"
 
 
 def _clean_text(raw: Any, label: str, max_length: int | None) -> str | None:
@@ -370,7 +372,10 @@ def _convert_column(
         max_length = source.max_length if source.max_length is not None else field.maxlen
         return _clean_text(raw, label, max_length), None
     if source.converter == "boolean":
-        return _boolean_value(raw, source.column), None
+        value = _boolean_value(raw, source.column)
+        if value is not None and source.boolean_labels:
+            return (source.boolean_labels[0] if value else source.boolean_labels[1]), None
+        return value, None
     if source.converter == "date" or source.converter == "datetime_date":
         value = _date_value(raw, label)
         if value is None and source.required:
@@ -684,6 +689,18 @@ def normalize_row(
             extra_field, extra_value = additional
             values[extra_field] = extra_value
 
+    for group in migration.weekday_bits:
+        selected: list[str] = []
+        for column, choice_value in group.columns:
+            raw = source_row.get(column)
+            if raw is None or raw == "":
+                continue
+            if isinstance(raw, bool) or not isinstance(raw, int):
+                raise RowRejected(f"{column}の形式不正")
+            if raw & group.bit:
+                selected.append(choice_value)
+        values[group.field] = selected or None
+
     for split in migration.split_columns:
         raw = source_row.get(split.column)
         if raw is None or (isinstance(raw, str) and not raw.strip()):
@@ -736,7 +753,7 @@ def normalize_row(
         raise RowRejected("作成日時と最終更新日時の順序不正")
 
     cancelled = None
-    if migration.lookup.kind == "admission_history":
+    if migration.lookup.kind in _HISTORY_LOOKUPS:
         cancelled = _boolean_value(
             source_row.get(migration.lookup.cancelled_column or ""), "キャンセル",
         )
@@ -778,7 +795,7 @@ def normalize_row(
             raise RowRejected(reason or migration.validation_fallback_reason)
 
     return {
-        "source_id": _source_id(access_id, migration.primary_table),
+        "source_id": _source_id(access_id, migration.primary_table, migration.source_id_prefix),
         "source_identifier": _source_identifier(source_row.get(migration.access_id_column)),
         "access_id": access_id,
         "access_patient_number": patient_number,
@@ -862,7 +879,7 @@ def plan_migration(
             access_id = None
         is_existing = (
             access_id is not None
-            and _source_id(access_id, migration.primary_table) in existing_source_ids
+            and _source_id(access_id, migration.primary_table, migration.source_id_prefix) in existing_source_ids
         )
         if is_existing and rule.phase == "source":
             already_imported += 1
@@ -908,7 +925,7 @@ def plan_migration(
                 rejects[AMBIGUOUS_PATIENT_NUMBER] += 1
             continue
         record["ptid"] = matches[0]
-        if migration.lookup.kind == "admission_history":
+        if migration.lookup.kind in _HISTORY_LOOKUPS:
             date_field = migration.lookup.date_field
             record["record_key"] = (
                 record["ptid"],
@@ -954,7 +971,7 @@ def _patient_numbers(
             if (
                 migration.duplicate_rule.phase == "source"
                 and access_id is not None
-                and _source_id(access_id, migration.primary_table) in existing_source_ids
+                and _source_id(access_id, migration.primary_table, migration.source_id_prefix) in existing_source_ids
             ):
                 continue
             try:
@@ -973,9 +990,12 @@ def _date_key(raw_date: Any) -> dt.date:
 
 
 def _candidate_key(record: dict[str, Any]) -> tuple[int, dt.date, bool]:
+    raw_date = record.get("admission_date")
+    if raw_date is None:
+        raw_date = record["start_date"]
     return (
         int(record["ptid"]),
-        _date_key(record["admission_date"]),
+        _date_key(raw_date),
         bool(record["is_cancelled"]),
     )
 
@@ -1013,13 +1033,14 @@ def _records_for_lookup(
     migration: AccessMigration,
     plan: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    if migration.lookup.kind != "admission_history":
+    if migration.lookup.kind not in _HISTORY_LOOKUPS:
         return []
     date_field = migration.lookup.date_field
+    date_key = "admission_date" if migration.lookup.kind == "admission_history" else "start_date"
     return [
         {
             "ptid": row["ptid"],
-            "admission_date": _date_key(row["values"][date_field]),
+            date_key: _date_key(row["values"][date_field]),
             "cancelled": row["cancelled"],
         }
         for row in plan["records"]
@@ -1046,11 +1067,15 @@ def _resolve_lookups(
 
     for item in prepared:
         migration = item["migration"]
-        if migration.lookup.kind != "admission_history":
+        if migration.lookup.kind not in _HISTORY_LOOKUPS:
             continue
         records = _records_for_lookup(migration, item["plan"])
         try:
-            candidates = importer.fetch_admission_import_candidates(records)
+            candidates = (
+                importer.fetch_admission_import_candidates(records)
+                if migration.lookup.kind == "admission_history"
+                else importer.fetch_daycare_import_candidates(records)
+            )
         except Exception as error:
             raise RuntimeError(
                 f"i-MEDICで{migration.primary_table}の予定を確認できませんでした。何も書き込みません。"
@@ -1075,6 +1100,7 @@ def _prepare_preview(
     existing_source_ids: set[str],
     existing_external_keys: set[tuple[int, str]],
     existing_floor_days: set[tuple[str, dt.date]] = frozenset(),
+    form_title: str = "入所連絡票",
 ) -> dict[str, Any]:
     rejects: Counter[str] = Counter(plan["rejects"])
     warnings: Counter[str] = Counter(plan.get("warnings", {}))
@@ -1096,7 +1122,7 @@ def _prepare_preview(
             if imported is None:
                 rejects["i-MEDIC利用者ID不一致"] += 1
                 continue
-        elif migration.lookup.kind == "admission_history":
+        elif migration.lookup.kind in _HISTORY_LOOKUPS:
             record_ids = lookup.get("candidates", {}).get(row["record_key"], [])
             if not record_ids:
                 reason = lookup.get("reasons", {}).get(row["record_key"], "i-MEDICに結び付かない")
@@ -1109,7 +1135,7 @@ def _prepare_preview(
             matched_candidates += 1
             external_record_id = record_ids[0]
         if external_record_id is not None and (row["ptid"], external_record_id) in existing_external_keys:
-            rejects["アプリに既に入所連絡票がある"] += 1
+            rejects[f"アプリに既に{form_title}がある"] += 1
             continue
         candidate = dict(row)
         candidate["imported"] = imported
@@ -1135,7 +1161,7 @@ def _build_saved_rows(
     saved_rows = []
     total = len(preview["rows"])
     external_imports = {}
-    if migration.lookup.kind == "admission_history":
+    if migration.lookup.kind in _HISTORY_LOOKUPS:
         if form.fetch_external_imports is None:
             raise RuntimeError(f"{migration.primary_table}の外部予定取込関数が帳票定義にありません。")
         external_imports = form.fetch_external_imports(
@@ -1145,13 +1171,18 @@ def _build_saved_rows(
         if progress is not None:
             progress(index, total)
         imported = row["imported"]
-        if migration.lookup.kind == "admission_history":
+        if migration.lookup.kind in _HISTORY_LOOKUPS:
             imported = external_imports[(int(row["ptid"]), str(row["external_record_id"]))]
             if bool(imported.external_state.get("cancelled")) is not row["cancelled"]:
                 raise RuntimeError("移行中にi-MEDICの予定状態が変わりました。最初から再実行してください。")
 
         values = dict(row["values"])
         provenance = restore_calculated_fields(form, values, imp=imported)
+        for group in migration.weekday_bits:
+            if group.only_when is not None:
+                cond_field, cond_values = group.only_when
+                if values.get(cond_field) not in cond_values:
+                    values[group.field] = None
         external_state = getattr(imported, "external_state", {}) if imported else {}
         values = form.prepare_external_input(values, external_state)
         values = form.prepare_input(values)
@@ -1276,7 +1307,7 @@ def run(
     ))
 
     source_ids = sorted({
-        _source_id(access_id, migration.primary_table)
+        _source_id(access_id, migration.primary_table, migration.source_id_prefix)
         for _form, migration in definitions
         for source in tables[migration.primary_table]
         for access_id in [_valid_access_id(source.get(migration.access_id_column), migration)]
@@ -1343,7 +1374,7 @@ def run(
     external_keys_by_form: dict[str, list[tuple[int, str]]] = {}
     for item in prepared:
         migration = item["migration"]
-        if migration.lookup.kind != "admission_history":
+        if migration.lookup.kind not in _HISTORY_LOOKUPS:
             continue
         candidates = item["lookup"].get("candidates", {})
         keys = {
@@ -1386,6 +1417,7 @@ def run(
             existing_source_ids,
             existing_external_by_form.get(form.key, set()),
             existing_floor_days_by_form.get(form.key, set()),
+            form_title=form.title,
         )
         try:
             item["rows_to_save"] = _build_saved_rows(
@@ -1411,7 +1443,7 @@ def run(
                     rows_to_save,
                     form.key,
                     conflict_target=(
-                        "all_unique_constraints" if migration.lookup.kind == "admission_history"
+                        "all_unique_constraints" if migration.lookup.kind in _HISTORY_LOOKUPS
                         else "floor_day" if migration.lookup.kind == "floor_day"
                         else "access_source_id"
                     ),

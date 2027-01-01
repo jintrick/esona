@@ -340,10 +340,22 @@ i-MEDIC の処置記録（btbl_syoti など）は、定期的な処置の割り�
 
 `legacy/excel/Calendar/CalendarDC.xlsm` によるデイケアの開始・終了予定の月カレンダー表示（`sql/calendar_daycare.sql`、`app/importer.py` の `fetch_daycare_calendar`）。開くたびに i-MEDIC から読み取り、結果は保持しない。
 
-- 対象データ: `ktbl_riyorireki` のうち `syurui_cd` が `16`（通所リハ）・`66`（介護予防通所リハ）で `del_flg = 0` の記録の開始日 `date_s` と終了日 `date_e`。
+- 対象データ: `ktbl_riyorireki` のうち `syurui_cd` が `16`（通所リハ）・`66`（介護予防通所リハ）で `del_flg = 0` の記録の開始日 `date_s` と終了日 `date_e`。開始予定については削除済み（`del_flg <> 0`）も取得し、切り替え表示時にのみ表示する。
 - 除外条件:
-  - 削除済みの記録（`del_flg <> 0`）。
+  - 終了予定の削除済み記録（`del_flg <> 0`）。
   - 利用中を表す番兵値 `3000-01-01` の終了日。
   - 要介護と要支援の切り替わり（異なる `syurui_cd` 間で、終了日の当日または翌日に次の利用が始まる場合の終了と開始）。
 - 表示項目: 開始・終了の種別（`[開始]` / `[終了]`）と利用者氏名（`tbl_ptinf.pt_name`）。
+
+### 通所連絡票（開始）（Issue #405）
+
+- 帳票キー: `daycare_start`（`app/doctype/daycare_start/daycare_start.py`）。開始予定（`event_type = 'start'`）の `rireki_id` に結び付ける。終了予定（`event_type = 'end'`）は表示のみとし、編集リンクを付けない。
+- i-MEDIC 取り込み項目（`sql/daycare_start_imports.sql`、`sql/daycare_start_schedule.sql`、`app/importer.py` の `fetch_daycare_start_imports`）:
+  - 利用者ID・氏名・フリガナ・要介護度・要介護度段階（`date_s` 時点の有効値）、利用開始日（`date_s`）、サービス種別（`syurui_cd` が `16` は通所リハ、`66` は介護予防通所リハ）。
+  - 利用する曜日: 利用開始日から 4 週間以内の月〜土の予定（`ktbl_riyo_head`、`del_flg = 0`、日割り `662112`・`662122` 除外、自施設事業所のみ）。
+  - 入浴する曜日（要介護のみ）: 同期間の `ktbl_riyo_data` の入浴介助加算（`165301`・`165302`・`165303`、`del_flg = 0`）。要支援の場合は i-MEDIC に登録項目が無いため、esona 側で入力する。
+- Access `通所` テーブルからの移行:
+  - `利用開始日` がある行を対象とし、`(ptid, 利用開始日, キャンセル)` で i-MEDIC の `ktbl_riyorireki`（`16`・`66`）が 1 件に定まる行のみ移行する（`sql/daycare_import_candidates.sql`）。
+  - `access_source_id` は `legacy:通所:start:<ID>` とし、3 回目の終了記録移行と衝突しないようにする。
+  - `新規`（種別）、`診察日`（時刻のみ）、`月`〜`土` のビット 16（迎え）・ビット 32（送り）および要支援のみのビット 8（入浴）、`入浴種別`、`備考`、`キャンセル理由`、`last_update`（記載日）を移行する。`重度療養加算` は 4 項目の区別ができず記録も 0 件のため移行しない。
 

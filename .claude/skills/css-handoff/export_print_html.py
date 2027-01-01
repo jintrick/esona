@@ -71,6 +71,32 @@ def fake_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
         if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
             return [{**record, "record_id": str(record["rireki_id"])}]
         return []
+    if sql_file == "daycare_start_imports.sql":
+        record = _CURRENT_IMEDIC.get("record")
+        if not record:
+            return []
+        wanted = (str(record.get("ptid")), str(record.get("rireki_id")))
+        pairs = zip(params.get("ptids") or (), params.get("record_ids") or ())
+        if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
+            return [{**record, "record_id": str(record["rireki_id"]), "is_cancelled": bool(record.get("is_cancelled"))}]
+        return []
+    if sql_file == "daycare_start_schedule.sql":
+        record = _CURRENT_IMEDIC.get("record")
+        schedule = _CURRENT_IMEDIC.get("schedule") or {}
+        if not record:
+            return []
+        weekday_numbers = {"月": 1, "火": 2, "水": 3, "木": 4, "金": 5, "土": 6}
+        use_days = schedule.get("use_weekdays") or ()
+        bath_days = set(schedule.get("imedic_bathing_weekdays") or ())
+        return [
+            {
+                "ptid": int(record["ptid"]),
+                "start_date": record["date_s"],
+                "weekday": weekday_numbers[w],
+                "has_bathing": w in bath_days,
+            }
+            for w in use_days if w in weekday_numbers
+        ]
     if sql_file == "discharge_record.sql":
         record = _CURRENT_IMEDIC.get("record")
         if record and (str(record.get("ptid")), str(record.get("rireki_id"))) == (

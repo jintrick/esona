@@ -238,13 +238,13 @@
 {%- endmacro %}
 
 {# 帳票入力欄。帳票定義に従い、同じ選択肢・入力・計算表示を共通で描画する。 #}
-{% macro field_control(f, v, inactive=false, time_suggestion=none, value_suggestion=none) -%}
+{% macro field_control(f, v, inactive=false, time_suggestion=none, value_suggestion=none, disabled_options=()) -%}
   {% set option_label = f.option_label if f.option_label is defined else none %}
   {% if f.kind == "calculated" %}
     {% if f.unit %}
-    {% call with_unit(f.unit) %}<span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}" data-ui="field_control">{{ v or "" }}</span>{% endcall %}
+    {% call with_unit(f.unit) %}<span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}"{% if f.any_checked_text %} data-any-checked-fields="{{ f.any_checked_text[0]|tojson|forceescape }}" data-any-checked-text="{{ f.any_checked_text[1] }}"{% endif %} data-ui="field_control">{{ v or "" }}</span>{% endcall %}
     {% else %}
-    <span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}" data-ui="field_control">{{ v or "" }}</span>
+    <span class="calculated-value" id="f_{{ f.key }}" data-calculated="{{ f.key }}"{% if f.any_checked_text %} data-any-checked-fields="{{ f.any_checked_text[0]|tojson|forceescape }}" data-any-checked-text="{{ f.any_checked_text[1] }}"{% endif %} data-ui="field_control">{{ v or "" }}</span>
     {% endif %}
   {% elif f.kind == "textarea" %}
     <textarea class="input input--paragraph" id="f_{{ f.key }}" name="{{ f.key }}" rows="{{ f.rows or [3, [f.maxlen // 110, 9]|min]|max }}"{% if f.maxlen %} maxlength="{{ f.maxlen }}" data-count{% endif %}{% if f.rows %} data-autogrow{% endif %}{% if inactive %} disabled{% endif %} data-ui="field_control">{{ v or "" }}</textarea>
@@ -275,14 +275,16 @@
   {% elif f.kind == "choice" %}
     <span class="choices" role="radiogroup" data-ui="field_control">
     {% for o in f.options %}
-      <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>{{ option_label(o) if option_label else o }}</span></label>
+      <label class="pill"><input type="radio" name="{{ f.key }}" value="{{ o }}"{% if v == o %} checked{% endif %}{% if f.inactive_when %} data-inactive-when="{{ f.inactive_when }}"{% if f.inactive_values %} data-inactive-values="{{ f.inactive_values|tojson|forceescape }}"{% endif %}{% endif %}{% if inactive %} disabled{% endif %}><span>{{ option_label(o) if option_label else o }}</span></label>
     {% endfor %}
-      <label class="pill pill--clear"><input type="radio" name="{{ f.key }}" value=""{% if not v %} checked{% endif %}{% if inactive %} disabled{% endif %}><span>未選択</span></label>
+      <label class="pill pill--clear"><input type="radio" name="{{ f.key }}" value=""{% if not v %} checked{% endif %}{% if f.inactive_when %} data-inactive-when="{{ f.inactive_when }}"{% if f.inactive_values %} data-inactive-values="{{ f.inactive_values|tojson|forceescape }}"{% endif %}{% endif %}{% if inactive %} disabled{% endif %}><span>未選択</span></label>
     </span>
   {% elif f.kind == "multi" %}
     <span class="choices" data-ui="field_control">
     {% for o in f.options %}
-      <label class="pill"><input type="checkbox" name="{{ f.key }}" value="{{ o }}"{% if v and o in v %} checked{% endif %}{% if f.exclusive_options and o in f.exclusive_options %} data-exclusive-option{% endif %}{% if inactive %} disabled{% endif %}><span>{{ option_label(o) if option_label else o }}</span></label>
+      {% set opt_disabled = inactive or (o in disabled_options) %}
+      <label class="pill"><input type="checkbox" name="{{ f.key }}" value="{{ o }}"{% if v and o in v %} checked{% endif %}{% if f.exclusive_options and o in f.exclusive_options %} data-exclusive-option{% endif %}{% if opt_disabled %} disabled{% endif %}><span>{{ option_label(o) if option_label else o }}</span></label>
+      {% if not inactive and o in disabled_options and v and o in v %}<input type="hidden" name="{{ f.key }}" value="{{ o }}">{% endif %}
     {% endfor %}
     </span>
   {% elif f.kind == "check" %}

@@ -80,6 +80,8 @@ class FieldDefinition:
     option_labels: tuple[tuple[str, str], ...] = ()
     # 可変行（kind="rows"）の1行分の欄。値は、行の辞書（欄のキー → 値）の並びになる。
     row_fields: tuple[FieldDefinition, ...] = ()
+    # 指定したチェック項目のうち1つ以上が選択されているとき、計算表示欄に出す文言（(項目キーの組, 文言)）。
+    any_checked_text: tuple[tuple[str, ...], str] | None = None
 
     def __post_init__(self) -> None:
         self._check_row_fields()

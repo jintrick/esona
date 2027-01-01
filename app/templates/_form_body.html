@@ -37,7 +37,7 @@
         {% if not single and f.kind != "check" and not f.option_groups %}<label class="field-label" for="f_{{ f.key }}">{{ f.short or f.label }}</label>{% endif %}
         <div class="form-field__controls">
           {#- 可変行は、行の中の欄と誤りを ui.form_rows が出す。 #}
-          {% if f.kind == "rows" %}{{ ui.form_rows(row_sets[f.key]) }}{% else %}{{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none) }}{% endif %}
+          {% if f.kind == "rows" %}{{ ui.form_rows(row_sets[f.key]) }}{% else %}{{ ui.field_control(f, v, f.key in inactive_fields, f.time_suggestion(values) if f.time_suggestion else none, f.value_suggestion(values) if f.value_suggestion else none, disabled_options.get(f.key, ())) }}{% endif %}
           {% for action in f.actions %}{{ render_action(action, values, ui, wizard_enabled, rendered_field_keys) }}{% endfor %}
           {% if src == 'prev' %}{{ ui.button("確認", kind="small", attrs='data-confirm title="前回の値のままでよければ押してください"') }}{% endif %}
         </div>

@@ -1651,7 +1651,7 @@ def test_daycare_calendar_matches_imedic_records(client):
     page = client.get("/calendars/daycare")
     assert page.status_code == 200
     page_soup = _soup(page.text)
-    assert page_soup.select_one("[data-calendar-show-deleted]") is None
+    assert page_soup.select_one("[data-calendar-show-deleted]") is not None
     assert page_soup.select_one("[data-calendar-create]") is None
     assert client.get("/calendars/daycare/new").status_code == 404
 
@@ -1718,9 +1718,12 @@ def test_daycare_calendar_matches_imedic_records(client):
             assert any(kind in entry and name in entry for entry in day_entries)
 
     soup = _soup(response.text)
-    assert soup.select("[data-calendar-edit]") == []
-    assert soup.select("li[data-calendar-deleted]") == []
-    assert rendered.hidden_entries == []
+    # 開始予定には編集リンクが付き、終了予定には付かない
+    for entry in soup.select("li.calendar-entry"):
+        if "[終了]" in entry.get_text():
+            assert entry.select_one("[data-calendar-edit]") is None
+        elif "[開始]" in entry.get_text():
+            assert entry.select_one("[data-calendar-edit]") is not None
 
     sentinel_month = _calendar_grid(client.get("/calendars/daycare/month?month=3000-01").text)
     assert all(not entries for entries in sentinel_month.entries.values())
@@ -1808,17 +1811,18 @@ def test_daycare_calendar_sql_excludes_transitions_deleted_and_sentinel(monkeypa
         actual = importer.fetch_daycare_calendar(dt.date(2026, 8, 1), dt.date(2026, 9, 1))
 
     assert [
-        (int(r["ptid"]), int(r["rireki_id"]), r["event_type"], r["calendar_date"], r["resident_name"])
+        (int(r["ptid"]), int(r["rireki_id"]), r["event_type"], r["calendar_date"], r["resident_name"], bool(r["is_cancelled"]))
         for r in actual
     ] == [
-        (9101, 1, "start", dt.date(2026, 8, 3), "利用者A"),
-        (9101, 1, "end", dt.date(2026, 8, 5), "利用者A"),
-        (9102, 2, "start", dt.date(2026, 8, 6), "利用者B"),
-        (9104, 5, "start", dt.date(2026, 8, 10), "利用者D"),
-        (9107, 10, "end", dt.date(2026, 8, 17), "利用者G"),
-        (9107, 11, "start", dt.date(2026, 8, 19), "利用者G"),
-        (9108, 12, "end", dt.date(2026, 8, 21), "利用者H"),
-        (9108, 13, "start", dt.date(2026, 8, 22), "利用者H"),
+        (9101, 1, "start", dt.date(2026, 8, 3), "利用者A", False),
+        (9101, 1, "end", dt.date(2026, 8, 5), "利用者A", False),
+        (9102, 2, "start", dt.date(2026, 8, 6), "利用者B", False),
+        (9103, 3, "start", dt.date(2026, 8, 7), "利用者C", True),
+        (9104, 5, "start", dt.date(2026, 8, 10), "利用者D", False),
+        (9107, 10, "end", dt.date(2026, 8, 17), "利用者G", False),
+        (9107, 11, "start", dt.date(2026, 8, 19), "利用者G", False),
+        (9108, 12, "end", dt.date(2026, 8, 21), "利用者H", False),
+        (9108, 13, "start", dt.date(2026, 8, 22), "利用者H", False),
     ]
 
 

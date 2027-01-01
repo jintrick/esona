@@ -31,6 +31,7 @@ ACCESS_FORM_INVENTORY = {
     "nurse_info": ("看護師情報提供書",),
     "daily_log": ("日次レポート",),
     "discharge_contact": None,
+    "daycare_start": ("通所",),
 }
 
 # Access tables known to contain records whose esona forms have not been added.
