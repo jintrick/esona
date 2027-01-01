@@ -114,7 +114,6 @@ def refresh_external_values(
     saved_raw = dict(summary.get("field_values") or {})
     saved_comparable_values = dict(saved_raw)
     restore_calculated_fields(form, saved_comparable_values, summary=dict(summary))
-    saved_basic = ((summary.get("imedic_snapshot") or {}).get("basic") or {})
 
     refreshed_values = dict(current_values if current_values is not None else saved_raw)
     imp_provenance = restore_calculated_fields(form, refreshed_values, imp=imp)
@@ -126,12 +125,6 @@ def refresh_external_values(
     changes: list[ExternalChange] = []
     for field in form.fields:
         if field.kind != "calculated" or not field.input_visible or field.key not in form.source_keys:
-            continue
-        fallback_key = form.snapshot_basic_fallbacks.get(field.key)
-        existed_in_saved = (field.key in saved_raw) or (
-            fallback_key is not None and fallback_key in saved_basic
-        )
-        if not existed_in_saved:
             continue
         before_val = saved_comparable_values.get(field.key)
         after_val = refreshed_values.get(field.key)

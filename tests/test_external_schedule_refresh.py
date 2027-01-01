@@ -358,14 +358,16 @@ def test_discharge_contact_fullscreen_mid_wizard_recheck_and_unreadable_errors(c
 
 
 def test_no_false_positive_for_format_differences_or_missing_legacy_keys(client, monkeypatch, cleanup):
+    state = {"destination_name": ""}
     _patch_form(
         monkeypatch,
         "discharge_contact",
         lambda p, _r: _discharge_imported(
-            ptid=p, discharge_date="2026-12-10", discharge_time="10:30", destination_name="架空病院",
+            ptid=p, discharge_date="2026-12-10", discharge_time="10:30",
+            destination_name=state["destination_name"],
         ),
     )
-    # 項目追加前の古い記録や書式差（resident_id が int、時刻が HH:MM:SS、destination_name キー無し）を保存する。
+    # 書式差（resident_id が int、時刻が HH:MM:SS）と欠落キー（destination_name 無し）を持つ記録を保存する。
     summary_id = store.create(
         "discharge_contact",
         9403,
@@ -385,9 +387,21 @@ def test_no_false_positive_for_format_differences_or_missing_legacy_keys(client,
     )
     cleanup.append(summary_id)
 
+    # 最新値も空であれば、欠落キーと書式差は変更なしと判定され、コピー・印刷ができる。
     reopened = client.get(f"/discharge_contact/9403/{summary_id}")
     assert reopened.status_code == 200
     soup = BeautifulSoup(reopened.text, "html.parser")
     assert soup.select_one("[data-external-changes-notice]") is None
     assert soup.select_one("textarea[data-copy-text]") is not None
     assert client.get(f"/discharge_contact/9403/{summary_id}/print").status_code == 200
+
+    # 保存記録に無い項目でも i-MEDIC に値があれば変更ありと判定し、再保存までコピー・印刷を抑止する。
+    state["destination_name"] = "架空病院"
+    changed = client.get(f"/discharge_contact/9403/{summary_id}")
+    assert changed.status_code == 200
+    csoup = BeautifulSoup(changed.text, "html.parser")
+    notice = csoup.select_one("[data-external-changes-notice]")
+    assert notice is not None
+    assert "架空病院" in notice.text
+    assert csoup.select_one("textarea[data-copy-text]") is None
+    assert client.get(f"/discharge_contact/9403/{summary_id}/print").status_code == 409
