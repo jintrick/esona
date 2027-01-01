@@ -1324,6 +1324,14 @@ def _calendar_data(
                     *([row["resident_name"]] if row.get("resident_name") else []),
                     *([discharge_time] if discharge_time else []),
                 ]
+        elif definition.key == "daycare":
+            rows = importer.fetch_daycare_calendar(month_start, next_month)
+            for row in rows:
+                kind = "開始" if row.get("event_type") == "start" else "終了"
+                row["calendar_parts"] = [
+                    f"[{kind}]",
+                    *([row["resident_name"]] if row.get("resident_name") else []),
+                ]
         else:
             raise HTTPException(500, "カレンダーの取得先が未定義です。")
         for row in rows:

@@ -11,6 +11,7 @@ import re
 import subprocess
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from itertools import groupby
 from pathlib import Path
@@ -1633,6 +1634,242 @@ def test_discharge_calendar_reflects_updated_date_and_removal_on_reload(client, 
     current_rows.clear()
     removed = _calendar_grid(client.get("/calendars/discharges/month?month=2026-12").text)
     assert removed.entries["2026年12月12日"] == []
+
+
+def test_daycare_calendar_matches_imedic_records(client):
+    assert db.config.imedic_db().name == "imedic_dev"
+
+    home = _soup(client.get("/home/0").text)
+    assert home.select_one('a[href="/calendars/daycare"]') is not None
+
+    index = _soup(client.get("/calendars/").text)
+    assert index.select_one('a[href="/calendars/daycare"]') is not None
+
+    icons = _soup(client.get("/settings/icons").text)
+    assert icons.select_one("tr#item-calendar_daycare") is not None
+
+    page = client.get("/calendars/daycare")
+    assert page.status_code == 200
+    page_soup = _soup(page.text)
+    assert page_soup.select_one("[data-calendar-show-deleted]") is None
+    assert page_soup.select_one("[data-calendar-create]") is None
+    assert client.get("/calendars/daycare/new").status_code == 404
+
+    start_date = dt.date(2026, 8, 1)
+    end_date = dt.date(2026, 9, 1)
+    with db.imedic_cursor() as cur:
+        cur.execute(
+            """
+            SELECT r.ptid, r.rireki_id, r.syurui_cd, r.date_s, r.date_e,
+                   COALESCE(NULLIF(BTRIM(p.pt_name), ''), '') AS resident_name
+            FROM ktbl_riyorireki r
+            JOIN tbl_ptinf p ON p.ptid = r.ptid
+            WHERE r.syurui_cd IN ('16', '66')
+              AND r.del_flg = 0
+            """,
+        )
+        all_daycare = [dict(row) for row in cur.fetchall()]
+
+    by_ptid: dict[int, list[dict]] = {}
+    for row in all_daycare:
+        by_ptid.setdefault(int(row["ptid"]), []).append(row)
+
+    sentinel = dt.date(3000, 1, 1)
+    expected_events: list[tuple[dt.date, str, str]] = []
+    for row in all_daycare:
+        peers = by_ptid[int(row["ptid"])]
+        if start_date <= row["date_s"] < end_date:
+            is_switched_start = any(
+                other["syurui_cd"] != row["syurui_cd"]
+                and other["date_e"] < sentinel
+                and other["date_e"] <= row["date_s"] <= other["date_e"] + dt.timedelta(days=1)
+                for other in peers
+            )
+            if not is_switched_start:
+                expected_events.append((row["date_s"], "開始", row["resident_name"]))
+        if row["date_e"] < sentinel and start_date <= row["date_e"] < end_date:
+            is_switched_end = any(
+                other["syurui_cd"] != row["syurui_cd"]
+                and row["date_e"] <= other["date_s"] <= row["date_e"] + dt.timedelta(days=1)
+                for other in peers
+            )
+            if not is_switched_end:
+                expected_events.append((row["date_e"], "終了", row["resident_name"]))
+
+    assert expected_events
+
+    response = client.get("/calendars/daycare/month?month=2026-08")
+    assert response.status_code == 200
+    rendered = _calendar_grid(response.text)
+
+    expected_counts_by_day: dict[str, int] = {}
+    expected_by_day: dict[str, list[tuple[str, str]]] = {}
+    for event_date, kind, name in expected_events:
+        day_label = event_date.strftime("%Y年%m月%d日")
+        expected_counts_by_day[day_label] = expected_counts_by_day.get(day_label, 0) + 1
+        expected_by_day.setdefault(day_label, []).append((kind, name))
+
+    actual_counts_by_day = {day: len(entries) for day, entries in rendered.entries.items() if entries}
+    assert actual_counts_by_day == expected_counts_by_day
+
+    for day_label, expected_items in expected_by_day.items():
+        day_entries = rendered.entries[day_label]
+        for kind, name in expected_items:
+            assert any(kind in entry and name in entry for entry in day_entries)
+
+    soup = _soup(response.text)
+    assert soup.select("[data-calendar-edit]") == []
+    assert soup.select("li[data-calendar-deleted]") == []
+    assert rendered.hidden_entries == []
+
+    sentinel_month = _calendar_grid(client.get("/calendars/daycare/month?month=3000-01").text)
+    assert all(not entries for entries in sentinel_month.entries.values())
+
+
+def test_daycare_calendar_sql_excludes_transitions_deleted_and_sentinel(monkeypatch):
+    with db.app_cursor() as cur:
+        cur.execute(
+            """
+            CREATE TEMP TABLE ktbl_riyorireki (
+                ptid numeric,
+                rireki_id numeric,
+                syurui_cd varchar,
+                date_s date,
+                date_e date,
+                del_flg numeric
+            ) ON COMMIT DROP
+            """
+        )
+        cur.execute(
+            """
+            CREATE TEMP TABLE tbl_ptinf (
+                ptid numeric,
+                pt_name varchar
+            ) ON COMMIT DROP
+            """
+        )
+        cur.executemany(
+            "INSERT INTO tbl_ptinf (ptid, pt_name) VALUES (%s, %s)",
+            [
+                (9101, "利用者A"),
+                (9102, "利用者B"),
+                (9103, "利用者C"),
+                (9104, "利用者D"),
+                (9105, "利用者E"),
+                (9106, "利用者F"),
+                (9107, "利用者G"),
+                (9108, "利用者H"),
+                (9109, "利用者I"),
+                (9110, "利用者J"),
+            ],
+        )
+        sentinel = dt.date(3000, 1, 1)
+        cur.executemany(
+            """
+            INSERT INTO ktbl_riyorireki (ptid, rireki_id, syurui_cd, date_s, date_e, del_flg)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            [
+                # 通常開始・終了
+                (9101, 1, "16", dt.date(2026, 8, 3), dt.date(2026, 8, 5), 0),
+                # 利用中番兵値 3000-01-01
+                (9102, 2, "66", dt.date(2026, 8, 6), sentinel, 0),
+                # 削除済み
+                (9103, 3, "16", dt.date(2026, 8, 7), dt.date(2026, 8, 8), 1),
+                # 削除済み行が隣接する有効行を消さない
+                (9104, 4, "16", dt.date(2026, 7, 31), dt.date(2026, 8, 9), 1),
+                (9104, 5, "66", dt.date(2026, 8, 10), sentinel, 0),
+                # 16 -> 66 当日切り替わり
+                (9105, 6, "16", dt.date(2026, 7, 1), dt.date(2026, 8, 11), 0),
+                (9105, 7, "66", dt.date(2026, 8, 11), sentinel, 0),
+                # 66 -> 16 翌日切り替わり
+                (9106, 8, "66", dt.date(2026, 7, 1), dt.date(2026, 8, 14), 0),
+                (9106, 9, "16", dt.date(2026, 8, 15), sentinel, 0),
+                # 16 -> 66 2日空き
+                (9107, 10, "16", dt.date(2026, 7, 1), dt.date(2026, 8, 17), 0),
+                (9107, 11, "66", dt.date(2026, 8, 19), sentinel, 0),
+                # 同一 syurui_cd 翌日
+                (9108, 12, "16", dt.date(2026, 7, 1), dt.date(2026, 8, 21), 0),
+                (9108, 13, "16", dt.date(2026, 8, 22), sentinel, 0),
+                # 他 syurui_cd '52'
+                (9109, 14, "52", dt.date(2026, 8, 23), dt.date(2026, 8, 25), 0),
+                # 月を跨ぐ切り替わり
+                (9110, 15, "16", dt.date(2026, 7, 1), dt.date(2026, 7, 31), 0),
+                (9110, 16, "66", dt.date(2026, 8, 1), dt.date(2026, 8, 31), 0),
+                (9110, 17, "16", dt.date(2026, 9, 1), sentinel, 0),
+            ],
+        )
+
+        @contextmanager
+        def _temp_imedic_cursor():
+            yield cur
+
+        monkeypatch.setattr(db, "imedic_cursor", _temp_imedic_cursor)
+        actual = importer.fetch_daycare_calendar(dt.date(2026, 8, 1), dt.date(2026, 9, 1))
+
+    assert [
+        (int(r["ptid"]), int(r["rireki_id"]), r["event_type"], r["calendar_date"], r["resident_name"])
+        for r in actual
+    ] == [
+        (9101, 1, "start", dt.date(2026, 8, 3), "利用者A"),
+        (9101, 1, "end", dt.date(2026, 8, 5), "利用者A"),
+        (9102, 2, "start", dt.date(2026, 8, 6), "利用者B"),
+        (9104, 5, "start", dt.date(2026, 8, 10), "利用者D"),
+        (9107, 10, "end", dt.date(2026, 8, 17), "利用者G"),
+        (9107, 11, "start", dt.date(2026, 8, 19), "利用者G"),
+        (9108, 12, "end", dt.date(2026, 8, 21), "利用者H"),
+        (9108, 13, "start", dt.date(2026, 8, 22), "利用者H"),
+    ]
+
+
+def test_daycare_calendar_reflects_updated_dates_on_reload(client, monkeypatch):
+    current_rows = [
+        {
+            "ptid": 421,
+            "rireki_id": 88001,
+            "event_type": "start",
+            "calendar_date": dt.date(2026, 12, 5),
+            "resident_name": "架空通所者",
+        },
+        {
+            "ptid": 421,
+            "rireki_id": 88001,
+            "event_type": "end",
+            "calendar_date": dt.date(2026, 12, 20),
+            "resident_name": "架空通所者",
+        },
+    ]
+    real_imedic_query = db.imedic_query
+
+    def fake_imedic_query(sql_file: str, **params):
+        if sql_file == "calendar_daycare.sql":
+            return [dict(row) for row in current_rows]
+        return real_imedic_query(sql_file, **params)
+
+    monkeypatch.setattr(db, "imedic_query", fake_imedic_query)
+
+    first = _calendar_grid(client.get("/calendars/daycare/month?month=2026-12").text)
+    assert len(first.entries["2026年12月05日"]) == 1
+    assert "開始" in first.entries["2026年12月05日"][0]
+    assert "架空通所者" in first.entries["2026年12月05日"][0]
+    assert len(first.entries["2026年12月20日"]) == 1
+    assert "終了" in first.entries["2026年12月20日"][0]
+    assert "架空通所者" in first.entries["2026年12月20日"][0]
+
+    current_rows[0] = {**current_rows[0], "calendar_date": dt.date(2026, 12, 12)}
+    current_rows[1] = {**current_rows[1], "calendar_date": dt.date(2026, 12, 25)}
+    moved = _calendar_grid(client.get("/calendars/daycare/month?month=2026-12").text)
+    assert moved.entries["2026年12月05日"] == []
+    assert moved.entries["2026年12月20日"] == []
+    assert len(moved.entries["2026年12月12日"]) == 1
+    assert "開始" in moved.entries["2026年12月12日"][0]
+    assert len(moved.entries["2026年12月25日"]) == 1
+    assert "終了" in moved.entries["2026年12月25日"][0]
+
+    current_rows.clear()
+    removed = _calendar_grid(client.get("/calendars/daycare/month?month=2026-12").text)
+    assert removed.entries["2026年12月12日"] == []
+    assert removed.entries["2026年12月25日"] == []
 
 
 def test_summary_basic_uses_care_certification_effective_on_admission_date():
