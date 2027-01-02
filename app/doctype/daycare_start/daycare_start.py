@@ -251,9 +251,10 @@ _DAYCARE_SLIP = (
         PrintNode("cell", identifier="daycare-contact-service", text="デイケア"),
         PrintNode("cell", identifier="daycare-contact-heading", children=(
             PrintNode("text", text="通所連絡票"),
-            PrintNode("text", text="（", when=_has_contact_category),
-            PrintNode("value", value_key="contact_category", when=_has_contact_category),
-            PrintNode("text", text="）", when=_has_contact_category),
+            PrintNode(
+                "value", identifier="daycare-contact-heading-kind", value_key="contact_category",
+                when=_has_contact_category,
+            ),
         )),
     )),
     PrintNode("row", identifier="daycare-contact-resident", children=(
@@ -269,10 +270,12 @@ _DAYCARE_SLIP = (
     )),
     PrintNode("row", identifier="daycare-contact-dates", children=(
         date_print_cell(
-            "daycare-contact-exam-date", "exam_date", "start_date", "診察日:", include_weekday=True,
+            "daycare-contact-exam-date", "exam_date", "start_date", "診察日:",
+            include_weekday=True, named_parts=("weekday",),
         ),
         date_print_cell(
-            "daycare-contact-start-date", "start_date", "start_date", "利用開始日：", include_weekday=True,
+            "daycare-contact-start-date", "start_date", "start_date", "利用開始日：",
+            include_weekday=True, named_parts=("weekday",),
         ),
     )),
     PrintNode("row", identifier="daycare-contact-exam-time-row", children=(
