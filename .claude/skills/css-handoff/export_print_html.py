@@ -80,6 +80,15 @@ def fake_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
         if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
             return [{**record, "record_id": str(record["rireki_id"]), "is_cancelled": bool(record.get("is_cancelled"))}]
         return []
+    if sql_file == "daycare_end_imports.sql":
+        record = _CURRENT_IMEDIC.get("record")
+        if not record:
+            return []
+        wanted = (str(record.get("ptid")), str(record.get("rireki_id")))
+        pairs = zip(params.get("ptids") or (), params.get("record_ids") or ())
+        if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
+            return [{**record, "record_id": str(record["rireki_id"])}]
+        return []
     if sql_file == "daycare_start_schedule.sql":
         record = _CURRENT_IMEDIC.get("record")
         schedule = _CURRENT_IMEDIC.get("schedule") or {}

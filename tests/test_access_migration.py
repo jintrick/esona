@@ -32,6 +32,7 @@ ACCESS_FORM_INVENTORY = {
     "daily_log": ("日次レポート",),
     "discharge_contact": None,
     "daycare_start": ("通所",),
+    "daycare_end": ("通所",),
 }
 
 # Access tables known to contain records whose esona forms have not been added.
@@ -46,7 +47,6 @@ UNIMPLEMENTED_ACCESS_REPORTS = (
     "看護処置状況_日",
     "採血表",
     "受診予定DC",
-    "通所",
     "LIFE_利用者情報",
 )
 

@@ -130,7 +130,7 @@ class AccessWeekdayBits:
 class AccessLookup:
     """Select an existing shared i-MEDIC import path for mapped rows."""
 
-    kind: Literal["resident", "admission_history", "daycare_history", "floor_day"] = "resident"
+    kind: Literal["resident", "admission_history", "daycare_history", "daycare_end_history", "floor_day"] = "resident"
     date_field: str | None = None
     cancelled_column: str | None = None
     # floor_day（利用者ではなくフロアと日付の記録）のフロアの項目。i-MEDIC の利用者は照合しない。

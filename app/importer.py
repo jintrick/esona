@@ -171,12 +171,23 @@ class DaycareStartImportKey:
     IMEDIC_BATHING_WEEKDAYS = "daycare_start_imedic_bathing_weekdays"
 
 
+class DaycareEndImportKey:
+    """通所連絡票（終了）で参照する i-MEDIC 項目。"""
+
+    RESIDENT_ID = "daycare_end_resident_id"
+    RESIDENT_NAME = "daycare_end_resident_name"
+    RESIDENT_KANA = "daycare_end_resident_kana"
+    END_DATE = "daycare_end_end_date"
+    END_REASON = "daycare_end_end_reason"
+
+
 RESIDENT_ID_IMPORT_KEYS = frozenset((
     VisitImportKey.RESIDENT_ID,
     AdmissionImportKey.RESIDENT_ID,
     WaitingListImportKey.RESIDENT_ID,
     DischargeContactImportKey.RESIDENT_ID,
     DaycareStartImportKey.RESIDENT_ID,
+    DaycareEndImportKey.RESIDENT_ID,
 ))
 
 
@@ -201,6 +212,9 @@ DISCHARGE_CONTACT_IMPORT_KEYS = frozenset(
 DAYCARE_START_IMPORT_KEYS = frozenset(
     value for name, value in vars(DaycareStartImportKey).items() if name.isupper()
 )
+DAYCARE_END_IMPORT_KEYS = frozenset(
+    value for name, value in vars(DaycareEndImportKey).items() if name.isupper()
+)
 # 施設業務日誌の人数。sql/daily_log_counts.sql の列名が、そのまま項目名の元になる。
 DAILY_LOG_COUNT_COLUMNS = (
     "total", "admit_male", "admit_female", "stay_male", "stay_female",
@@ -220,7 +234,7 @@ def daily_log_import_key(column: str) -> str:
 
 
 DAILY_LOG_IMPORT_KEYS = frozenset(daily_log_import_key(column) for column in DAILY_LOG_COUNT_COLUMNS)
-PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | DISCHARGE_CONTACT_IMPORT_KEYS | DAYCARE_START_IMPORT_KEYS | DAILY_LOG_IMPORT_KEYS | frozenset((
+PUBLISHED_IMPORT_KEYS = IMPORTED_KEYS | ADMISSION_IMPORT_KEYS | WAITING_LIST_IMPORT_KEYS | DISCHARGE_CONTACT_IMPORT_KEYS | DAYCARE_START_IMPORT_KEYS | DAYCARE_END_IMPORT_KEYS | DAILY_LOG_IMPORT_KEYS | frozenset((
     VisitImportKey.RESIDENT_ID,
     VisitImportKey.RESIDENT_NAME,
     VisitImportKey.RESIDENT_FLOOR,
@@ -1073,6 +1087,17 @@ def fetch_daycare_import_candidates(records: list[dict[str, Any]]) -> list[dict[
     )
 
 
+def fetch_daycare_end_import_candidates(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Access「通所」の終了キーを i-MEDIC 通所利用履歴（16・66）の有効な終了予定と一括照合する。"""
+    if not records:
+        return []
+    return db.imedic_query(
+        "daycare_end_import_candidates.sql",
+        ptids=[record["ptid"] for record in records],
+        end_dates=[record["end_date"] for record in records],
+    )
+
+
 def fetch_waiting_list_import(ptid: int) -> Imported:
     """待機者帳票に必要な利用者情報と、過去の有効な入所・SS履歴を読む。"""
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
@@ -1376,7 +1401,7 @@ def fetch_daycare_start_external_state(ptid: int, record_id: str) -> dict[str, b
     return {"cancelled": bool(row.get("is_cancelled"))}
 
 
-# 退所後の状況（next_kbn）。コードの意味は docs/imedic_db.md の表。0 は空欄。
+# 退所後の状況（next_kbn）・通所終了理由（end_reson）。コードの意味は docs/imedic_db.md の表。0 は空欄。
 _DISCHARGE_DESTINATION = {
     1: "居宅",
     3: "医療機関入院",
@@ -1390,6 +1415,74 @@ _DISCHARGE_DESTINATION = {
 }
 
 
+def _discharge_destination_label(raw: Any) -> str | None:
+    if raw is None or raw == "":
+        return None
+    code = int(raw)
+    if code == 0:
+        return None
+    return _DISCHARGE_DESTINATION.get(code, f"未確認（コード {code}）")
+
+
+def _daycare_end_imported(row: dict[str, Any], basic: dict[str, Any]) -> Imported:
+    end_date = _date_str(row.get("date_e"))
+    values = {
+        DaycareEndImportKey.RESIDENT_ID: basic.get("resident_number"),
+        DaycareEndImportKey.RESIDENT_NAME: basic.get("name"),
+        DaycareEndImportKey.RESIDENT_KANA: basic.get("kana"),
+        DaycareEndImportKey.END_DATE: end_date,
+        DaycareEndImportKey.END_REASON: _discharge_destination_label(row.get("end_reson")),
+    }
+    items = {
+        key: ImportedValue(
+            value=value,
+            recorded_on=end_date,
+            source_label="デイケアの終了予定",
+            date_kind="利用終了日",
+            status="present" if value not in (None, "") else "empty",
+        )
+        for key, value in values.items()
+    }
+    return Imported(basic=basic, diseases=[], items=items)
+
+
+def fetch_daycare_end_imports(keys: list[tuple[int, str]]) -> dict[tuple[int, str], Imported]:
+    """デイケア終了予定と、それぞれの利用終了日時点の基本情報をまとめて読む。"""
+    keys = [(int(ptid), str(record_id)) for ptid, record_id in dict.fromkeys(keys)]
+    if not keys:
+        return {}
+    rows = db.imedic_query(
+        "daycare_end_imports.sql",
+        ptids=[str(ptid) for ptid, _ in keys],
+        record_ids=[str(record_id) for _, record_id in keys],
+    )
+    records = {(int(row["ptid"]), str(row["record_id"])): row for row in rows}
+    missing = [key for key in keys if key not in records]
+    if missing:
+        raise LookupError(f"デイケアの終了予定が i-MEDIC に見つかりません（{len(missing)}件）。")
+
+    def as_of(row: dict[str, Any]) -> dt.date | None:
+        end_date = _date_str(row.get("date_e"))
+        return dt.date.fromisoformat(end_date) if end_date else None
+
+    date_pairs = [(ptid, as_of(records[(ptid, rid)])) for ptid, rid in keys]
+    basics = _basic_rows_as_of(date_pairs)
+    imported = {}
+    for key in keys:
+        row = records[key]
+        end_date = as_of(row)
+        basic_row = basics.get((key[0], end_date))
+        if basic_row is None:
+            raise LookupError("利用者が i-MEDIC に見つかりません。")
+        imported[key] = _daycare_end_imported(row, _basic_from_row(basic_row, {}))
+    return imported
+
+
+def fetch_daycare_end_import(ptid: int, record_id: str) -> Imported:
+    """デイケア終了予定の1件を読み直す。"""
+    return fetch_daycare_end_imports([(ptid, record_id)])[(int(ptid), str(record_id))]
+
+
 def fetch_discharge_contact_import(ptid: int, record_id: str) -> Imported:
     """退所1件と、退所日時点の利用者情報・病棟を読み直す。有効な長期入所の退所でなければ LookupError。"""
     rows = db.imedic_query("discharge_record.sql", ptid=int(ptid), record_id=str(record_id))
@@ -1401,7 +1494,6 @@ def fetch_discharge_contact_import(ptid: int, record_id: str) -> Imported:
     if basic_row is None:
         raise LookupError("利用者が i-MEDIC に見つかりません。")
     basic = _basic_from_row(basic_row, {})
-    code = int(row["next_kbn"] or 0)
     recorded_on = _date_str(discharge_date)
     values = {
         DischargeContactImportKey.RESIDENT_ID: basic.get("resident_number"),
@@ -1409,8 +1501,7 @@ def fetch_discharge_contact_import(ptid: int, record_id: str) -> Imported:
         DischargeContactImportKey.FLOOR: ward_to_floor(row.get("byoutou_name")),
         DischargeContactImportKey.DISCHARGE_DATE: recorded_on,
         DischargeContactImportKey.DISCHARGE_TIME: row.get("discharge_time"),
-        DischargeContactImportKey.DESTINATION_KIND:
-            _DISCHARGE_DESTINATION.get(code, f"未確認（コード {code}）") if code else None,
+        DischargeContactImportKey.DESTINATION_KIND: _discharge_destination_label(row["next_kbn"]),
         DischargeContactImportKey.DESTINATION_NAME: row.get("next_facility"),
         DischargeContactImportKey.ADDRESS: basic.get("address"),
     }
