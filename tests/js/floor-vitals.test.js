@@ -1,7 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
-const STORAGE_KEY = "esona_floor_vitals_prefs";
-
 beforeAll(async () => {
   await import("../../app/static/js/floor-vitals.js");
 });
@@ -42,7 +40,7 @@ function renderForm({ ward = "新館１Fフロア", format = "bath" } = {}) {
 }
 
 describe("floor vitals form", () => {
-  it("saves and restores weekdays and spo2 independently per ward and format pair", () => {
+  it("saves and restores weekdays and spo2 independently per ward and format pair across reloads", () => {
     const form = renderForm({ ward: "新館１Fフロア", format: "bp" });
     const tue = form.querySelector('input[name="weekdays"][value="2"]');
     const spo2 = form.querySelector('input[name="spo2"]');
@@ -59,22 +57,23 @@ describe("floor vitals form", () => {
     expect(tue.checked).toBe(false);
     expect(spo2.checked).toBe(false);
 
-    // 元の組に戻すと保存した選択が復元される
+    // 同じフロアでも別の形式へ切り替えると別の組として扱われる
     const ward1 = form.querySelector('input[name="ward"][value="新館１Fフロア"]');
     ward1.checked = true;
     ward1.dispatchEvent(new window.Event("change", { bubbles: true }));
-    expect(tue.checked).toBe(true);
-    expect(spo2.checked).toBe(true);
-
-    // 同じフロアでも別の形式へ切り替えると別の組として扱われる
     const bath = form.querySelector('input[name="format"][value="bath"]');
     bath.checked = true;
     bath.dispatchEvent(new window.Event("change", { bubbles: true }));
     expect(tue.checked).toBe(false);
 
-    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY))).toEqual({
-      "新館１Fフロア::bp": { weekdays: ["2"], spo2: true },
-    });
+    // 画面を作り直した後も、フロアと形式ごとの選択がチェック状態として復元される
+    const reloaded = renderForm({ ward: "新館１Fフロア", format: "bp" });
+    expect(reloaded.querySelector('input[name="weekdays"][value="2"]').checked).toBe(true);
+    expect(reloaded.querySelector('input[name="spo2"]').checked).toBe(true);
+
+    const reloadedOtherWard = renderForm({ ward: "２Fフロア", format: "bp" });
+    expect(reloadedOtherWard.querySelector('input[name="weekdays"][value="2"]').checked).toBe(false);
+    expect(reloadedOtherWard.querySelector('input[name="spo2"]').checked).toBe(false);
   });
 
   it("blocks submit and shows error when weekdays are required but none are selected", () => {

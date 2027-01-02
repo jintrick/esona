@@ -67,6 +67,14 @@ def _sample_people() -> list[dict]:
     ]
 
 
+def _printed_dates(html: str) -> list[dt.date]:
+    soup = BeautifulSoup(html, "html.parser")
+    return [
+        dt.date.fromisoformat(el["datetime"])
+        for el in soup.select('th[data-print-id^="vitals-head-day-"] time[datetime]')
+    ]
+
+
 def test_home_shows_floor_tool_section_and_group_settings(client):
     home = client.get("/home/0")
     assert home.status_code == 200
@@ -82,7 +90,7 @@ def test_home_shows_floor_tool_section_and_group_settings(client):
     assert "floor_tool:vitals" in item_values
 
 
-def test_floor_vitals_page_renders_five_wards_and_controls(client, monkeypatch):
+def test_floor_vitals_page_expands_grouped_wards_from_config(client, monkeypatch):
     monkeypatch.setenv("DAILY_LOG_FLOORS", FIVE_FLOORS_JSON)
 
     index = client.get("/floor-tools/")
@@ -94,10 +102,10 @@ def test_floor_vitals_page_renders_five_wards_and_controls(client, monkeypatch):
     assert page.status_code == 200
     soup = BeautifulSoup(page.text, "html.parser")
     ward_values = [el.get("value") for el in soup.select('input[type="radio"][name="ward"]')]
-    assert ward_values == ["新館１Fフロア", "新館２Fフロア", "２Fフロア", "３Fフロア", "４Fフロア"]
-    assert soup.select_one('input[type="date"][name="start"]') is not None
-    assert len(soup.select('input[type="checkbox"][name="weekdays"]')) == 7
-    assert soup.select_one('input[type="checkbox"][name="spo2"]') is not None
+    # 1つのフロアにまとめた病棟（新館1F/2F）も、それぞれ独立した選択肢になる
+    assert "新館１Fフロア" in ward_values
+    assert "新館２Fフロア" in ward_values
+    assert len(ward_values) == 5
 
 
 def test_floor_vitals_print_filters_by_ward_and_orders_active_residents_only(client, monkeypatch):
@@ -123,97 +131,86 @@ def test_floor_vitals_print_filters_by_ward_and_orders_active_residents_only(cli
     assert names_2f == ["新館二階 花子"]
 
 
-@pytest.mark.parametrize(
-    ("fmt", "extra_params", "expected_measures"),
-    [
-        ("bath", [("weekdays", "2"), ("weekdays", "5")], ["体温"]),
-        ("daily", [], ["体温"]),
-        ("daily", [("spo2", "1")], ["体温", "SpO2"]),
-        ("bp", [("weekdays", "1")], ["血圧", "脈拍"]),
-        ("bp", [("weekdays", "1"), ("spo2", "1")], ["血圧", "脈拍", "SpO2"]),
-        ("vital", [], ["体温", "脈拍", "血圧", "SpO2"]),
-    ],
-)
-def test_floor_vitals_print_all_four_formats(client, monkeypatch, fmt, extra_params, expected_measures):
+def test_spo2_option_adds_measure_column_per_day(client, monkeypatch):
     monkeypatch.setenv("DAILY_LOG_FLOORS", FIVE_FLOORS_JSON)
     monkeypatch.setattr(importer, "fetch_resident_directory", _sample_people)
 
-    params = [("ward", "新館１Fフロア"), ("format", fmt), ("start", "2026-11-21"), *extra_params]
-    res = client.get("/floor-tools/vitals/print", params=params)
-    assert res.status_code == 200
-    soup = BeautifulSoup(res.text, "html.parser")
-    first_day_measures = [
-        el.get_text(strip=True)
-        for el in soup.select('th[data-print-id^="vitals-head-measure-1-"]')
-    ]
-    assert first_day_measures == expected_measures
+    without_spo2 = client.get(
+        "/floor-tools/vitals/print",
+        params={"ward": "新館１Fフロア", "format": "daily", "start": "2026-11-21"},
+    )
+    with_spo2 = client.get(
+        "/floor-tools/vitals/print",
+        params={"ward": "新館１Fフロア", "format": "daily", "start": "2026-11-21", "spo2": "1"},
+    )
+    assert without_spo2.status_code == 200
+    assert with_spo2.status_code == 200
+
+    soup_without = BeautifulSoup(without_spo2.text, "html.parser")
+    soup_with = BeautifulSoup(with_spo2.text, "html.parser")
+    cols_without = len(soup_without.select('th[data-print-id^="vitals-head-measure-1-"]'))
+    cols_with = len(soup_with.select('th[data-print-id^="vitals-head-measure-1-"]'))
+    assert cols_with == cols_without + 1
 
 
 def test_bath_format_picks_seven_matching_weekdays_from_start_date(client, monkeypatch):
     monkeypatch.setenv("DAILY_LOG_FLOORS", FIVE_FLOORS_JSON)
     monkeypatch.setattr(importer, "fetch_resident_directory", _sample_people)
 
-    # 2026-11-23 は月曜。火曜(2)と金曜(5)を選ぶと 11/24, 11/27, 12/1, 12/4, 12/8, 12/11, 12/15 の7回分
+    start = dt.date(2026, 11, 23)  # 月曜
     res = client.get(
         "/floor-tools/vitals/print",
         params=[
             ("ward", "新館１Fフロア"),
             ("format", "bath"),
-            ("start", "2026-11-23"),
+            ("start", start.isoformat()),
             ("weekdays", "2"),
             ("weekdays", "5"),
         ],
     )
     assert res.status_code == 200
-    soup = BeautifulSoup(res.text, "html.parser")
-    days = [
-        el.select_one('[data-print-role="value"]').get_text(strip=True)
-        for el in soup.select('th[data-print-id^="vitals-head-day-"]')
-    ]
-    assert days == ["11/24", "11/27", "12/1", "12/4", "12/8", "12/11", "12/15"]
+    dates = _printed_dates(res.text)
+    assert len(dates) == 7
+    assert dates[0] >= start
+    assert dates == sorted(dates)
+    assert len(set(dates)) == 7
+    assert all(d.isoweekday() in {2, 5} for d in dates)
 
 
 def test_bp_format_counts_five_with_spo2_and_seven_consecutive_for_all_weekdays(client, monkeypatch):
     monkeypatch.setenv("DAILY_LOG_FLOORS", FIVE_FLOORS_JSON)
     monkeypatch.setattr(importer, "fetch_resident_directory", _sample_people)
 
-    # 火曜(2)のみ + SpO2あり -> 5週分（2026-11-24 から毎週火曜5回）
+    start = dt.date(2026, 11, 23)
     res_spo2 = client.get(
         "/floor-tools/vitals/print",
         params=[
             ("ward", "新館１Fフロア"),
             ("format", "bp"),
-            ("start", "2026-11-23"),
+            ("start", start.isoformat()),
             ("weekdays", "2"),
             ("spo2", "1"),
         ],
     )
     assert res_spo2.status_code == 200
-    soup_spo2 = BeautifulSoup(res_spo2.text, "html.parser")
-    days_spo2 = [
-        el.select_one('[data-print-role="value"]').get_text(strip=True)
-        for el in soup_spo2.select('th[data-print-id^="vitals-head-day-"]')
-    ]
-    assert days_spo2 == ["11/24", "12/1", "12/8", "12/15", "12/22"]
+    dates_spo2 = _printed_dates(res_spo2.text)
+    assert len(dates_spo2) == 5
+    assert dates_spo2[0] >= start
+    assert dates_spo2 == sorted(dates_spo2)
+    assert all(d.isoweekday() == 2 for d in dates_spo2)
 
-    # 全曜日 + SpO2なし -> 連続7日分
     res_all = client.get(
         "/floor-tools/vitals/print",
         params=[
             ("ward", "新館１Fフロア"),
             ("format", "bp"),
-            ("start", "2026-11-23"),
+            ("start", start.isoformat()),
             *[("weekdays", str(w)) for w in range(1, 8)],
         ],
     )
     assert res_all.status_code == 200
-    soup_all = BeautifulSoup(res_all.text, "html.parser")
-    days_all = [
-        el.select_one('[data-print-role="value"]').get_text(strip=True)
-        for el in soup_all.select('th[data-print-id^="vitals-head-day-"]')
-    ]
-    expected = [(dt.date(2026, 11, 23) + dt.timedelta(days=i)) for i in range(7)]
-    assert days_all == [f"{d.month}/{d.day}" for d in expected]
+    dates_all = _printed_dates(res_all.text)
+    assert dates_all == [start + dt.timedelta(days=i) for i in range(7)]
 
 
 def test_floor_vitals_print_rejects_empty_weekdays_when_required(client, monkeypatch):

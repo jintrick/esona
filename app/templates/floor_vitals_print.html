@@ -27,7 +27,7 @@
             <th data-print-role="cell" data-print-id="vitals-head-room" rowspan="2">居室</th>
             <th data-print-role="cell" data-print-id="vitals-head-name" rowspan="2">氏名</th>
             {% for day in model.days %}
-            <th data-print-role="cell" data-print-id="vitals-head-day-{{ loop.index }}" colspan="{{ model.measures|length }}"><span data-print-role="value">{{ day.month_day }}</span><span data-print-role="suffix">{{ day.weekday }}</span></th>
+            <th data-print-role="cell" data-print-id="vitals-head-day-{{ loop.index }}" colspan="{{ model.measures|length }}"><time datetime="{{ day.iso }}" data-print-role="value" data-print-id="vitals-head-date-{{ loop.index }}">{{ day.month_day }}</time><span data-print-role="suffix" data-print-id="vitals-head-weekday-{{ loop.index }}">{{ day.weekday }}</span></th>
             {% endfor %}
           </tr>
           <tr data-print-role="row" data-print-id="vitals-head-measures">
