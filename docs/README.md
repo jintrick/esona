@@ -14,3 +14,5 @@
 - `facility/bundle_readme.md` — 施設へ持ち込む一式に含める手順書（`README.md` の元）
 - `docs/adr/` — 設計判断の記録
 - `docs/ui-guidelines.md` — 画面と印刷の規約
+- `docs/development.md` — アプリの起動、マージ前の画面確認、施設へ持っていくフォルダの作り方
+- `docs/issue-guidelines.md` — Issue の大きさと書き方
