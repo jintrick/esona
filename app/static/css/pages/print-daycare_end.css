@@ -1,40 +1,400 @@
-/* 通所連絡票（終了）固有の印刷スタイル（構造の定義に合わせた最小限の配置）。 */
+/* 通所連絡票（終了）固有の印刷スタイル */
 
-[data-print-id="daycare-contact-document"] [data-print-id="daycare-contact-sheet"] {
-  box-sizing: border-box;
-  width: var(--print-page-width);
-  height: var(--page-height-a4);
-  display: grid;
-  grid-template-rows: repeat(2, 1fr);
-  padding: 0;
-  background: var(--color-surface);
-  color: var(--print-ink);
-  box-shadow: var(--shadow-sheet);
-}
+[data-print-id="daycare-contact-document"] {
+  /* 用紙・上下2面 */
+  [data-print-id="daycare-contact-sheet"] {
+    width: var(--print-page-width);
+    height: var(--page-height-a4);
+    display: grid;
+    grid-template-rows: repeat(2, 1fr);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sheet);
+  }
 
-[data-print-id="daycare-contact-document"] [data-print-role="copy"] {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-print-page-inset);
-}
+  @media print {
+    [data-print-id="daycare-contact-sheet"] {
+      box-shadow: none;
+    }
+  }
 
-[data-print-id="daycare-contact-document"] [data-print-role="row"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: baseline;
-}
+  [data-print-role="copy"] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: var(--space-print-page-inset);
+  }
 
-[data-print-id="daycare-contact-end-date-weekday"]::before,
-[data-print-id="daycare-contact-end-heading-kind"]::before {
-  content: "（";
-}
+  /* 切り取り線（一点鎖線・ハサミ記号） */
+  [data-print-id="daycare-contact-lower"] {
+    position: relative;
 
-[data-print-id="daycare-contact-end-date-weekday"]::after,
-[data-print-id="daycare-contact-end-heading-kind"]::after {
-  content: "）";
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      inset-inline: 0;
+      height: var(--border-width-thin);
+      background: repeating-linear-gradient(
+        to right,
+        var(--print-ink) 0 10px,
+        var(--color-surface) 10px 13px,
+        var(--print-ink) 13px 15px,
+        var(--color-surface) 15px 18px
+      );
+      print-color-adjust: exact;
+    }
+
+    &::after {
+      content: "✂";
+      position: absolute;
+      top: 0;
+      left: var(--space-print-page-inset);
+      transform: translateY(-50%);
+      padding: 0 var(--space-1);
+      background: var(--color-surface);
+      font-size: var(--font-md);
+      line-height: 1;
+    }
+  }
+
+  /* 右寄せの単一行 */
+  :is(
+    [data-print-id="daycare-contact-updated-row"],
+    [data-print-id="daycare-contact-notice-row"],
+    [data-print-id="daycare-contact-sender-row"]
+  ) {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  /* 記載日 */
+  [data-print-id="daycare-contact-updated"] {
+    line-height: 1.3;
+  }
+
+  /* 見出し（サービス区分・通所連絡票） */
+  [data-print-id="daycare-contact-header"] {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    margin-top: var(--space-0-5);
+  }
+
+  [data-print-id="daycare-contact-service"] {
+    padding: var(--space-2) var(--space-1-5);
+    border: var(--border-width-thin) solid var(--print-ink);
+    font-size: var(--font-print-name);
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  [data-print-id="daycare-contact-heading"] {
+    justify-self: center;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
+    font-weight: 700;
+
+    > .print-label {
+      font-size: var(--font-print-title);
+      letter-spacing: 0.35em;
+    }
+  }
+
+  [data-print-id="daycare-contact-end-heading-kind"] {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-4);
+    color: var(--color-danger);
+    font-size: var(--font-print-heading);
+  }
+
+  /* 利用者ID・氏名 */
+  [data-print-id="daycare-contact-resident"] {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    gap: var(--space-6);
+    margin-top: var(--space-1);
+  }
+
+  [data-print-id="daycare-contact-resident-id"] {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding-bottom: var(--space-0-5);
+
+    > .print-value {
+      font-size: var(--font-print-heading);
+      line-height: 1.2;
+    }
+  }
+
+  [data-print-id="daycare-contact-name"] {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto auto;
+    column-gap: var(--space-4);
+    align-items: end;
+    min-width: 66mm;
+    padding: 0 var(--space-2) var(--space-0-5);
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+
+    > .print-label {
+      grid-column: 1;
+      grid-row: 2;
+    }
+  }
+
+  [data-print-id="daycare-contact-kana"] {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    font-size: var(--font-print-discharge-9-5);
+    line-height: 1.2;
+  }
+
+  [data-print-id="daycare-contact-name-value"] {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: var(--font-print-name);
+    line-height: 1.2;
+  }
+
+  [data-print-id="daycare-contact-honorific"] {
+    grid-column: 3;
+    grid-row: 2;
+    padding-right: var(--space-2);
+  }
+
+  /* 案内文 */
+  [data-print-id="daycare-contact-notice-row"] {
+    margin-top: var(--space-3);
+  }
+
+  [data-print-id="daycare-contact-notice"] {
+    font-size: var(--font-md);
+    line-height: 1.3;
+  }
+
+  /* 表の左見出し列（終了日・備考・終了理由） */
+  :is(
+    [data-print-id="daycare-contact-end-date"] > [data-print-role="text"],
+    [data-print-id="daycare-contact-notes"] > .print-label,
+    [data-print-id="daycare-contact-end-reason"] > .print-label
+  ) {
+    flex: 0 0 25mm;
+    align-self: stretch;
+    display: flex;
+    justify-content: flex-end;
+    border-right: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  /* 終了日 */
+  [data-print-id="daycare-contact-dates"] {
+    display: flex;
+    align-items: stretch;
+    border: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="daycare-contact-end-date"] {
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1-5);
+
+    > [data-print-role="text"] {
+      align-items: flex-end;
+      padding: var(--space-2) var(--space-0-5) var(--space-1);
+      margin-right: var(--space-3);
+    }
+
+    > .print-value {
+      padding: var(--space-1-5) 0 var(--space-0-5);
+      font-size: var(--font-print-title);
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    > [data-print-role="unit"] {
+      font-size: var(--font-md);
+    }
+  }
+
+  [data-print-id="daycare-contact-end-date-weekday"] {
+    font-size: var(--font-md);
+  }
+
+  /* 括弧（種別・曜日） */
+  :is(
+    [data-print-id="daycare-contact-end-heading-kind"],
+    [data-print-id="daycare-contact-end-date-weekday"]
+  ) {
+    &::before {
+      content: "（";
+    }
+
+    &::after {
+      content: "）";
+    }
+  }
+
+  /* 終了日の下の空の枠 */
+  [data-print-id="daycare-contact-exam-time-row"] {
+    display: flex;
+    min-height: 11mm;
+    margin-top: calc(-1 * var(--border-width-thin));
+    border: var(--border-width-thin) solid var(--print-ink);
+
+    &::before {
+      content: "";
+      flex: 0 0 25mm;
+      box-sizing: border-box;
+      border-right: var(--border-width-thin) solid var(--print-ink);
+    }
+  }
+
+  /* 利用曜日・送迎の左余白列 */
+  :is(
+    [data-print-id="daycare-contact-weekdays-row"],
+    [data-print-id="daycare-contact-transport-row"]
+  )::before {
+    content: "";
+    border-right: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  /* 利用曜日 */
+  [data-print-id="daycare-contact-weekdays-row"] {
+    display: grid;
+    grid-template-columns: 25mm auto 1fr;
+    margin-top: var(--space-3-5);
+    border: var(--border-width-thin) solid var(--print-ink);
+    border-bottom: 0;
+  }
+
+  [data-print-id="daycare-contact-weekdays"] {
+    display: grid;
+    grid-template-columns: 14mm repeat(6, 12mm);
+    border-bottom: var(--border-width-thin) dotted var(--print-ink);
+
+    > .print-label {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: var(--space-1) var(--space-0-5);
+      border-right: var(--border-width-thin) dotted var(--print-ink);
+      font-size: var(--font-print-sm);
+      white-space: nowrap;
+    }
+
+    > [data-print-role="cell"] {
+      display: flex;
+      flex-direction: row-reverse;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-1);
+      padding: var(--space-1) var(--space-0-5);
+      border-right: var(--border-width-thin) dotted var(--print-ink);
+      white-space: nowrap;
+    }
+  }
+
+  [data-print-id="daycare-contact-bathing-legend"] {
+    display: flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-6);
+    border-bottom: var(--border-width-thin) dotted var(--print-ink);
+  }
+
+  /* 送迎 */
+  [data-print-id="daycare-contact-transport-row"] {
+    display: grid;
+    grid-template-columns: 25mm 1fr;
+    border-inline: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="daycare-contact-transport"] {
+    display: grid;
+    grid-template-columns: 14mm repeat(6, 12mm) 1fr;
+    border-bottom: var(--border-width-thin) solid var(--print-ink);
+    font-size: var(--font-print-sm);
+
+    > .print-label {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: var(--space-0-5);
+      border-right: var(--border-width-thin) dotted var(--print-ink);
+      white-space: nowrap;
+    }
+
+    > [data-print-role="cell"] {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-0-5);
+      border-right: var(--border-width-thin) dotted var(--print-ink);
+      white-space: nowrap;
+
+      > .print-label {
+        display: none;
+      }
+    }
+  }
+
+  /* 備考 */
+  [data-print-id="daycare-contact-notes-row"] {
+    flex: 1;
+    display: flex;
+    border-inline: var(--border-width-thin) solid var(--print-ink);
+  }
+
+  [data-print-id="daycare-contact-notes"] {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+
+    > .print-label {
+      align-items: flex-start;
+      padding: var(--space-6) var(--space-0-5) var(--space-2);
+    }
+
+    > .print-value {
+      flex: 1;
+      padding: var(--space-5) var(--space-2) var(--space-2);
+      font-size: var(--font-print-value);
+      line-height: 1.5;
+    }
+  }
+
+  /* 終了理由 */
+  [data-print-id="daycare-contact-end-reason-row"] {
+    border: var(--border-width-thin) solid var(--print-ink);
+    border-top: 0;
+  }
+
+  [data-print-id="daycare-contact-end-reason"] {
+    display: flex;
+    align-items: baseline;
+    color: var(--color-danger);
+
+    > .print-label {
+      align-items: flex-end;
+      padding: var(--space-1) var(--space-0-5);
+    }
+
+    > .print-value {
+      padding: var(--space-1) var(--space-2);
+      font-size: var(--font-print-value);
+    }
+  }
+
+  /* 差出人 */
+  [data-print-id="daycare-contact-sender-row"] {
+    margin-top: var(--space-0-5);
+  }
+
+  [data-print-id="daycare-contact-sender"] {
+    font-size: var(--font-print-sm);
+  }
 }

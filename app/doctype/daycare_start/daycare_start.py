@@ -245,7 +245,7 @@ def _print_extras(values: dict[str, Any]) -> dict[str, Any]:
 
 _DAYCARE_SLIP = (
     PrintNode("row", identifier="daycare-contact-updated-row", children=(
-        PrintNode("cell", identifier="daycare-contact-updated", value_key="record_updated_on"),
+        PrintNode("cell", identifier="daycare-contact-updated", label="記載日：", value_key="record_updated_on"),
     )),
     PrintNode("row", identifier="daycare-contact-header", children=(
         PrintNode("cell", identifier="daycare-contact-service", text="デイケア"),
