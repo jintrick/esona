@@ -156,7 +156,7 @@ def build_bbs_message(values: dict[str, Any]) -> str:
     message = "\n".join(lines)
     cancel_reason = str(values.get("cancel_reason") or "").strip()
     if cancel_reason:
-        return f"下記予定はキャンセルとなります（{cancel_reason}）\n\n{message}"
+        return f"下記予定は利用キャンセルとなります（{cancel_reason}）\n\n{message}"
     return message
 
 
@@ -168,7 +168,7 @@ def _copy_message_view(
     if not is_cancelled:
         copy_values["cancel_reason"] = None
     if is_cancelled and not str(copy_values.get("cancel_reason") or "").strip():
-        return CopyMessageView(notice="キャンセル理由を入力して保存すると、連絡文をクリップボードにコピーできます。")
+        return CopyMessageView(notice="利用キャンセルの理由を入力して保存すると、連絡文をクリップボードにコピーできます。")
     if not has_saved_record:
         return CopyMessageView()
     return CopyMessageView(message=build_bbs_message(copy_values))
@@ -203,7 +203,7 @@ FIELDS = (
         any_checked_text=(HEAVY_CARE_FIELDS, "重度療養加算 算定あり"),
     ),
     FieldDefinition("notes", "備考", "textarea", rows=1),
-    FieldDefinition("cancel_reason", "キャンセル理由", "textarea", maxlen=255, rows=1),
+    FieldDefinition("cancel_reason", "利用キャンセルの理由", "textarea", maxlen=255, rows=1),
     FieldDefinition("written_on", "記載日", "date"),
     FieldDefinition("writer", "記載者", maxlen=255),
 )
@@ -331,7 +331,7 @@ INPUT_SECTIONS = (
         ), key="heavy-care", context_fields=("care_level",)),
         Group("備考", (Control("notes"),), key="notes"),
         Group("記載", (Control("written_on"), Control("writer")), key="written"),
-        Group("キャンセル理由", (Control("cancel_reason"),),
+        Group("利用キャンセルの理由", (Control("cancel_reason"),),
               visible_when=ValueCondition((("_is_cancelled", (True,)),)), key="cancellation"),
     ), key="fields"),
 )
@@ -430,7 +430,7 @@ FORM = FormDefinition(
         ExternalRecordGuidance(
             "deletion",
             "削除",
-            "i-MEDIC で利用履歴を削除すると、カレンダーのこの予定が「削除済み」になり、「i-MEDIC で削除した予定も表示」をオンにして開くとキャンセル理由を書き、キャンセルの連絡文をクリップボードにコピーできます。",
+            "i-MEDIC で利用履歴を削除すると、カレンダーのこの予定が「削除済み」になり、「i-MEDIC で削除した予定も表示」をオンにして開くと利用キャンセルの理由を書き、利用キャンセルの連絡文をクリップボードにコピーできます。",
         ),
     ),
 )

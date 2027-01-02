@@ -1008,6 +1008,7 @@ def _wizard_conflict() -> PlainTextResponse:
 
 
 def _wizard_target(
+    form_key: str,
     ptid: int,
     summary_id: int | None,
     external_calendar_key: str | None,
@@ -1015,6 +1016,7 @@ def _wizard_target(
     demo: bool = False,
 ) -> dict[str, Any]:
     return {
+        "form_key": form_key,
         "ptid": ptid,
         "summary_id": summary_id,
         "external_calendar_key": external_calendar_key,
@@ -1220,7 +1222,7 @@ def _start_wizard(
     saved = summary is not None or start_at_review
     provenance = provenance or {}
     payload = {
-        "target": _wizard_target(ptid, summary["id"] if summary else None,
+        "target": _wizard_target(form.key, ptid, summary["id"] if summary else None,
                                  external_calendar_key, external_record_id, demo),
         "stage": "review" if saved else "page",
         "version": summary["version"] if summary else None,
@@ -1288,8 +1290,16 @@ def form_records_url(form_key: str, ptid: int) -> str | None:
 templates.env.globals["form_records_url"] = form_records_url
 
 
-def calendar_record_url(calendar_key: str, ptid: int, record_id: str | int) -> str:
-    return f"/calendars/{calendar_key}/records/{ptid}/{quote(str(record_id), safe='')}"
+def calendar_record_url(
+    calendar_key: str,
+    ptid: int,
+    record_id: str | int,
+    event_type: str | None = None,
+) -> str:
+    url = f"/calendars/{calendar_key}/records/{ptid}/{quote(str(record_id), safe='')}"
+    if event_type:
+        url = f"{url}?event_type={quote(event_type, safe='')}"
+    return url
 
 
 def _calendar_definition(key: str) -> AnyCalendarDefinition:
@@ -1303,10 +1313,11 @@ def _calendar_definition(key: str) -> AnyCalendarDefinition:
         for field_key in (definition.date_field, definition.planned_month_field, definition.order_field, *definition.display_fields):
             if field_key not in form.schema.all_fields:
                 raise HTTPException(500, "カレンダー項目の設定に誤りがあります。")
-    elif definition.form_key:
-        form = _form(definition.form_key)
-        if not definition.record_id_field or form.fetch_external_import is None:
-            raise HTTPException(500, "外部予定の帳票設定に誤りがあります。")
+    else:
+        for fk in definition.all_form_keys():
+            form = _form(fk)
+            if not definition.record_id_field or form.fetch_external_import is None:
+                raise HTTPException(500, "外部予定の帳票設定に誤りがあります。")
     return definition
 
 
@@ -1362,23 +1373,25 @@ def _calendar_data(
                 ]
         else:
             raise HTTPException(500, "カレンダーの取得先が未定義です。")
+        rows_by_form_key: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
-            editable = bool(definition.form_key) and (
-                definition.key != "daycare" or row.get("event_type") == "start"
+            row_form_key = definition.form_key_for_event(row.get("event_type"))
+            event_type = row.get("event_type") if definition.event_form_keys else None
+            row["calendar_edit_url"] = (
+                calendar_record_url(
+                    definition.key, int(row["ptid"]), row[definition.record_id_field],
+                    event_type=event_type,
+                )
+                if row_form_key else None
             )
-            row["calendar_edit_url"] = calendar_record_url(
-                definition.key, int(row["ptid"]), row[definition.record_id_field],
-            ) if editable else None
-        if definition.form_key:
-            editable_rows = [
-                row for row in rows
-                if definition.key != "daycare" or row.get("event_type") == "start"
-            ]
-            keys = [(int(row["ptid"]), str(row[definition.record_id_field])) for row in editable_rows]
+            if row_form_key:
+                rows_by_form_key.setdefault(row_form_key, []).append(row)
+        for row_form_key, group_rows in rows_by_form_key.items():
+            keys = [(int(row["ptid"]), str(row[definition.record_id_field])) for row in group_rows]
             saved = store.existing_external_record_keys(
-                definition.form_key, keys, include_deleted=False,
+                row_form_key, keys, include_deleted=False,
             )
-            for row, key in zip(editable_rows, keys, strict=True):
+            for row, key in zip(group_rows, keys, strict=True):
                 row["is_unsaved"] = key not in saved
     waiting_list_rows: list[dict[str, Any]] = []
     if isinstance(definition, ImedicCalendarDefinition) and definition.waiting_list_form_key:
@@ -1422,7 +1435,7 @@ def _transport_entry_url(record: transport_schedule.TransportRecord) -> str:
     """予定の元の帳票を開く URL。i-MEDIC の予定に結び付く帳票は、そのカレンダーの経路で開く。"""
     calendar_key = next((
         key for key, definition in CALENDARS.items()
-        if isinstance(definition, ImedicCalendarDefinition) and definition.form_key == record.form_key
+        if isinstance(definition, ImedicCalendarDefinition) and record.form_key in definition.all_form_keys()
     ), None)
     if calendar_key is None:
         return summary_url(record.form_key, record.ptid, record.summary_id)
@@ -2339,7 +2352,7 @@ def _new_summary(request: Request, f: FormDefinition, ptid: int, base: int | Non
     blank: True なら前回の内容を引き継がない（i-MEDIC からの取り込みは行う）。
     """
     if f.wizard and request.query_params.get("wizard_id"):
-        target = _wizard_target(ptid, None, external_calendar_key, external_record_id)
+        target = _wizard_target(f.key, ptid, None, external_calendar_key, external_record_id)
         session = _wizard_session(request, f, target)
         return _render_wizard(request, f, *session) if session else _wizard_conflict()
     try:
@@ -2451,11 +2464,17 @@ def _to_resident(ptid: int) -> RedirectResponse:
     return RedirectResponse(f"/residents/{ptid}", status_code=303)
 
 
-def _external_calendar_form(calendar_key: str) -> tuple[ImedicCalendarDefinition, FormDefinition]:
+def _external_calendar_form(
+    calendar_key: str,
+    event_type: str | None = None,
+) -> tuple[ImedicCalendarDefinition, FormDefinition]:
     definition = _calendar_definition(calendar_key)
-    if not isinstance(definition, ImedicCalendarDefinition) or not definition.form_key:
+    if not isinstance(definition, ImedicCalendarDefinition):
         raise HTTPException(404, "このカレンダーには外部予定の帳票がありません。")
-    form = _form(definition.form_key)
+    form_key = definition.form_key_for_event(event_type)
+    if not form_key:
+        raise HTTPException(404, "このカレンダーには外部予定の帳票がありません。")
+    form = _form(form_key)
     if form.fetch_external_import is None:
         raise HTTPException(404, "この帳票は外部予定から開けません。")
     return definition, form
@@ -2495,11 +2514,17 @@ def _saved_record_response(
     external_cancelled: bool = False,
 ):
     if request.query_params.get("calendar_dialog") == "1":
-        edit_url = (
-            calendar_record_url(external_calendar_key, ptid, external_record_id)
-            if external_calendar_key is not None and external_record_id is not None
-            else summary_url(form.key, ptid, summary_id)
-        )
+        if external_calendar_key is not None and external_record_id is not None:
+            calendar_def = CALENDARS.get(external_calendar_key)
+            event_type = (
+                calendar_def.event_type_for_form(form.key)
+                if isinstance(calendar_def, ImedicCalendarDefinition) else None
+            )
+            edit_url = calendar_record_url(
+                external_calendar_key, ptid, external_record_id, event_type=event_type,
+            )
+        else:
+            edit_url = summary_url(form.key, ptid, summary_id)
         print_url = "" if external_record_id is not None or not form.printable else summary_url(
             form.key, ptid, summary_id, "print",
         )
@@ -2528,7 +2553,7 @@ def _wizard_post(
     if not wizard_id or not browser_id:
         return _wizard_conflict()
 
-    target = _wizard_target(ptid, summary_id, external_calendar_key, external_record_id, demo)
+    target = _wizard_target(form.key, ptid, summary_id, external_calendar_key, external_record_id, demo)
     layout = _resolved_input_layout(form)
     render_errors: FormErrors | None = None
     invalid_values: dict[str, Any] | None = None
@@ -3028,7 +3053,7 @@ def _edit_form_record(
         return _to_resident(ptid)
     values = dict(s["field_values"])
     if form.wizard and request.query_params.get("wizard_id"):
-        target = _wizard_target(ptid, summary_id, external_calendar_key, external_record_id)
+        target = _wizard_target(form.key, ptid, summary_id, external_calendar_key, external_record_id)
         session = _wizard_session(request, form, target)
         return _render_wizard(request, form, *session) if session else _wizard_conflict()
     imp: importer.Imported | None = None
@@ -3161,14 +3186,15 @@ async def _update_form_record(
 async def calendar_external_record(request: Request, calendar_key: str, ptid: int, record_id: str):
     if request.query_params.get("calendar_dialog") != "1":
         raise HTTPException(404, "外部予定の帳票はカレンダーから開いてください。")
-    _, form = _external_calendar_form(calendar_key)
+    event_type = request.query_params.get("event_type")
+    _, form = _external_calendar_form(calendar_key, event_type=event_type)
     existing = store.by_external_key(form.key, ptid, record_id)
     if request.method == "GET":
         # 作成のウィザードの途中なら、先に保存された記録があっても、そのウィザードを続ける。
         # 保存するときに SaveConflict で止まり、入力を残した画面を返す（記録を開き直すと入力が消える）。
         creating_wizard = bool(
             form.wizard and request.query_params.get("wizard_id")
-            and _wizard_session(request, form, _wizard_target(ptid, None, calendar_key, record_id))
+            and _wizard_session(request, form, _wizard_target(form.key, ptid, None, calendar_key, record_id))
         )
         if existing and not creating_wizard:
             external_state = _read_external_record_state(form, ptid, record_id)
@@ -3565,7 +3591,7 @@ _WIZARD_DEMO_FORM = FormDefinition(
 @app.api_route("/styleguide/wizard", methods=["GET", "POST"], response_class=HTMLResponse)
 async def wizard_demo(request: Request):
     form = _WIZARD_DEMO_FORM
-    target = _wizard_target(0, None, None, None, True)
+    target = _wizard_target(form.key, 0, None, None, None, True)
     if request.method == "GET":
         if request.query_params.get("wizard_id"):
             session = _wizard_session(request, form, target)

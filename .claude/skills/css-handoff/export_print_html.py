@@ -80,6 +80,15 @@ def fake_query(sql_file: str, **params: Any) -> list[dict[str, Any]]:
         if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
             return [{**record, "record_id": str(record["rireki_id"]), "is_cancelled": bool(record.get("is_cancelled"))}]
         return []
+    if sql_file == "daycare_end_imports.sql":
+        record = _CURRENT_IMEDIC.get("record")
+        if not record:
+            return []
+        wanted = (str(record.get("ptid")), str(record.get("rireki_id")))
+        pairs = zip(params.get("ptids") or (), params.get("record_ids") or ())
+        if any((str(ptid), str(rid)) == wanted for ptid, rid in pairs):
+            return [{**record, "record_id": str(record["rireki_id"])}]
+        return []
     if sql_file == "daycare_start_schedule.sql":
         record = _CURRENT_IMEDIC.get("record")
         schedule = _CURRENT_IMEDIC.get("schedule") or {}
@@ -237,11 +246,16 @@ def _export_wizard_record(
     payload: dict[str, Any],
 ) -> str | None:
     """ウィザードで入力する予定の帳票を、画面と同じ順に1ページずつ答えて保存し、印刷画面の URL を返す。失敗なら None。"""
-    calendar_key = next(
-        calendar.key for calendar in CALENDARS.values()
-        if isinstance(calendar, ImedicCalendarDefinition) and calendar.form_key == key
+    calendar = next(
+        calendar for calendar in CALENDARS.values()
+        if isinstance(calendar, ImedicCalendarDefinition) and key in calendar.all_form_keys()
     )
-    base = f"/calendars/{calendar_key}/records/{ptid}/{record_id}?calendar_dialog=1"
+    event_type = calendar.event_type_for_form(key)
+    base = (
+        f"/calendars/{calendar.key}/records/{ptid}/{record_id}?event_type={event_type}&calendar_dialog=1"
+        if event_type
+        else f"/calendars/{calendar.key}/records/{ptid}/{record_id}?calendar_dialog=1"
+    )
 
     def fail(response) -> None:
         (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")

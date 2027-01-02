@@ -30,7 +30,7 @@ _load_development_environment(Path(__file__).resolve().parent.parent)
 
 from app import access_reader, batch_log, db, importer, store
 
-_HISTORY_LOOKUPS = {"admission_history", "daycare_history"}
+_HISTORY_LOOKUPS = {"admission_history", "daycare_history", "daycare_end_history"}
 from app.doctype import FORM_DEFINITIONS
 from app.forms.access_migration import (
     AccessChoiceGroup,
@@ -229,8 +229,12 @@ def _read_specs(
                 "select_columns": list(select_columns),
             }
             previous = by_name.get(table.name)
-            if previous is not None and previous != spec:
-                raise RuntimeError(f"Access表「{table.name}」の読取定義が帳票間で一致しません。")
+            if previous is not None:
+                spec = {
+                    "table": table.name,
+                    "schema_columns": list(dict.fromkeys([*previous["schema_columns"], *schema_columns])),
+                    "select_columns": list(dict.fromkeys([*previous["select_columns"], *select_columns])),
+                }
             by_name[table.name] = spec
     return list(by_name.values())
 
@@ -992,7 +996,9 @@ def _date_key(raw_date: Any) -> dt.date:
 def _candidate_key(record: dict[str, Any]) -> tuple[int, dt.date, bool]:
     raw_date = record.get("admission_date")
     if raw_date is None:
-        raw_date = record["start_date"]
+        raw_date = record.get("start_date")
+    if raw_date is None:
+        raw_date = record["end_date"]
     return (
         int(record["ptid"]),
         _date_key(raw_date),
@@ -1036,7 +1042,11 @@ def _records_for_lookup(
     if migration.lookup.kind not in _HISTORY_LOOKUPS:
         return []
     date_field = migration.lookup.date_field
-    date_key = "admission_date" if migration.lookup.kind == "admission_history" else "start_date"
+    date_key = (
+        "admission_date" if migration.lookup.kind == "admission_history"
+        else "end_date" if migration.lookup.kind == "daycare_end_history"
+        else "start_date"
+    )
     return [
         {
             "ptid": row["ptid"],
@@ -1074,6 +1084,8 @@ def _resolve_lookups(
             candidates = (
                 importer.fetch_admission_import_candidates(records)
                 if migration.lookup.kind == "admission_history"
+                else importer.fetch_daycare_end_import_candidates(records)
+                if migration.lookup.kind == "daycare_end_history"
                 else importer.fetch_daycare_import_candidates(records)
             )
         except Exception as error:

@@ -1718,12 +1718,14 @@ def test_daycare_calendar_matches_imedic_records(client):
             assert any(kind in entry and name in entry for entry in day_entries)
 
     soup = _soup(response.text)
-    # 開始予定には編集リンクが付き、終了予定には付かない
+    # 開始予定には event_type=start、終了予定には event_type=end の編集リンクが付く
     for entry in soup.select("li.calendar-entry"):
+        link = entry.select_one("[data-calendar-edit]")
+        assert link is not None
         if "[終了]" in entry.get_text():
-            assert entry.select_one("[data-calendar-edit]") is None
+            assert "event_type=end" in (link.get("href") or "")
         elif "[開始]" in entry.get_text():
-            assert entry.select_one("[data-calendar-edit]") is not None
+            assert "event_type=start" in (link.get("href") or "")
 
     sentinel_month = _calendar_grid(client.get("/calendars/daycare/month?month=3000-01").text)
     assert all(not entries for entries in sentinel_month.entries.values())

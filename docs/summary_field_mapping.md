@@ -349,7 +349,7 @@ i-MEDIC の処置記録（btbl_syoti など）は、定期的な処置の割り�
 
 ### 通所連絡票（開始）（Issue #405）
 
-- 帳票キー: `daycare_start`（`app/doctype/daycare_start/daycare_start.py`）。開始予定（`event_type = 'start'`）の `rireki_id` に結び付ける。終了予定（`event_type = 'end'`）は表示のみとし、編集リンクを付けない。
+- 帳票キー: `daycare_start`（`app/doctype/daycare_start/daycare_start.py`）。開始予定（`event_type = 'start'`）の `rireki_id` に結び付ける。終了予定（`event_type = 'end'`）は `daycare_end` に結び付ける。
 - i-MEDIC 取り込み項目（`sql/daycare_start_imports.sql`、`sql/daycare_start_schedule.sql`、`app/importer.py` の `fetch_daycare_start_imports`）:
   - 利用者ID・氏名・フリガナ・要介護度・要介護度段階（`date_s` 時点の有効値）、利用開始日（`date_s`）、サービス種別（`syurui_cd` が `16` は通所リハ、`66` は介護予防通所リハ）。
   - 利用する曜日: 利用開始日から 4 週間以内の月〜土の予定（`ktbl_riyo_head`、`del_flg = 0`、日割り `662112`・`662122` 除外、自施設事業所のみ）。
@@ -358,4 +358,15 @@ i-MEDIC の処置記録（btbl_syoti など）は、定期的な処置の割り�
   - `利用開始日` がある行を対象とし、`(ptid, 利用開始日, キャンセル)` で i-MEDIC の `ktbl_riyorireki`（`16`・`66`）が 1 件に定まる行のみ移行する（`sql/daycare_import_candidates.sql`）。
   - `access_source_id` は `legacy:通所:start:<ID>` とし、3 回目の終了記録移行と衝突しないようにする。
   - `新規`（種別）、`診察日`（時刻のみ）、`月`〜`土` のビット 16（迎え）・ビット 32（送り）および要支援のみのビット 8（入浴）、`入浴種別`、`備考`、`キャンセル理由`、`last_update`（記載日）を移行する。`重度療養加算` は 4 項目の区別ができず記録も 0 件のため移行しない。
+
+### 通所連絡票（終了）（Issue #407）
+
+- 帳票キー: `daycare_end`（`app/doctype/daycare_end/daycare_end.py`）。終了予定（`event_type = 'end'`）の `rireki_id` に結び付ける。
+- i-MEDIC 取り込み項目（`sql/daycare_end_imports.sql`、`app/importer.py` の `fetch_daycare_end_imports`）:
+  - 利用者ID・氏名・フリガナ（`date_e` 時点）、利用終了日（`date_e`）、終了理由（`end_reson` を `next_kbn` 共通の対応表で読み替え。0・空は空欄、未知コードは `未確認（コード <番号>）`）。
+  - カレンダーに表示されない終了（削除済み `del_flg <> 0`、利用中 `3000-01-01`、要介護・要支援の切り替わり）は取り込み対象外とし、URL を直接開いても作成できない。
+- Access `通所` テーブルからの移行:
+  - `利用終了日` がある行を対象とし、`キャンセル` が真の行は除外したうえで、`(ptid, 利用終了日)` でカレンダー表示対象の i-MEDIC `ktbl_riyorireki`（`16`・`66`）が 1 件に定まる行のみ移行する（`sql/daycare_end_import_candidates.sql`）。
+  - `access_source_id` は `legacy:通所:end:<ID>` とし、`daycare_start`（`legacy:通所:start:<ID>`）と衝突しないようにする。
+  - `備考`、`last_update`（記載日）を移行する。`利用終了日`・`終了理由` は i-MEDIC を正本とするため移行しない。
 

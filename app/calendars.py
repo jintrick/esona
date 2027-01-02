@@ -47,8 +47,25 @@ class ImedicCalendarDefinition:
     record_id_field: str = ""
     waiting_list_form_key: str = ""
     has_deleted_switch: bool = False
+    event_form_keys: tuple[tuple[str, str], ...] = ()
     # 「待機者を登録」の利用者選択の選び方。
     resident_choice: resident_picker.Choice = resident_picker.by_floor
+
+    def form_key_for_event(self, event_type: str | None = None) -> str:
+        if self.event_form_keys and event_type is not None:
+            return dict(self.event_form_keys).get(event_type, "")
+        return self.form_key
+
+    def event_type_for_form(self, form_key: str) -> str | None:
+        for event_type, fk in self.event_form_keys:
+            if fk == form_key:
+                return event_type
+        return None
+
+    def all_form_keys(self) -> tuple[str, ...]:
+        if self.event_form_keys:
+            return tuple(dict.fromkeys(fk for _ev, fk in self.event_form_keys if fk))
+        return (self.form_key,) if self.form_key else ()
 
     @property
     def has_documents(self) -> bool:
@@ -109,6 +126,7 @@ CALENDARS: dict[str, AnyCalendarDefinition] = {
     "daycare": ImedicCalendarDefinition(
         key="daycare", title="デイケアカレンダー", form_key="daycare_start", record_id_field="rireki_id",
         has_deleted_switch=True,
+        event_form_keys=(("start", "daycare_start"), ("end", "daycare_end")),
     ),
     "transport": DaysCalendarDefinition(key="transport", title="送迎予定表"),
 }

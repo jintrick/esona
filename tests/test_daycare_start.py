@@ -155,10 +155,11 @@ def test_daycare_calendar_links_only_starts_and_hides_deleted_until_switched(mon
     assert deleted_entry is not None
     assert deleted_entry.select_one('a[href*="/calendars/daycare/records/9001/102"]') is not None
 
-    # 終了予定には編集リンクも未保存クラスも付かない
-    assert soup.select_one('a[href*="/calendars/daycare/records/9002/103"]') is None
-    end_li = next(li for li in soup.select("li.calendar-entry") if "終了 次郎" in li.get_text())
-    assert "calendar-entry--unsaved" not in (end_li.get("class") or [])
+    # 終了予定にも編集リンク（event_type=end）と未保存クラスが付く
+    end_link = soup.select_one('a[href*="/calendars/daycare/records/9002/103?event_type=end"]')
+    assert end_link is not None
+    end_li = end_link.find_parent("li")
+    assert end_li is not None and "calendar-entry--unsaved" in (end_li.get("class") or [])
 
 
 def _fake_daycare_imported(
