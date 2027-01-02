@@ -13,3 +13,8 @@
 .report-sheet[data-print-form="floor-vitals"] .print-sheet > tbody > tr {
   break-inside: avoid;
 }
+
+.report-sheet[data-print-form="floor-vitals"] .print-sheet th,
+.report-sheet[data-print-form="floor-vitals"] .print-sheet td {
+  border: var(--border-width-thin) solid var(--print-ink);
+}
