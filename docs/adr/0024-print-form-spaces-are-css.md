@@ -1,5 +1,5 @@
 ---
-normative-file: AGENTS.md
+normative-file: docs/ui-guidelines.md
 ---
 
 # 様式の間隔のための空白は、間隔を CSS で決められる構造に置き換える
