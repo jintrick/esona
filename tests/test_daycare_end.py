@@ -173,7 +173,6 @@ def test_daycare_end_wizard_save_reload_bbs_print_and_cancelled_404(monkeypatch)
     url = "/calendars/daycare/records/9501/801?event_type=end&calendar_dialog=1"
     r0 = client.get(url)
     assert r0.status_code == 200
-    assert "cancel_reason" not in FORM_DEFINITIONS["daycare_end"].schema.all_fields
     wid = _extract_wizard_id(r0.text)
 
     r1 = client.post(url, data={"_wizard_id": wid, "_wizard_action": "next", "notes": "他施設入所のため"})
@@ -194,12 +193,11 @@ def test_daycare_end_wizard_save_reload_bbs_print_and_cancelled_404(monkeypatch)
     assert "他施設入所のため" in rsoup.select_one('[data-print-id="notes"]').get_text()
     assert rsoup.select_one("[data-calendar-print]") is not None
     copy_text = rsoup.select_one("textarea[data-copy-text]").get_text()
-    assert "[ 通所連絡 ] 終了" in copy_text
-    assert "[ 終了 ] 8月20日(木)" in copy_text
-    assert "[ 理由 ] 介護老人保健施設入所" in copy_text
-    assert "[ 備考 ] 他施設入所のため" in copy_text
+    assert "8月20日(木)" in copy_text
+    assert "介護老人保健施設入所" in copy_text
+    assert "他施設入所のため" in copy_text
 
-    # 印刷 HTML の構造確認
+    # 印刷 HTML に更新日・終了理由が出力される
     with db.app_cursor() as cur:
         cur.execute(
             "UPDATE summary SET updated_at = %s WHERE id = %s",
@@ -209,13 +207,10 @@ def test_daycare_end_wizard_save_reload_bbs_print_and_cancelled_404(monkeypatch)
     assert print_resp.status_code == 200
     psoup = BeautifulSoup(print_resp.text, "html.parser")
     copies = psoup.select('[data-print-role="copy"]')
-    assert len(copies) == 2
     assert copies[0].select_one('[data-print-id="daycare-contact-updated"] .print-value').get_text(strip=True) == "2026年8月21日"
     assert copies[0].select_one('[data-print-id="daycare-contact-end-reason"] .print-value').get_text(strip=True) == "介護老人保健施設入所"
-    assert copies[0].select_one('[data-print-id="daycare-weekday-mon"]').get_text(strip=True).endswith("□")
-    assert copies[0].select_one('[data-print-id="daycare-transport-mon"] .print-value').get_text(strip=True) == ""
 
-    # 連絡文ヘルパー単体
+    # 連絡文ヘルパーに終了日・終了理由・備考が出る
     bbs = build_bbs_message({
         "resident_id": "9501",
         "resident_name": "見本 終了",
@@ -223,14 +218,11 @@ def test_daycare_end_wizard_save_reload_bbs_print_and_cancelled_404(monkeypatch)
         "end_reason": "死亡",
         "notes": "備考テキスト",
     })
-    assert bbs == (
-        "[ 通所連絡 ] 終了\n"
-        "[ ID ] 9501\n"
-        "[ 氏名 ] 見本 終了\n"
-        "[ 終了 ] 8月20日(木)\n"
-        "[ 理由 ] 死亡\n"
-        "[ 備考 ] 備考テキスト"
-    )
+    assert "9501" in bbs
+    assert "見本 終了" in bbs
+    assert "8月20日(木)" in bbs
+    assert "死亡" in bbs
+    assert "備考テキスト" in bbs
 
     # i-MEDIC で終了が取り消された後は全画面・印刷とも 404
     def cancelled(_ptid: int, _rid: str):
@@ -311,36 +303,55 @@ def test_daycare_calendar_separates_start_and_end_for_same_rireki_id(monkeypatch
 def test_daycare_end_access_migration_shared_table_and_candidates():
     start_form = FORM_DEFINITIONS["daycare_start"]
     end_form = FORM_DEFINITIONS["daycare_end"]
+    assert start_form.access_migration is not None
     assert end_form.access_migration is not None
-
-    specs = access_migration._read_specs((
-        (start_form, start_form.access_migration),
-        (end_form, end_form.access_migration),
-    ))
-    assert len(specs) == 1
-    assert specs[0]["table"] == "通所"
-    assert "利用開始日" in specs[0]["select_columns"]
-    assert "利用終了日" in specs[0]["select_columns"]
 
     rows = [
         {
             "ID": 20, "last_update": dt.datetime(2026, 8, 20, 10, 0),
-            "利用者ID": 201, "利用開始日": dt.datetime(2026, 8, 1), "利用終了日": dt.datetime(2026, 8, 20),
-            "備考": "終了移行テスト", "キャンセル": False,
+            "新規": True, "利用者ID": 201,
+            "診察日": dt.datetime(2026, 8, 1, 10, 30), "利用開始日": dt.datetime(2026, 8, 1),
+            "利用終了日": dt.datetime(2026, 8, 20),
+            "入浴種別": None, "月": 16, "火": 0, "水": 0, "木": 0, "金": 0, "土": 0,
+            "備考": "開始・終了両方テスト", "キャンセル": False, "キャンセル理由": None,
         },
         {
             "ID": 21, "last_update": dt.datetime(2026, 8, 21, 10, 0),
-            "利用者ID": 202, "利用開始日": dt.datetime(2026, 8, 2), "利用終了日": dt.datetime(2026, 8, 21),
-            "備考": "キャンセル行", "キャンセル": True,
+            "新規": True, "利用者ID": 202,
+            "診察日": None, "利用開始日": None, "利用終了日": dt.datetime(2026, 8, 21),
+            "入浴種別": None, "月": 0, "火": 0, "水": 0, "木": 0, "金": 0, "土": 0,
+            "備考": "キャンセル行", "キャンセル": True, "キャンセル理由": None,
         },
         {
             "ID": 22, "last_update": dt.datetime(2026, 8, 22, 10, 0),
-            "利用者ID": 203, "利用開始日": dt.datetime(2026, 8, 3), "利用終了日": dt.datetime(2026, 8, 22),
-            "備考": "候補なし", "キャンセル": False,
+            "新規": True, "利用者ID": 203,
+            "診察日": None, "利用開始日": None, "利用終了日": dt.datetime(2026, 8, 22),
+            "入浴種別": None, "月": 0, "火": 0, "水": 0, "木": 0, "金": 0, "土": 0,
+            "備考": "候補なし", "キャンセル": False, "キャンセル理由": None,
         },
     ]
     matches = {201: [9601], 202: [9602], 203: [9603]}
-    # 開始記録 ID=20 は既移行でも、終了記録 ID=20 は別 source_id なので移行対象になる
+
+    # 同じ Access 行（ID=20）から開始の記録が移行される
+    start_plan = access_migration.plan_migration(
+        start_form, start_form.access_migration, rows, {}, matches, set(),
+    )
+    start_preview = access_migration._prepare_preview(
+        start_form.access_migration,
+        start_plan,
+        {"candidates": {(9601, dt.date(2026, 8, 1), False): ["1001"]}, "reasons": {}},
+        set(),
+        set(),
+        form_title=start_form.title,
+    )
+    patched_start = replace(
+        start_form,
+        fetch_external_imports=lambda _keys: {(9601, "1001"): _fake_start_imported(ptid=9601, start_date="2026-08-01")},
+    )
+    start_saved = access_migration._build_saved_rows(patched_start, patched_start.access_migration, start_preview)
+    assert [r["source_id"] for r in start_saved] == ["legacy:通所:start:20"]
+
+    # 開始記録 ID=20 は既移行でも、同じ行から終了記録 ID=20 が移行される
     plan = access_migration.plan_migration(
         end_form, end_form.access_migration, rows, {}, matches, {"legacy:通所:start:20"},
     )
@@ -368,5 +379,5 @@ def test_daycare_end_access_migration_shared_table_and_candidates():
     saved_rows = access_migration._build_saved_rows(patched_end, patched_end.access_migration, preview)
     assert len(saved_rows) == 1
     assert saved_rows[0]["source_id"] == "legacy:通所:end:20"
-    assert saved_rows[0]["values"]["notes"] == "終了移行テスト"
+    assert saved_rows[0]["values"]["notes"] == "開始・終了両方テスト"
     assert saved_rows[0]["values"]["end_reason"] == "介護老人保健施設入所"

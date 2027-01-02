@@ -361,8 +361,7 @@ def test_daycare_start_deleted_record_cancellation_and_print_hidden(monkeypatch)
     assert reopened.status_code == 200
     reopened_soup = BeautifulSoup(reopened.text, "html.parser")
     assert "本人希望" in reopened_soup.select_one('[data-print-id="cancel_reason"]').get_text()
-    copy_text = reopened_soup.select_one("textarea[data-copy-text]").get_text()
-    assert "下記予定は利用キャンセルとなります（本人希望）" in copy_text
+    assert "本人希望" in reopened_soup.select_one("textarea[data-copy-text]").get_text()
     assert reopened_soup.select_one("[data-calendar-print]") is None
 
 

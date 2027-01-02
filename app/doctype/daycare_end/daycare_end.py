@@ -77,9 +77,7 @@ _DAYCARE_END_SLIP = (
         PrintNode("cell", identifier="daycare-contact-service", text="デイケア"),
         PrintNode("cell", identifier="daycare-contact-heading", children=(
             PrintNode("text", text="通所連絡票"),
-            PrintNode("text", text="（"),
-            PrintNode("text", text="終了"),
-            PrintNode("text", text="）"),
+            PrintNode("text", identifier="daycare-contact-end-heading-kind", text="終了"),
         )),
     )),
     PrintNode("row", identifier="daycare-contact-resident", children=(
@@ -95,7 +93,8 @@ _DAYCARE_END_SLIP = (
     )),
     PrintNode("row", identifier="daycare-contact-dates", children=(
         date_print_cell(
-            "daycare-contact-end-date", "end_date", "end_date", "終了日:", include_weekday=True,
+            "daycare-contact-end-date", "end_date", "end_date", "終了日:",
+            include_weekday=True, named_parts=("weekday",),
         ),
         PrintNode("cell", identifier="daycare-contact-start-date"),
     )),

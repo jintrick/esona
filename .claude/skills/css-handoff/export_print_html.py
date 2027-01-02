@@ -246,11 +246,16 @@ def _export_wizard_record(
     payload: dict[str, Any],
 ) -> str | None:
     """ウィザードで入力する予定の帳票を、画面と同じ順に1ページずつ答えて保存し、印刷画面の URL を返す。失敗なら None。"""
-    calendar_key = next(
-        calendar.key for calendar in CALENDARS.values()
-        if isinstance(calendar, ImedicCalendarDefinition) and calendar.form_key == key
+    calendar = next(
+        calendar for calendar in CALENDARS.values()
+        if isinstance(calendar, ImedicCalendarDefinition) and key in calendar.all_form_keys()
     )
-    base = f"/calendars/{calendar_key}/records/{ptid}/{record_id}?calendar_dialog=1"
+    event_type = calendar.event_type_for_form(key)
+    base = (
+        f"/calendars/{calendar.key}/records/{ptid}/{record_id}?event_type={event_type}&calendar_dialog=1"
+        if event_type
+        else f"/calendars/{calendar.key}/records/{ptid}/{record_id}?calendar_dialog=1"
+    )
 
     def fail(response) -> None:
         (out_dir / f"error-{key}.html").write_text(response.text, encoding="utf-8")

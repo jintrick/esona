@@ -28,3 +28,13 @@
   gap: var(--space-2);
   align-items: baseline;
 }
+
+[data-print-id="daycare-contact-end-date-weekday"]::before,
+[data-print-id="daycare-contact-end-heading-kind"]::before {
+  content: "（";
+}
+
+[data-print-id="daycare-contact-end-date-weekday"]::after,
+[data-print-id="daycare-contact-end-heading-kind"]::after {
+  content: "）";
+}
