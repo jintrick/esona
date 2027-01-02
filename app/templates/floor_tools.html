@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}フロアツール{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("フロアツール", none)]) }}{% endblock %}
+{% block main %}
+{{ ui.page_title("フロアツール") }}
+{% call ui.toolbar(print=false) %}
+  {% for tool in tools %}{{ ui.button(tool.title, href=tool.href, kind="secondary") }}{% endfor %}
+{% endcall %}
+{% endblock %}

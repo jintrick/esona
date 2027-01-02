@@ -31,6 +31,7 @@ SECTIONS: tuple[HomeSection, ...] = (
     HomeSection("daycare", "デイケア", "document"),
     HomeSection("resident", "利用者", "person"),
     HomeSection("tool", "ツール", "document"),
+    HomeSection("floor_tool", "フロアツール", "document"),
     HomeSection("setting", "設定"),
 )
 
@@ -78,6 +79,7 @@ def home_items() -> tuple[HomeItem, ...]:
         HomeItem("tool:bmi", "BMIの計算", "tool", href="/tools/bmi/"),
         HomeItem("tool:prescriptions", "処方薬の一覧", "tool", href="/tools/prescriptions/"),
         HomeItem("tool:ryoyoroku", "療養録（完全版）の印刷", "tool", href="/tools/ryoyoroku/"),
+        HomeItem("floor_tool:vitals", "検温表の印刷", "floor_tool", href="/floor-tools/vitals/"),
     )
 
 

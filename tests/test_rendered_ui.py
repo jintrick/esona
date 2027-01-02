@@ -226,6 +226,20 @@ def test_rendered_application_pages_follow_ui_rules(client, ptid, cleanup, monke
     for sg_page in STYLEGUIDE_PAGES:
         get_page(f"styleguide-{sg_page.key}", f"/styleguide/{sg_page.key}")
     get_page("nursing-care-schedule", "/nursing-care-schedule/")
+    get_page("floor-tools-index", "/floor-tools/")
+    get_page("floor-vitals", "/floor-tools/vitals/")
+    get_page(
+        "floor-vitals-print-bath",
+        "/floor-tools/vitals/print?ward=２Fフロア&format=bath&start=2026-11-21&weekdays=2&weekdays=5",
+    )
+    get_page(
+        "floor-vitals-print-bp-spo2",
+        "/floor-tools/vitals/print?ward=２Fフロア&format=bp&start=2026-11-21&weekdays=2&spo2=1",
+    )
+    get_page(
+        "floor-vitals-print-vital",
+        "/floor-tools/vitals/print?ward=２Fフロア&format=vital&start=2026-11-21",
+    )
 
     for key in ("kango", "kaigo", "specified_disease", "discharge_info"):
         get_page(f"{key}-blank-input", summary_url(key, ptid) + "?blank=1")

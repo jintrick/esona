@@ -89,6 +89,9 @@
 | 処方薬の一覧の印刷（`/tools/prescriptions/print`） | esona › ツール › 処方薬の一覧 › 印刷 |
 | 療養録（完全版）の印刷（`/tools/ryoyoroku/`） | esona › ツール › 療養録（完全版）の印刷 |
 | 療養録（完全版）の印刷用のページ（`/tools/ryoyoroku/print`） | esona › ツール › 療養録（完全版）の印刷 › 印刷 |
+| フロアツールの一覧（`/floor-tools/`） | esona › フロアツール |
+| 検温表の印刷（`/floor-tools/vitals/`） | esona › フロアツール › 検温表の印刷 |
+| 検温表の印刷用のページ（`/floor-tools/vitals/print`） | esona › フロアツール › 検温表の印刷 › 印刷 |
 
 - 全ページで `ui.crumbs` を使い、`crumbs` ブロックの中で呼ぶ。上の階層はリンクにし、最後の要素がいまいるページ。帳票の画面の [帳票名] は、その利用者のその帳票の一覧へのリンク（`form_records_url()`）。
 - `ui.crumbs` は根の `esona` を自動で先頭に置く。ホームでない画面に出す後続項目は `(文言, href)` または `(文言, href, icon名)` で渡す。アイコンは `ui.icon` を通して文字と並べる。絵は `app/static/icons/`、共通表示は `app/static/css/icons.css` に置く。
@@ -303,6 +306,9 @@ document.getElementById("open-resident-selection").addEventListener("click", () 
 | `/tools/ryoyoroku/` | 療養録（完全版）の印刷の固定の URL のページ。本体は利用者選択で、行を押すとポップアップで療養録を開く。ページの URL は変わらない（規約は 6.12） |
 | `/tools/ryoyoroku/{ptid}` | 療養録の断片（ポップアップに入れる HTML 断片。ページではない）。開くたびに i-MEDIC から読み、結果は保持しない |
 | `/tools/ryoyoroku/print?ptid=` | 療養録のポップアップの「印刷」が読み込む、印刷する中身。画面からこのページへは移動しない。開くたびに i-MEDIC から読み、結果は保持しない |
+| `/floor-tools/` | フロアツールの一覧（各フロアツールの固定の URL のページへの入口） |
+| `/floor-tools/vitals/` | 検温表の印刷の固定の URL のページ。フロア・形式・開始日・曜日・SpO2 を選んで印刷を開く |
+| `/floor-tools/vitals/print` | 検温表・血圧測定表の印刷用のページ。開くたびに i-MEDIC から最新の利用者を読む |
 | `/weights/print?kind=&ptids=&period=` | 体重推移表の印刷用のページ。`kind` は `individual`（個別。1利用者）・`all`（全体。一覧で表示されている在所中の利用者全員）・`summary`（簡易全体。グラフと履歴を表示しない）。`ptids` はカンマ区切りの利用者（内部キー）の一覧で、渡された順に並べる。`period` は `1m`（省略時）・`3m`・`6m`・`1y`・`all`。開くたびに i-MEDIC から読み、結果は保持しない |
 | `/daycare-absence/?view=&month=` | デイケア休み連絡。`view` は `pending`（未処理。月に関係なく全部）か `done`（処理済みの履歴。`month` は記載日の月で、省略時は今月）。`/daycare-absence/notice` はホームのお知らせに差し込む件数の断片（ページではない）。開くたびに i-MEDIC と独自DBから読み、結果は保持しない。処理は `POST /daycare-absence/check`・`/uncheck`（保存の競合は ADR 0021 の版で扱う） |
 | `/residents/{ptid}/ns_summary` | その方の看護サマリーの一覧（新規作成と、保存済みの記録への入口） |

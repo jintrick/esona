@@ -1,0 +1,15 @@
+/* 検温表・血圧測定表の印刷面（構造のみ。見た目の仕上げは css-handoff で行う）。 */
+@page { size: A4 portrait; }
+
+.report-sheet[data-print-form="floor-vitals"] .print-sheet {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.report-sheet[data-print-form="floor-vitals"] .print-sheet > thead {
+  display: table-header-group;
+}
+
+.report-sheet[data-print-form="floor-vitals"] .print-sheet > tbody > tr {
+  break-inside: avoid;
+}

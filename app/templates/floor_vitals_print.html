@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}{{ model.title if model is defined and model else "検温表の印刷" }} 印刷{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("フロアツール", "/floor-tools/"), ("検温表の印刷", "/floor-tools/vitals/"), ("印刷", none)]) }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/print.css') }}"><link rel="stylesheet" href="{{ static('css/pages/print-floor-vitals.css') }}">{% endblock %}
+{% block main %}
+{% if error_message %}
+  {% call ui.notice("danger") %}{{ error_message }}{% endcall %}
+{% else %}
+{% call ui.toolbar(print=false) %}
+  {{ ui.button("印刷する", attrs='onclick="window.print()"') }}
+{% endcall %}
+<article class="report-sheet" data-print-document data-print-form="floor-vitals">
+  <table class="print-frame">
+    <thead><tr><td><div class="print-pad" aria-hidden="true"></div></td></tr></thead>
+    <tfoot><tr><td><div class="print-pad" aria-hidden="true"></div></td></tr></tfoot>
+    <tbody><tr><td>
+      <header class="report-header" data-ui="report_header">
+        <div class="report-header__title">
+          <h1 class="report-title">{{ model.title }}</h1>
+          <span class="field-value report-header__value" data-print-role="value" data-print-id="vitals-ward">{{ model.ward }}</span>
+        </div>
+      </header>
+      <table class="print-sheet" data-print-role="section" data-print-id="vitals-table">
+        <thead>
+          <tr data-print-role="row" data-print-id="vitals-head-dates">
+            <th data-print-role="cell" data-print-id="vitals-head-room" rowspan="2">居室</th>
+            <th data-print-role="cell" data-print-id="vitals-head-name" rowspan="2">氏名</th>
+            {% for day in model.days %}
+            <th data-print-role="cell" data-print-id="vitals-head-day-{{ loop.index }}" colspan="{{ model.measures|length }}"><span data-print-role="value">{{ day.month_day }}</span><span data-print-role="suffix">{{ day.weekday }}</span></th>
+            {% endfor %}
+          </tr>
+          <tr data-print-role="row" data-print-id="vitals-head-measures">
+            {% for day in model.days %}
+              {% set day_idx = loop.index %}
+              {% for measure in model.measures %}
+              <th data-print-role="cell" data-print-id="vitals-head-measure-{{ day_idx }}-{{ loop.index }}">{{ measure }}</th>
+              {% endfor %}
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in model.residents %}
+          {% set row_idx = loop.index %}
+          <tr data-print-role="row" data-print-id="vitals-row-{{ row_idx }}">
+            <td data-print-role="cell" data-print-id="vitals-room-{{ row_idx }}"><span data-print-role="value">{{ r.room }}</span>{% if r.room and r.bed %}<span data-print-role="separator">-</span>{% endif %}<span data-print-role="value">{{ r.bed }}</span></td>
+            <td data-print-role="cell" data-print-id="vitals-name-{{ row_idx }}"><span data-print-role="value">{{ r.name }}</span></td>
+            {% for day in model.days %}
+              {% set day_idx = loop.index %}
+              {% for measure in model.measures %}
+              <td data-print-role="cell" data-print-id="vitals-cell-{{ row_idx }}-{{ day_idx }}-{{ loop.index }}"></td>
+              {% endfor %}
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </td></tr></tbody>
+  </table>
+</article>
+{% endif %}
+{% endblock %}

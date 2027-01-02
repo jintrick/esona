@@ -69,7 +69,7 @@ from app.forms.records import (
     snapshot as _snapshot,
 )
 from app.forms.printing import _ymd, display, format_print_date, format_short_time, resident_print_context, wareki
-from app import backup, floor_choice, renal_dose, wizard_store
+from app import backup, floor_choice, floor_vitals, renal_dose, wizard_store
 
 BASE = Path(__file__).parent
 
@@ -2241,6 +2241,109 @@ def ryoyoroku_fragment(request: Request, ptid: int):
             "療養録の情報を読み込めませんでした。接続を確認して、もう一度開いてください。", status_code=503,
         )
     return templates.TemplateResponse(request, "ryoyoroku_fragment.html", view)
+
+
+FLOOR_TOOL_PAGES = {
+    "vitals": {
+        "title": "検温表の印刷",
+        "href": "/floor-tools/vitals/",
+    },
+}
+
+
+@app.get("/floor-tools/", response_class=HTMLResponse)
+def floor_tools_page(request: Request):
+    """フロアツールの一覧ページ。"""
+    return templates.TemplateResponse(request, "floor_tools.html", {
+        "tools": tuple(FLOOR_TOOL_PAGES.values()),
+    })
+
+
+@app.get("/floor-tools/vitals/", response_class=HTMLResponse)
+def floor_vitals_page(request: Request, ward: str | None = None):
+    """検温表の印刷設定ページ。"""
+    try:
+        wards = floor_vitals.list_wards()
+    except RuntimeError as error:
+        logger.warning("検温表の印刷を開けません。%s", error)
+        wards = ()
+    ward_choices = {w: (w,) for w in wards}
+    default_ward = floor_choice.initial_floor(request, ward, ward_choices, wards[0]) if wards else ""
+    ward_options = [{"value": w, "label": w} for w in wards]
+    format_options = [{"value": f.key, "label": f.title} for f in floor_vitals.VITAL_FORMATS.values()]
+    default_format = next(iter(floor_vitals.VITAL_FORMATS))
+    weekday_options = [{"value": str(k), "label": v} for k, v in floor_vitals.WEEKDAY_LABELS.items()]
+    format_rules = {
+        f.key: {"hasWeekdays": f.has_weekdays, "hasSpo2": f.has_spo2_option}
+        for f in floor_vitals.VITAL_FORMATS.values()
+    }
+    return templates.TemplateResponse(request, "floor_vitals.html", {
+        "wards": wards,
+        "ward_options": ward_options,
+        "default_ward": default_ward,
+        "format_options": format_options,
+        "default_format": default_format,
+        "start_date": floor_vitals.default_start_date(),
+        "weekday_options": weekday_options,
+        "format_rules": format_rules,
+    })
+
+
+@app.get("/floor-tools/vitals/print", response_class=HTMLResponse)
+def floor_vitals_print_page(
+    request: Request,
+    ward: str = "",
+    format: str = "",
+    start: str = "",
+    weekdays: list[int] = Query(default=[]),
+    spo2: str = "",
+):
+    """検温表・血圧測定表の印刷ページ。"""
+    try:
+        wards = floor_vitals.list_wards()
+    except RuntimeError as error:
+        return templates.TemplateResponse(request, "floor_vitals_print.html", {
+            "error_message": str(error),
+        }, status_code=400)
+
+    if ward not in wards:
+        return templates.TemplateResponse(request, "floor_vitals_print.html", {
+            "error_message": "フロアが正しく指定されていません。",
+        }, status_code=400)
+
+    if format not in floor_vitals.VITAL_FORMATS:
+        return templates.TemplateResponse(request, "floor_vitals_print.html", {
+            "error_message": "形式が正しく指定されていません。",
+        }, status_code=400)
+
+    try:
+        start_date = dt.date.fromisoformat(start)
+    except ValueError:
+        return templates.TemplateResponse(request, "floor_vitals_print.html", {
+            "error_message": "開始日が正しく指定されていません。",
+        }, status_code=400)
+
+    include_spo2 = spo2 == "1"
+    try:
+        floor_vitals.compute_dates(format, start_date, weekdays, include_spo2)
+    except ValueError as error:
+        return templates.TemplateResponse(request, "floor_vitals_print.html", {
+            "error_message": str(error),
+        }, status_code=400)
+
+    try:
+        people = importer.fetch_resident_directory()
+    except psycopg2.Error:
+        logger.exception("検温表の印刷の i-MEDIC の読み取りに失敗しました")
+        return templates.TemplateResponse(request, "floor_vitals_print.html", {
+            "error_message": "i-MEDIC の値を読み込めませんでした。接続を確認して、もう一度開いてください。",
+        }, status_code=503)
+
+    model = floor_vitals.build_print_model(ward, format, start_date, weekdays, include_spo2, people)
+    return templates.TemplateResponse(request, "floor_vitals_print.html", {
+        "error_message": None,
+        "model": model,
+    })
 
 
 _DAYCARE_VIEWS = ("pending", "done")

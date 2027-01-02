@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}検温表の印刷{% endblock %}
+{% block crumbs %}{{ ui.crumbs([("フロアツール", "/floor-tools/"), ("検温表の印刷", none)]) }}{% endblock %}
+{% block page_css %}<link rel="stylesheet" href="{{ static('css/pages/summary-form.css') }}"><link rel="stylesheet" href="{{ static('css/pages/floor-vitals.css') }}">{% endblock %}
+{% block main %}
+{{ ui.page_title("検温表の印刷") }}
+{% if not wards %}
+  {% call ui.notice("caution") %}フロアの設定（DAILY_LOG_FLOORS）がありません。{% endcall %}
+{% else %}
+<form method="get" action="/floor-tools/vitals/print" data-floor-vitals-form data-format-rules="{{ format_rules|tojson|forceescape }}">
+  <div class="field-group">
+    <div class="field-label">フロア</div>
+    <div class="field-group__fields">
+      {{ ui.switcher("ward", ward_options, selected=default_ward, label="フロア", floor_memory=true) }}
+    </div>
+  </div>
+  <div class="field-group">
+    <div class="field-label">形式</div>
+    <div class="field-group__fields">
+      {{ ui.switcher("format", format_options, selected=default_format, label="形式") }}
+    </div>
+  </div>
+  <div class="field-group">
+    <div class="field-label"><label for="vitals-start">開始日</label></div>
+    <div class="field-group__fields">
+      <input type="date" class="input" id="vitals-start" name="start" value="{{ start_date.isoformat() }}" required>
+    </div>
+  </div>
+  <div class="field-group" data-floor-vitals-weekdays>
+    <div class="field-label">曜日</div>
+    <div class="field-group__fields">
+      <span class="choices" role="group" aria-label="曜日">
+        {% for w in weekday_options %}
+        <label class="pill"><input type="checkbox" name="weekdays" value="{{ w.value }}"><span>{{ w.label }}</span></label>
+        {% endfor %}
+      </span>
+    </div>
+    <div class="field-group__messages" data-floor-vitals-error hidden>
+      {{ ui.message("error", "曜日を1つ以上選んでください。") }}
+    </div>
+  </div>
+  <div class="field-group" data-floor-vitals-spo2>
+    <div class="field-label">追加項目</div>
+    <div class="field-group__fields">
+      <label class="pill"><input type="checkbox" name="spo2" value="1"><span>SpO2を含める</span></label>
+    </div>
+  </div>
+  {% call ui.toolbar(print=false) %}
+    {{ ui.button("印刷する", type="submit") }}
+  {% endcall %}
+</form>
+<script src="{{ static('js/floor-vitals.js') }}" defer></script>
+{% endif %}
+{% endblock %}
