@@ -9,10 +9,15 @@ paths:
   - "sql/**"
 ---
 
-# A saved form is a record
+# 保存した帳票は記録である
 
-- A saved form is a record of the moment it was saved. Values imported from i-MEDIC are read when a new form is opened (before its first save), saved together with the staff's input, and never re-read from i-MEDIC when the saved form is reopened, edited, printed or listed.
-- "The latest data" in AGENTS.md 2.1-6 means the latest at the moment of import. It never means refreshing a saved form.
-- When a form is about a dated event (an admission, a hospital visit), import the values that were valid on that event's date, not today's (for example, the care level of the certification whose period covers the admission date).
-- When importing as of a base date, use only records that themselves were written (evaluated, implemented or created) on or before that date. A record written after the base date must not supply facts about earlier days, even if the facts are dated before the base date.
-- A date that i-MEDIC does not record (for example, the end of a hospital stay) is left empty (NULL) on the form. Do not fill it with another date that merely relates to it.
+- 保存した帳票は、保存した時点の記録である。i-MEDIC から取り込む値は、新しい帳票を開いたとき（初めて保存する前）に読み、職員の入力と一緒に保存する。i-MEDIC の予定に結び付かない帳票では、保存した後に開き直す・編集する・印刷する・一覧に表示するときに、i-MEDIC を読み直さない。
+- i-MEDIC の予定に結び付く帳票（入所連絡票、退所連絡票、通所連絡票など）は、保存した帳票を開くとき・保存し直すとき・印刷するときに、i-MEDIC を読み直す。
+  - 職員の入力は残す。
+  - 保存したときから i-MEDIC の値が変わっていれば、変わった項目を表示し、保存し直すまでコピーも印刷もできないようにする。
+  - i-MEDIC で取り消された予定では、保存したときの値を表示する。
+  - 処理は共通のもの（`app/forms/external_refresh.py`）を使い、帳票ごとに作らない。
+- `AGENTS.md` 2.1 の6の「最新のデータ」は、取り込む時点で最新であることを指す。i-MEDIC の予定に結び付かない帳票では、保存した帳票を最新の値に更新するという意味ではない。
+- 日付のある出来事（入所、受診など）についての帳票では、今日の値ではなく、その出来事の日に有効だった値を取り込む（例: 入所日を認定期間に含む要介護度）。
+- 基準日の時点の値を取り込むときは、記録そのものが基準日以前に書かれた（評価・実施・作成された）ものだけを使う。基準日より後に書かれた記録は、内容の日付が基準日より前でも、それより前の事実の元にしない。
+- i-MEDIC に記録されない日付（例: 入院の終了日）は、帳票で空（NULL）のままにする。関係があるだけの別の日付で埋めない。

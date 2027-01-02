@@ -5,16 +5,16 @@ paths:
   - "app/static/css/**"
 ---
 
-# Form-specific definitions and business rules
+# 帳票ごとの定義と業務ルール
 
-- A form package holds only that form's own declarations (fields, labels, order and grouping, i-MEDIC source mapping, carry-over overrides) and the formatting that turns values into display strings.
-- Anything that would be the same in another form (page structure such as the title row, resident identity, sections and row kinds; templates; markup; CSS) goes in `app/forms/`, `app/templates/_ui.html` or the shared CSS, even if only one form uses it today. Never write it in a form package, and never create a form-specific class, component or style.
-- If a form seems to need its own structure, do not create it. Follow the shared rules and wait: the facility owner will point out a truly unavoidable form-specific structure. Until then, no form-specific components or styles.
-- When a presentation the shared path lacks is needed, add it to the shared path first (components also go on `/styleguide`), then use it.
-- A form package may contain business rules that apply only to that form, including default initialization, validation, and calculated display values. The shared form flow calls these optional hooks.
-- Do not put shared creation, saving, revision history, printing workflow, or author handling in a form package. Do not implement i-MEDIC fetching or previous-record carry-over processing there. Use the common paths in `app/forms/` and shared application flow.
-- When a shared path is insufficient, improve the shared implementation and its common hook contract instead of duplicating shared processing in a form package.
-- Forms that must follow a statutory format (e.g. discharge_info = 別紙様式13) follow the format's sections, rows, cells and header exactly; this is the facility owner's ruling that such forms are form-specific. The sample image in `legacy/excel/print-samples/<form key>/` is the source of truth.
-- In such forms' print, show only selected or entered values. Do not print unselected options, ■/□ marks, or procedural states such as 申請中/区変中.
-- Follow `docs/adr/0003-same-behavior-across-forms.md`. Every form uses the same creation, saving, carry-over, history, printing, and author-handling behavior.
-- When you add a printable form (`printable=True`), add `.claude/skills/css-handoff/sample-values/<form key>.json` in the same change, so its print can be exported for css-handoff. Use the same shape as the existing files (`facility`, `imedic`, `fields`), only fictitious values, a value for every non-calculated field, and the value that makes each conditional item appear. `tests/test_css_handoff_export.py` fails and names the form key when the file is missing.
+- 帳票のパッケージには、その帳票だけの宣言（項目、項目名、並びとまとまり、i-MEDIC の取り込み元の対応、前回値の引き継ぎの例外）と、値を表示用の文字列にする処理だけを置く。
+- 他の帳票でも同じになるもの（表題の行・利用者の基本情報・区分・行の種類などのページの構造、テンプレート、HTML、CSS）は、今使う帳票が1つだけでも、`app/forms/`・`app/templates/_ui.html`・共通の CSS に置く。帳票のパッケージには書かない。帳票専用のクラス・部品・スタイルを作らない。
+- 帳票に独自の構造が必要に見えても、作らない。共通の決まりに従って待つ。本当に避けられない帳票独自の構造は、施設担当者が指摘する。それまでは、帳票専用の部品やスタイルを作らない。
+- 共通の処理に無い見せ方が必要なときは、先に共通の処理へ足してから使う。部品は `/styleguide` にも載せる。
+- 帳票のパッケージには、その帳票だけに当てはまる業務ルール（初期値、検証、計算して表示する値など）を置いてよい。共通の帳票の処理が、これらの任意のフックを呼び出す。
+- 作成・保存・変更履歴・印刷の流れ・記載者の扱いという共通の処理を、帳票のパッケージに置かない。i-MEDIC からの取得と、前回の記録の引き継ぎの処理も、そこに実装しない。`app/forms/` の共通の処理と、アプリ共通の流れを使う。
+- 共通の処理で足りないときは、共通の処理を帳票のパッケージに複製せず、共通の実装と、そのフックの取り決めを改善する。
+- 法令などで様式が決まっている帳票（例: `discharge_info`＝別紙様式13）は、様式の区分・行・欄・頭の部分にそのとおりに従う。このような帳票は、帳票独自の構造を持つと決まっている。`legacy/excel/print-samples/<帳票キー>/` のお手本の画像を正とする。
+- 様式が決まっている帳票の印刷では、選択または入力された値だけを表示する。選択されていない選択肢、■/□ の印、「申請中」「区変中」などの手続きの状態は印刷しない。
+- `docs/adr/0003-same-behavior-across-forms.md` に従う。作成・保存・引き継ぎ・履歴・印刷・記載者の扱いは、すべての帳票で同じにする。
+- 印刷できる帳票（`printable=True`）を足すときは、css-handoff 用に印刷を書き出せるよう、同じ変更で `.claude/skills/css-handoff/sample-values/<帳票キー>.json` を足す。既存のファイルと同じ形（`facility`・`imedic`・`fields`）にし、架空の値だけを使う。計算で求める項目を除くすべての項目に値を入れ、条件付きの項目はそれが表示される値にする。ファイルが無いと、`tests/test_css_handoff_export.py` が帳票キーを示して失敗する。
